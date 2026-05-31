@@ -1,7 +1,7 @@
 import csv
 import io
 import re
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
@@ -52,6 +52,26 @@ def _friendly_bulk_error(detail: object) -> str:
     return f"Already registered - existing ID: {existing_id}"
 
 
+def _has_custom_id(value: str | None) -> bool:
+    return bool(value and value.strip())
+
+
+def _parse_custom_id_agreement(value: str | None) -> datetime:
+    if not value or not value.strip():
+        raise HTTPException(
+            status_code=400,
+            detail="You must agree to the custom ID terms before using a custom Document ID.",
+        )
+    try:
+        normalized = value.strip().replace("Z", "+00:00")
+        parsed = datetime.fromisoformat(normalized)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid custom ID agreement timestamp") from exc
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
+    return parsed
+
+
 @router.get("", response_model=ApiResponse[list[DocumentListItem]])
 def list_documents(
     request: Request,
@@ -96,10 +116,16 @@ def create_document(
     department: str = Form(...),
     issue_year: int = Form(...),
     grade_class: str | None = Form(default=None),
+    custom_document_id: str | None = Form(default=None),
+    custom_id_agreed_at: str | None = Form(default=None),
     source_file: UploadFile | None = File(default=None),
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.institution_admin, UserRole.registrar)),
 ):
+    parsed_custom_id_agreed_at = None
+    if _has_custom_id(custom_document_id):
+        parsed_custom_id_agreed_at = _parse_custom_id_agreement(custom_id_agreed_at)
+
     row = create_document_record(
         db=db,
         actor=actor,
@@ -109,6 +135,8 @@ def create_document(
         issue_year=issue_year,
         grade_class=grade_class,
         source_file=source_file,
+        custom_document_id=custom_document_id,
+        custom_id_agreed_at=parsed_custom_id_agreed_at,
     )
     return success_response(
         data={
@@ -133,10 +161,10 @@ def create_document(
 def download_csv_template():
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(["holder_name", "document_type", "department", "issue_year", "grade_class"])
-    writer.writerow(["Jean Pierre Habimana", "DEG", "Computer Science", "2026", "First Class Honors"])
-    writer.writerow(["Marie Claire Uwase", "TRN", "Data Science", "2026", ""])
-    writer.writerow(["Eric Nshimiyimana", "CRT", "Cybersecurity", "2025", "Distinction"])
+    writer.writerow(["holder_name", "document_type", "department", "issue_year", "grade_class", "custom_id"])
+    writer.writerow(["Jean Pierre Habimana", "DEG", "Computer Science", "2026", "First Class Honors", ""])
+    writer.writerow(["Marie Claire Uwase", "TRN", "Data Science", "2026", "", ""])
+    writer.writerow(["Eric Nshimiyimana", "CRT", "Cybersecurity", "2025", "Distinction", "AUCA/2025/CYB/001"])
     output.seek(0)
     return StreamingResponse(
         iter([output.getvalue()]),
@@ -149,6 +177,7 @@ def download_csv_template():
 def bulk_register_documents(
     request: Request,
     csv_file: UploadFile = File(...),
+    terms_agreed: str = Form(default="false"),
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.institution_admin, UserRole.registrar)),
 ):
@@ -185,6 +214,7 @@ def bulk_register_documents(
         department = row.get("department", "")
         issue_year_text = row.get("issue_year", "")
         grade_class = row.get("grade_class") or None
+        custom_id = row.get("custom_id") or None
 
         if not holder_name:
             failed.append({"row": row_number, "error": "holder_name is required"})
@@ -213,6 +243,12 @@ def bulk_register_documents(
         if grade_class and len(grade_class) > 80:
             failed.append({"row": row_number, "error": "grade_class cannot be longer than 80 characters"})
             continue
+        if custom_id and terms_agreed.lower() != "true":
+            failed.append({
+                "row": row_number,
+                "error": "You must agree to the custom ID terms before using custom IDs in bulk registration.",
+            })
+            continue
 
         duplicate_key = (
             holder_name.casefold(),
@@ -222,6 +258,9 @@ def bulk_register_documents(
         )
         if duplicate_key in seen_in_file:
             failed.append({"row": row_number, "error": "Duplicate document in this CSV batch"})
+            continue
+        if custom_id and custom_id in {item["custom_document_id"] for item in parsed_rows if item["custom_document_id"]}:
+            failed.append({"row": row_number, "error": "Duplicate custom Document ID in this CSV batch"})
             continue
 
         seen_in_file.add(duplicate_key)
@@ -233,6 +272,7 @@ def bulk_register_documents(
                 "department": department,
                 "issue_year": issue_year,
                 "grade_class": grade_class,
+                "custom_document_id": custom_id,
             }
         )
 
@@ -255,6 +295,10 @@ def bulk_register_documents(
                 grade_class=parsed["grade_class"],
                 source_file=None,
                 commit=False,
+                custom_document_id=parsed["custom_document_id"],
+                custom_id_agreed_at=datetime.now(timezone.utc).replace(tzinfo=None)
+                if parsed["custom_document_id"]
+                else None,
             )
             registered.append(
                 {
@@ -281,14 +325,14 @@ def bulk_register_documents(
     return success_response(data=_bulk_result(total_rows, registered, []), request_id=request_id)
 
 
-@router.get("/{public_document_id}/download")
+@router.get("/{public_document_id:path}/download")
 def download_stamped_pdf(
     public_document_id: str,
     request: Request,
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.institution_admin, UserRole.registrar)),
 ):
-    if not re.match(r"^[A-Za-z0-9\-_]+$", public_document_id):
+    if not re.match(r"^[A-Za-z0-9\-_/]+$", public_document_id):
         raise HTTPException(status_code=400, detail="Invalid document ID")
     row = db.query(Document).filter_by(
         public_document_id=public_document_id,
@@ -311,7 +355,7 @@ def download_stamped_pdf(
     )
 
 
-@router.post("/{public_document_id}/revoke", response_model=ApiResponse[StatusResponse])
+@router.post("/{public_document_id:path}/revoke", response_model=ApiResponse[StatusResponse])
 def revoke_document(
     public_document_id: str,
     request: Request,
@@ -326,7 +370,7 @@ def revoke_document(
     )
 
 
-@router.post("/{public_document_id}/dispute", response_model=ApiResponse[StatusResponse])
+@router.post("/{public_document_id:path}/dispute", response_model=ApiResponse[StatusResponse])
 def dispute_document(
     public_document_id: str,
     request: Request,

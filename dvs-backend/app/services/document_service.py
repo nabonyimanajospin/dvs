@@ -1,5 +1,7 @@
+import re
 from pathlib import Path
 from datetime import datetime, timezone
+from urllib.parse import quote
 
 from fastapi import HTTPException, UploadFile
 from sqlalchemy.orm import Session
@@ -15,6 +17,8 @@ from app.services.pdf_embed import embed_qr_in_pdf
 from app.services.qr import generate_qr_image
 from app.services.signing import sign_document
 
+CUSTOM_DOCUMENT_ID_PATTERN = re.compile(r"^[A-Za-z0-9\-_/]+$")
+
 
 def list_documents_for_actor(db: Session, actor: User) -> list[Document]:
     if not actor.institution_id:
@@ -28,6 +32,30 @@ def list_documents_for_actor(db: Session, actor: User) -> list[Document]:
     )
 
 
+def _safe_storage_id(document_id: str) -> str:
+    return re.sub(r"[^A-Za-z0-9\-_]", "_", document_id)
+
+
+def _resolve_public_document_id(db: Session, actor: User, document_type: str, issue_year: int, custom_document_id: str | None) -> str:
+    if not custom_document_id or not custom_document_id.strip():
+        return generate_public_document_id(actor.institution.code, document_type, issue_year)
+
+    public_id = custom_document_id.strip()
+    if len(public_id) < 3 or len(public_id) > 80:
+        raise HTTPException(status_code=422, detail="Custom Document ID must be between 3 and 80 characters")
+    if not CUSTOM_DOCUMENT_ID_PATTERN.match(public_id):
+        raise HTTPException(
+            status_code=422,
+            detail="Custom Document ID may contain only letters, numbers, hyphens, underscores, or slashes",
+        )
+    if db.query(Document).filter(Document.public_document_id == public_id).first():
+        raise HTTPException(
+            status_code=409,
+            detail="This Document ID is already registered on DVS. Please use a different one.",
+        )
+    return public_id
+
+
 def create_document_record(
     db: Session,
     actor: User,
@@ -38,6 +66,8 @@ def create_document_record(
     grade_class: str | None,
     source_file: UploadFile | None,
     commit: bool = True,
+    custom_document_id: str | None = None,
+    custom_id_agreed_at: datetime | None = None,
 ) -> Document:
     if not actor.institution_id:
         raise HTTPException(status_code=403, detail="User must belong to an institution")
@@ -59,7 +89,9 @@ def create_document_record(
             detail=f"A document for '{holder_name.strip()}' with the same type, department and year already exists. Document ID: {existing.public_document_id}"
         )
 
-    public_id = generate_public_document_id(actor.institution.code, document_type, issue_year)
+    uses_custom_id = bool(custom_document_id and custom_document_id.strip())
+    public_id = _resolve_public_document_id(db, actor, document_type, issue_year, custom_document_id)
+    safe_file_id = _safe_storage_id(public_id)
 
     file_hash = None
     object_key = None
@@ -67,7 +99,7 @@ def create_document_record(
     upload_dir = Path(settings.UPLOAD_DIR)
     upload_dir.mkdir(parents=True, exist_ok=True)
 
-    verify_url = f"{settings.VERIFY_BASE_URL}/{public_id}"
+    verify_url = f"{settings.VERIFY_BASE_URL}/{quote(public_id, safe='')}"
     qr_path = generate_qr_image(public_id, verify_url, settings.QR_DIR)
 
     if source_file:
@@ -85,14 +117,14 @@ def create_document_record(
                 detail=f"This exact PDF file has already been registered. Document ID: {existing_pdf.public_document_id}"
             )
 
-        object_key = f"{public_id}_original_{source_file.filename}"
+        object_key = f"{safe_file_id}_original_{source_file.filename}"
         (upload_dir / object_key).write_bytes(content)
 
         # Embed QR into the PDF and save stamped version
         try:
             qr_full_path = str(Path(settings.QR_DIR) / qr_path)
             stamped_bytes = embed_qr_in_pdf(content, qr_full_path, public_id)
-            stamped_pdf_key = f"{public_id}_stamped.pdf"
+            stamped_pdf_key = f"{safe_file_id}_stamped.pdf"
             stamped_dir = Path(settings.STAMPED_DIR)
             stamped_dir.mkdir(parents=True, exist_ok=True)
             (stamped_dir / stamped_pdf_key).write_bytes(stamped_bytes)
@@ -112,6 +144,7 @@ def create_document_record(
         file_object_key=object_key,
         file_sha256=file_hash,
         stamped_pdf_key=stamped_pdf_key,
+        custom_id_agreed_at=custom_id_agreed_at if uses_custom_id else None,
         signature=sign_document(
             public_document_id=public_id,
             holder_name=holder_name.strip(),

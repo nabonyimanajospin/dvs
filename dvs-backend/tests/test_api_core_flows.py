@@ -101,6 +101,7 @@ def test_institution_request_success_returns_envelope(client, monkeypatch):
             "name": "Adventist University of Central Africa",
             "code": "auca",
             "official_email": "admin@auca.ac.rw",
+            "password": "ChangeThisNow123!",
         },
         headers={"x-request-id": "institution-request"},
     )
@@ -128,6 +129,7 @@ def test_institution_request_conflict_uses_error_envelope(client, monkeypatch):
             "name": "AUCA",
             "code": "AUCA",
             "official_email": "admin@auca.ac.rw",
+            "password": "ChangeThisNow123!",
         },
         headers={"x-request-id": "institution-conflict"},
     )

@@ -17,6 +17,7 @@ type ManualRow = {
   department: string;
   issue_year: string;
   grade_class: string;
+  custom_id: string;
 };
 
 export default function BulkRegisterPage() {
@@ -29,8 +30,10 @@ export default function BulkRegisterPage() {
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<"csv" | "manual">("csv");
   const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
+  const [csvHasCustomIds, setCsvHasCustomIds] = useState(false);
+  const [customIdTermsAgreed, setCustomIdTermsAgreed] = useState(false);
   const [manualRows, setManualRows] = useState<ManualRow[]>([
-    { id: 1, holder_name: "", document_type: "DEG", department: "", issue_year: "", grade_class: "" },
+    { id: 1, holder_name: "", document_type: "DEG", department: "", issue_year: "", grade_class: "", custom_id: "" },
   ]);
 
   useEffect(() => {
@@ -47,7 +50,7 @@ export default function BulkRegisterPage() {
   function addRow() {
     setManualRows((prev) => [
       ...prev,
-      { id: Date.now(), holder_name: "", document_type: "DEG", department: "", issue_year: "", grade_class: "" },
+      { id: Date.now(), holder_name: "", document_type: "DEG", department: "", issue_year: "", grade_class: "", custom_id: "" },
     ]);
   }
 
@@ -62,9 +65,13 @@ export default function BulkRegisterPage() {
   async function handleCsvUpload() {
     const file = fileRef.current?.files?.[0];
     if (!file) { setError("Please select a CSV file."); return; }
+    if (csvHasCustomIds && !customIdTermsAgreed) {
+      setError("Please agree to the custom ID terms before uploading a CSV with custom IDs.");
+      return;
+    }
     setLoading(true); setError(null); setResult(null);
     try {
-      setResult(await bulkRegisterDocuments(file));
+      setResult(await bulkRegisterDocuments(file, csvHasCustomIds));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Upload failed");
     } finally {
@@ -88,33 +95,92 @@ export default function BulkRegisterPage() {
         else if (y < 1980) errors.push(`Row ${rowNum}: Issue year cannot be before 1980.`);
         else if (y > currentYear) errors.push(`Row ${rowNum}: Issue year cannot be in the future.`);
       }
+      if (r.custom_id.trim()) {
+        const customId = r.custom_id.trim();
+        if (customId.length < 3 || customId.length > 80) {
+          errors.push(`Row ${rowNum}: Custom ID must be between 3 and 80 characters.`);
+        } else if (!/^[A-Za-z0-9\-_/]+$/.test(customId)) {
+          errors.push(`Row ${rowNum}: Custom ID may contain only letters, numbers, hyphens, underscores, or slashes.`);
+        }
+      }
     });
 
     if (errors.length > 0) { setError(errors.join(" ")); return; }
 
     const valid = manualRows.filter((r) => r.holder_name.trim() && r.department.trim() && r.issue_year.trim());
     if (valid.length === 0) { setError("Please fill at least one complete row."); return; }
+    const manualHasCustomIds = valid.some((r) => r.custom_id.trim());
+    if (manualHasCustomIds && !customIdTermsAgreed) {
+      setError("Please agree to the custom ID terms before submitting rows with custom IDs.");
+      return;
+    }
 
     const csvContent = [
-      "holder_name,document_type,department,issue_year,grade_class",
+      "holder_name,document_type,department,issue_year,grade_class,custom_id",
       ...valid.map((r) => [
         `"${r.holder_name.replace(/"/g, '""')}"`,
         r.document_type,
         `"${r.department.replace(/"/g, '""')}"`,
         r.issue_year,
         `"${(r.grade_class || "").replace(/"/g, '""')}"`,
+        `"${(r.custom_id || "").replace(/"/g, '""')}"`,
       ].join(",")),
     ].join("\n");
 
     const file = new File([csvContent], "manual.csv", { type: "text/csv" });
     setLoading(true); setError(null); setResult(null);
     try {
-      setResult(await bulkRegisterDocuments(file));
+      setResult(await bulkRegisterDocuments(file, manualHasCustomIds));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Submission failed");
     } finally {
       setLoading(false);
     }
+  }
+
+  async function handleCsvFileChange(file: File | undefined) {
+    setError(null);
+    setResult(null);
+    setCustomIdTermsAgreed(false);
+    setSelectedFileName(file?.name || null);
+    setCsvHasCustomIds(false);
+    if (!file) return;
+
+    const text = await file.text();
+    const rows = text.split(/\r?\n/).filter((line) => line.trim());
+    if (rows.length < 2) return;
+    const headers = rows[0].split(",").map((header) => header.trim().replace(/^"|"$/g, "").toLowerCase());
+    const customIdIndex = headers.indexOf("custom_id");
+    if (customIdIndex === -1) return;
+    const hasCustomIds = rows.slice(1).some((line) => {
+      const cells = line.split(",");
+      return Boolean((cells[customIdIndex] || "").trim().replace(/^"|"$/g, ""));
+    });
+    setCsvHasCustomIds(hasCustomIds);
+  }
+
+  function CustomIdTermsBox() {
+    return (
+      <div className="rounded-xl border border-blue-100 bg-blue-50 p-4 text-sm text-blue-800">
+        <p className="font-semibold text-slate-900">Custom Document ID terms</p>
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-slate-700">
+          <li>Custom IDs are optional. DVS auto-generated IDs remain recommended.</li>
+          <li>A custom ID is permanent and cannot be changed after registration.</li>
+          <li>It must be unique across DVS and use only letters, numbers, hyphens, underscores, or slashes.</li>
+          <li>Minimum 3 characters, maximum 80 characters.</li>
+          <li>Your agreement is recorded with a timestamp for audit purposes.</li>
+        </ul>
+        <label className="mt-3 flex items-start gap-2 text-sm text-slate-700">
+          <input
+            type="checkbox"
+            className="mt-1"
+            checked={customIdTermsAgreed}
+            onChange={(event) => setCustomIdTermsAgreed(event.target.checked)}
+          />
+          <span>I have read and understand these terms.</span>
+        </label>
+      </div>
+    );
   }
 
   if (!authReady) return <div className="container-page"><p className="text-slate-500 text-sm">Loading...</p></div>;
@@ -171,6 +237,7 @@ export default function BulkRegisterPage() {
               <code className="bg-slate-100 px-1 rounded">document_type</code>,{" "}
               <code className="bg-slate-100 px-1 rounded">department</code>,{" "}
               <code className="bg-slate-100 px-1 rounded">issue_year</code>.
+              Optional: add <code className="bg-slate-100 px-1 rounded">custom_id</code> only if your institution uses its own ID format.
             </p>
 
             {/* Clickable upload area */}
@@ -190,14 +257,16 @@ export default function BulkRegisterPage() {
               type="file"
               accept=".csv"
               className="hidden"
-              onChange={(e) => { setError(null); setSelectedFileName(e.target.files?.[0]?.name || null); }}
+              onChange={(e) => void handleCsvFileChange(e.target.files?.[0])}
             />
+
+            {csvHasCustomIds && <CustomIdTermsBox />}
 
             <button
               type="button"
               className="btn btn-primary"
               onClick={handleCsvUpload}
-              disabled={loading}
+              disabled={loading || (csvHasCustomIds && !customIdTermsAgreed)}
             >
               {loading ? "Registering..." : "Upload and Register"}
             </button>
@@ -216,6 +285,7 @@ export default function BulkRegisterPage() {
                     <th>Department *</th>
                     <th>Year *</th>
                     <th>Grade (optional)</th>
+                    <th>Custom ID (optional)</th>
                     <th></th>
                   </tr>
                 </thead>
@@ -265,6 +335,14 @@ export default function BulkRegisterPage() {
                         />
                       </td>
                       <td>
+                        <input
+                          className="input text-sm"
+                          placeholder="AUCA/2026/CS/001"
+                          value={row.custom_id}
+                          onChange={(e) => updateRow(row.id, "custom_id", e.target.value)}
+                        />
+                      </td>
+                      <td>
                         {manualRows.length > 1 && (
                           <button
                             type="button"
@@ -280,6 +358,7 @@ export default function BulkRegisterPage() {
                 </tbody>
               </table>
             </div>
+            {manualRows.some((row) => row.custom_id.trim()) && <CustomIdTermsBox />}
             <div className="flex gap-3">
               <button type="button" className="btn btn-outline text-sm" onClick={addRow}>
                 + Add Row
@@ -288,7 +367,7 @@ export default function BulkRegisterPage() {
                 type="button"
                 className="btn btn-primary"
                 onClick={handleManualSubmit}
-                disabled={loading}
+                disabled={loading || (manualRows.some((row) => row.custom_id.trim()) && !customIdTermsAgreed)}
               >
                 {loading ? "Registering..." : `Register ${manualRows.filter(r => r.holder_name.trim()).length} Document(s)`}
               </button>

@@ -40,6 +40,11 @@ export default function RegisterDocumentPage() {
   const [accessDenied, setAccessDenied] = useState(false);
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
   const [registeredDoc, setRegisteredDoc] = useState<RegisteredDoc | null>(null);
+  const [customIdPanelOpen, setCustomIdPanelOpen] = useState(false);
+  const [customIdTermsChecked, setCustomIdTermsChecked] = useState(false);
+  const [customIdAgreed, setCustomIdAgreed] = useState(false);
+  const [customDocumentId, setCustomDocumentId] = useState("");
+  const [customIdAgreedAt, setCustomIdAgreedAt] = useState<string | null>(null);
 
   useEffect(() => {
     async function checkAccess() {
@@ -96,6 +101,23 @@ export default function RegisterDocumentPage() {
       setError("Department or program is required.");
       return;
     }
+    if (customIdAgreed) {
+      const customId = customDocumentId.trim();
+      if (!customId) {
+        setError("Custom Document ID is required after choosing custom ID mode.");
+        return;
+      }
+      if (customId.length < 3 || customId.length > 80) {
+        setError("Custom Document ID must be between 3 and 80 characters.");
+        return;
+      }
+      if (!/^[A-Za-z0-9\-_/]+$/.test(customId)) {
+        setError("Custom Document ID may contain only letters, numbers, hyphens, underscores, or slashes.");
+        return;
+      }
+      form.set("custom_document_id", customId);
+      form.set("custom_id_agreed_at", customIdAgreedAt || new Date().toISOString());
+    }
 
     setLoading(true);
     try {
@@ -111,11 +133,26 @@ export default function RegisterDocumentPage() {
         gradeClass,
       });
       formRef.current?.reset();
+      resetCustomIdChoice();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unexpected error");
     } finally {
       setLoading(false);
     }
+  }
+
+  function confirmCustomIdTerms() {
+    setCustomIdAgreed(true);
+    setCustomIdPanelOpen(false);
+    setCustomIdAgreedAt(new Date().toISOString());
+  }
+
+  function resetCustomIdChoice() {
+    setCustomIdPanelOpen(false);
+    setCustomIdTermsChecked(false);
+    setCustomIdAgreed(false);
+    setCustomDocumentId("");
+    setCustomIdAgreedAt(null);
   }
 
   if (!authResolved) return (
@@ -159,6 +196,85 @@ export default function RegisterDocumentPage() {
               </div>
               <TextField label="Department or Program" name="department" placeholder="e.g. Computer Science" required />
               <TextField label="Issue Year" name="issue_year" type="number" placeholder="e.g. 2026" min={1980} max={new Date().getFullYear()} required />
+              <div className="rounded-xl border border-blue-100 bg-blue-50 p-4 text-sm text-blue-800">
+                {!customIdPanelOpen && !customIdAgreed && (
+                  <>
+                    <p className="font-semibold">DVS will automatically generate a secure Document ID for this record.</p>
+                    <p className="mt-1 text-blue-700">This is the recommended option for most institutions.</p>
+                    <button
+                      type="button"
+                      className="mt-3 text-sm font-semibold text-brand-700 underline"
+                      onClick={() => setCustomIdPanelOpen(true)}
+                    >
+                      Need your own Document ID? Click here
+                    </button>
+                  </>
+                )}
+
+                {customIdPanelOpen && !customIdAgreed && (
+                  <div className="space-y-3">
+                    <div>
+                      <h3 className="font-semibold text-slate-900">Custom Document ID - Please Read Before Continuing</h3>
+                      <ul className="mt-2 list-disc space-y-1 pl-5 text-slate-700">
+                        <li>Your custom ID will be permanent. It cannot be changed after registration.</li>
+                        <li>It must be unique across the entire DVS platform.</li>
+                        <li>Allowed characters: letters, numbers, hyphens (-), underscores (_), and slashes (/).</li>
+                        <li>Minimum 3 characters, maximum 80 characters.</li>
+                        <li>You are responsible for the accuracy and uniqueness of the ID you provide.</li>
+                        <li>Your agreement is recorded with a timestamp for audit purposes.</li>
+                      </ul>
+                    </div>
+                    <label className="flex items-start gap-2 text-sm text-slate-700">
+                      <input
+                        type="checkbox"
+                        className="mt-1"
+                        checked={customIdTermsChecked}
+                        onChange={(event) => setCustomIdTermsChecked(event.target.checked)}
+                      />
+                      <span>I have read and understand these terms.</span>
+                    </label>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        className="btn btn-primary text-sm"
+                        disabled={!customIdTermsChecked}
+                        onClick={confirmCustomIdTerms}
+                      >
+                        Continue with Custom ID
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline text-sm"
+                        onClick={resetCustomIdChoice}
+                      >
+                        Keep DVS auto-generated ID
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {customIdAgreed && (
+                  <div>
+                    <TextField
+                      label="Your Custom Document ID"
+                      value={customDocumentId}
+                      onChange={setCustomDocumentId}
+                      placeholder="e.g. AUCA/2026/CS/001"
+                      required
+                    />
+                    <p className="mt-1 text-xs text-blue-700">
+                      This ID is permanent and will be publicly visible on the verification page.
+                    </p>
+                    <button
+                      type="button"
+                      className="mt-3 text-xs font-semibold text-brand-700 underline"
+                      onClick={resetCustomIdChoice}
+                    >
+                      Cancel, use DVS auto-generated ID instead
+                    </button>
+                  </div>
+                )}
+              </div>
               <TextField
                 label="Grade or Class (Optional)"
                 name="grade_class"
@@ -233,7 +349,7 @@ export default function RegisterDocumentPage() {
                     View All Documents
                   </Link>
                   <Link
-                    href={`/verify/${registeredDoc.publicId}`}
+                    href={`/verify/${encodeURIComponent(registeredDoc.publicId)}`}
                     target="_blank"
                     className="btn btn-outline text-sm"
                   >

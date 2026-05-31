@@ -32,6 +32,7 @@ class Document(Base):
     file_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     stamped_pdf_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
     signature: Mapped[str | None] = mapped_column(Text, nullable=True)
+    custom_id_agreed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

@@ -12,7 +12,7 @@ router = APIRouter()
 _rate_limiter = InMemoryRateLimiter(max_requests=45, window_seconds=60)
 
 
-@router.get("/{public_document_id}", response_model=ApiResponse[VerificationResponse])
+@router.get("/{public_document_id:path}", response_model=ApiResponse[VerificationResponse])
 def verify_document(
     public_document_id: str,
     request: Request,

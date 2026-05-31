@@ -58,9 +58,10 @@ export async function listDocuments(search?: string): Promise<DocumentListItem[]
   return res.data;
 }
 
-export async function bulkRegisterDocuments(csvFile: File): Promise<BulkResult> {
+export async function bulkRegisterDocuments(csvFile: File, termsAgreed = false): Promise<BulkResult> {
   const form = new FormData();
   form.append("csv_file", csvFile);
+  form.append("terms_agreed", termsAgreed ? "true" : "false");
   const res = await apiFetchWithAuth<ApiEnvelope<BulkResult>>("/documents/bulk", {
     method: "POST",
     body: form,
