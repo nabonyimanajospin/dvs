@@ -1,15 +1,21 @@
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.responses import success_response
 from app.schemas.common import ApiResponse
 from app.schemas.document import VerificationResponse
 from app.services.rate_limit import InMemoryRateLimiter
+from app.services.rate_limit_redis import RedisRateLimiter
 from app.services.verification_service import verify_document_and_log
 
 router = APIRouter()
-_rate_limiter = InMemoryRateLimiter(max_requests=45, window_seconds=60)
+_rate_limiter = (
+    RedisRateLimiter(max_requests=45, window_seconds=60)
+    if settings.REDIS_URL
+    else InMemoryRateLimiter(max_requests=45, window_seconds=60)
+)
 
 
 @router.get("/{public_document_id:path}", response_model=ApiResponse[VerificationResponse])

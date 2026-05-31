@@ -15,9 +15,14 @@ from jose import JWTError, jwt
 from app.core.config import settings
 from uuid import UUID
 from app.services.login_limiter import LoginRateLimiter
+from app.services.login_limiter_redis import RedisLoginRateLimiter
 
 router = APIRouter()
-_login_limiter = LoginRateLimiter(max_attempts=5, block_minutes=10)
+_login_limiter = (
+    RedisLoginRateLimiter(max_attempts=5, block_minutes=10)
+    if settings.REDIS_URL
+    else LoginRateLimiter(max_attempts=5, block_minutes=10)
+)
 
 
 class ChangePasswordRequest(BaseModel):

@@ -26,6 +26,12 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: str = ""
     SMTP_FROM: str = "noreply@dvs.rw"
     SUPPORT_EMAIL: str = "support@dvs.rw"
+    REDIS_URL: str = ""
+    MINIO_ENDPOINT: str = ""
+    MINIO_ACCESS_KEY: str = ""
+    MINIO_SECRET_KEY: str = ""
+    MINIO_BUCKET: str = "dvs-storage"
+    MINIO_SECURE: bool = False
 
 
 settings = Settings()

@@ -17,6 +17,7 @@ venv/
 
 # Backend generated storage
 dvs-backend/storage/
+dvs-backend/backups/
 
 # Node / Next.js
 node_modules/

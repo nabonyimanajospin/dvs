@@ -16,6 +16,7 @@ from app.services.file_integrity import sha256_bytes
 from app.services.pdf_embed import embed_qr_in_pdf
 from app.services.qr import generate_qr_image
 from app.services.signing import sign_document_for_institution
+from app.services.storage import storage
 from app.services.text_sanitizer import sanitize_text
 
 CUSTOM_DOCUMENT_ID_PATTERN = re.compile(r"^[A-Za-z0-9\-_/]+$")
@@ -102,8 +103,7 @@ def create_document_record(
     file_hash = None
     object_key = None
     stamped_pdf_key = None
-    upload_dir = Path(settings.UPLOAD_DIR)
-    upload_dir.mkdir(parents=True, exist_ok=True)
+    storage_backend = storage()
 
     verify_url = f"{settings.VERIFY_BASE_URL}/{quote(public_id, safe='')}"
     qr_path = generate_qr_image(public_id, verify_url, settings.QR_DIR)
@@ -123,17 +123,16 @@ def create_document_record(
                 detail=f"This exact PDF file has already been registered. Document ID: {existing_pdf.public_document_id}"
             )
 
-        object_key = f"{safe_file_id}_original_{source_file.filename}"
-        (upload_dir / object_key).write_bytes(content)
+        source_filename = Path(source_file.filename or "document.pdf").name
+        object_key = f"{safe_file_id}_original_{source_filename}"
+        storage_backend.save(object_key, content)
 
         # Embed QR into the PDF and save stamped version
         try:
             qr_full_path = str(Path(settings.QR_DIR) / qr_path)
             stamped_bytes = embed_qr_in_pdf(content, qr_full_path, public_id)
             stamped_pdf_key = f"{safe_file_id}_stamped.pdf"
-            stamped_dir = Path(settings.STAMPED_DIR)
-            stamped_dir.mkdir(parents=True, exist_ok=True)
-            (stamped_dir / stamped_pdf_key).write_bytes(stamped_bytes)
+            storage_backend.save(f"stamped/{stamped_pdf_key}", stamped_bytes)
         except Exception:
             stamped_pdf_key = None
 
