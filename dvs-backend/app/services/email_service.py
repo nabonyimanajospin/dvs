@@ -77,6 +77,10 @@ def send_institution_reactivated(institution_name: str, to_email: str) -> None:
     _send_email(to_email, subject, body)
 
 
+def send_admin_security_alert(subject: str, body: str) -> None:
+    _send_email(settings.SUPER_ADMIN_EMAIL, subject, body)
+
+
 def send_document_verification_notice(
     institution_name: str,
     to_email: str,

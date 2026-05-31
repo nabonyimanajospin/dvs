@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.models.document import Document
 from app.models.enums import DocumentStatus
 from app.models.logs import VerificationLog
-from app.services.email_service import send_document_verification_notice
+from app.services.email_service import send_admin_security_alert, send_document_verification_notice
 from app.services.signing import verify_signature, verify_signature_for_institution
 
 
@@ -141,6 +141,22 @@ def verify_document_and_log(
         }
 
     checked_at = datetime.now(timezone.utc)
+    if outcome == "TAMPERED":
+        threading.Thread(
+            target=send_admin_security_alert,
+            kwargs={
+                "subject": f"DVS Security Alert: Tampered document detected - {public_document_id}",
+                "body": (
+                    "<p>A document with a broken digital signature was detected during public verification.</p>"
+                    f"<ul><li><strong>Document ID:</strong> {public_document_id}</li>"
+                    f"<li><strong>Institution:</strong> {row.institution.name}</li>"
+                    f"<li><strong>Requester IP:</strong> {requester_ip}</li>"
+                    f"<li><strong>Time:</strong> {checked_at.isoformat()}</li></ul>"
+                    "<p>Please investigate immediately.</p>"
+                ),
+            },
+            daemon=True,
+        ).start()
     db.add(VerificationLog(
         public_document_id=public_document_id,
         outcome=outcome,

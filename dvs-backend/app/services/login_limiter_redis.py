@@ -1,9 +1,13 @@
+import threading
+from datetime import datetime, timezone
+
 try:
     import redis
 except ImportError:  # pragma: no cover - exercised only when dependency is absent
     redis = None
 
 from app.core.config import settings
+from app.services.email_service import send_admin_security_alert
 from app.services.login_limiter import LoginRateLimiter
 
 
@@ -46,6 +50,19 @@ class RedisLoginRateLimiter:
             if attempts >= self._max_attempts:
                 self._client.setex(self._block_key(key), self._block_seconds, "1")
                 self._client.delete(attempts_key)
+                now = datetime.now(timezone.utc)
+                threading.Thread(
+                    target=send_admin_security_alert,
+                    kwargs={
+                        "subject": f"DVS Security Alert: Login brute force blocked - {key}",
+                        "body": (
+                            "<p>A login brute force attempt was detected and blocked.</p>"
+                            f"<ul><li><strong>Key (IP:email):</strong> {key}</li>"
+                            f"<li><strong>Time:</strong> {now.isoformat()}</li></ul>"
+                        ),
+                    },
+                    daemon=True,
+                ).start()
         except Exception:
             self._fallback.record_failure(key)
 

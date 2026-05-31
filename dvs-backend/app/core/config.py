@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     MINIO_SECRET_KEY: str = ""
     MINIO_BUCKET: str = "dvs-storage"
     MINIO_SECURE: bool = False
+    SENTRY_DSN: str = ""
 
 
 settings = Settings()

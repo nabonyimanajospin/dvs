@@ -1,5 +1,9 @@
 from pathlib import Path
 
+from app.core.logging_config import configure_logging
+
+configure_logging()
+
 from fastapi import FastAPI, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -22,6 +26,11 @@ from app.middleware.request_id import attach_request_id
 from app.middleware.security_headers import add_security_headers
 from app.models.enums import UserRole
 from app.models.user import User
+
+if settings.SENTRY_DSN:
+    import sentry_sdk
+
+    sentry_sdk.init(dsn=settings.SENTRY_DSN, traces_sample_rate=0.2)
 
 Path(settings.UPLOAD_DIR).mkdir(parents=True, exist_ok=True)
 Path(settings.QR_DIR).mkdir(parents=True, exist_ok=True)
@@ -91,5 +100,16 @@ def detailed_health() -> dict:
         db.close()
 
     checks["storage"] = "ok" if Path(settings.UPLOAD_DIR).exists() else "error"
-    status = "ok" if all(value == "ok" for value in checks.values()) else "degraded"
+    if settings.REDIS_URL:
+        try:
+            import redis as redis_lib
+
+            r = redis_lib.Redis.from_url(settings.REDIS_URL, socket_connect_timeout=0.5)
+            r.ping()
+            checks["redis"] = "ok"
+        except Exception:
+            checks["redis"] = "error"
+    else:
+        checks["redis"] = "not_configured"
+    status = "ok" if all(value in {"ok", "not_configured"} for value in checks.values()) else "degraded"
     return {"status": status, "checks": checks, "app": settings.APP_NAME}

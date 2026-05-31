@@ -1,4 +1,7 @@
 import time
+import threading
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
 
 try:
     import redis
@@ -6,6 +9,7 @@ except ImportError:  # pragma: no cover - exercised only when dependency is abse
     redis = None
 
 from app.core.config import settings
+from app.services.email_service import send_admin_security_alert
 from app.services.rate_limit import InMemoryRateLimiter
 
 
@@ -14,6 +18,9 @@ class RedisRateLimiter:
         self._max_requests = max_requests
         self._window_seconds = window_seconds
         self._fallback = InMemoryRateLimiter(max_requests=max_requests, window_seconds=window_seconds)
+        self._blocked: dict[str, list[datetime]] = defaultdict(list)
+        self._alert_window = timedelta(minutes=5)
+        self._lock = threading.Lock()
         self._client = None
         if settings.REDIS_URL and redis:
             try:
@@ -45,6 +52,7 @@ class RedisRateLimiter:
 
             if int(count) >= self._max_requests:
                 self._client.expire(redis_key, self._window_seconds)
+                self._record_block(key)
                 return False
 
             pipe = self._client.pipeline()
@@ -54,3 +62,27 @@ class RedisRateLimiter:
             return True
         except Exception:
             return self._fallback.allow_request(key)
+
+    def _record_block(self, key: str) -> None:
+        now = datetime.now(timezone.utc)
+        should_alert = False
+        with self._lock:
+            cutoff = now - self._alert_window
+            blocked = self._blocked[key]
+            while blocked and blocked[0] < cutoff:
+                blocked.pop(0)
+            blocked.append(now)
+            should_alert = len(blocked) == 3
+        if should_alert:
+            threading.Thread(
+                target=send_admin_security_alert,
+                kwargs={
+                    "subject": f"DVS Security Alert: Verification rate limit repeated - {key}",
+                    "body": (
+                        "<p>A public verification requester was rate limited repeatedly.</p>"
+                        f"<ul><li><strong>Requester IP:</strong> {key}</li>"
+                        f"<li><strong>Time:</strong> {now.isoformat()}</li></ul>"
+                    ),
+                },
+                daemon=True,
+            ).start()
