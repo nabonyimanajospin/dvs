@@ -1,0 +1,74 @@
+import io
+
+from pypdf import PdfReader, PdfWriter
+from reportlab.lib.units import cm
+from reportlab.pdfgen import canvas
+
+
+def embed_qr_in_pdf(pdf_bytes: bytes, qr_image_path: str, document_id: str) -> bytes:
+    """
+    Embed the QR code into the top-right corner of the first page of the PDF.
+    Includes a white background, thin border, DVS label, and document ID.
+    Returns the modified PDF as bytes.
+    """
+    qr_size   = 3.2 * cm
+    padding   = 0.15 * cm
+    margin    = 0  # flush to corner
+    label_h   = 0.35 * cm
+    id_h      = 0.3 * cm
+    box_w     = qr_size + padding * 2
+    box_h     = qr_size + padding * 2 + label_h + id_h
+
+    reader = PdfReader(io.BytesIO(pdf_bytes))
+    writer = PdfWriter()
+
+    first_page  = reader.pages[0]
+    page_width  = float(first_page.mediabox.width)
+    page_height = float(first_page.mediabox.height)
+
+    overlay_buffer = io.BytesIO()
+    c = canvas.Canvas(overlay_buffer, pagesize=(page_width, page_height))
+
+    # Box top-right corner
+    box_x = page_width - box_w - margin
+    box_y = page_height - box_h - margin
+
+    # White background
+    c.setFillColorRGB(1, 1, 1)
+    c.setStrokeColorRGB(0.7, 0.7, 0.7)
+    c.roundRect(box_x, box_y, box_w, box_h, 4, fill=1, stroke=1)
+
+    # "DVS Verified" label at top of box
+    c.setFillColorRGB(0.05, 0.43, 0.72)
+    c.setFont("Helvetica-Bold", 6)
+    c.drawCentredString(
+        box_x + box_w / 2,
+        box_y + box_h - label_h + 0.05 * cm,
+        "DVS VERIFIED"
+    )
+
+    # QR image
+    qr_x = box_x + padding
+    qr_y = box_y + id_h + padding
+    c.drawImage(qr_image_path, qr_x, qr_y, width=qr_size, height=qr_size)
+
+    # Document ID at bottom of box
+    c.setFillColorRGB(0.4, 0.4, 0.4)
+    c.setFont("Helvetica", 4.5)
+    short_id = document_id if len(document_id) <= 28 else document_id[:28]
+    c.drawCentredString(box_x + box_w / 2, box_y + 0.06 * cm, short_id)
+
+    c.save()
+    overlay_buffer.seek(0)
+
+    overlay_page = PdfReader(overlay_buffer).pages[0]
+    first_page.merge_page(overlay_page)
+
+    writer.add_page(first_page)
+    for page in reader.pages[1:]:
+        writer.add_page(page)
+
+    output = io.BytesIO()
+    writer.write(output)
+    output.seek(0)
+    return output.read()

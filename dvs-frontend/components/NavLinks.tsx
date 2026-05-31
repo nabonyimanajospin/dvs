@@ -1,0 +1,91 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+
+import { clearAccessToken, getAccessToken, subscribeToAuthState } from "@/lib/auth";
+import {
+  canRegisterDocuments,
+  isSuperAdmin,
+  resolveCurrentUser,
+  type CurrentUser,
+} from "@/lib/services/auth";
+
+export default function NavLinks() {
+  const router = useRouter();
+  const [user, setUser] = useState<CurrentUser | null>(null);
+
+  useEffect(() => {
+    const syncAuthState = async () => {
+      if (!getAccessToken()) {
+        setUser(null);
+        return;
+      }
+      const currentUser = await resolveCurrentUser();
+      setUser(currentUser);
+    };
+
+    void syncAuthState();
+    return subscribeToAuthState(syncAuthState);
+  }, []);
+
+  function handleLogout() {
+    const wasAdmin = user?.role === "super_admin";
+    clearAccessToken();
+    router.push(wasAdmin ? "/dvs-admin" : "/login");
+    router.refresh();
+  }
+
+  return (
+    <nav className="flex items-center gap-4 text-sm">
+      <Link href="/verify" className="text-slate-700 hover:text-brand-700">
+        Verify
+      </Link>
+
+      {!user && (
+        <Link href="/register" className="btn btn-primary py-1.5 px-4 text-xs">
+          Join DVS
+        </Link>
+      )}
+
+      {user && (
+        <>
+          {isSuperAdmin(user.role) ? (
+            <Link href="/admin" className="text-slate-700 hover:text-brand-700">
+              Admin Console
+            </Link>
+          ) : (
+            <Link href="/dashboard" className="text-slate-700 hover:text-brand-700">
+              Dashboard
+            </Link>
+          )}
+
+          {canRegisterDocuments(user.role) && (
+            <Link href="/dashboard/documents/new" className="text-slate-700 hover:text-brand-700">
+              Register Document
+            </Link>
+          )}
+
+          {!isSuperAdmin(user.role) && (
+            <Link href="/dashboard/change-password" className="text-slate-700 hover:text-brand-700">
+              Change Password
+            </Link>
+          )}
+
+          <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium uppercase tracking-wide text-slate-600">
+            {user.role.replace("_", " ")}
+          </span>
+
+          <button
+            className="text-slate-700 hover:text-brand-700"
+            onClick={handleLogout}
+            type="button"
+          >
+            Logout
+          </button>
+        </>
+      )}
+    </nav>
+  );
+}

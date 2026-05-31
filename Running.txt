@@ -1,0 +1,18 @@
+cd "c:\Users\FH Technology Ltd\Desktop\DVS\dvs-project\dvs-backend"
+venv\Scripts\activate
+uvicorn app.main:app --reload --port 8000
+
+
+cd "c:\Users\FH Technology Ltd\Desktop\DVS\dvs-project\dvs-frontend"
+npm run dev
+
+Some credentials
+----------------
+Email: admin@dvs.rw
+Password: DVSadmin2026
+
+
+
+For css
+
+rmdir /s /q .next && npm run dev

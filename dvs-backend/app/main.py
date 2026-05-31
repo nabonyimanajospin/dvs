@@ -1,0 +1,75 @@
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from app.api.v1.router import api_router
+from app.core.config import settings
+from app.core.database import SessionLocal
+from app.core.exceptions import (
+    http_exception_handler,
+    unhandled_exception_handler,
+    validation_exception_handler,
+)
+from app.core.security import hash_password
+from app import models  # noqa: F401
+from app.middleware.request_id import attach_request_id
+from app.models.enums import UserRole
+from app.models.user import User
+
+Path(settings.UPLOAD_DIR).mkdir(parents=True, exist_ok=True)
+Path(settings.QR_DIR).mkdir(parents=True, exist_ok=True)
+Path(settings.STAMPED_DIR).mkdir(parents=True, exist_ok=True)
+
+app = FastAPI(title=settings.APP_NAME)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.CORS_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.middleware("http")(attach_request_id)
+app.add_exception_handler(HTTPException, http_exception_handler)
+app.add_exception_handler(RequestValidationError, validation_exception_handler)
+app.add_exception_handler(Exception, unhandled_exception_handler)
+app.include_router(api_router, prefix=settings.API_PREFIX)
+app.mount("/assets/qr", StaticFiles(directory=settings.QR_DIR), name="qr-assets")
+app.mount("/assets/stamped", StaticFiles(directory=settings.STAMPED_DIR), name="stamped-assets")
+
+
+@app.on_event("startup")
+def startup() -> None:
+    _seed_super_admin()
+
+
+def _seed_super_admin() -> None:
+    db: Session = SessionLocal()
+    try:
+        row = db.query(User).filter(User.email == settings.SUPER_ADMIN_EMAIL.lower()).first()
+        if row:
+            return
+        admin = User(
+            email=settings.SUPER_ADMIN_EMAIL.lower(),
+            password_hash=hash_password(settings.SUPER_ADMIN_PASSWORD[:72]),
+            role=UserRole.super_admin,
+            institution_id=None,
+            is_active=True,
+        )
+        db.add(admin)
+        db.commit()
+    except Exception:
+        db.rollback()
+    finally:
+        db.close()
+
+
+@app.get("/health")
+def health() -> dict:
+    return {"status": "ok", "app": settings.APP_NAME}

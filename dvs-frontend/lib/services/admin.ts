@@ -1,0 +1,74 @@
+import { apiFetchWithAuth } from "@/lib/api";
+import type { UserRole } from "@/lib/services/auth";
+
+type ApiEnvelope<T> = {
+  success: boolean;
+  data: T;
+  error?: { message: string; code: string } | null;
+  request_id?: string | null;
+};
+
+export type InstitutionRecord = {
+  id: string;
+  name: string;
+  code: string;
+  official_email: string;
+  status: "pending" | "approved" | "suspended";
+  created_at: string;
+};
+
+export type InstitutionUserCreateRequest = {
+  institution_id: string;
+  email: string;
+  password: string;
+  role: Exclude<UserRole, "super_admin">;
+};
+
+export type InstitutionUserCreateResult = {
+  status: string;
+  email: string;
+  role: string;
+};
+
+export async function listPendingInstitutions(): Promise<InstitutionRecord[]> {
+  const res = await apiFetchWithAuth<ApiEnvelope<InstitutionRecord[]>>("/admin/institutions/pending");
+  if (!res.success) throw new Error(res.error?.message || "Failed to load pending institutions");
+  return res.data;
+}
+
+export async function listApprovedInstitutions(): Promise<InstitutionRecord[]> {
+  const res = await apiFetchWithAuth<ApiEnvelope<InstitutionRecord[]>>("/admin/institutions/approved");
+  if (!res.success) throw new Error(res.error?.message || "Failed to load approved institutions");
+  return res.data;
+}
+
+export async function listSuspendedInstitutions(): Promise<InstitutionRecord[]> {
+  const res = await apiFetchWithAuth<ApiEnvelope<InstitutionRecord[]>>("/admin/institutions/suspended");
+  if (!res.success) throw new Error(res.error?.message || "Failed to load suspended institutions");
+  return res.data;
+}
+
+export async function approveInstitution(institutionId: string): Promise<void> {
+  const res = await apiFetchWithAuth<ApiEnvelope<{ status: string }>>(`/admin/institutions/${institutionId}/approve`, { method: "POST" });
+  if (!res.success) throw new Error(res.error?.message || "Failed to approve institution");
+}
+
+export async function suspendInstitution(institutionId: string): Promise<void> {
+  const res = await apiFetchWithAuth<ApiEnvelope<{ status: string }>>(`/admin/institutions/${institutionId}/suspend`, { method: "POST" });
+  if (!res.success) throw new Error(res.error?.message || "Failed to suspend institution");
+}
+
+export async function reactivateInstitution(institutionId: string): Promise<void> {
+  const res = await apiFetchWithAuth<ApiEnvelope<{ status: string }>>(`/admin/institutions/${institutionId}/reactivate`, { method: "POST" });
+  if (!res.success) throw new Error(res.error?.message || "Failed to reactivate institution");
+}
+
+export async function createInstitutionUser(payload: InstitutionUserCreateRequest): Promise<InstitutionUserCreateResult> {
+  const res = await apiFetchWithAuth<ApiEnvelope<InstitutionUserCreateResult>>("/admin/users/create", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.success) throw new Error(res.error?.message || "Failed to create institution user");
+  return res.data;
+}

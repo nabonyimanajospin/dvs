@@ -1,0 +1,182 @@
+from pathlib import Path
+from datetime import datetime, timezone
+
+from fastapi import HTTPException, UploadFile
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.models.document import Document
+from app.models.enums import DocumentStatus, InstitutionStatus
+from app.models.user import User
+from app.services.audit import write_audit_log
+from app.services.document_id import generate_public_document_id
+from app.services.file_integrity import sha256_bytes
+from app.services.pdf_embed import embed_qr_in_pdf
+from app.services.qr import generate_qr_image
+from app.services.signing import sign_document
+
+
+def list_documents_for_actor(db: Session, actor: User) -> list[Document]:
+    if not actor.institution_id:
+        raise HTTPException(status_code=403, detail="User must belong to an institution")
+
+    return (
+        db.query(Document)
+        .filter(Document.institution_id == actor.institution_id)
+        .order_by(Document.created_at.desc())
+        .all()
+    )
+
+
+def create_document_record(
+    db: Session,
+    actor: User,
+    holder_name: str,
+    document_type: str,
+    department: str,
+    issue_year: int,
+    grade_class: str | None,
+    source_file: UploadFile | None,
+) -> Document:
+    if not actor.institution_id:
+        raise HTTPException(status_code=403, detail="User must belong to an institution")
+
+    if not actor.institution or actor.institution.status != InstitutionStatus.approved:
+        raise HTTPException(status_code=403, detail="Institution is not approved")
+
+    # Check duplicate data — same holder, type, department, year at this institution
+    existing = db.query(Document).filter(
+        Document.institution_id == actor.institution_id,
+        Document.holder_name.ilike(holder_name.strip()),
+        Document.document_type == document_type.strip().upper(),
+        Document.department.ilike(department.strip()),
+        Document.issue_year == issue_year,
+    ).first()
+    if existing:
+        raise HTTPException(
+            status_code=409,
+            detail=f"A document for '{holder_name.strip()}' with the same type, department and year already exists. Document ID: {existing.public_document_id}"
+        )
+
+    public_id = generate_public_document_id(actor.institution.code, document_type, issue_year)
+
+    file_hash = None
+    object_key = None
+    stamped_pdf_key = None
+    upload_dir = Path(settings.UPLOAD_DIR)
+    upload_dir.mkdir(parents=True, exist_ok=True)
+
+    verify_url = f"{settings.VERIFY_BASE_URL}/{public_id}"
+    qr_path = generate_qr_image(public_id, verify_url, settings.QR_DIR)
+
+    if source_file:
+        content = source_file.file.read()
+        file_hash = sha256_bytes(content)
+
+        # Check duplicate PDF — same file already registered by this institution
+        existing_pdf = db.query(Document).filter(
+            Document.institution_id == actor.institution_id,
+            Document.file_sha256 == file_hash,
+        ).first()
+        if existing_pdf:
+            raise HTTPException(
+                status_code=409,
+                detail=f"This exact PDF file has already been registered. Document ID: {existing_pdf.public_document_id}"
+            )
+
+        object_key = f"{public_id}_original_{source_file.filename}"
+        (upload_dir / object_key).write_bytes(content)
+
+        # Embed QR into the PDF and save stamped version
+        try:
+            qr_full_path = str(Path(settings.QR_DIR) / qr_path)
+            stamped_bytes = embed_qr_in_pdf(content, qr_full_path, public_id)
+            stamped_pdf_key = f"{public_id}_stamped.pdf"
+            stamped_dir = Path(settings.STAMPED_DIR)
+            stamped_dir.mkdir(parents=True, exist_ok=True)
+            (stamped_dir / stamped_pdf_key).write_bytes(stamped_bytes)
+        except Exception:
+            stamped_pdf_key = None
+
+    row = Document(
+        public_document_id=public_id,
+        institution_id=actor.institution_id,
+        holder_name=holder_name.strip(),
+        document_type=document_type.strip().upper(),
+        department=department.strip(),
+        issue_year=issue_year,
+        grade_class=grade_class.strip() if grade_class else None,
+        status=DocumentStatus.active,
+        qr_code_path=qr_path,
+        file_object_key=object_key,
+        file_sha256=file_hash,
+        stamped_pdf_key=stamped_pdf_key,
+        signature=sign_document(
+            public_document_id=public_id,
+            holder_name=holder_name.strip(),
+            document_type=document_type.strip().upper(),
+            department=department.strip(),
+            issue_year=issue_year,
+            institution_code=actor.institution.code,
+        ),
+        created_by=actor.id,
+    )
+    db.add(row)
+    write_audit_log(
+        db,
+        action="document.create",
+        target_type="document",
+        target_id=public_id,
+        actor_user_id=actor.id,
+        actor_role=actor.role.value,
+        metadata={"institution_id": str(actor.institution_id)},
+    )
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def revoke_document_record(db: Session, actor: User, public_document_id: str, reason: str) -> Document:
+    row = db.query(Document).filter(Document.public_document_id == public_document_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Document not found")
+    if row.institution_id != actor.institution_id:
+        raise HTTPException(status_code=403, detail="Cannot revoke another institution document")
+    if row.status == DocumentStatus.revoked:
+        raise HTTPException(status_code=400, detail="Document is already revoked")
+
+    row.status = DocumentStatus.revoked
+    row.revoke_reason = reason.strip()
+    row.revoked_at = datetime.now(timezone.utc)
+    write_audit_log(
+        db,
+        action="document.revoke",
+        target_type="document",
+        target_id=public_document_id,
+        actor_user_id=actor.id,
+        actor_role=actor.role.value,
+        metadata={"reason": reason.strip()},
+    )
+    db.commit()
+    return row
+
+
+def dispute_document_record(db: Session, public_document_id: str) -> Document:
+    row = db.query(Document).filter(Document.public_document_id == public_document_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Document not found")
+    if row.status != DocumentStatus.revoked:
+        raise HTTPException(status_code=400, detail="Only revoked documents can be disputed")
+
+    row.status = DocumentStatus.disputed
+    write_audit_log(
+        db,
+        action="document.dispute",
+        target_type="document",
+        target_id=public_document_id,
+        actor_user_id=None,
+        actor_role="public",
+        metadata={"public_document_id": public_document_id},
+    )
+    db.commit()
+    return row

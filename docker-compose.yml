@@ -1,0 +1,46 @@
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: dvs
+    ports:
+      - "5432:5432"
+    volumes:
+      - dvs_pg_data:/var/lib/postgresql/data
+
+  backend:
+    build:
+      context: ./dvs-backend
+    environment:
+      DATABASE_URL: postgresql+psycopg://postgres:postgres@postgres:5432/dvs
+      VERIFY_BASE_URL: http://localhost:3000/verify
+      API_PREFIX: /api/v1
+      SECRET_KEY: change-me-in-production
+      SUPER_ADMIN_EMAIL: admin@dvs.rw
+      SUPER_ADMIN_PASSWORD: ChangeThisNow123!
+    volumes:
+      - ./dvs-backend:/app
+    ports:
+      - "8000:8000"
+    depends_on:
+      - postgres
+
+  frontend:
+    image: node:20-alpine
+    working_dir: /app
+    command: sh -c "npm install && npm run dev"
+    environment:
+      NEXT_PUBLIC_API_BASE_URL: http://localhost:8000/api/v1
+    volumes:
+      - ./dvs-frontend:/app
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+
+volumes:
+  dvs_pg_data:

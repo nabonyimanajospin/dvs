@@ -1,0 +1,54 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+import warnings
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    APP_NAME: str = "DVS API"
+    ENV: str = "development"
+    SECRET_KEY: str = "change-me"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    DATABASE_URL: str = "postgresql+psycopg://postgres:jospin123@localhost:5432/dvs"
+    VERIFY_BASE_URL: str = "http://localhost:3000/verify"
+    UPLOAD_DIR: str = "./storage"
+    QR_DIR: str = "./storage/qr"
+    STAMPED_DIR: str = "./storage/stamped"
+    API_PREFIX: str = "/api/v1"
+    SUPER_ADMIN_EMAIL: str = "admin@dvs.rw"
+    SUPER_ADMIN_PASSWORD: str = "ChangeThisNow123!"
+    CORS_ORIGINS: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
+    SIGNING_KEY_PASSWORD: str = "change-signing-key-password"
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM: str = "noreply@dvs.rw"
+    SUPPORT_EMAIL: str = "support@dvs.rw"
+
+
+settings = Settings()
+
+
+def _warn_default_secrets(s: Settings) -> None:
+    """Emit warnings for unsafe default secrets (non-fatal in development).
+
+    If `ENV` is set to 'production', this will raise to force safe configuration.
+    """
+    if s.SECRET_KEY in ("change-me", ""):
+        warnings.warn("SECRET_KEY is using the default value; change before production", UserWarning)
+    if s.SUPER_ADMIN_PASSWORD in ("ChangeThisNow123!", ""):
+        warnings.warn("SUPER_ADMIN_PASSWORD is using the default value; rotate before production", UserWarning)
+
+    if s.ENV and s.ENV.lower() == "production":
+        missing = []
+        if s.SECRET_KEY in ("change-me", ""):
+            missing.append("SECRET_KEY")
+        if s.SUPER_ADMIN_PASSWORD in ("ChangeThisNow123!", ""):
+            missing.append("SUPER_ADMIN_PASSWORD")
+        if missing:
+            raise RuntimeError(f"Missing or unsafe env vars for production: {', '.join(missing)}")
+
+
+_warn_default_secrets(settings)

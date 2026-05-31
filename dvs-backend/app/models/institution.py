@@ -1,0 +1,28 @@
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import DateTime, Enum, String
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.database import Base
+from app.models.enums import InstitutionStatus
+
+
+class Institution(Base):
+    __tablename__ = "institutions"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(String(200), unique=True, nullable=False)
+    code: Mapped[str] = mapped_column(String(20), unique=True, nullable=False)
+    official_email: Mapped[str] = mapped_column(String(200), unique=True, nullable=False)
+    pending_password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    status: Mapped[InstitutionStatus] = mapped_column(
+        Enum(InstitutionStatus, name="institution_status"),
+        default=InstitutionStatus.pending,
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), nullable=False
+    )

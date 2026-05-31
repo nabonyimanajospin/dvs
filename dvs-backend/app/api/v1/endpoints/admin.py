@@ -1,0 +1,215 @@
+from typing import Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Request
+from pydantic import BaseModel, EmailStr, Field
+from sqlalchemy.orm import Session
+
+from app.api.deps import require_roles
+from app.core.database import get_db
+from app.core.responses import success_response
+from app.models.enums import UserRole
+from app.models.user import User
+from app.schemas.common import ApiResponse, StatusResponse
+from app.schemas.institution import InstitutionOut, InstitutionUserOut
+from app.services.admin_service import (
+    approve_institution as approve_institution_service,
+    create_institution_user as create_institution_user_service,
+    list_approved_institutions as list_approved_institutions_service,
+    list_pending_institutions as list_pending_institutions_service,
+    list_suspended_institutions as list_suspended_institutions_service,
+    suspend_institution as suspend_institution_service,
+    reactivate_institution as reactivate_institution_service,
+)
+
+router = APIRouter()
+
+
+class CreateInstitutionUserRequest(BaseModel):
+    institution_id: UUID
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=128)
+    role: Literal["institution_admin", "registrar", "auditor"]
+
+
+@router.get("/stats")
+def get_stats(
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    from app.models.document import Document
+    from app.models.logs import VerificationLog
+    from app.models.institution import Institution
+
+    total_institutions = db.query(Institution).count()
+    pending_institutions = db.query(Institution).filter(Institution.status == "pending").count()
+    approved_institutions = db.query(Institution).filter(Institution.status == "approved").count()
+    suspended_institutions = db.query(Institution).filter(Institution.status == "suspended").count()
+    total_documents = db.query(Document).count()
+    active_documents = db.query(Document).filter(Document.status == "active").count()
+    revoked_documents = db.query(Document).filter(Document.status == "revoked").count()
+    total_verifications = db.query(VerificationLog).count()
+    verified_count = db.query(VerificationLog).filter(VerificationLog.outcome == "VERIFIED").count()
+    not_found_count = db.query(VerificationLog).filter(VerificationLog.outcome == "NOT_FOUND").count()
+
+    recent_verifications = db.query(VerificationLog).order_by(
+        VerificationLog.checked_at.desc()
+    ).limit(10).all()
+
+    return success_response(
+        data={
+            "institutions": {
+                "total": total_institutions,
+                "pending": pending_institutions,
+                "approved": approved_institutions,
+                "suspended": suspended_institutions,
+            },
+            "documents": {
+                "total": total_documents,
+                "active": active_documents,
+                "revoked": revoked_documents,
+            },
+            "verifications": {
+                "total": total_verifications,
+                "verified": verified_count,
+                "not_found": not_found_count,
+            },
+            "recent_verifications": [
+                {
+                    "document_id": v.public_document_id,
+                    "outcome": v.outcome,
+                    "ip": v.requester_ip,
+                    "checked_at": v.checked_at.isoformat(),
+                }
+                for v in recent_verifications
+            ],
+        },
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.get("/institutions/pending", response_model=ApiResponse[list[InstitutionOut]])
+def list_pending_institutions(
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    rows = list_pending_institutions_service(db)
+    data = [
+        {
+            "id": str(row.id),
+            "name": row.name,
+            "code": row.code,
+            "official_email": row.official_email,
+            "status": row.status.value,
+            "created_at": row.created_at.isoformat(),
+        }
+        for row in rows
+    ]
+    return success_response(data=data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.get("/institutions/approved", response_model=ApiResponse[list[InstitutionOut]])
+def list_approved_institutions(
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    rows = list_approved_institutions_service(db)
+    data = [
+        {
+            "id": str(row.id),
+            "name": row.name,
+            "code": row.code,
+            "official_email": row.official_email,
+            "status": row.status.value,
+            "created_at": row.created_at.isoformat(),
+        }
+        for row in rows
+    ]
+    return success_response(data=data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.get("/institutions/suspended", response_model=ApiResponse[list[InstitutionOut]])
+def list_suspended_institutions(
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    rows = list_suspended_institutions_service(db)
+    data = [
+        {
+            "id": str(row.id),
+            "name": row.name,
+            "code": row.code,
+            "official_email": row.official_email,
+            "status": row.status.value,
+            "created_at": row.created_at.isoformat(),
+        }
+        for row in rows
+    ]
+    return success_response(data=data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.post("/institutions/{institution_id}/approve", response_model=ApiResponse[StatusResponse])
+def approve_institution(
+    institution_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    approve_institution_service(db=db, institution_id=institution_id, actor=actor)
+    return success_response(
+        data={"status": "approved", "institution_id": str(institution_id)},
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.post("/institutions/{institution_id}/suspend", response_model=ApiResponse[StatusResponse])
+def suspend_institution(
+    institution_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    suspend_institution_service(db=db, institution_id=institution_id, actor=actor)
+    return success_response(
+        data={"status": "suspended", "institution_id": str(institution_id)},
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.post("/institutions/{institution_id}/reactivate", response_model=ApiResponse[StatusResponse])
+def reactivate_institution(
+    institution_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    reactivate_institution_service(db=db, institution_id=institution_id, actor=actor)
+    return success_response(
+        data={"status": "approved", "institution_id": str(institution_id)},
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.post("/users/create", response_model=ApiResponse[InstitutionUserOut])
+def create_institution_user(
+    payload: CreateInstitutionUserRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    user = create_institution_user_service(
+        db=db,
+        institution_id=payload.institution_id,
+        email=str(payload.email),
+        password=payload.password,
+        role=UserRole(payload.role),
+        actor=actor,
+    )
+    return success_response(
+        data={"status": "created", "email": user.email, "role": user.role.value},
+        request_id=getattr(request.state, "request_id", None),
+    )

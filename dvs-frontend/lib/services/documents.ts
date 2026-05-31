@@ -1,0 +1,74 @@
+import { apiFetchWithAuth, API_BASE } from "@/lib/api";
+
+type ApiEnvelope<T> = {
+  success: boolean;
+  data: T;
+  error?: { message: string; code: string } | null;
+  request_id?: string | null;
+};
+
+type RegisterDocumentResult = {
+  public_document_id: string;
+  qr_public_url?: string;
+  stamped_pdf_url?: string;
+};
+
+export type DocumentListItem = {
+  id: string;
+  public_document_id: string;
+  holder_name: string;
+  document_type: string;
+  issue_year: number;
+  grade_class: string | null;
+  status: "active" | "revoked" | "expired" | "disputed";
+  created_at: string;
+  stamped_pdf_key: string | null;
+};
+
+export type BulkResult = {
+  total: number;
+  registered_count: number;
+  failed_count: number;
+  registered: {
+    row: number;
+    holder_name: string;
+    document_type: string;
+    department: string;
+    issue_year: number;
+    grade_class: string | null;
+    public_document_id: string;
+    qr_public_url: string;
+  }[];
+  failed: { row: number; error: string }[];
+};
+
+export async function registerDocument(form: FormData): Promise<RegisterDocumentResult> {
+  const res = await apiFetchWithAuth<ApiEnvelope<RegisterDocumentResult>>("/documents", {
+    method: "POST",
+    body: form,
+  });
+  if (!res.success) throw new Error(res.error?.message || "Failed to register document");
+  return res.data;
+}
+
+export async function listDocuments(search?: string): Promise<DocumentListItem[]> {
+  const url = search ? `/documents?search=${encodeURIComponent(search)}` : "/documents";
+  const res = await apiFetchWithAuth<ApiEnvelope<DocumentListItem[]>>(url);
+  if (!res.success) throw new Error(res.error?.message || "Failed to load documents");
+  return res.data;
+}
+
+export async function bulkRegisterDocuments(csvFile: File): Promise<BulkResult> {
+  const form = new FormData();
+  form.append("csv_file", csvFile);
+  const res = await apiFetchWithAuth<ApiEnvelope<BulkResult>>("/documents/bulk", {
+    method: "POST",
+    body: form,
+  });
+  if (!res.success) throw new Error(res.error?.message || "Bulk registration failed");
+  return res.data;
+}
+
+export function getBulkTemplateUrl(): string {
+  return `${API_BASE}/documents/bulk/template`;
+}
