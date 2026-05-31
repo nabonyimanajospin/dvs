@@ -73,3 +73,33 @@ export async function bulkRegisterDocuments(csvFile: File, termsAgreed = false):
 export function getBulkTemplateUrl(): string {
   return `${API_BASE}/documents/bulk/template`;
 }
+
+export type InstitutionAuditLogRecord = {
+  id: number;
+  actor_role: string | null;
+  action: string;
+  target_type: string;
+  target_id: string | null;
+  metadata_json: string | null;
+  created_at: string;
+  chain_hash: string | null;
+};
+
+export type InstitutionAuditLogPage = {
+  total: number;
+  limit: number;
+  offset: number;
+  items: InstitutionAuditLogRecord[];
+};
+
+export async function listInstitutionAuditLogs(limit = 50, offset = 0): Promise<InstitutionAuditLogPage> {
+  const res = await apiFetchWithAuth<ApiEnvelope<InstitutionAuditLogPage>>(
+    `/documents/audit-logs?limit=${limit}&offset=${offset}`
+  );
+  if (!res.success) throw new Error(res.error?.message || "Failed to load audit logs");
+  return res.data;
+}
+
+export function getInstitutionAuditLogExportUrl(): string {
+  return `${API_BASE}/documents/audit-logs/export`;
+}

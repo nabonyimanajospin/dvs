@@ -20,6 +20,8 @@ class Institution(Base):
     signing_private_key_pem: Mapped[str | None] = mapped_column(Text, nullable=True)
     signing_public_key_pem: Mapped[str | None] = mapped_column(Text, nullable=True)
     signing_key_created_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    terms_agreed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    terms_agreed_ip: Mapped[str | None] = mapped_column(String(80), nullable=True)
     status: Mapped[InstitutionStatus] = mapped_column(
         Enum(InstitutionStatus, name="institution_status"),
         default=InstitutionStatus.pending,

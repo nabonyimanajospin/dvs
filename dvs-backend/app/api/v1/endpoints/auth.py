@@ -123,13 +123,18 @@ def change_password(
 
 
 @router.get("/me", response_model=ApiResponse[CurrentUserOut])
-def me(request: Request, user: User = Depends(get_current_user)):
+def me(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    terms_agreed = True
+    if user.institution_id:
+        inst = db.query(Institution).filter(Institution.id == user.institution_id).first()
+        terms_agreed = bool(inst and inst.terms_agreed_at)
     return success_response(
         data={
             "id": str(user.id),
             "email": user.email,
             "role": user.role.value,
             "institution_id": str(user.institution_id) if user.institution_id else None,
+            "terms_agreed": terms_agreed,
         },
         request_id=getattr(request.state, "request_id", None),
     )

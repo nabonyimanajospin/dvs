@@ -1,4 +1,4 @@
-import { apiFetch } from "@/lib/api";
+import { apiFetch, apiFetchWithAuth } from "@/lib/api";
 
 type ApiEnvelope<T> = {
   success: boolean;
@@ -25,10 +25,13 @@ export async function requestInstitution(payload: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
-
-  if (!res.success) {
-    throw new Error(res.error?.message || "Registration failed");
-  }
-
+  if (!res.success) throw new Error(res.error?.message || "Registration failed");
   return res.data;
+}
+
+export async function agreeToTerms(): Promise<void> {
+  const res = await apiFetchWithAuth<ApiEnvelope<{ status: string }>>("/institutions/agree-terms", {
+    method: "POST",
+  });
+  if (!res.success) throw new Error(res.error?.message || "Failed to record agreement");
 }

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import EmptyState from "@/components/EmptyState";
 import PageHeader from "@/components/PageHeader";
 import { CardSkeleton, TableSkeleton } from "@/components/Skeleton";
@@ -11,6 +12,7 @@ import { listDocuments, type DocumentListItem } from "@/lib/services/documents";
 import { showToast } from "@/lib/toast";
 
 export default function DashboardPage() {
+  const router = useRouter();
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
   const [documents, setDocuments] = useState<DocumentListItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -27,6 +29,11 @@ export default function DashboardPage() {
         setError(message);
         showToast(message, "error");
         setLoading(false);
+        return;
+      }
+
+      if (user.role === "institution_admin" && !user.terms_agreed) {
+        router.replace("/dashboard/terms");
         return;
       }
 
@@ -105,6 +112,9 @@ export default function DashboardPage() {
                   Bulk Register
                 </Link>
               )}
+              <Link href="/dashboard/audit-logs" className="btn btn-outline">
+                View Audit Logs
+              </Link>
               {isAuditor && (
                 <div className="mt-2 w-full rounded-xl border border-blue-100 bg-blue-50 p-3 text-sm text-blue-700">
                   You have read-only access. You can view all documents but cannot register or revoke.

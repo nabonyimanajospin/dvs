@@ -21,6 +21,7 @@ export type CurrentUser = {
   email: string;
   role: UserRole;
   institution_id: string | null;
+  terms_agreed: boolean;
 };
 
 export function canRegisterDocuments(role: UserRole): boolean {

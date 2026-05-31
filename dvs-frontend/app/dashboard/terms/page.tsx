@@ -1,0 +1,106 @@
+"use client";
+
+import { FormEvent, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { getAccessToken } from "@/lib/auth";
+import { resolveCurrentUser } from "@/lib/services/auth";
+import { agreeToTerms } from "@/lib/services/institutions";
+import { showToast } from "@/lib/toast";
+
+export default function TermsPage() {
+  const router = useRouter();
+  const [checked, setChecked] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [authReady, setAuthReady] = useState(false);
+
+  useEffect(() => {
+    async function check() {
+      if (!getAccessToken()) { router.replace("/login"); return; }
+      const user = await resolveCurrentUser();
+      if (!user) { router.replace("/login"); return; }
+      if (user.role !== "institution_admin") { router.replace("/dashboard"); return; }
+      if (user.terms_agreed) { router.replace("/dashboard"); return; }
+      setAuthReady(true);
+    }
+    void check();
+  }, [router]);
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!checked) return;
+    setLoading(true);
+    try {
+      await agreeToTerms();
+      showToast("Terms accepted. Welcome to DVS.", "success");
+      router.replace("/dashboard");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to record agreement", "error");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  if (!authReady) return (
+    <div className="container-page">
+      <p className="text-sm text-slate-400">Loading...</p>
+    </div>
+  );
+
+  return (
+    <div className="flex min-h-[calc(100vh-120px)] items-center justify-center px-4">
+      <div className="card w-full max-w-2xl">
+        <div className="text-center mb-6">
+          <div className="text-4xl mb-3">📋</div>
+          <h1 className="text-2xl font-bold text-slate-900">DVS Institution Terms of Use</h1>
+          <p className="mt-2 text-sm text-slate-500">
+            Please read and accept these terms before accessing your institution dashboard.
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-slate-50 p-5 space-y-3 text-sm text-slate-700">
+          <div className="flex gap-3">
+            <span className="mt-0.5 text-brand-600 font-bold">1.</span>
+            <p>DVS is a document verification platform. Your institution is fully responsible for the accuracy of all documents you register. Only register documents that have been officially issued by your institution.</p>
+          </div>
+          <div className="flex gap-3">
+            <span className="mt-0.5 text-brand-600 font-bold">2.</span>
+            <p>You must not register fraudulent, forged, or inaccurate documents. Doing so may result in immediate suspension of your institution account and legal consequences.</p>
+          </div>
+          <div className="flex gap-3">
+            <span className="mt-0.5 text-brand-600 font-bold">3.</span>
+            <p>All registered documents are permanently stored and publicly verifiable. Once a document is registered, it cannot be deleted — only revoked with a mandatory reason.</p>
+          </div>
+          <div className="flex gap-3">
+            <span className="mt-0.5 text-brand-600 font-bold">4.</span>
+            <p>DVS reserves the right to suspend institutions that violate these terms, provide false information, or misuse the platform in any way.</p>
+          </div>
+          <div className="flex gap-3">
+            <span className="mt-0.5 text-brand-600 font-bold">5.</span>
+            <p>Your agreement is recorded with your IP address and timestamp for audit purposes. This record is permanent and cannot be removed.</p>
+          </div>
+        </div>
+
+        <form className="mt-6 space-y-4" onSubmit={onSubmit}>
+          <label className="flex items-start gap-3 cursor-pointer">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={checked}
+              onChange={(e) => setChecked(e.target.checked)}
+            />
+            <span className="text-sm text-slate-700">
+              I have read and agree to the DVS Institution Terms of Use. I understand that my agreement is recorded permanently.
+            </span>
+          </label>
+          <button
+            type="submit"
+            className="btn btn-primary w-full"
+            disabled={!checked || loading}
+          >
+            {loading ? "Recording agreement..." : "Agree and Continue"}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}

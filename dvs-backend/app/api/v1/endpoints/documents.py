@@ -72,6 +72,98 @@ def _parse_custom_id_agreement(value: str | None) -> datetime:
     return parsed
 
 
+@router.get("/audit-logs/export")
+def export_institution_audit_logs(
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.institution_admin)),
+):
+    from app.models.logs import AuditLog
+    from app.models.institution import Institution
+    import json
+    inst = db.query(Institution).filter(Institution.id == actor.institution_id).first()
+    inst_code = inst.code if inst else "institution"
+    inst_id_str = str(actor.institution_id)
+    doc_ids = [
+        row.public_document_id
+        for row in db.query(Document).filter(Document.institution_id == actor.institution_id).all()
+    ]
+    rows = (
+        db.query(AuditLog)
+        .filter(
+            (AuditLog.target_id.in_(doc_ids)) |
+            (AuditLog.metadata_json.contains(inst_id_str))
+        )
+        .order_by(AuditLog.created_at.desc())
+        .limit(5000)
+        .all()
+    )
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["id", "created_at", "actor_role", "action", "target_type", "target_id", "chain_hash"])
+    for row in rows:
+        writer.writerow([
+            row.id,
+            row.created_at.isoformat(),
+            row.actor_role or "",
+            row.action,
+            row.target_type,
+            row.target_id or "",
+            row.chain_hash or "",
+        ])
+    output.seek(0)
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": f"attachment; filename=dvs_audit_logs_{inst_code}.csv"},
+    )
+
+
+@router.get("/audit-logs")
+def list_institution_audit_logs(
+    request: Request,
+    limit: int = 50,
+    offset: int = 0,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
+):
+    from app.models.logs import AuditLog
+    safe_limit = max(1, min(limit, 200))
+    safe_offset = max(0, offset)
+    inst_id_str = str(actor.institution_id)
+    doc_ids = [
+        row.public_document_id
+        for row in db.query(Document).filter(Document.institution_id == actor.institution_id).all()
+    ]
+    base_query = db.query(AuditLog).filter(
+        (AuditLog.target_id.in_(doc_ids)) |
+        (AuditLog.metadata_json.contains(inst_id_str))
+    )
+    total = base_query.count()
+    rows = base_query.order_by(AuditLog.created_at.desc()).offset(safe_offset).limit(safe_limit).all()
+    return success_response(
+        data={
+            "total": total,
+            "limit": safe_limit,
+            "offset": safe_offset,
+            "items": [
+                {
+                    "id": row.id,
+                    "actor_role": row.actor_role,
+                    "action": row.action,
+                    "target_type": row.target_type,
+                    "target_id": row.target_id,
+                    "metadata_json": row.metadata_json,
+                    "created_at": row.created_at.isoformat(),
+                    "chain_hash": row.chain_hash,
+                }
+                for row in rows
+            ],
+        },
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
 @router.get("", response_model=ApiResponse[list[DocumentListItem]])
 def list_documents(
     request: Request,
