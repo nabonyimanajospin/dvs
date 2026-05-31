@@ -4,7 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import PageHeader from "@/components/PageHeader";
 import StatusBadge from "@/components/StatusBadge";
-import FormMessage from "@/components/form/FormMessage";
+import { CardSkeleton, TableSkeleton } from "@/components/Skeleton";
 import SubmitButton from "@/components/form/SubmitButton";
 import TextField from "@/components/form/TextField";
 import { isSuperAdmin, resolveCurrentUser, type CurrentUser } from "@/lib/services/auth";
@@ -22,6 +22,7 @@ import {
   type InstitutionRecord,
 } from "@/lib/services/admin";
 import { apiFetchWithAuth } from "@/lib/api";
+import { showToast } from "@/lib/toast";
 
 type Stats = {
   institutions: { total: number; pending: number; approved: number; suspended: number };
@@ -31,6 +32,11 @@ type Stats = {
 };
 
 type ApiEnvelope<T> = { success: boolean; data: T; error?: { message: string } | null };
+type ConfirmationAction = {
+  type: "suspend" | "reactivate";
+  institutionId: string;
+  institutionName: string;
+} | null;
 
 const INSTITUTION_ROLES = [
   { value: "institution_admin", label: "Institution Admin" },
@@ -46,7 +52,7 @@ export default function AdminPage() {
   const [loading, setLoading] = useState(true);
   const [fatalError, setFatalError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+  const [confirmation, setConfirmation] = useState<ConfirmationAction>(null);
   const [stats, setStats] = useState<Stats | null>(null);
   const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
   const [auditTotal, setAuditTotal] = useState(0);
@@ -63,13 +69,17 @@ export default function AdminPage() {
     setError(null);
     const user = await resolveCurrentUser();
     if (!user) {
-      setFatalError("Please login to access the admin console.");
+      const message = "Please login to access the admin console.";
+      setFatalError(message);
+      showToast(message, "error");
       setLoading(false);
       return;
     }
     setCurrentUser(user);
     if (!isSuperAdmin(user.role)) {
-      setFatalError("Admin access is restricted to super administrators.");
+      const message = "Admin access is restricted to super administrators.";
+      setFatalError(message);
+      showToast(message, "error");
       setLoading(false);
       return;
     }
@@ -91,7 +101,9 @@ export default function AdminPage() {
         setSelectedInstitutionId(approved[0].id);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load admin data.");
+      const message = err instanceof Error ? err.message : "Failed to load admin data.";
+      setError(message);
+      showToast(message, "error");
     } finally {
       setLoading(false);
     }
@@ -102,50 +114,54 @@ export default function AdminPage() {
   }, []);
 
   async function handleApprove(institutionId: string) {
-    setMessage(null);
     setError(null);
     try {
       await approveInstitution(institutionId);
-      setMessage("Institution approved successfully.");
+      showToast("Institution approved successfully.", "success");
       await loadAdminData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to approve institution.");
+      const message = err instanceof Error ? err.message : "Failed to approve institution.";
+      setError(message);
+      showToast(message, "error");
     }
   }
 
   async function handleSuspend(institutionId: string, institutionName: string) {
-    if (!window.confirm(`Are you sure you want to suspend "${institutionName}"? Their users will lose access immediately.`)) return;
-    setMessage(null);
     setError(null);
     try {
       await suspendInstitution(institutionId);
-      setMessage("Institution suspended successfully.");
+      showToast("Institution suspended successfully.", "success");
+      setConfirmation(null);
       await loadAdminData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to suspend institution.");
+      const message = err instanceof Error ? err.message : "Failed to suspend institution.";
+      setError(message);
+      showToast(message, "error");
     }
   }
 
   async function handleReactivate(institutionId: string, institutionName: string) {
-    if (!window.confirm(`Reactivate "${institutionName}"? They will regain full access.`)) return;
-    setMessage(null);
     setError(null);
     try {
       await reactivateInstitution(institutionId);
-      setMessage("Institution reactivated successfully.");
+      showToast("Institution reactivated successfully.", "success");
+      setConfirmation(null);
       await loadAdminData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to reactivate institution.");
+      const message = err instanceof Error ? err.message : "Failed to reactivate institution.";
+      setError(message);
+      showToast(message, "error");
     }
   }
 
   async function handleCreateUser(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setCreatingUser(true);
-    setMessage(null);
     setError(null);
     if (newUserPassword.length < 8) {
-      setError("Password must be at least 8 characters.");
+      const message = "Password must be at least 8 characters.";
+      setError(message);
+      showToast(message, "error");
       setCreatingUser(false);
       return;
     }
@@ -156,15 +172,30 @@ export default function AdminPage() {
         password: newUserPassword,
         role: newUserRole,
       });
-      setMessage(`✅ User created — Email: ${result.email} | Role: ${result.role} | Password: ${newUserPassword} — Share these credentials with the institution securely.`);
+      showToast(`User created: ${result.email} (${result.role}). Share the temporary password securely.`, "success");
       setNewUserEmail("");
       setNewUserPassword("");
       setNewUserRole("institution_admin");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create institution user.");
+      const message = err instanceof Error ? err.message : "Failed to create institution user.";
+      setError(message);
+      showToast(message, "error");
     } finally {
       setCreatingUser(false);
     }
+  }
+
+  function requestConfirmation(type: "suspend" | "reactivate", institutionId: string, institutionName: string) {
+    setConfirmation({ type, institutionId, institutionName });
+  }
+
+  async function confirmAction() {
+    if (!confirmation) return;
+    if (confirmation.type === "suspend") {
+      await handleSuspend(confirmation.institutionId, confirmation.institutionName);
+      return;
+    }
+    await handleReactivate(confirmation.institutionId, confirmation.institutionName);
   }
 
   return (
@@ -186,11 +217,50 @@ export default function AdminPage() {
               </Link>
             </div>
           )}
-          {loading && <p className="mt-4 text-sm text-slate-600">Loading admin console...</p>}
-          {fatalError && <div className="mt-4"><FormMessage message={fatalError} variant="error" /></div>}
-          {message && <div className="mt-4"><FormMessage message={message} variant="success" /></div>}
-          {error && <div className="mt-4"><FormMessage message={error} variant="error" /></div>}
+          {loading && (
+            <div className="mt-5 grid gap-4 sm:grid-cols-3">
+              <CardSkeleton />
+              <CardSkeleton />
+              <CardSkeleton />
+            </div>
+          )}
+          {fatalError && (
+            <div className="mt-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+              {fatalError}
+            </div>
+          )}
+          {confirmation && (
+            <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4">
+              <p className="text-sm font-semibold text-amber-900">Are you sure?</p>
+              <p className="mt-1 text-sm text-amber-800">
+                {confirmation.type === "suspend"
+                  ? `Suspend "${confirmation.institutionName}"? Their users will lose access immediately.`
+                  : `Reactivate "${confirmation.institutionName}"? They will regain full access.`}
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button className="btn btn-primary text-sm" type="button" onClick={() => void confirmAction()}>
+                  Confirm
+                </button>
+                <button className="btn btn-outline text-sm" type="button" onClick={() => setConfirmation(null)}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
         </div>
+
+        {loading && (
+          <>
+            <div className="grid gap-4 sm:grid-cols-3">
+              <CardSkeleton />
+              <CardSkeleton />
+              <CardSkeleton />
+            </div>
+            <div className="card">
+              <TableSkeleton rows={5} />
+            </div>
+          </>
+        )}
 
         {!loading && !fatalError && (
           <>
@@ -344,7 +414,7 @@ export default function AdminPage() {
                               <button className="btn btn-primary" type="button" onClick={() => void handleApprove(item.id)}>
                                 Approve
                               </button>
-                              <button className="btn btn-outline" type="button" onClick={() => void handleSuspend(item.id, item.name)}>
+                              <button className="btn btn-outline" type="button" onClick={() => requestConfirmation("suspend", item.id, item.name)}>
                                 Suspend
                               </button>
                             </div>
@@ -384,7 +454,7 @@ export default function AdminPage() {
                             <StatusBadge status="VALID" />
                           </td>
                           <td className="py-3 pr-4">
-                            <button className="btn btn-outline" type="button" onClick={() => void handleSuspend(item.id, item.name)}>
+                            <button className="btn btn-outline" type="button" onClick={() => requestConfirmation("suspend", item.id, item.name)}>
                               Suspend
                             </button>
                           </td>
@@ -419,7 +489,7 @@ export default function AdminPage() {
                           </td>
                           <td className="py-3 pr-4 text-slate-700">{item.official_email}</td>
                           <td className="py-3 pr-4">
-                            <button className="btn btn-primary" type="button" onClick={() => void handleReactivate(item.id, item.name)}>
+                            <button className="btn btn-primary" type="button" onClick={() => requestConfirmation("reactivate", item.id, item.name)}>
                               Reactivate
                             </button>
                           </td>

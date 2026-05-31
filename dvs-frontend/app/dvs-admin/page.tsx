@@ -2,17 +2,16 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import FormMessage from "@/components/form/FormMessage";
 import SubmitButton from "@/components/form/SubmitButton";
 import TextField from "@/components/form/TextField";
 import { getAccessToken } from "@/lib/auth";
 import { getCurrentUser, loginUser, resolveCurrentUser } from "@/lib/services/auth";
+import { showToast } from "@/lib/toast";
 
 export default function AdminLoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [message, setMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -29,18 +28,17 @@ export default function AdminLoginPage() {
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setLoading(true);
-    setMessage(null);
     try {
       await loginUser(email, password);
       const user = await getCurrentUser();
       if (user.role !== "super_admin") {
-        setMessage("Access denied. This portal is for system administrators only.");
+        showToast("Access denied. This portal is for system administrators only.", "error");
         setLoading(false);
         return;
       }
       router.replace("/admin");
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : "Login failed");
+      showToast(err instanceof Error ? err.message : "Login failed", "error");
     } finally {
       setLoading(false);
     }
@@ -58,12 +56,6 @@ export default function AdminLoginPage() {
           <TextField label="Email" type="email" value={email} onChange={setEmail} required />
           <TextField label="Password" type="password" value={password} onChange={setPassword} required />
           <SubmitButton label="Sign in" loadingLabel="Signing in..." isLoading={loading} className="w-full" />
-          {message && (
-            <FormMessage
-              message={message}
-              variant={message.includes("successful") ? "success" : "error"}
-            />
-          )}
         </form>
       </div>
     </div>

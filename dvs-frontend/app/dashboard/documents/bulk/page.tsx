@@ -7,6 +7,7 @@ import PageHeader from "@/components/PageHeader";
 import { getAccessToken } from "@/lib/auth";
 import { canRegisterDocuments, resolveCurrentUser } from "@/lib/services/auth";
 import { bulkRegisterDocuments, getBulkTemplateUrl, type BulkResult } from "@/lib/services/documents";
+import { showToast } from "@/lib/toast";
 
 const DOCUMENT_TYPES = ["DEG", "TRN", "CRS", "LIC", "CRT"];
 
@@ -35,6 +36,10 @@ export default function BulkRegisterPage() {
   const [manualRows, setManualRows] = useState<ManualRow[]>([
     { id: 1, holder_name: "", document_type: "DEG", department: "", issue_year: "", grade_class: "", custom_id: "" },
   ]);
+
+  useEffect(() => {
+    if (error) showToast(error, "error");
+  }, [error]);
 
   useEffect(() => {
     async function check() {

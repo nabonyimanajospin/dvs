@@ -1,12 +1,12 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import PageHeader from "@/components/PageHeader";
-import FormMessage from "@/components/form/FormMessage";
 import SubmitButton from "@/components/form/SubmitButton";
 import TextField from "@/components/form/TextField";
 import { requestInstitution } from "@/lib/services/institutions";
+import { showToast } from "@/lib/toast";
 
 export default function RegisterInstitutionPage() {
   const [name, setName] = useState("");
@@ -18,6 +18,10 @@ export default function RegisterInstitutionPage() {
   const [blocked, setBlocked] = useState(false);
   const [blockedName, setBlockedName] = useState("");
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (error) showToast(error, "error");
+  }, [error]);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -176,7 +180,6 @@ export default function RegisterInstitutionPage() {
             required
           />
           <p className="-mt-2 text-xs text-slate-400">Minimum 8 characters required.</p>
-          {error && <FormMessage message={error} variant="error" />}
           <SubmitButton
             label="Submit Request"
             loadingLabel="Submitting..."

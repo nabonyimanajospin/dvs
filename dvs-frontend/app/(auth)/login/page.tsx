@@ -2,17 +2,16 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import FormMessage from "@/components/form/FormMessage";
 import SubmitButton from "@/components/form/SubmitButton";
 import TextField from "@/components/form/TextField";
 import { clearAccessToken, getAccessToken } from "@/lib/auth";
 import { getCurrentUser, getDefaultRouteForRole, loginUser, resolveCurrentUser, type CurrentUser } from "@/lib/services/auth";
+import { showToast } from "@/lib/toast";
 
 export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [message, setMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [loggedInUser, setLoggedInUser] = useState<CurrentUser | null>(null);
 
@@ -34,19 +33,18 @@ export default function LoginPage() {
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setLoading(true);
-    setMessage(null);
     try {
       await loginUser(email, password);
       const user = await getCurrentUser();
       if (user.role === "super_admin") {
-        setMessage("Please use the administration portal to sign in.");
+        showToast("Please use the administration portal to sign in.", "info");
         setLoading(false);
         return;
       }
-      setMessage("Login successful. Redirecting...");
+      showToast("Login successful. Redirecting...", "success");
       router.replace(getDefaultRouteForRole(user.role));
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : "Login failed");
+      showToast(err instanceof Error ? err.message : "Login failed", "error");
     } finally {
       setLoading(false);
     }
@@ -81,18 +79,6 @@ export default function LoginPage() {
           <TextField label="Email" type="email" value={email} onChange={setEmail} required />
           <TextField label="Password" type="password" value={password} onChange={setPassword} required />
           <SubmitButton label="Sign in" loadingLabel="Signing in..." isLoading={loading} className="w-full" />
-          {message && (
-            <FormMessage
-              message={message}
-              variant={
-                message.includes("successful")
-                  ? "success"
-                  : message.toLowerCase().includes("under review")
-                    ? "info"
-                    : "error"
-              }
-            />
-          )}
         </form>
         <p className="mt-5 text-center text-sm text-slate-400">
           Not registered yet?{" "}

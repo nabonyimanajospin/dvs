@@ -3,10 +3,10 @@
 import { FormEvent, useState } from "react";
 import Link from "next/link";
 import PageHeader from "@/components/PageHeader";
-import FormMessage from "@/components/form/FormMessage";
 import SubmitButton from "@/components/form/SubmitButton";
 import TextField from "@/components/form/TextField";
 import { apiFetchWithAuth } from "@/lib/api";
+import { showToast } from "@/lib/toast";
 
 type ApiEnvelope<T> = {
   success: boolean;
@@ -19,23 +19,21 @@ export default function ChangePasswordPage() {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setError(null);
 
     if (newPassword.length < 8) {
-      setError("New password must be at least 8 characters.");
+      showToast("New password must be at least 8 characters.", "error");
       return;
     }
     if (newPassword !== confirmPassword) {
-      setError("New password and confirmation do not match.");
+      showToast("New password and confirmation do not match.", "error");
       return;
     }
     if (currentPassword === newPassword) {
-      setError("New password must be different from your current password.");
+      showToast("New password must be different from your current password.", "error");
       return;
     }
 
@@ -51,11 +49,12 @@ export default function ChangePasswordPage() {
       });
       if (!res.success) throw new Error(res.error?.message || "Failed to change password");
       setSuccess(true);
+      showToast("Password changed successfully.", "success");
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unexpected error");
+      showToast(err instanceof Error ? err.message : "Unexpected error", "error");
     } finally {
       setLoading(false);
     }
@@ -104,7 +103,6 @@ export default function ChangePasswordPage() {
               placeholder="Repeat new password"
               required
             />
-            {error && <FormMessage message={error} variant="error" />}
             <SubmitButton
               label="Change Password"
               loadingLabel="Updating..."

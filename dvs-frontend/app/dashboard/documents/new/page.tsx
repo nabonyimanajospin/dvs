@@ -4,13 +4,13 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
-import FormMessage from "@/components/form/FormMessage";
 import SubmitButton from "@/components/form/SubmitButton";
 import TextField from "@/components/form/TextField";
 import { getAccessToken } from "@/lib/auth";
 import { BACKEND_ORIGIN } from "@/lib/api";
 import { canRegisterDocuments, resolveCurrentUser, type CurrentUser } from "@/lib/services/auth";
 import { registerDocument } from "@/lib/services/documents";
+import { showToast } from "@/lib/toast";
 
 const DOCUMENT_TYPES = [
   { value: "DEG", label: "Degree" },
@@ -57,6 +57,10 @@ export default function RegisterDocumentPage() {
     }
     void checkAccess();
   }, [router]);
+
+  useEffect(() => {
+    if (error) showToast(error, "error");
+  }, [error]);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -132,6 +136,7 @@ export default function RegisterDocumentPage() {
         issueYear,
         gradeClass,
       });
+      showToast("Document registered successfully.", "success");
       formRef.current?.reset();
       resetCustomIdChoice();
     } catch (err) {
@@ -287,7 +292,6 @@ export default function RegisterDocumentPage() {
                   Uploading the PDF enables file integrity hashing for stronger verification.
                 </p>
               </div>
-              {error && <FormMessage message={error} variant="error" />}
               <SubmitButton label="Register and Generate ID" loadingLabel="Registering..." isLoading={loading} />
             </form>
           </div>

@@ -2,10 +2,13 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import EmptyState from "@/components/EmptyState";
 import PageHeader from "@/components/PageHeader";
+import { CardSkeleton, TableSkeleton } from "@/components/Skeleton";
 import StatusBadge from "@/components/StatusBadge";
 import { canRegisterDocuments, resolveCurrentUser, type CurrentUser } from "@/lib/services/auth";
 import { listDocuments, type DocumentListItem } from "@/lib/services/documents";
+import { showToast } from "@/lib/toast";
 
 export default function DashboardPage() {
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
@@ -20,7 +23,9 @@ export default function DashboardPage() {
 
       const user = await resolveCurrentUser();
       if (!user) {
-        setError("Please login to view your dashboard.");
+        const message = "Please login to view your dashboard.";
+        setError(message);
+        showToast(message, "error");
         setLoading(false);
         return;
       }
@@ -31,7 +36,9 @@ export default function DashboardPage() {
         const rows = await listDocuments();
         setDocuments(rows);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load dashboard data.");
+        const message = err instanceof Error ? err.message : "Failed to load dashboard data.";
+        setError(message);
+        showToast(message, "error");
       } finally {
         setLoading(false);
       }
@@ -54,8 +61,13 @@ export default function DashboardPage() {
             title="Institution Dashboard"
             subtitle="A simple pilot dashboard for monitoring registered documents and quick next actions."
           />
-          {loading && <p className="mt-4 text-sm text-slate-600">Loading dashboard data...</p>}
-          {error && <p className="mt-4 text-sm text-red-700">{error}</p>}
+          {loading && (
+            <div className="mt-4 grid gap-4 md:grid-cols-3">
+              <CardSkeleton />
+              <CardSkeleton />
+              <CardSkeleton />
+            </div>
+          )}
           {!loading && currentUser && (
             <div className="mt-4 grid gap-4 md:grid-cols-3">
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
@@ -102,13 +114,26 @@ export default function DashboardPage() {
           )}
         </div>
 
+        {loading && (
+          <div className="card">
+            <PageHeader title="Recent Documents" subtitle="Latest records registered by your institution." />
+            <div className="mt-4">
+              <TableSkeleton rows={4} />
+            </div>
+          </div>
+        )}
+
         {!loading && currentUser && (
           <div className="card">
             <PageHeader title="Recent Documents" subtitle="Latest records registered by your institution." />
             {recentDocuments.length === 0 ? (
-              <p className="mt-4 text-sm text-slate-600">
-                No documents have been registered yet. Start with your first trusted document record.
-              </p>
+              <EmptyState
+                icon="📄"
+                title="No documents registered yet"
+                message="Start by registering the first trusted document record for your institution."
+                actionLabel={canRegisterDocuments(currentUser.role) ? "Register Document" : "View Documents"}
+                actionHref={canRegisterDocuments(currentUser.role) ? "/dashboard/documents/new" : "/dashboard/documents"}
+              />
             ) : (
               <div className="mt-4 overflow-x-auto">
                 <table className="min-w-full text-left text-sm">
