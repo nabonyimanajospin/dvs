@@ -141,7 +141,7 @@ export default function VerifyDetailPage({ params }: { params: Promise<{ documen
               If you believe this revocation is incorrect, you can flag it as disputed.
             </p>
             <Link
-              href={`/verify/${data.public_document_id}/dispute`}
+              href={`/verify/${encodeURIComponent(data.public_document_id)}/dispute`}
               className="mt-3 inline-block btn btn-outline text-orange-700 border-orange-400 text-xs"
             >
               Flag as Disputed

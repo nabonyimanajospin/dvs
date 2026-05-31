@@ -13,6 +13,7 @@ from app.services.email_service import (
     send_institution_suspended,
     send_institution_reactivated,
 )
+from app.services.signing import ensure_institution_signing_keys
 
 
 def list_pending_institutions(db: Session) -> list[Institution]:
@@ -33,6 +34,7 @@ def approve_institution(db: Session, institution_id: UUID, actor: User) -> Insti
         raise HTTPException(status_code=404, detail="Institution not found")
 
     row.status = InstitutionStatus.approved
+    ensure_institution_signing_keys(db, row)
 
     # Auto-create institution_admin user using the password provided during registration
     if row.pending_password_hash:

@@ -8,6 +8,7 @@ Digital signature service using Ed25519.
 import base64
 import json
 from pathlib import Path
+from datetime import datetime, timezone
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
@@ -21,6 +22,9 @@ from cryptography.hazmat.primitives.serialization import (
     load_pem_private_key,
     load_pem_public_key,
 )
+from sqlalchemy.orm import Session
+
+from app.models.institution import Institution
 
 KEYS_DIR = Path("./storage/keys")
 PRIVATE_KEY_PATH = KEYS_DIR / "dvs_private.pem"
@@ -72,6 +76,101 @@ def sign_document(
     return base64.b64encode(signature).decode()
 
 
+def _canonical_document_payload(
+    public_document_id: str,
+    holder_name: str,
+    document_type: str,
+    department: str,
+    issue_year: int,
+    institution_code: str,
+) -> bytes:
+    payload = json.dumps({
+        "id": public_document_id,
+        "holder": holder_name.strip().lower(),
+        "type": document_type.strip().upper(),
+        "dept": department.strip().lower(),
+        "year": issue_year,
+        "inst": institution_code.strip().upper(),
+    }, sort_keys=True, separators=(",", ":"))
+    return payload.encode()
+
+
+def ensure_institution_signing_keys(db: Session, institution: Institution) -> None:
+    if institution.signing_private_key_pem and institution.signing_public_key_pem:
+        return
+
+    private_key = Ed25519PrivateKey.generate()
+    password = _get_key_password()
+    institution.signing_private_key_pem = private_key.private_bytes(
+        Encoding.PEM,
+        PrivateFormat.PKCS8,
+        BestAvailableEncryption(password),
+    ).decode()
+    institution.signing_public_key_pem = private_key.public_key().public_bytes(
+        Encoding.PEM,
+        PublicFormat.SubjectPublicKeyInfo,
+    ).decode()
+    institution.signing_key_created_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    db.add(institution)
+
+
+def sign_document_for_institution(
+    db: Session,
+    institution: Institution,
+    public_document_id: str,
+    holder_name: str,
+    document_type: str,
+    department: str,
+    issue_year: int,
+) -> str:
+    ensure_institution_signing_keys(db, institution)
+    private_key = load_pem_private_key(
+        institution.signing_private_key_pem.encode(),
+        password=_get_key_password(),
+    )
+    signature = private_key.sign(
+        _canonical_document_payload(
+            public_document_id=public_document_id,
+            holder_name=holder_name,
+            document_type=document_type,
+            department=department,
+            issue_year=issue_year,
+            institution_code=institution.code,
+        )
+    )
+    return base64.b64encode(signature).decode()
+
+
+def verify_signature_for_institution(
+    institution: Institution,
+    public_document_id: str,
+    holder_name: str,
+    document_type: str,
+    department: str,
+    issue_year: int,
+    signature_b64: str,
+) -> bool:
+    if not institution.signing_public_key_pem:
+        return False
+    try:
+        public_key = load_pem_public_key(institution.signing_public_key_pem.encode())
+        signature = base64.b64decode(signature_b64)
+        public_key.verify(
+            signature,
+            _canonical_document_payload(
+                public_document_id=public_document_id,
+                holder_name=holder_name,
+                document_type=document_type,
+                department=department,
+                issue_year=issue_year,
+                institution_code=institution.code,
+            ),
+        )
+        return True
+    except Exception:
+        return False
+
+
 def verify_signature(
     public_document_id: str,
     holder_name: str,
@@ -84,16 +183,18 @@ def verify_signature(
     """Verify a document signature. Returns True if valid, False if tampered."""
     try:
         _, public_key = _ensure_keys()
-        payload = json.dumps({
-            "id": public_document_id,
-            "holder": holder_name.strip().lower(),
-            "type": document_type.strip().upper(),
-            "dept": department.strip().lower(),
-            "year": issue_year,
-            "inst": institution_code.strip().upper(),
-        }, sort_keys=True, separators=(",", ":"))
         signature = base64.b64decode(signature_b64)
-        public_key.verify(signature, payload.encode())
+        public_key.verify(
+            signature,
+            _canonical_document_payload(
+                public_document_id=public_document_id,
+                holder_name=holder_name,
+                document_type=document_type,
+                department=department,
+                issue_year=issue_year,
+                institution_code=institution_code,
+            ),
+        )
         return True
     except Exception:
         return False

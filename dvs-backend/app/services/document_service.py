@@ -15,7 +15,8 @@ from app.services.document_id import generate_public_document_id
 from app.services.file_integrity import sha256_bytes
 from app.services.pdf_embed import embed_qr_in_pdf
 from app.services.qr import generate_qr_image
-from app.services.signing import sign_document
+from app.services.signing import sign_document_for_institution
+from app.services.text_sanitizer import sanitize_text
 
 CUSTOM_DOCUMENT_ID_PATTERN = re.compile(r"^[A-Za-z0-9\-_/]+$")
 
@@ -75,18 +76,23 @@ def create_document_record(
     if not actor.institution or actor.institution.status != InstitutionStatus.approved:
         raise HTTPException(status_code=403, detail="Institution is not approved")
 
+    holder_name = sanitize_text(holder_name)
+    document_type = sanitize_text(document_type).upper()
+    department = sanitize_text(department)
+    grade_class = sanitize_text(grade_class) if grade_class else None
+
     # Check duplicate data — same holder, type, department, year at this institution
     existing = db.query(Document).filter(
         Document.institution_id == actor.institution_id,
-        Document.holder_name.ilike(holder_name.strip()),
-        Document.document_type == document_type.strip().upper(),
-        Document.department.ilike(department.strip()),
+        Document.holder_name.ilike(holder_name),
+        Document.document_type == document_type,
+        Document.department.ilike(department),
         Document.issue_year == issue_year,
     ).first()
     if existing:
         raise HTTPException(
             status_code=409,
-            detail=f"A document for '{holder_name.strip()}' with the same type, department and year already exists. Document ID: {existing.public_document_id}"
+            detail=f"A document for '{holder_name}' with the same type, department and year already exists. Document ID: {existing.public_document_id}"
         )
 
     uses_custom_id = bool(custom_document_id and custom_document_id.strip())
@@ -134,24 +140,25 @@ def create_document_record(
     row = Document(
         public_document_id=public_id,
         institution_id=actor.institution_id,
-        holder_name=holder_name.strip(),
-        document_type=document_type.strip().upper(),
-        department=department.strip(),
+        holder_name=holder_name,
+        document_type=document_type,
+        department=department,
         issue_year=issue_year,
-        grade_class=grade_class.strip() if grade_class else None,
+        grade_class=grade_class,
         status=DocumentStatus.active,
         qr_code_path=qr_path,
         file_object_key=object_key,
         file_sha256=file_hash,
         stamped_pdf_key=stamped_pdf_key,
         custom_id_agreed_at=custom_id_agreed_at if uses_custom_id else None,
-        signature=sign_document(
+        signature=sign_document_for_institution(
+            db=db,
+            institution=actor.institution,
             public_document_id=public_id,
-            holder_name=holder_name.strip(),
-            document_type=document_type.strip().upper(),
-            department=department.strip(),
+            holder_name=holder_name,
+            document_type=document_type,
+            department=department,
             issue_year=issue_year,
-            institution_code=actor.institution.code,
         ),
         created_by=actor.id,
     )

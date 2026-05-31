@@ -4,6 +4,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -18,6 +19,7 @@ from app.core.exceptions import (
 from app.core.security import hash_password
 from app import models  # noqa: F401
 from app.middleware.request_id import attach_request_id
+from app.middleware.security_headers import add_security_headers
 from app.models.enums import UserRole
 from app.models.user import User
 
@@ -36,6 +38,7 @@ app.add_middleware(
 )
 
 app.middleware("http")(attach_request_id)
+app.middleware("http")(add_security_headers)
 app.add_exception_handler(HTTPException, http_exception_handler)
 app.add_exception_handler(RequestValidationError, validation_exception_handler)
 app.add_exception_handler(Exception, unhandled_exception_handler)
@@ -73,3 +76,20 @@ def _seed_super_admin() -> None:
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok", "app": settings.APP_NAME}
+
+
+@app.get("/health/detailed")
+def detailed_health() -> dict:
+    checks: dict[str, str] = {"app": "ok"}
+    db: Session = SessionLocal()
+    try:
+        db.execute(text("SELECT 1"))
+        checks["database"] = "ok"
+    except SQLAlchemyError:
+        checks["database"] = "error"
+    finally:
+        db.close()
+
+    checks["storage"] = "ok" if Path(settings.UPLOAD_DIR).exists() else "error"
+    status = "ok" if all(value == "ok" for value in checks.values()) else "degraded"
+    return {"status": status, "checks": checks, "app": settings.APP_NAME}

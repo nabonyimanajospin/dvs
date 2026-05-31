@@ -7,7 +7,7 @@ from app.models.document import Document
 from app.models.enums import DocumentStatus
 from app.models.logs import VerificationLog
 from app.services.email_service import send_document_verification_notice
-from app.services.signing import verify_signature
+from app.services.signing import verify_signature, verify_signature_for_institution
 
 
 def verify_document_and_log(
@@ -55,7 +55,15 @@ def verify_document_and_log(
         # Verify digital signature — detects database tampering
         sig_valid = True
         if row.signature:
-            sig_valid = verify_signature(
+            sig_valid = verify_signature_for_institution(
+                institution=row.institution,
+                public_document_id=row.public_document_id,
+                holder_name=row.holder_name,
+                document_type=row.document_type,
+                department=row.department,
+                issue_year=row.issue_year,
+                signature_b64=row.signature,
+            ) or verify_signature(
                 public_document_id=row.public_document_id,
                 holder_name=row.holder_name,
                 document_type=row.document_type,

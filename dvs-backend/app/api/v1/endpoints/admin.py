@@ -1,7 +1,10 @@
+import csv
+import io
 from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
 
@@ -31,6 +34,45 @@ class CreateInstitutionUserRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
     role: Literal["institution_admin", "registrar", "auditor"]
+
+
+@router.get("/audit-logs/export")
+def export_audit_logs(
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    rows = db.query(AuditLog).order_by(AuditLog.created_at.desc()).limit(5000).all()
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow([
+        "id",
+        "created_at",
+        "actor_user_id",
+        "actor_role",
+        "action",
+        "target_type",
+        "target_id",
+        "metadata_json",
+        "chain_hash",
+    ])
+    for row in rows:
+        writer.writerow([
+            row.id,
+            row.created_at.isoformat(),
+            str(row.actor_user_id) if row.actor_user_id else "",
+            row.actor_role or "",
+            row.action,
+            row.target_type,
+            row.target_id or "",
+            row.metadata_json or "",
+            row.chain_hash or "",
+        ])
+    output.seek(0)
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=dvs_audit_logs.csv"},
+    )
 
 
 @router.get("/audit-logs")

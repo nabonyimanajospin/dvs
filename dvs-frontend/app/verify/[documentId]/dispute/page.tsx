@@ -50,7 +50,7 @@ export default function DisputePage({
             Contact the issuing institution directly to resolve this matter.
           </p>
           <div className="mt-6">
-            <Link href={`/verify/${documentId}`} className="btn btn-outline">
+            <Link href={`/verify/${encodeURIComponent(documentId)}`} className="btn btn-outline">
               Back to Document
             </Link>
           </div>
@@ -90,7 +90,7 @@ export default function DisputePage({
           >
             {loading ? "Submitting..." : "Confirm — Flag as Disputed"}
           </button>
-          <Link href={`/verify/${documentId}`} className="btn btn-outline w-full text-center">
+          <Link href={`/verify/${encodeURIComponent(documentId)}`} className="btn btn-outline w-full text-center">
             Cancel
           </Link>
         </div>

@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, Enum, String
+from sqlalchemy import DateTime, Enum, String, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -17,6 +17,9 @@ class Institution(Base):
     code: Mapped[str] = mapped_column(String(20), unique=True, nullable=False)
     official_email: Mapped[str] = mapped_column(String(200), unique=True, nullable=False)
     pending_password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    signing_private_key_pem: Mapped[str | None] = mapped_column(Text, nullable=True)
+    signing_public_key_pem: Mapped[str | None] = mapped_column(Text, nullable=True)
+    signing_key_created_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     status: Mapped[InstitutionStatus] = mapped_column(
         Enum(InstitutionStatus, name="institution_status"),
         default=InstitutionStatus.pending,
