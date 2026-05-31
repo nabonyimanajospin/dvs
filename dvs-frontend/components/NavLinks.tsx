@@ -22,8 +22,15 @@ export default function NavLinks() {
         setUser(null);
         return;
       }
-      const currentUser = await resolveCurrentUser();
-      setUser(currentUser);
+      try {
+        const currentUser = await Promise.race([
+          resolveCurrentUser(),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 3000)),
+        ]);
+        setUser(currentUser);
+      } catch {
+        setUser(null);
+      }
     };
 
     void syncAuthState();

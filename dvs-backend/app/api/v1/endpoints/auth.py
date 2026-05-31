@@ -57,8 +57,9 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     if not user.is_active:
         raise HTTPException(status_code=403, detail="User account is disabled")
 
-    if user.institution_id:
-        inst = db.query(Institution).filter(Institution.id == user.institution_id).first()
+    institution_id = getattr(user, "institution_id", None)
+    if institution_id:
+        inst = db.query(Institution).filter(Institution.id == institution_id).first()
         if inst and inst.status == InstitutionStatus.suspended:
             raise HTTPException(
                 status_code=403,

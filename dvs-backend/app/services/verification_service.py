@@ -1,3 +1,4 @@
+import threading
 from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
@@ -5,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.models.document import Document
 from app.models.enums import DocumentStatus
 from app.models.logs import VerificationLog
+from app.services.email_service import send_document_verification_notice
 from app.services.signing import verify_signature
 
 
@@ -130,11 +132,25 @@ def verify_document_and_log(
             "institution_code": row.institution.code,
         }
 
+    checked_at = datetime.now(timezone.utc)
     db.add(VerificationLog(
         public_document_id=public_document_id,
         outcome=outcome,
         requester_ip=requester_ip,
         user_agent=user_agent,
+        checked_at=checked_at,
     ))
     db.commit()
+    threading.Thread(
+        target=send_document_verification_notice,
+        kwargs={
+            "institution_name": row.institution.name,
+            "to_email": row.institution.official_email,
+            "public_document_id": row.public_document_id,
+            "verifier_ip": requester_ip,
+            "checked_at": checked_at.isoformat(),
+            "outcome": outcome,
+        },
+        daemon=True,
+    ).start()
     return result

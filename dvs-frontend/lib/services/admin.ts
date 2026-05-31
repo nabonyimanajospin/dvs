@@ -30,6 +30,18 @@ export type InstitutionUserCreateResult = {
   role: string;
 };
 
+export type AuditLogRecord = {
+  id: number;
+  actor_user_id: string | null;
+  actor_role: string | null;
+  action: string;
+  target_type: string;
+  target_id: string | null;
+  metadata_json: string | null;
+  created_at: string;
+  chain_hash: string | null;
+};
+
 export async function listPendingInstitutions(): Promise<InstitutionRecord[]> {
   const res = await apiFetchWithAuth<ApiEnvelope<InstitutionRecord[]>>("/admin/institutions/pending");
   if (!res.success) throw new Error(res.error?.message || "Failed to load pending institutions");
@@ -70,5 +82,18 @@ export async function createInstitutionUser(payload: InstitutionUserCreateReques
     body: JSON.stringify(payload),
   });
   if (!res.success) throw new Error(res.error?.message || "Failed to create institution user");
+  return res.data;
+}
+
+export type AuditLogPage = {
+  total: number;
+  limit: number;
+  offset: number;
+  items: AuditLogRecord[];
+};
+
+export async function listAuditLogs(limit = 50, offset = 0): Promise<AuditLogPage> {
+  const res = await apiFetchWithAuth<ApiEnvelope<AuditLogPage>>(`/admin/audit-logs?limit=${limit}&offset=${offset}`);
+  if (!res.success) throw new Error(res.error?.message || "Failed to load audit logs");
   return res.data;
 }

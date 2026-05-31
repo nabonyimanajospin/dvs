@@ -19,3 +19,5 @@ class ApiResponse(BaseModel, Generic[T]):
 
 class StatusResponse(BaseModel):
     status: str
+    institution_id: str | None = None
+    public_document_id: str | None = None

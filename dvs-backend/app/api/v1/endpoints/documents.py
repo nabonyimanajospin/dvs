@@ -1,13 +1,18 @@
 import csv
 import io
+import re
+from datetime import date
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_roles, get_current_user
-from app.core.responses import success_response
+from app.api.deps import get_current_user, require_roles
+from app.core.config import settings
 from app.core.database import get_db
+from app.core.responses import success_response
+from app.models.document import Document
 from app.models.enums import UserRole
 from app.models.user import User
 from app.schemas.common import ApiResponse, StatusResponse
@@ -22,6 +27,29 @@ from app.services.document_service import (
 router = APIRouter()
 
 REQUIRED_COLUMNS = {"holder_name", "document_type", "department", "issue_year"}
+ALLOWED_DOCUMENT_TYPES = {"DEG", "TRN", "CRS", "LIC", "CRT"}
+
+
+def _bulk_result(total: int, registered: list[dict], failed: list[dict]) -> dict:
+    return {
+        "total": total,
+        "registered_count": len(registered),
+        "failed_count": len(failed),
+        "registered": registered,
+        "failed": failed,
+    }
+
+
+def _friendly_bulk_error(detail: object) -> str:
+    message = str(detail)
+    if "already exists" not in message:
+        return message
+
+    parts = message.split("Document ID:")
+    existing_id = parts[1].strip() if len(parts) > 1 else ""
+    if not existing_id:
+        return "Already registered"
+    return f"Already registered - existing ID: {existing_id}"
 
 
 @router.get("", response_model=ApiResponse[list[DocumentListItem]])
@@ -31,17 +59,18 @@ def list_documents(
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
 ):
-    from app.models.document import Document
-    query = db.query(Document).filter(Document.institution_id == actor.institution_id)
-    if search and search.strip():
+    if not search or not search.strip():
+        rows = list_documents_for_actor(db, actor)
+    else:
         term = f"%{search.strip()}%"
+        query = db.query(Document).filter(Document.institution_id == actor.institution_id)
         query = query.filter(
-            Document.holder_name.ilike(term) |
-            Document.department.ilike(term) |
-            Document.document_type.ilike(term) |
-            Document.public_document_id.ilike(term)
+            Document.holder_name.ilike(term)
+            | Document.department.ilike(term)
+            | Document.document_type.ilike(term)
+            | Document.public_document_id.ilike(term)
         )
-    rows = query.order_by(Document.created_at.desc()).all()
+        rows = query.order_by(Document.created_at.desc()).all()
     data = [
         {
             "id": str(row.id),
@@ -52,7 +81,7 @@ def list_documents(
             "grade_class": row.grade_class,
             "status": row.status.value,
             "created_at": row.created_at.isoformat(),
-            "stamped_pdf_key": row.stamped_pdf_key,
+            "stamped_pdf_key": getattr(row, "stamped_pdf_key", None),
         }
         for row in rows
     ]
@@ -93,7 +122,7 @@ def create_document(
             "status": row.status.value,
             "qr_code_path": row.qr_code_path,
             "qr_public_url": f"/assets/qr/{row.qr_code_path}",
-            "stamped_pdf_url": f"/assets/stamped/{row.stamped_pdf_key}" if row.stamped_pdf_key else None,
+            "stamped_pdf_url": f"/assets/stamped/{row.stamped_pdf_key}" if getattr(row, "stamped_pdf_key", None) else None,
             "created_at": row.created_at.isoformat(),
         },
         request_id=getattr(request.state, "request_id", None),
@@ -102,7 +131,6 @@ def create_document(
 
 @router.get("/bulk/template")
 def download_csv_template():
-    """Download a CSV template for bulk document registration. No auth required."""
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow(["holder_name", "document_type", "department", "issue_year", "grade_class"])
@@ -124,98 +152,133 @@ def bulk_register_documents(
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.institution_admin, UserRole.registrar)),
 ):
-    """Register multiple documents from a CSV file."""
     content = csv_file.file.read().decode("utf-8-sig")
     reader = csv.DictReader(io.StringIO(content))
+    request_id = getattr(request.state, "request_id", None)
 
     if not reader.fieldnames:
         return success_response(
-            data={"registered": [], "failed": [{"row": 0, "error": "CSV file is empty or has no headers"}]},
-            request_id=getattr(request.state, "request_id", None),
+            data=_bulk_result(0, [], [{"row": 0, "error": "CSV file is empty or has no headers"}]),
+            request_id=request_id,
         )
 
     missing = REQUIRED_COLUMNS - {f.strip().lower() for f in reader.fieldnames}
     if missing:
         return success_response(
-            data={"registered": [], "failed": [{"row": 0, "error": f"Missing required columns: {', '.join(missing)}"}]},
-            request_id=getattr(request.state, "request_id", None),
+            data=_bulk_result(0, [], [{"row": 0, "error": f"Missing required columns: {', '.join(sorted(missing))}"}]),
+            request_id=request_id,
         )
 
-    registered = []
-    failed = []
+    failed: list[dict] = []
+    parsed_rows: list[dict] = []
+    seen_in_file = set()
+    current_year = date.today().year
 
-    for i, raw_row in enumerate(reader, start=1):
-        row = {k.strip().lower(): v.strip() for k, v in raw_row.items()}
-        holder_name   = row.get("holder_name", "")
-        document_type = row.get("document_type", "")
-        department    = row.get("department", "")
-        issue_year_str = row.get("issue_year", "")
-        grade_class   = row.get("grade_class") or None
+    for row_number, raw_row in enumerate(reader, start=1):
+        row = {
+            key.strip().lower(): (value or "").strip()
+            for key, value in raw_row.items()
+            if key is not None
+        }
+        holder_name = row.get("holder_name", "")
+        document_type = row.get("document_type", "").upper()
+        department = row.get("department", "")
+        issue_year_text = row.get("issue_year", "")
+        grade_class = row.get("grade_class") or None
 
         if not holder_name:
-            failed.append({"row": i, "error": "holder_name is required"})
+            failed.append({"row": row_number, "error": "holder_name is required"})
             continue
         if not document_type:
-            failed.append({"row": i, "error": "document_type is required"})
+            failed.append({"row": row_number, "error": "document_type is required"})
+            continue
+        if document_type not in ALLOWED_DOCUMENT_TYPES:
+            allowed = ", ".join(sorted(ALLOWED_DOCUMENT_TYPES))
+            failed.append({"row": row_number, "error": f"document_type must be one of: {allowed}"})
             continue
         if not department:
-            failed.append({"row": i, "error": "department is required"})
+            failed.append({"row": row_number, "error": "department is required"})
             continue
-        if not issue_year_str.isdigit():
-            failed.append({"row": i, "error": f"issue_year must be a number, got '{issue_year_str}'"})
-            continue
-
-        issue_year = int(issue_year_str)
-        if not (1980 <= issue_year <= 2100):
-            failed.append({"row": i, "error": f"issue_year {issue_year} is out of range (1980–2100)"})
+        if not issue_year_text.isdigit():
+            failed.append({"row": row_number, "error": f"issue_year must be a number, got '{issue_year_text}'"})
             continue
 
-        try:
+        issue_year = int(issue_year_text)
+        if issue_year < 1900:
+            failed.append({"row": row_number, "error": "issue_year cannot be before 1900"})
+            continue
+        if issue_year > current_year:
+            failed.append({"row": row_number, "error": f"Issue year cannot be in the future. Current year is {current_year}"})
+            continue
+        if grade_class and len(grade_class) > 80:
+            failed.append({"row": row_number, "error": "grade_class cannot be longer than 80 characters"})
+            continue
+
+        duplicate_key = (
+            holder_name.casefold(),
+            document_type,
+            department.casefold(),
+            issue_year,
+        )
+        if duplicate_key in seen_in_file:
+            failed.append({"row": row_number, "error": "Duplicate document in this CSV batch"})
+            continue
+
+        seen_in_file.add(duplicate_key)
+        parsed_rows.append(
+            {
+                "row": row_number,
+                "holder_name": holder_name,
+                "document_type": document_type,
+                "department": department,
+                "issue_year": issue_year,
+                "grade_class": grade_class,
+            }
+        )
+
+    total_rows = len(parsed_rows) + len(failed)
+    if failed:
+        return success_response(data=_bulk_result(total_rows, [], failed), request_id=request_id)
+
+    registered: list[dict] = []
+    failed_row = 0
+    try:
+        for parsed in parsed_rows:
+            failed_row = parsed["row"]
             doc = create_document_record(
                 db=db,
                 actor=actor,
-                holder_name=holder_name,
-                document_type=document_type,
-                department=department,
-                issue_year=issue_year,
-                grade_class=grade_class,
+                holder_name=parsed["holder_name"],
+                document_type=parsed["document_type"],
+                department=parsed["department"],
+                issue_year=parsed["issue_year"],
+                grade_class=parsed["grade_class"],
                 source_file=None,
+                commit=False,
             )
-            registered.append({
-                "row": i,
-                "holder_name": doc.holder_name,
-                "document_type": doc.document_type,
-                "department": doc.department,
-                "issue_year": doc.issue_year,
-                "grade_class": doc.grade_class,
-                "public_document_id": doc.public_document_id,
-                "qr_public_url": f"/assets/qr/{doc.qr_code_path}",
-            })
-        except HTTPException as e:
-            # Make error messages human friendly
-            detail = e.detail
-            if "already exists" in detail:
-                parts = detail.split("Document ID:")
-                existing_id = parts[1].strip() if len(parts) > 1 else ""
-                friendly = f"Already registered"
-                if existing_id:
-                    friendly += f" — existing ID: {existing_id}"
-            else:
-                friendly = detail
-            failed.append({"row": i, "error": friendly})
-        except Exception as e:
-            failed.append({"row": i, "error": str(e)})
+            registered.append(
+                {
+                    "row": parsed["row"],
+                    "holder_name": doc.holder_name,
+                    "document_type": doc.document_type,
+                    "department": doc.department,
+                    "issue_year": doc.issue_year,
+                    "grade_class": doc.grade_class,
+                    "public_document_id": doc.public_document_id,
+                    "qr_public_url": f"/assets/qr/{doc.qr_code_path}",
+                }
+            )
+        db.commit()
+    except HTTPException as exc:
+        db.rollback()
+        failed = [{"row": failed_row, "error": _friendly_bulk_error(exc.detail)}]
+        return success_response(data=_bulk_result(total_rows, [], failed), request_id=request_id)
+    except Exception as exc:
+        db.rollback()
+        failed = [{"row": failed_row, "error": str(exc)}]
+        return success_response(data=_bulk_result(total_rows, [], failed), request_id=request_id)
 
-    return success_response(
-        data={
-            "total": len(registered) + len(failed),
-            "registered_count": len(registered),
-            "failed_count": len(failed),
-            "registered": registered,
-            "failed": failed,
-        },
-        request_id=getattr(request.state, "request_id", None),
-    )
+    return success_response(data=_bulk_result(total_rows, registered, []), request_id=request_id)
 
 
 @router.get("/{public_document_id}/download")
@@ -225,15 +288,11 @@ def download_stamped_pdf(
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.institution_admin, UserRole.registrar)),
 ):
-    import re
-    from fastapi.responses import FileResponse
-    from pathlib import Path
-    from app.core.config import settings
-    if not re.match(r'^[A-Za-z0-9\-_]+$', public_document_id):
+    if not re.match(r"^[A-Za-z0-9\-_]+$", public_document_id):
         raise HTTPException(status_code=400, detail="Invalid document ID")
-    row = db.query(__import__('app.models.document', fromlist=['Document']).Document).filter_by(
+    row = db.query(Document).filter_by(
         public_document_id=public_document_id,
-        institution_id=actor.institution_id
+        institution_id=actor.institution_id,
     ).first()
     if not row:
         raise HTTPException(status_code=404, detail="Document not found")
@@ -248,7 +307,7 @@ def download_stamped_pdf(
     return FileResponse(
         path=str(file_path),
         media_type="application/pdf",
-        filename=f"{public_document_id}_verified.pdf"
+        filename=f"{public_document_id}_verified.pdf",
     )
 
 
@@ -256,7 +315,7 @@ def download_stamped_pdf(
 def revoke_document(
     public_document_id: str,
     request: Request,
-    reason: str = Form(...),
+    reason: str = Form(default=""),
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.institution_admin, UserRole.registrar)),
 ):

@@ -97,7 +97,13 @@ export default function BulkRegisterPage() {
 
     const csvContent = [
       "holder_name,document_type,department,issue_year,grade_class",
-      ...valid.map((r) => `${r.holder_name},${r.document_type},${r.department},${r.issue_year},${r.grade_class}`),
+      ...valid.map((r) => [
+        `"${r.holder_name.replace(/"/g, '""')}"`,
+        r.document_type,
+        `"${r.department.replace(/"/g, '""')}"`,
+        r.issue_year,
+        `"${(r.grade_class || "").replace(/"/g, '""')}"`,
+      ].join(",")),
     ].join("\n");
 
     const file = new File([csvContent], "manual.csv", { type: "text/csv" });

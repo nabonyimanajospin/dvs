@@ -75,3 +75,28 @@ def send_institution_reactivated(institution_name: str, to_email: str) -> None:
     <p>DVS Team</p>
     """
     _send_email(to_email, subject, body)
+
+
+def send_document_verification_notice(
+    institution_name: str,
+    to_email: str,
+    public_document_id: str,
+    verifier_ip: str,
+    checked_at: str,
+    outcome: str,
+) -> None:
+    subject = f"DVS document verification notice: {public_document_id}"
+    body = f"""
+    <p>Dear {institution_name} team,</p>
+    <p>A document issued by your institution was checked on the Digital Verification System (DVS).</p>
+    <ul>
+      <li><strong>Document ID:</strong> {public_document_id}</li>
+      <li><strong>Outcome:</strong> {outcome}</li>
+      <li><strong>Verifier IP:</strong> {verifier_ip}</li>
+      <li><strong>Timestamp:</strong> {checked_at}</li>
+    </ul>
+    <p>If this activity looks unusual, review the document and audit logs in your DVS dashboard.</p>
+    <br>
+    <p>DVS Team</p>
+    """
+    _send_email(to_email, subject, body)

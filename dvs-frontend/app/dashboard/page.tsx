@@ -127,7 +127,7 @@ export default function DashboardPage() {
                         <td className="py-3 pr-4 font-mono text-xs text-slate-700">{item.public_document_id}</td>
                         <td className="py-3 pr-4 text-slate-800">{item.holder_name}</td>
                         <td className="py-3 pr-4 text-slate-800">{item.document_type}</td>
-                        <td className="py-3 pr-4 text-slate-800">{item.grade_class}</td>
+                        <td className="py-3 pr-4 text-slate-800">{item.grade_class ?? <span className="text-slate-400">—</span>}</td>
                         <td className="py-3 pr-4">
                           <StatusBadge status={item.status === "active" ? "VALID" : "REVOKED"} />
                         </td>

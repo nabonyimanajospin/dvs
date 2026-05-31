@@ -11,11 +11,14 @@ import { isSuperAdmin, resolveCurrentUser, type CurrentUser } from "@/lib/servic
 import {
   approveInstitution,
   createInstitutionUser,
+  listAuditLogs,
   listApprovedInstitutions,
   listPendingInstitutions,
   listSuspendedInstitutions,
   suspendInstitution,
   reactivateInstitution,
+  type AuditLogRecord,
+  type AuditLogPage,
   type InstitutionRecord,
 } from "@/lib/services/admin";
 import { apiFetchWithAuth } from "@/lib/api";
@@ -45,6 +48,10 @@ export default function AdminPage() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
+  const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
+  const [auditTotal, setAuditTotal] = useState(0);
+  const [auditOffset, setAuditOffset] = useState(0);
+  const AUDIT_LIMIT = 50;
   const [creatingUser, setCreatingUser] = useState(false);
   const [selectedInstitutionId, setSelectedInstitutionId] = useState("");
   const [newUserEmail, setNewUserEmail] = useState("");
@@ -67,15 +74,18 @@ export default function AdminPage() {
       return;
     }
     try {
-      const [pending, approved, suspended, statsRes] = await Promise.all([
+      const [pending, approved, suspended, statsRes, logsPage] = await Promise.all([
         listPendingInstitutions(),
         listApprovedInstitutions(),
         listSuspendedInstitutions(),
         apiFetchWithAuth<ApiEnvelope<Stats>>("/admin/stats"),
+        listAuditLogs(50, auditOffset),
       ]);
       setPendingInstitutions(pending);
       setApprovedInstitutions(approved);
       setSuspendedInstitutions(suspended);
+      setAuditLogs(logsPage.items);
+      setAuditTotal(logsPage.total);
       if (statsRes.success) setStats(statsRes.data);
       if (!selectedInstitutionId && approved.length > 0) {
         setSelectedInstitutionId(approved[0].id);
@@ -247,6 +257,64 @@ export default function AdminPage() {
                 </div>
               </div>
             )}
+
+            <div className="card">
+              <PageHeader title="Audit Logs" subtitle="Recent administrative and document actions recorded by the platform." />
+              {auditLogs.length === 0 ? (
+                <p className="mt-4 text-sm text-slate-600">No audit log entries yet.</p>
+              ) : (
+                <>
+                <div className="mt-4 overflow-x-auto">
+                  <table className="min-w-full text-left text-sm">
+                    <thead className="border-b border-slate-200 text-slate-500">
+                      <tr>
+                        <th className="py-3 pr-4 font-medium">Time</th>
+                        <th className="py-3 pr-4 font-medium">Action</th>
+                        <th className="py-3 pr-4 font-medium">Actor</th>
+                        <th className="py-3 pr-4 font-medium">Target</th>
+                        <th className="py-3 pr-4 font-medium">Hash</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {auditLogs.map((log) => (
+                        <tr key={log.id} className="border-b border-slate-100 last:border-b-0">
+                          <td className="py-3 pr-4 text-slate-600">{new Date(log.created_at).toLocaleString()}</td>
+                          <td className="py-3 pr-4">
+                            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
+                              {log.action}
+                            </span>
+                          </td>
+                          <td className="py-3 pr-4 text-slate-700">{log.actor_role || "system"}</td>
+                          <td className="py-3 pr-4 text-slate-700">
+                            <div>{log.target_type}</div>
+                            {log.target_id && <div className="font-mono text-xs text-slate-400">{log.target_id}</div>}
+                          </td>
+                          <td className="py-3 pr-4 font-mono text-xs text-slate-400">
+                            {log.chain_hash ? `${log.chain_hash.slice(0, 12)}...` : "-"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="mt-3 flex items-center justify-between text-sm text-slate-500">
+                  <span>{auditTotal} total entries</span>
+                  <div className="flex gap-2">
+                    <button
+                      className="btn btn-outline text-xs"
+                      disabled={auditOffset === 0}
+                      onClick={() => { setAuditOffset(Math.max(0, auditOffset - AUDIT_LIMIT)); void loadAdminData(); }}
+                    >← Previous</button>
+                    <button
+                      className="btn btn-outline text-xs"
+                      disabled={auditOffset + AUDIT_LIMIT >= auditTotal}
+                      onClick={() => { setAuditOffset(auditOffset + AUDIT_LIMIT); void loadAdminData(); }}
+                    >Next →</button>
+                  </div>
+                </div>
+                </>
+              )}
+            </div>
 
             <div className="card">
               <PageHeader title="Pending Institutions" subtitle="Institutions waiting for your approval before they can register documents." />

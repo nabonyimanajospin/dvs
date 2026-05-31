@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import Link from "next/link";
 import PageHeader from "@/components/PageHeader";
 import StatusBadge from "@/components/StatusBadge";
@@ -141,8 +141,8 @@ export default function DocumentsPage() {
               </thead>
               <tbody>
                 {documents.map((item) => (
-                  <>
-                    <tr key={item.id}>
+                  <Fragment key={item.id}>
+                    <tr>
                       <td className="font-mono text-xs">{item.public_document_id}</td>
                       <td>{item.holder_name}</td>
                       <td>{item.document_type}</td>
@@ -219,7 +219,7 @@ export default function DocumentsPage() {
                         </td>
                       </tr>
                     )}
-                  </>
+                  </Fragment>
                 ))}
               </tbody>
             </table>

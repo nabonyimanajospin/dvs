@@ -37,6 +37,7 @@ def create_document_record(
     issue_year: int,
     grade_class: str | None,
     source_file: UploadFile | None,
+    commit: bool = True,
 ) -> Document:
     if not actor.institution_id:
         raise HTTPException(status_code=403, detail="User must belong to an institution")
@@ -131,8 +132,11 @@ def create_document_record(
         actor_role=actor.role.value,
         metadata={"institution_id": str(actor.institution_id)},
     )
-    db.commit()
-    db.refresh(row)
+    if commit:
+        db.commit()
+        db.refresh(row)
+    else:
+        db.flush()
     return row
 
 
@@ -144,6 +148,8 @@ def revoke_document_record(db: Session, actor: User, public_document_id: str, re
         raise HTTPException(status_code=403, detail="Cannot revoke another institution document")
     if row.status == DocumentStatus.revoked:
         raise HTTPException(status_code=400, detail="Document is already revoked")
+    if not reason.strip():
+        raise HTTPException(status_code=400, detail="Revocation reason is required")
 
     row.status = DocumentStatus.revoked
     row.revoke_reason = reason.strip()

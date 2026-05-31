@@ -9,6 +9,7 @@ from app.api.deps import require_roles
 from app.core.database import get_db
 from app.core.responses import success_response
 from app.models.enums import UserRole
+from app.models.logs import AuditLog
 from app.models.user import User
 from app.schemas.common import ApiResponse, StatusResponse
 from app.schemas.institution import InstitutionOut, InstitutionUserOut
@@ -30,6 +31,48 @@ class CreateInstitutionUserRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
     role: Literal["institution_admin", "registrar", "auditor"]
+
+
+@router.get("/audit-logs")
+def list_audit_logs(
+    request: Request,
+    limit: int = 50,
+    offset: int = 0,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    safe_limit = max(1, min(limit, 200))
+    safe_offset = max(0, offset)
+    total = db.query(AuditLog).count()
+    rows = (
+        db.query(AuditLog)
+        .order_by(AuditLog.created_at.desc())
+        .offset(safe_offset)
+        .limit(safe_limit)
+        .all()
+    )
+    return success_response(
+        data={
+            "total": total,
+            "limit": safe_limit,
+            "offset": safe_offset,
+            "items": [
+                {
+                    "id": row.id,
+                    "actor_user_id": str(row.actor_user_id) if row.actor_user_id else None,
+                    "actor_role": row.actor_role,
+                    "action": row.action,
+                    "target_type": row.target_type,
+                    "target_id": row.target_id,
+                    "metadata_json": row.metadata_json,
+                    "created_at": row.created_at.isoformat(),
+                    "chain_hash": row.chain_hash,
+                }
+                for row in rows
+            ],
+        },
+        request_id=getattr(request.state, "request_id", None),
+    )
 
 
 @router.get("/stats")
