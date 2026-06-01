@@ -74,6 +74,26 @@ http://localhost:3000/dvs-admin
 
 
 
+EASY RUN
+--------
+cd "C:\Users\FH Technology Ltd\Desktop\DVS\dvs-project\dvs-backend"
+.\venv\Scripts\Activate.ps1
+alembic upgrade head
+python -m uvicorn app.main:app --reload --port 8000
+
+For frontend:
+
+cd "C:\Users\FH Technology Ltd\Desktop\DVS\dvs-project\dvs-frontend"
+npm run dev
+
+For any css issue;
+
+rmdir /s /q .next && npm run dev
+
+
+
+
+
 
 
 

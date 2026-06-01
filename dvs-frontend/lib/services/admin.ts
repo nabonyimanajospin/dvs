@@ -75,6 +75,11 @@ export async function reactivateInstitution(institutionId: string): Promise<void
   if (!res.success) throw new Error(res.error?.message || "Failed to reactivate institution");
 }
 
+export async function deleteInstitution(institutionId: string): Promise<void> {
+  const res = await apiFetchWithAuth<ApiEnvelope<{ status: string }>>(`/admin/institutions/${institutionId}`, { method: "DELETE" });
+  if (!res.success) throw new Error(res.error?.message || "Failed to delete institution");
+}
+
 export async function createInstitutionUser(payload: InstitutionUserCreateRequest): Promise<InstitutionUserCreateResult> {
   const res = await apiFetchWithAuth<ApiEnvelope<InstitutionUserCreateResult>>("/admin/users/create", {
     method: "POST",

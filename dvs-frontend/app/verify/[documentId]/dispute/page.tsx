@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { apiFetch } from "@/lib/api";
 
@@ -13,9 +13,9 @@ type ApiEnvelope<T> = {
 export default function DisputePage({
   params,
 }: {
-  params: Promise<{ documentId: string }>;
+  params: { documentId: string };
 }) {
-  const { documentId } = use(params);
+  const { documentId } = params;
   const [loading, setLoading] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);

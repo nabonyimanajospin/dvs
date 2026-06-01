@@ -19,6 +19,7 @@ from app.schemas.institution import InstitutionOut, InstitutionUserOut
 from app.services.admin_service import (
     approve_institution as approve_institution_service,
     create_institution_user as create_institution_user_service,
+    delete_institution as delete_institution_service,
     list_approved_institutions as list_approved_institutions_service,
     list_pending_institutions as list_pending_institutions_service,
     list_suspended_institutions as list_suspended_institutions_service,
@@ -275,6 +276,20 @@ def reactivate_institution(
     reactivate_institution_service(db=db, institution_id=institution_id, actor=actor)
     return success_response(
         data={"status": "approved", "institution_id": str(institution_id)},
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.delete("/institutions/{institution_id}", response_model=ApiResponse[StatusResponse])
+def delete_institution(
+    institution_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    delete_institution_service(db=db, institution_id=institution_id, actor=actor)
+    return success_response(
+        data={"status": "deleted", "institution_id": str(institution_id)},
         request_id=getattr(request.state, "request_id", None),
     )
 

@@ -127,7 +127,7 @@ def me(request: Request, db: Session = Depends(get_db), user: User = Depends(get
     terms_agreed = True
     if user.institution_id:
         inst = db.query(Institution).filter(Institution.id == user.institution_id).first()
-        terms_agreed = bool(inst and inst.terms_agreed_at)
+        terms_agreed = bool(inst and getattr(inst, "terms_agreed_at", None))
     return success_response(
         data={
             "id": str(user.id),

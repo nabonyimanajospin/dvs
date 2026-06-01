@@ -105,6 +105,32 @@ def reactivate_institution(db: Session, institution_id: UUID, actor: User) -> In
     return row
 
 
+def delete_institution(db: Session, institution_id: UUID, actor: User) -> None:
+    from app.models.document import Document
+    row = db.query(Institution).filter(Institution.id == institution_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Institution not found")
+    if row.status != InstitutionStatus.suspended:
+        raise HTTPException(status_code=400, detail="Only suspended institutions can be deleted")
+    has_documents = db.query(Document).filter(Document.institution_id == institution_id).first()
+    if has_documents:
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot delete an institution that has registered documents. Revoke all documents first."
+        )
+    db.query(User).filter(User.institution_id == institution_id).delete()
+    write_audit_log(
+        db,
+        action="institution.delete",
+        target_type="institution",
+        target_id=str(institution_id),
+        actor_user_id=actor.id,
+        actor_role=actor.role.value,
+    )
+    db.delete(row)
+    db.commit()
+
+
 def create_institution_user(
     db: Session,
     institution_id: UUID,

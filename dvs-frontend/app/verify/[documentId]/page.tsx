@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { verifyDocument, type VerifyData } from "@/lib/services/verification";
 
@@ -13,8 +13,8 @@ const config: Record<string, { icon: string; color: string; bg: string; border: 
   TAMPERED:  { icon: "🚨", color: "text-red-900",    bg: "bg-red-100",   border: "border-red-400",    label: "TAMPERED — DO NOT TRUST" },
 };
 
-export default function VerifyDetailPage({ params }: { params: Promise<{ documentId: string }> }) {
-  const { documentId } = use(params);
+export default function VerifyDetailPage({ params }: { params: { documentId: string } }) {
+  const { documentId } = params;
   const [data, setData] = useState<VerifyData | null>(null);
   const [error, setError] = useState<string | null>(null);
 

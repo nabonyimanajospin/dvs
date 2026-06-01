@@ -32,10 +32,11 @@ export default function TermsPage() {
     try {
       await agreeToTerms();
       showToast("Terms accepted. Welcome to DVS.", "success");
-      router.replace("/dashboard");
+      // Use push not replace so the terms page is removed from history
+      // and the dashboard re-fetches fresh user data
+      window.location.href = "/dashboard";
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to record agreement", "error");
-    } finally {
       setLoading(false);
     }
   }
