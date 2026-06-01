@@ -195,6 +195,8 @@ def revoke_document_record(db: Session, actor: User, public_document_id: str, re
     row.status = DocumentStatus.revoked
     row.revoke_reason = reason.strip()
     row.revoked_at = datetime.now(timezone.utc)
+    row.last_modified_at = datetime.now(timezone.utc)
+    row.last_modified_by = actor.id
     write_audit_log(
         db,
         action="document.revoke",
