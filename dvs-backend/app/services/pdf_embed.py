@@ -58,6 +58,16 @@ def embed_qr_in_pdf(pdf_bytes: bytes, qr_image_path: str, document_id: str) -> b
     short_id = document_id if len(document_id) <= 28 else document_id[:28]
     c.drawCentredString(box_x + box_w / 2, box_y + 0.06 * cm, short_id)
 
+    # Diagonal watermark across the full page
+    c.saveState()
+    c.setFillColorRGB(0.05, 0.43, 0.72)
+    c.setFont("Helvetica-Bold", 48)
+    c.setFillAlpha(0.04)
+    c.translate(page_width / 2, page_height / 2)
+    c.rotate(45)
+    c.drawCentredString(0, 0, "DVS VERIFIED")
+    c.restoreState()
+
     c.save()
     overlay_buffer.seek(0)
 
