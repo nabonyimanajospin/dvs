@@ -70,6 +70,7 @@ def create_document_record(
     commit: bool = True,
     custom_document_id: str | None = None,
     custom_id_agreed_at: datetime | None = None,
+    expires_at: datetime | None = None,
 ) -> Document:
     if not actor.institution_id:
         raise HTTPException(status_code=403, detail="User must belong to an institution")
@@ -145,6 +146,7 @@ def create_document_record(
         issue_year=issue_year,
         grade_class=grade_class,
         status=DocumentStatus.active,
+        expires_at=expires_at,
         qr_code_path=qr_path,
         file_object_key=object_key,
         file_sha256=file_hash,

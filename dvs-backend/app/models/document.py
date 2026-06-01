@@ -36,6 +36,9 @@ class Document(Base):
     created_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_modified_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    last_modified_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    modification_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     institution = relationship("Institution")
-    creator = relationship("User")
+    creator = relationship("User", foreign_keys=[created_by])

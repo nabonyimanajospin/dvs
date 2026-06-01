@@ -13,13 +13,17 @@ export type VerifyData = {
   public_document_id: string;
   holder_name?: string;
   document_type?: string;
+  department?: string;
   issue_year?: number;
   grade_class?: string;
   institution_code?: string;
   institution_name?: string;
+  stamped_pdf_url?: string;
   revoked_at?: string;
   expires_at?: string;
   signature_verified?: boolean;
+  created_at?: string;
+  last_modified_at?: string;
 };
 
 export async function verifyDocument(documentId: string): Promise<VerifyData> {

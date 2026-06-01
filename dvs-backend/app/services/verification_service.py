@@ -10,6 +10,23 @@ from app.services.email_service import send_admin_security_alert, send_document_
 from app.services.signing import verify_signature, verify_signature_for_institution
 
 
+def _base_doc_data(row: Document) -> dict:
+    """Common document fields returned in all verification outcomes."""
+    return {
+        "public_document_id": row.public_document_id,
+        "holder_name": row.holder_name,
+        "document_type": row.document_type,
+        "department": row.department,
+        "issue_year": row.issue_year,
+        "grade_class": row.grade_class,
+        "institution_name": row.institution.name,
+        "institution_code": row.institution.code,
+        "stamped_pdf_url": f"/assets/stamped/{row.stamped_pdf_key}" if row.stamped_pdf_key else None,
+        "created_at": row.created_at.isoformat(),
+        "last_modified_at": row.last_modified_at.isoformat() if row.last_modified_at else None,
+    }
+
+
 def verify_document_and_log(
     db: Session,
     public_document_id: str,
@@ -36,23 +53,15 @@ def verify_document_and_log(
             "public_document_id": public_document_id,
         }
 
-    # Check expiry first
-    if row.expires_at and datetime.now(timezone.utc) > row.expires_at:
+    if row.expires_at and datetime.now(timezone.utc) > row.expires_at.replace(tzinfo=timezone.utc):
         outcome = "EXPIRED"
         result = {
             "status": "EXPIRED",
             "reason": "This document was genuine but its validity period has ended.",
-            "public_document_id": row.public_document_id,
-            "holder_name": row.holder_name,
-            "document_type": row.document_type,
-            "issue_year": row.issue_year,
-            "grade_class": row.grade_class,
-            "institution_name": row.institution.name,
-            "institution_code": row.institution.code,
+            **_base_doc_data(row),
             "expires_at": row.expires_at.isoformat(),
         }
     elif row.status == DocumentStatus.active:
-        # Verify digital signature — detects database tampering
         sig_valid = True
         if row.signature:
             sig_valid = verify_signature_for_institution(
@@ -85,13 +94,7 @@ def verify_document_and_log(
             result = {
                 "status": "VERIFIED",
                 "reason": None,
-                "public_document_id": row.public_document_id,
-                "holder_name": row.holder_name,
-                "document_type": row.document_type,
-                "issue_year": row.issue_year,
-                "grade_class": row.grade_class,
-                "institution_name": row.institution.name,
-                "institution_code": row.institution.code,
+                **_base_doc_data(row),
                 "expires_at": row.expires_at.isoformat() if row.expires_at else None,
                 "signature_verified": True,
             }
@@ -100,13 +103,7 @@ def verify_document_and_log(
         result = {
             "status": "REVOKED",
             "reason": row.revoke_reason or "This document has been revoked by the issuing institution.",
-            "public_document_id": row.public_document_id,
-            "holder_name": row.holder_name,
-            "document_type": row.document_type,
-            "issue_year": row.issue_year,
-            "grade_class": row.grade_class,
-            "institution_name": row.institution.name,
-            "institution_code": row.institution.code,
+            **_base_doc_data(row),
             "revoked_at": row.revoked_at.isoformat() if row.revoked_at else None,
         }
     elif row.status == DocumentStatus.disputed:
@@ -118,29 +115,18 @@ def verify_document_and_log(
                 "but the document holder has contested this decision. "
                 "Please contact the institution directly for clarification."
             ),
-            "public_document_id": row.public_document_id,
-            "holder_name": row.holder_name,
-            "document_type": row.document_type,
-            "issue_year": row.issue_year,
-            "grade_class": row.grade_class,
-            "institution_name": row.institution.name,
-            "institution_code": row.institution.code,
+            **_base_doc_data(row),
         }
     else:
         outcome = "EXPIRED"
         result = {
             "status": "EXPIRED",
             "reason": "This document is no longer valid.",
-            "public_document_id": row.public_document_id,
-            "holder_name": row.holder_name,
-            "document_type": row.document_type,
-            "issue_year": row.issue_year,
-            "grade_class": row.grade_class,
-            "institution_name": row.institution.name,
-            "institution_code": row.institution.code,
+            **_base_doc_data(row),
         }
 
     checked_at = datetime.now(timezone.utc)
+
     if outcome == "TAMPERED":
         threading.Thread(
             target=send_admin_security_alert,
@@ -157,6 +143,7 @@ def verify_document_and_log(
             },
             daemon=True,
         ).start()
+
     db.add(VerificationLog(
         public_document_id=public_document_id,
         outcome=outcome,
@@ -165,6 +152,7 @@ def verify_document_and_log(
         checked_at=checked_at,
     ))
     db.commit()
+
     threading.Thread(
         target=send_document_verification_notice,
         kwargs={
@@ -177,4 +165,5 @@ def verify_document_and_log(
         },
         daemon=True,
     ).start()
+
     return result

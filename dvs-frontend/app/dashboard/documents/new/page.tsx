@@ -40,6 +40,9 @@ export default function RegisterDocumentPage() {
   const [accessDenied, setAccessDenied] = useState(false);
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
   const [registeredDoc, setRegisteredDoc] = useState<RegisteredDoc | null>(null);
+  const [expiryMode, setExpiryMode] = useState<"never" | "date" | "duration">("never");
+  const [expiryDate, setExpiryDate] = useState("");
+  const [expiryDuration, setExpiryDuration] = useState("1");
   const [customIdPanelOpen, setCustomIdPanelOpen] = useState(false);
   const [customIdTermsChecked, setCustomIdTermsChecked] = useState(false);
   const [customIdAgreed, setCustomIdAgreed] = useState(false);
@@ -123,6 +126,18 @@ export default function RegisterDocumentPage() {
       form.set("custom_id_agreed_at", customIdAgreedAt || new Date().toISOString());
     }
 
+    // Expiry date
+    if (expiryMode === "date" && expiryDate) {
+      form.set("expires_at", new Date(expiryDate).toISOString());
+    } else if (expiryMode === "duration") {
+      const years = parseInt(expiryDuration);
+      if (!isNaN(years) && years > 0) {
+        const d = new Date();
+        d.setFullYear(d.getFullYear() + years);
+        form.set("expires_at", d.toISOString());
+      }
+    }
+
     setLoading(true);
     try {
       const payload = await registerDocument(form);
@@ -201,6 +216,52 @@ export default function RegisterDocumentPage() {
               </div>
               <TextField label="Department or Program" name="department" placeholder="e.g. Computer Science" required />
               <TextField label="Issue Year" name="issue_year" type="number" placeholder="e.g. 2026" min={1980} max={new Date().getFullYear()} required />
+
+              {/* Expiry date */}
+              <div>
+                <label className="mb-1 block text-sm font-medium">Document Validity</label>
+                <div className="flex flex-wrap gap-2 mb-2">
+                  {(["never", "date", "duration"] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => setExpiryMode(mode)}
+                      className={`px-3 py-1.5 rounded-lg text-sm border transition-colors ${
+                        expiryMode === mode
+                          ? "bg-brand-600 text-white border-brand-600"
+                          : "bg-white text-slate-600 border-slate-300 hover:border-brand-400"
+                      }`}
+                    >
+                      {mode === "never" ? "Never expires" : mode === "date" ? "Specific date" : "After a duration"}
+                    </button>
+                  ))}
+                </div>
+                {expiryMode === "date" && (
+                  <input
+                    type="date"
+                    className="input"
+                    value={expiryDate}
+                    min={new Date().toISOString().split("T")[0]}
+                    onChange={(e) => setExpiryDate(e.target.value)}
+                  />
+                )}
+                {expiryMode === "duration" && (
+                  <div className="flex items-center gap-2">
+                    <select
+                      className="input w-auto"
+                      value={expiryDuration}
+                      onChange={(e) => setExpiryDuration(e.target.value)}
+                    >
+                      {[1, 2, 3, 5, 10].map((y) => (
+                        <option key={y} value={y}>{y} year{y > 1 ? "s" : ""} from today</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                {expiryMode === "never" && (
+                  <p className="text-xs text-slate-400">This document will remain valid indefinitely.</p>
+                )}
+              </div>
               <div className="rounded-xl border border-blue-100 bg-blue-50 p-4 text-sm text-blue-800">
                 {!customIdPanelOpen && !customIdAgreed && (
                   <>

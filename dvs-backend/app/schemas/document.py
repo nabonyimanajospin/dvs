@@ -73,10 +73,14 @@ class VerificationResponse(BaseModel):
     public_document_id: str
     holder_name: str | None = None
     document_type: str | None = None
+    department: str | None = None
     issue_year: int | None = None
     grade_class: str | None = None
     institution_code: str | None = None
     institution_name: str | None = None
+    stamped_pdf_url: str | None = None
     revoked_at: str | None = None
     expires_at: str | None = None
     signature_verified: bool | None = None
+    created_at: str | None = None
+    last_modified_at: str | None = None

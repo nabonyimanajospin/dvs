@@ -208,6 +208,7 @@ def create_document(
     department: str = Form(...),
     issue_year: int = Form(...),
     grade_class: str | None = Form(default=None),
+    expires_at: str | None = Form(default=None),
     custom_document_id: str | None = Form(default=None),
     custom_id_agreed_at: str | None = Form(default=None),
     source_file: UploadFile | None = File(default=None),
@@ -218,6 +219,13 @@ def create_document(
     if _has_custom_id(custom_document_id):
         parsed_custom_id_agreed_at = _parse_custom_id_agreement(custom_id_agreed_at)
 
+    parsed_expires_at = None
+    if expires_at and expires_at.strip():
+        try:
+            parsed_expires_at = datetime.fromisoformat(expires_at.strip().replace("Z", "+00:00")).replace(tzinfo=None)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid expiry date format")
+
     row = create_document_record(
         db=db,
         actor=actor,
@@ -226,6 +234,7 @@ def create_document(
         department=department,
         issue_year=issue_year,
         grade_class=grade_class,
+        expires_at=parsed_expires_at,
         source_file=source_file,
         custom_document_id=custom_document_id,
         custom_id_agreed_at=parsed_custom_id_agreed_at,
