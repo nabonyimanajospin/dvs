@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { getAccessToken } from "@/lib/auth";
 import { resolveCurrentUser } from "@/lib/services/auth";
 import { agreeToTerms } from "@/lib/services/institutions";
@@ -9,9 +9,13 @@ import { showToast } from "@/lib/toast";
 
 export default function TermsPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const viewOnly = searchParams.get("view") === "1";
+
   const [checked, setChecked] = useState(false);
   const [loading, setLoading] = useState(false);
   const [authReady, setAuthReady] = useState(false);
+  const [alreadyAgreed, setAlreadyAgreed] = useState(false);
 
   useEffect(() => {
     async function check() {
@@ -19,7 +23,9 @@ export default function TermsPage() {
       const user = await resolveCurrentUser();
       if (!user) { router.replace("/login"); return; }
       if (user.role !== "institution_admin") { router.replace("/dashboard"); return; }
-      if (user.terms_agreed) { router.replace("/dashboard"); return; }
+      if (user.terms_agreed) {
+        setAlreadyAgreed(true);
+      }
       setAuthReady(true);
     }
     void check();
@@ -32,8 +38,6 @@ export default function TermsPage() {
     try {
       await agreeToTerms();
       showToast("Terms accepted. Welcome to DVS.", "success");
-      // Use push not replace so the terms page is removed from history
-      // and the dashboard re-fetches fresh user data
       window.location.href = "/dashboard";
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to record agreement", "error");
@@ -53,9 +57,13 @@ export default function TermsPage() {
         <div className="text-center mb-6">
           <div className="text-4xl mb-3">📋</div>
           <h1 className="text-2xl font-bold text-slate-900">DVS Institution Terms of Use</h1>
-          <p className="mt-2 text-sm text-slate-500">
-            Please read and accept these terms before accessing your institution dashboard.
-          </p>
+          {alreadyAgreed ? (
+            <p className="mt-2 text-sm text-green-600 font-medium">✅ Your institution has already agreed to these terms.</p>
+          ) : (
+            <p className="mt-2 text-sm text-slate-500">
+              Please read and accept these terms before accessing your institution dashboard.
+            </p>
+          )}
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-slate-50 p-5 space-y-3 text-sm text-slate-700">
@@ -81,26 +89,38 @@ export default function TermsPage() {
           </div>
         </div>
 
-        <form className="mt-6 space-y-4" onSubmit={onSubmit}>
-          <label className="flex items-start gap-3 cursor-pointer">
-            <input
-              type="checkbox"
-              className="mt-1"
-              checked={checked}
-              onChange={(e) => setChecked(e.target.checked)}
-            />
-            <span className="text-sm text-slate-700">
-              I have read and agree to the DVS Institution Terms of Use. I understand that my agreement is recorded permanently.
-            </span>
-          </label>
-          <button
-            type="submit"
-            className="btn btn-primary w-full"
-            disabled={!checked || loading}
-          >
-            {loading ? "Recording agreement..." : "Agree and Continue"}
-          </button>
-        </form>
+        {alreadyAgreed || viewOnly ? (
+          <div className="mt-6 text-center">
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => router.replace("/dashboard")}
+            >
+              Back to Dashboard
+            </button>
+          </div>
+        ) : (
+          <form className="mt-6 space-y-4" onSubmit={onSubmit}>
+            <label className="flex items-start gap-3 cursor-pointer">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={checked}
+                onChange={(e) => setChecked(e.target.checked)}
+              />
+              <span className="text-sm text-slate-700">
+                I have read and agree to the DVS Institution Terms of Use. I understand that my agreement is recorded permanently.
+              </span>
+            </label>
+            <button
+              type="submit"
+              className="btn btn-primary w-full"
+              disabled={!checked || loading}
+            >
+              {loading ? "Recording agreement..." : "Agree and Continue"}
+            </button>
+          </form>
+        )}
       </div>
     </div>
   );

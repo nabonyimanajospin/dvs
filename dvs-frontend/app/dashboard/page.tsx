@@ -32,7 +32,7 @@ export default function DashboardPage() {
         return;
       }
 
-      if (user.role === "institution_admin" && !user.terms_agreed) {
+      if (user.role === "institution_admin" && user.terms_agreed === false) {
         router.replace("/dashboard/terms");
         return;
       }
@@ -115,6 +115,11 @@ export default function DashboardPage() {
               <Link href="/dashboard/audit-logs" className="btn btn-outline">
                 View Audit Logs
               </Link>
+              {currentUser.role === "institution_admin" && (
+                <Link href="/dashboard/terms?view=1" className="btn btn-outline text-xs text-slate-500">
+                  View Terms
+                </Link>
+              )}
               {isAuditor && (
                 <div className="mt-2 w-full rounded-xl border border-blue-100 bg-blue-50 p-3 text-sm text-blue-700">
                   You have read-only access. You can view all documents but cannot register or revoke.
