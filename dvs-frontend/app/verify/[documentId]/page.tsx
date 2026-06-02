@@ -459,22 +459,25 @@ export default function VerifyDetailPage({ params }: { params: { documentId: str
                   rel="noreferrer"
                   className="btn btn-outline text-sm"
                 >
-                  📄 View Official Document PDF
+                  View Official Document PDF
                 </a>
-                {data.file_sha256 && (
-                  <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1">
-                      PDF Integrity Hash (SHA-256)
-                    </p>
-                    <p className="font-mono text-xs text-slate-600 break-all">{data.file_sha256}</p>
-                    <p className="mt-1 text-xs text-slate-400">
-                      Download the PDF and compute its SHA-256 hash to independently confirm it has not been replaced.
-                    </p>
-                  </div>
-                )}
                 <p className="mt-2 text-xs text-slate-400">
                   This is the institution's official copy stored in DVS — not the holder's personal copy.
                 </p>
+                {data.file_sha256 && (
+                  <details className="mt-3">
+                    <summary className="cursor-pointer text-xs text-slate-400 hover:text-slate-600 select-none">
+                      Technical details (for auditors)
+                    </summary>
+                    <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1">PDF Integrity Hash (SHA-256)</p>
+                      <p className="font-mono text-xs text-slate-600 break-all">{data.file_sha256}</p>
+                      <p className="mt-1 text-xs text-slate-400">
+                        Download the PDF and compute its SHA-256 hash to independently confirm the file has not been replaced.
+                      </p>
+                    </div>
+                  </details>
+                )}
               </div>
             )}
           </>
