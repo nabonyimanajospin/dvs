@@ -68,21 +68,18 @@ const INSTITUTIONS = [
 // ─── who is it for ────────────────────────────────────────────────────────────
 const AUDIENCES = [
   {
-    icon: "🏛️",
     title: "Institutions",
     desc: "Universities, training centers, professional bodies, government offices — register once and issue trusted documents forever.",
     cta: "Join DVS",
     href: "/register",
   },
   {
-    icon: "💼",
     title: "Employers & Verifiers",
     desc: "Scan a QR code or enter an ID. Get an instant, tamper-proof result with full evidence — no calls, no emails, no waiting.",
     cta: "Verify Now",
     href: "/verify",
   },
   {
-    icon: "🎓",
     title: "Document Holders",
     desc: "Your degree, certificate, or license is protected by a digital identity. Share the QR code with anyone, anywhere, anytime.",
     cta: "Verify a Document",
@@ -92,14 +89,14 @@ const AUDIENCES = [
 
 // ─── what dvs covers ──────────────────────────────────────────────────────────
 const COVERAGE = [
-  { icon: "🎓", label: "Degrees & Diplomas" },
-  { icon: "📜", label: "Training Certificates" },
-  { icon: "🏆", label: "Conference Attendance" },
-  { icon: "🪪", label: "Professional Licenses" },
-  { icon: "🤝", label: "Membership Cards" },
-  { icon: "✅", label: "Background Clearances" },
-  { icon: "📋", label: "Course Completions" },
-  { icon: "🏫", label: "Academic Transcripts" },
+  { label: "Degrees & Diplomas" },
+  { label: "Training Certificates" },
+  { label: "Conference Attendance" },
+  { label: "Professional Licenses" },
+  { label: "Membership Cards" },
+  { label: "Background Clearances" },
+  { label: "Course Completions" },
+  { label: "Academic Transcripts" },
 ];
 
 // ─── how it works steps ───────────────────────────────────────────────────────
@@ -146,11 +143,11 @@ export default function HomePage() {
 
         <div className="relative mx-auto max-w-3xl text-center">
           <span className="inline-flex animate-pulse rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-xs font-semibold uppercase tracking-widest text-white/90 mb-6">
-            🇷🇼 Rwanda's National Credential Platform
+            Rwanda's National Credential Platform
           </span>
 
           <h1 className="text-4xl font-extrabold leading-tight sm:text-6xl">
-            Every Certificate.<br />
+            Every Document.<br />
             <span className="text-brand-100">Instantly Trusted.</span>
           </h1>
 
@@ -206,7 +203,7 @@ export default function HomePage() {
               key={item.label}
               className="group flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition-all duration-200 hover:border-brand-500 hover:shadow-md hover:-translate-y-0.5 cursor-default"
             >
-              <span className="text-2xl transition-transform duration-200 group-hover:scale-125">{item.icon}</span>
+              <span className="flex h-2 w-2 rounded-full bg-brand-500 shrink-0" />
               <span className="text-sm font-medium text-slate-700">{item.label}</span>
             </div>
           ))}
@@ -228,7 +225,9 @@ export default function HomePage() {
               >
                 {/* hover accent bar */}
                 <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-brand-500 to-brand-700 scale-x-0 transition-transform duration-300 group-hover:scale-x-100 origin-left rounded-t-2xl" />
-                <span className="text-4xl">{a.icon}</span>
+                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-brand-50 text-brand-700 font-bold text-lg transition-all duration-300 group-hover:bg-brand-700 group-hover:text-white">
+                  {a.title.slice(0, 1)}
+                </div>
                 <h3 className="mt-4 text-lg font-bold text-slate-900">{a.title}</h3>
                 <p className="mt-2 text-sm text-slate-500 leading-relaxed">{a.desc}</p>
                 <Link
