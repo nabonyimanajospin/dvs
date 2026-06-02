@@ -87,6 +87,9 @@ class VerificationResponse(BaseModel):
     grade_class: str | None = None
     institution_code: str | None = None
     institution_name: str | None = None
+    institution_logo_url: str | None = None
+    institution_website: str | None = None
+    holder_label: str | None = None
     stamped_pdf_url: str | None = None
     revoked_at: str | None = None
     expires_at: str | None = None
@@ -94,6 +97,14 @@ class VerificationResponse(BaseModel):
     created_at: str | None = None
     last_modified_at: str | None = None
     file_sha256: str | None = None
+    # Evidence type and metadata
+    evidence_type: str | None = None
+    document_metadata: dict | None = None
+    membership_status: str | None = None
+    clearance_status: str | None = None
+    # Confidence indicators
+    has_pdf: bool | None = None
+    has_academic_records: bool | None = None
     # Student fields — present when document is linked to a registered student
     student_id: str | None = None
     student_number: str | None = None

@@ -390,30 +390,83 @@ If not, flags it as potentially altered.
 
 ---
 
-### E5. Institution Type System
+### E5. Institution Type System (Flexibility for All Institution Types)
 
 **Current problem:**
 The system assumes every institution is a university with students, courses, and grades.
-But many institutions are training centers, professional bodies, or conference organizers
-that issue certificates without any courses or transcripts.
+Conference organizers, driving schools, professional bodies, and government offices
+cannot use the system naturally.
 
 **What to build:**
-Add an `institution_type` field to the Institution model with these options:
-- `university` — full system: students, courses, grades, transcripts, documents
-- `training_center` — documents only, no student/course requirement
-- `professional_body` — certificates, licenses, memberships
-- `government` — clearance letters, permits, official documents
-- `other` — flexible, documents only
 
-**Behavior by type:**
-- Universities show full transcript and academic records on verification
-- Training centers show institution name, holder name, document type, date — clean and professional
-- No empty "No academic records" section shown for non-university types
-- Document registration form hides student search for non-university types
+On Institution model — 7 new nullable columns:
+- `has_students: bool = True` — does institution register participants by ID?
+- `has_courses: bool = True` — does institution track courses/modules?
+- `has_grades: bool = True` — does institution assign grades/scores?
+- `holder_label: str = "Student"` — free text label shown everywhere in UI (Student, Participant, Attendee, Member, Trainee, Candidate, Fellow)
+- `default_evidence_type: str = "full_transcript"` — institution's default evidence type
+- `logo_url: str | None` — institution logo shown on verification page
+- `website: str | None` — institution website shown on verification page
+- `allow_public_pdf: bool = True` — controls whether the stamped PDF is accessible on public verification
+
+Boolean validation rule:
+- If has_students=False → force has_courses=False and has_grades=False
+- If has_courses=False → force has_grades=False
+
+On Document model — 2 new nullable columns:
+- `evidence_type: str = "full_transcript"` — controlled Enum, 7 values
+- `document_metadata: JSON = {}` — flexible key-value store for evidence-specific fields
+
+**Evidence Type Enum — 7 values:**
+- `full_transcript` — University degree, diploma (student + courses + grades)
+- `training_record` — Driving school, cooking academy (participant + modules, no grades)
+- `completion` — Short course, bootcamp (participant + completion date + duration)
+- `attendance` — Conference, workshop (attendee + event name + date)
+- `membership` — Professional body (member + validity dates)
+- `clearance` — Government, HR (holder + issue/expiry dates)
+- `none` — Simple certificate (holder name + document type only)
+
+**Metadata schema validation:**
+Each evidence type has a defined schema of required and optional keys.
+The system rejects documents where required metadata keys are missing.
+Date fields in metadata must be ISO 8601 format (YYYY-MM-DD) — enforced on save.
+Unknown keys are rejected to prevent silent typos.
+
+**document_metadata hash in Ed25519 signature:**
+The canonical SHA-256 hash of document_metadata is included in the signature payload.
+Metadata tampering breaks the signature exactly like field tampering does.
+
+**Smart defaults:**
+When registrar opens document registration, evidence_type is pre-selected from institution's
+default_evidence_type. Registrar can override per document.
+
+**Verification page — dynamic per evidence type:**
+Only relevant sections shown. No empty sections.
+Confidence indicators shown: Institution Verified, Digital Signature Valid, Document Active,
+PDF Available, Academic Records on File.
+Membership and clearance status auto-calculated (ACTIVE/EXPIRED) from metadata dates.
+Institution logo and website shown if provided.
+
+**Institution setup wizard (frontend):**
+One-time guided setup flow shown after terms agreement.
+Sets holder_label, booleans, default_evidence_type, logo, website.
+Skippable, re-accessible from Settings.
+
+**Rwanda coverage:**
+- University (AUCA, ULK, UR) → full_transcript
+- Driving school → training_record
+- Language school → training_record
+- Conference organizer → attendance
+- Professional body (ICPAR, EAR) → membership
+- Government office (RDB, RRA) → clearance
+- NGO → completion
+- Bootcamp → training_record
 
 **Priority:** High
-**Complexity:** Low
-**Breaking changes:** None — default is `university` for existing institutions
+**Complexity:** Medium
+**Breaking changes:** None — all existing data defaults to university behavior
+
+**Status:** ⬜ Pending — NEXT TO BUILD
 
 ---
 
@@ -638,7 +691,9 @@ Required before national rollout.
 | E2 | Document holder photo | E | High | Low | ⬜ Pending |
 | E3 | Two-person document approval | E | High | Medium | ⬜ Pending |
 | E4 | File hash verification endpoint (upload PDF to check) | E | High | Low | ⬜ Pending |
-| E5 | Institution type system (University, Training Center, etc.) | E | High | Low | ⬜ Pending |
+| E5 | Institution type system (flexibility for all institution types) | E | High | Medium | ⬜ Next to build |
+| E6 | Institution branding (logo, website, allow_public_pdf) | E | High | Low | ⬜ Included in E5 |
+| E7 | Verification confidence indicators | E | High | Low | ⬜ Included in E5 |
 | F1 | Email: registration received | F | High | Very Low | ⬜ Pending |
 | F2 | Email: registration rejected | F | High | Low | ⬜ Pending |
 | F3 | Email: document revoked to holder | F | High | Low | ⬜ Pending |
@@ -799,6 +854,64 @@ A reusable modal confirmation dialog component used for all destructive actions.
 - Cache headers for QR code images
 
 **Priority:** Medium
+**Complexity:** Low
+
+---
+
+## PHASE K — Version 2 Features (Do Not Build Now)
+
+These are confirmed good ideas, saved for after Version 1 is stable and deployed.
+
+---
+
+### K1. Custom Document Templates
+
+Institutions design their own form layouts and required fields.
+No code changes needed when a new document type appears.
+Each template defines fields, evidence, and verification layout.
+
+**Priority:** High (Version 2)
+**Complexity:** High
+
+---
+
+### K2. Institution Capabilities JSON (Replacing Booleans)
+
+Replace `has_students`, `has_courses`, `has_grades` with a single JSON capabilities object.
+Allows adding `has_memberships`, `has_events`, `has_licenses` without new columns.
+
+**Priority:** Medium (Version 2)
+**Complexity:** Low
+
+---
+
+### K3. Supporting Documents (Multiple PDFs Per Document)
+
+Allow institutions to attach multiple files to one document record:
+Attendance sheet, assessment report, recommendation letter, completion letter.
+Verification page shows "Supporting Evidence (3 files)".
+
+**Priority:** High (Version 2)
+**Complexity:** Medium
+
+---
+
+### K4. Document Versioning
+
+When an institution corrects an error in a document, instead of deleting,
+they create a new version. Verification page shows current version and notes previous versions.
+
+**Priority:** Medium (Version 2)
+**Complexity:** Medium
+
+---
+
+### K5. Verification History Statistics Per Document
+
+Institutions see: "This certificate has been verified 53 times."
+Verification logs already exist — this is a dashboard aggregation feature.
+
+**Priority:** Medium (Version 2)
 **Complexity:** Low
 
 ---

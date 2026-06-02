@@ -19,3 +19,13 @@ class DocumentStatus(str, Enum):
     revoked = "revoked"
     expired = "expired"
     disputed = "disputed"
+
+
+class EvidenceType(str, Enum):
+    full_transcript = "full_transcript"
+    training_record = "training_record"
+    completion = "completion"
+    attendance = "attendance"
+    membership = "membership"
+    clearance = "clearance"
+    none = "none"

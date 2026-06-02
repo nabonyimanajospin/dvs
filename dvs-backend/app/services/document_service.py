@@ -12,6 +12,7 @@ from app.models.enums import DocumentStatus, InstitutionStatus
 from app.models.user import User
 from app.services.audit import write_audit_log
 from app.services.document_id import generate_public_document_id
+from app.services.evidence_metadata import metadata_canonical_hash, validate_metadata
 from app.services.file_integrity import sha256_bytes
 from app.services.pdf_embed import embed_qr_in_pdf
 from app.services.qr import generate_qr_image
@@ -72,6 +73,8 @@ def create_document_record(
     custom_id_agreed_at: datetime | None = None,
     expires_at: datetime | None = None,
     student_id=None,
+    evidence_type: str = "full_transcript",
+    document_metadata: dict | None = None,
 ) -> Document:
     if not actor.institution_id:
         raise HTTPException(status_code=403, detail="User must belong to an institution")
@@ -99,6 +102,10 @@ def create_document_record(
         )
 
     uses_custom_id = bool(custom_document_id and custom_document_id.strip())
+
+    # Validate and clean metadata
+    clean_metadata = validate_metadata(evidence_type, document_metadata or {})
+    meta_hash = metadata_canonical_hash(clean_metadata)
 
     # Validate student belongs to same institution
     if student_id:
@@ -157,6 +164,8 @@ def create_document_record(
         department=department,
         issue_year=issue_year,
         grade_class=grade_class,
+        evidence_type=evidence_type,
+        document_metadata=clean_metadata,
         status=DocumentStatus.active,
         expires_at=expires_at,
         qr_code_path=qr_path,
@@ -174,6 +183,7 @@ def create_document_record(
             department=department,
             issue_year=issue_year,
             file_sha256=file_hash,
+            metadata_hash=meta_hash,
         ),
         created_by=actor.id,
     )

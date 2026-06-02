@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import DateTime, Enum, ForeignKey, String, Text
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -20,6 +20,8 @@ class Document(Base):
     department: Mapped[str] = mapped_column(String(120), nullable=False)
     issue_year: Mapped[int] = mapped_column(nullable=False)
     grade_class: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    evidence_type: Mapped[str] = mapped_column(String(30), default="full_transcript", nullable=False)
+    document_metadata: Mapped[dict] = mapped_column(JSONB, default=dict, nullable=False)
     status: Mapped[DocumentStatus] = mapped_column(
         Enum(DocumentStatus, name="document_status"),
         default=DocumentStatus.active,

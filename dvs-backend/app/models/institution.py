@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, Enum, String, Text
+from sqlalchemy import Boolean, DateTime, Enum, String, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -27,6 +27,19 @@ class Institution(Base):
         default=InstitutionStatus.pending,
         nullable=False,
     )
+
+    # Flexibility fields — control what sections appear in dashboard and verification
+    has_students: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    has_courses: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    has_grades: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    holder_label: Mapped[str] = mapped_column(String(50), default="Student", nullable=False)
+    default_evidence_type: Mapped[str] = mapped_column(String(30), default="full_transcript", nullable=False)
+
+    # Branding
+    logo_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    website: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    allow_public_pdf: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), nullable=False

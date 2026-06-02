@@ -1,0 +1,136 @@
+"""
+Metadata validation for document evidence types.
+Each evidence type defines required keys, optional keys, and date keys.
+- Required keys: must be present and non-empty
+- Optional keys: may be present
+- Date keys: must be ISO 8601 format YYYY-MM-DD if present
+- Unknown keys: rejected to prevent silent typos
+"""
+import hashlib
+import json
+import re
+from datetime import datetime
+
+from fastapi import HTTPException
+
+# ISO date pattern YYYY-MM-DD
+_ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+# Schema per evidence type
+METADATA_SCHEMA: dict[str, dict] = {
+    "full_transcript": {
+        "required": [],
+        "optional": [],
+        "date_keys": [],
+    },
+    "training_record": {
+        "required": [],
+        "optional": ["duration", "sessions", "assessor_name"],
+        "date_keys": [],
+    },
+    "completion": {
+        "required": [],
+        "optional": ["duration", "assessor_name"],
+        "date_keys": [],
+    },
+    "attendance": {
+        "required": ["event_name", "event_date"],
+        "optional": ["attendance_duration", "confirmation_method", "reference_number"],
+        "date_keys": ["event_date"],
+    },
+    "membership": {
+        "required": ["membership_type", "valid_from", "valid_until"],
+        "optional": [],
+        "date_keys": ["valid_from", "valid_until"],
+    },
+    "clearance": {
+        "required": ["issue_date"],
+        "optional": ["clearance_type", "valid_until"],
+        "date_keys": ["issue_date", "valid_until"],
+    },
+    "none": {
+        "required": [],
+        "optional": [],
+        "date_keys": [],
+    },
+}
+
+
+def validate_metadata(evidence_type: str, metadata: dict) -> dict:
+    """
+    Validate and clean metadata for the given evidence type.
+    Returns cleaned metadata dict.
+    Raises HTTPException on validation failure.
+    """
+    schema = METADATA_SCHEMA.get(evidence_type)
+    if schema is None:
+        raise HTTPException(status_code=422, detail=f"Unknown evidence type: {evidence_type}")
+
+    allowed_keys = set(schema["required"]) | set(schema["optional"])
+
+    # Reject unknown keys
+    unknown = set(metadata.keys()) - allowed_keys
+    if unknown:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unknown metadata fields for evidence type '{evidence_type}': {', '.join(sorted(unknown))}. "
+                   f"Allowed fields: {', '.join(sorted(allowed_keys)) or 'none'}",
+        )
+
+    # Check required keys
+    missing = [k for k in schema["required"] if not metadata.get(k, "")]
+    if missing:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Missing required metadata for evidence type '{evidence_type}': {', '.join(missing)}",
+        )
+
+    # Validate date format for date keys
+    for key in schema["date_keys"]:
+        value = metadata.get(key)
+        if value:
+            if not _ISO_DATE.match(str(value)):
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Metadata field '{key}' must be in YYYY-MM-DD format, got: '{value}'",
+                )
+            # Also validate it is a real date
+            try:
+                datetime.strptime(str(value), "%Y-%m-%d")
+            except ValueError:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Metadata field '{key}' is not a valid date: '{value}'",
+                )
+
+    return metadata
+
+
+def metadata_canonical_hash(metadata: dict) -> str:
+    """Return a stable SHA-256 hex digest of the metadata dict for signature inclusion."""
+    canonical = json.dumps(metadata, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def compute_membership_status(metadata: dict) -> str:
+    """Return ACTIVE or EXPIRED based on valid_until in metadata."""
+    valid_until = metadata.get("valid_until")
+    if not valid_until:
+        return "UNKNOWN"
+    try:
+        expiry = datetime.strptime(str(valid_until), "%Y-%m-%d")
+        return "ACTIVE" if datetime.utcnow() <= expiry else "EXPIRED"
+    except ValueError:
+        return "UNKNOWN"
+
+
+def compute_clearance_status(metadata: dict) -> str:
+    """Return VALID or EXPIRED based on valid_until in metadata."""
+    valid_until = metadata.get("valid_until")
+    if not valid_until:
+        return "VALID"
+    try:
+        expiry = datetime.strptime(str(valid_until), "%Y-%m-%d")
+        return "VALID" if datetime.utcnow() <= expiry else "EXPIRED"
+    except ValueError:
+        return "VALID"

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { BACKEND_ORIGIN, API_BASE } from "@/lib/api";
+import { API_BASE } from "@/lib/api";
 import { verifyDocument, type VerifyData } from "@/lib/services/verification";
 
 const STATUS_CONFIG: Record<string, { color: string; bg: string; border: string; label: string }> = {
@@ -35,6 +35,253 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
     <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-400">{children}</p>
+  );
+}
+
+function ConfidenceIndicators({ data }: { data: VerifyData }) {
+  if (data.status !== "VERIFIED") return null;
+  const items = [
+    { label: "Institution verified by DVS", ok: true },
+    { label: "Digital signature valid", ok: data.signature_verified === true },
+    { label: "Document active", ok: data.status === "VERIFIED" },
+    { label: "Official PDF available", ok: data.has_pdf === true },
+    { label: "Academic records on file", ok: data.has_academic_records === true },
+  ];
+  return (
+    <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+      <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-400">Verification Confidence</p>
+      <div className="space-y-1">
+        {items.map((item) => (
+          <div key={item.label} className="flex items-center gap-2 text-sm">
+            <span className={item.ok ? "text-green-600" : "text-slate-400"}>
+              {item.ok ? "✓" : "–"}
+            </span>
+            <span className={item.ok ? "text-slate-700" : "text-slate-400"}>{item.label}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function MetaRow({ label, value }: { label: string; value: unknown }) {
+  if (value === null || value === undefined || value === "") return null;
+  return <Row label={label} value={String(value)} />;
+}
+
+function EvidenceSections({ data }: { data: VerifyData }) {
+  const meta = (data.document_metadata ?? {}) as Record<string, unknown>;
+  const holderLabel = data.holder_label || "Holder";
+  const et = data.evidence_type;
+
+  // full_transcript — student + courses + grades
+  if (et === "full_transcript") {
+    const hasStudent = Boolean(data.student_number);
+    const hasAcademicRecords = (data.academic_records?.length ?? 0) > 0;
+    return (
+      <>
+        {hasStudent && (
+          <div>
+            <SectionLabel>{holderLabel} Information</SectionLabel>
+            <table className="w-full">
+              <tbody>
+                <Row label="Full Name" value={<span className="font-semibold">{data.holder_name}</span>} />
+                <Row label={`${holderLabel} Number`} value={<span className="font-mono">{data.student_number}</span>} />
+                <Row label="Program" value={data.student_program} />
+                <Row label="Department" value={data.student_department} />
+                <Row label="Level" value={data.student_level} />
+                <Row label="Enrolled" value={data.enrollment_year} />
+                <Row label="Graduated" value={data.graduation_year} />
+              </tbody>
+            </table>
+          </div>
+        )}
+        <div>
+          <SectionLabel>Document Details</SectionLabel>
+          <table className="w-full">
+            <tbody>
+              {!hasStudent && <Row label="Holder Name" value={<span className="font-semibold">{data.holder_name}</span>} />}
+              <Row label="Document Type" value={DOCUMENT_TYPE_LABELS[data.document_type ?? ""] ?? data.document_type} />
+              {!hasStudent && <Row label="Department" value={data.department} />}
+              <Row label="Grade / Class" value={data.grade_class} />
+              <Row label="Issue Year" value={data.issue_year} />
+            </tbody>
+          </table>
+        </div>
+        {hasAcademicRecords && (
+          <div>
+            <SectionLabel>Academic Records</SectionLabel>
+            <div className="overflow-x-auto rounded-lg border border-slate-200">
+              <table className="min-w-full text-sm">
+                <thead className="bg-slate-50 text-slate-500">
+                  <tr>
+                    <th className="px-4 py-2 text-left font-medium">Course</th>
+                    <th className="px-4 py-2 text-left font-medium">Code</th>
+                    <th className="px-4 py-2 text-left font-medium">Year</th>
+                    <th className="px-4 py-2 text-left font-medium">Semester</th>
+                    <th className="px-4 py-2 text-left font-medium">Grade</th>
+                    <th className="px-4 py-2 text-left font-medium">Score</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.academic_records!.map((r, i) => (
+                    <tr key={i} className="border-t border-slate-100">
+                      <td className="px-4 py-2 font-medium text-slate-800">{r.course_name}</td>
+                      <td className="px-4 py-2 font-mono text-xs text-slate-500">{r.course_code ?? "—"}</td>
+                      <td className="px-4 py-2 text-slate-600">{r.academic_year ?? "—"}</td>
+                      <td className="px-4 py-2 text-slate-600">{r.semester ?? "—"}</td>
+                      <td className="px-4 py-2">
+                        {r.grade ? (
+                          <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-bold text-green-800">
+                            {r.grade}
+                          </span>
+                        ) : "—"}
+                      </td>
+                      <td className="px-4 py-2 text-slate-600">{r.score ?? "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </>
+    );
+  }
+
+  // training_record — participant + modules/sessions, no grades
+  if (et === "training_record") {
+    return (
+      <div>
+        <SectionLabel>{holderLabel} & Training Details</SectionLabel>
+        <table className="w-full">
+          <tbody>
+            <Row label={holderLabel} value={<span className="font-semibold">{data.holder_name}</span>} />
+            {data.student_number && <Row label={`${holderLabel} ID`} value={<span className="font-mono">{data.student_number}</span>} />}
+            <Row label="Document Type" value={DOCUMENT_TYPE_LABELS[data.document_type ?? ""] ?? data.document_type} />
+            <Row label="Issue Year" value={data.issue_year} />
+            <MetaRow label="Duration" value={meta.duration} />
+            <MetaRow label="Sessions" value={meta.sessions} />
+            <MetaRow label="Certified by" value={meta.assessor_name} />
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+
+  // completion — participant + completion date + duration
+  if (et === "completion") {
+    return (
+      <div>
+        <SectionLabel>{holderLabel} & Completion Details</SectionLabel>
+        <table className="w-full">
+          <tbody>
+            <Row label={holderLabel} value={<span className="font-semibold">{data.holder_name}</span>} />
+            {data.student_number && <Row label={`${holderLabel} ID`} value={<span className="font-mono">{data.student_number}</span>} />}
+            <Row label="Document Type" value={DOCUMENT_TYPE_LABELS[data.document_type ?? ""] ?? data.document_type} />
+            <Row label="Issue Year" value={data.issue_year} />
+            <MetaRow label="Duration" value={meta.duration} />
+            <MetaRow label="Certified by" value={meta.assessor_name} />
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+
+  // attendance — attendee + event + date
+  if (et === "attendance") {
+    return (
+      <div>
+        <SectionLabel>Attendance Details</SectionLabel>
+        <table className="w-full">
+          <tbody>
+            <Row label={holderLabel} value={<span className="font-semibold">{data.holder_name}</span>} />
+            <MetaRow label="Event" value={meta.event_name} />
+            <MetaRow label="Event Date" value={meta.event_date} />
+            <MetaRow label="Attendance Duration" value={meta.attendance_duration} />
+            <MetaRow label="Confirmation Method" value={meta.confirmation_method} />
+            <MetaRow label="Reference Number" value={meta.reference_number} />
+            <Row label="Document Type" value={DOCUMENT_TYPE_LABELS[data.document_type ?? ""] ?? data.document_type} />
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+
+  // membership — member + validity + auto-calculated status
+  if (et === "membership") {
+    const ms = data.membership_status;
+    return (
+      <div>
+        <SectionLabel>Membership Details</SectionLabel>
+        <table className="w-full">
+          <tbody>
+            <Row label={holderLabel} value={<span className="font-semibold">{data.holder_name}</span>} />
+            {data.student_number && <Row label={`${holderLabel} ID`} value={<span className="font-mono">{data.student_number}</span>} />}
+            <MetaRow label="Membership Type" value={meta.membership_type} />
+            <MetaRow label="Valid From" value={meta.valid_from} />
+            <MetaRow label="Valid Until" value={meta.valid_until} />
+            {ms && (
+              <Row
+                label="Membership Status"
+                value={
+                  <span className={ms === "ACTIVE" ? "font-semibold text-green-700" : "font-semibold text-red-700"}>
+                    {ms === "ACTIVE" ? "✓ ACTIVE" : "✗ EXPIRED"}
+                  </span>
+                }
+              />
+            )}
+            <Row label="Document Type" value={DOCUMENT_TYPE_LABELS[data.document_type ?? ""] ?? data.document_type} />
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+
+  // clearance — holder + issue/expiry + auto-calculated status
+  if (et === "clearance") {
+    const cs = data.clearance_status;
+    return (
+      <div>
+        <SectionLabel>Clearance Details</SectionLabel>
+        <table className="w-full">
+          <tbody>
+            <Row label={holderLabel} value={<span className="font-semibold">{data.holder_name}</span>} />
+            <MetaRow label="Clearance Type" value={meta.clearance_type} />
+            <MetaRow label="Issue Date" value={meta.issue_date} />
+            <MetaRow label="Valid Until" value={meta.valid_until} />
+            {cs && (
+              <Row
+                label="Status"
+                value={
+                  <span className={cs === "VALID" ? "font-semibold text-green-700" : "font-semibold text-red-700"}>
+                    {cs === "VALID" ? "✓ VALID" : "✗ EXPIRED"}
+                  </span>
+                }
+              />
+            )}
+            <Row label="Document Type" value={DOCUMENT_TYPE_LABELS[data.document_type ?? ""] ?? data.document_type} />
+            <Row label="Issue Year" value={data.issue_year} />
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+
+  // none or fallback — holder name + document type
+  return (
+    <div>
+      <SectionLabel>Document Details</SectionLabel>
+      <table className="w-full">
+        <tbody>
+          <Row label={holderLabel} value={<span className="font-semibold">{data.holder_name}</span>} />
+          <Row label="Document Type" value={DOCUMENT_TYPE_LABELS[data.document_type ?? ""] ?? data.document_type} />
+          <Row label="Department" value={data.department} />
+          <Row label="Grade / Class" value={data.grade_class} />
+          <Row label="Issue Year" value={data.issue_year} />
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -73,8 +320,6 @@ export default function VerifyDetailPage({ params }: { params: { documentId: str
 
   const c = STATUS_CONFIG[data.status] ?? STATUS_CONFIG["NOT_FOUND"];
   const showDetails = data.status !== "NOT_FOUND" && data.status !== "TAMPERED";
-  const hasStudent = Boolean(data.student_number);
-  const hasAcademicRecords = (data.academic_records?.length ?? 0) > 0;
 
   return (
     <div className="container-page">
@@ -82,9 +327,38 @@ export default function VerifyDetailPage({ params }: { params: { documentId: str
 
         {/* Status banner */}
         <div className={`rounded-xl border ${c.border} ${c.bg} p-6 text-center`}>
+          {/* Institution logo */}
+          {data.institution_logo_url && (
+            <img
+              src={data.institution_logo_url}
+              alt={data.institution_name ?? "Institution"}
+              className="mx-auto mb-3 h-14 object-contain"
+            />
+          )}
           <p className={`text-3xl font-bold tracking-wide ${c.color}`}>{c.label}</p>
           {data.reason && (
             <p className={`mt-2 text-sm ${c.color} opacity-80 max-w-md mx-auto`}>{data.reason}</p>
+          )}
+          {/* Institution name + website */}
+          {data.institution_name && (
+            <p className="mt-3 text-sm font-medium text-slate-600">
+              Issued by:{" "}
+              {data.institution_website ? (
+                <a
+                  href={data.institution_website}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-blue-600 hover:underline"
+                >
+                  {data.institution_name}
+                </a>
+              ) : (
+                <span>{data.institution_name}</span>
+              )}
+              {data.institution_code && (
+                <span className="ml-1 font-mono text-xs text-slate-400">({data.institution_code})</span>
+              )}
+            </p>
           )}
         </div>
 
@@ -103,88 +377,11 @@ export default function VerifyDetailPage({ params }: { params: { documentId: str
 
         {showDetails && (
           <>
-            {/* Institution */}
-            <div>
-              <SectionLabel>Issuing Institution</SectionLabel>
-              <table className="w-full">
-                <tbody>
-                  <Row
-                    label="Institution"
-                    value={
-                      <span>
-                        {data.institution_name}
-                        {data.institution_code && (
-                          <span className="ml-2 font-mono text-xs text-slate-400">
-                            ({data.institution_code})
-                          </span>
-                        )}
-                      </span>
-                    }
-                  />
-                </tbody>
-              </table>
-            </div>
+            {/* Confidence indicators */}
+            <ConfidenceIndicators data={data} />
 
-            {/* Student Info — only shown when linked to a registered student */}
-            {hasStudent && (
-              <div>
-                <SectionLabel>Student Information</SectionLabel>
-                <table className="w-full">
-                  <tbody>
-                    <Row label="Full Name" value={<span className="font-semibold">{data.holder_name}</span>} />
-                    <Row label="Student Number" value={<span className="font-mono">{data.student_number}</span>} />
-                    <Row label="Program" value={data.student_program} />
-                    <Row label="Department" value={data.student_department} />
-                    <Row label="Level" value={data.student_level} />
-                    <Row label="Enrolled" value={data.enrollment_year} />
-                    <Row label="Graduated" value={data.graduation_year} />
-                  </tbody>
-                </table>
-              </div>
-            )}
-
-            {/* Document Details */}
-            <div>
-              <SectionLabel>Document Details</SectionLabel>
-              <table className="w-full">
-                <tbody>
-                  {!hasStudent && (
-                    <Row label="Holder Name" value={<span className="font-semibold">{data.holder_name}</span>} />
-                  )}
-                  <Row
-                    label="Document Type"
-                    value={DOCUMENT_TYPE_LABELS[data.document_type ?? ""] ?? data.document_type}
-                  />
-                  <Row label="Department" value={!hasStudent ? data.department : undefined} />
-                  <Row label="Grade / Class" value={data.grade_class} />
-                  <Row label="Issue Year" value={data.issue_year} />
-                  {data.expires_at && (
-                    <Row
-                      label="Expires"
-                      value={
-                        <span className="text-amber-700">
-                          {new Date(data.expires_at).toLocaleDateString("en-GB", {
-                            day: "numeric", month: "long", year: "numeric",
-                          })}
-                        </span>
-                      }
-                    />
-                  )}
-                  {data.revoked_at && (
-                    <Row
-                      label="Revoked On"
-                      value={
-                        <span className="text-red-700">
-                          {new Date(data.revoked_at).toLocaleDateString("en-GB", {
-                            day: "numeric", month: "long", year: "numeric",
-                          })}
-                        </span>
-                      }
-                    />
-                  )}
-                </tbody>
-              </table>
-            </div>
+            {/* Dynamic evidence sections */}
+            <EvidenceSections data={data} />
 
             {/* Record History */}
             {data.created_at && (
@@ -217,49 +414,45 @@ export default function VerifyDetailPage({ params }: { params: { documentId: str
               </div>
             )}
 
-            {/* Academic Records */}
-            {hasAcademicRecords && (
+            {/* Expiry / Revocation dates */}
+            {(data.expires_at || data.revoked_at) && (
               <div>
-                <SectionLabel>Academic Records</SectionLabel>
-                <div className="overflow-x-auto rounded-lg border border-slate-200">
-                  <table className="min-w-full text-sm">
-                    <thead className="bg-slate-50 text-slate-500">
-                      <tr>
-                        <th className="px-4 py-2 text-left font-medium">Course</th>
-                        <th className="px-4 py-2 text-left font-medium">Code</th>
-                        <th className="px-4 py-2 text-left font-medium">Year</th>
-                        <th className="px-4 py-2 text-left font-medium">Semester</th>
-                        <th className="px-4 py-2 text-left font-medium">Grade</th>
-                        <th className="px-4 py-2 text-left font-medium">Score</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.academic_records!.map((r, i) => (
-                        <tr key={i} className="border-t border-slate-100">
-                          <td className="px-4 py-2 font-medium text-slate-800">{r.course_name}</td>
-                          <td className="px-4 py-2 font-mono text-xs text-slate-500">{r.course_code ?? "—"}</td>
-                          <td className="px-4 py-2 text-slate-600">{r.academic_year ?? "—"}</td>
-                          <td className="px-4 py-2 text-slate-600">{r.semester ?? "—"}</td>
-                          <td className="px-4 py-2">
-                            {r.grade ? (
-                              <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-bold text-green-800">
-                                {r.grade}
-                              </span>
-                            ) : "—"}
-                          </td>
-                          <td className="px-4 py-2 text-slate-600">{r.score ?? "—"}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <SectionLabel>Validity</SectionLabel>
+                <table className="w-full">
+                  <tbody>
+                    {data.expires_at && (
+                      <Row
+                        label="Expires"
+                        value={
+                          <span className="text-amber-700">
+                            {new Date(data.expires_at).toLocaleDateString("en-GB", {
+                              day: "numeric", month: "long", year: "numeric",
+                            })}
+                          </span>
+                        }
+                      />
+                    )}
+                    {data.revoked_at && (
+                      <Row
+                        label="Revoked On"
+                        value={
+                          <span className="text-red-700">
+                            {new Date(data.revoked_at).toLocaleDateString("en-GB", {
+                              day: "numeric", month: "long", year: "numeric",
+                            })}
+                          </span>
+                        }
+                      />
+                    )}
+                  </tbody>
+                </table>
               </div>
             )}
 
-            {/* Supporting Documents */}
+            {/* Official PDF */}
             {data.stamped_pdf_url && (
               <div>
-                <SectionLabel>Supporting Documents</SectionLabel>
+                <SectionLabel>Official Document</SectionLabel>
                 <a
                   href={`${API_BASE}/verification/${encodeURIComponent(data.public_document_id)}/pdf`}
                   target="_blank"

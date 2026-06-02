@@ -28,6 +28,9 @@ export type VerifyData = {
   grade_class?: string;
   institution_code?: string;
   institution_name?: string;
+  institution_logo_url?: string | null;
+  institution_website?: string | null;
+  holder_label?: string | null;
   stamped_pdf_url?: string;
   file_sha256?: string | null;
   revoked_at?: string;
@@ -35,6 +38,14 @@ export type VerifyData = {
   signature_verified?: boolean;
   created_at?: string;
   last_modified_at?: string;
+  // Evidence type and metadata
+  evidence_type?: string | null;
+  document_metadata?: Record<string, unknown> | null;
+  membership_status?: string | null;
+  clearance_status?: string | null;
+  // Confidence indicators
+  has_pdf?: boolean | null;
+  has_academic_records?: boolean | null;
   // Student fields
   student_id?: string | null;
   student_number?: string | null;

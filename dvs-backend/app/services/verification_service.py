@@ -7,6 +7,11 @@ from app.models.document import Document
 from app.models.enums import DocumentStatus
 from app.models.logs import VerificationLog
 from app.services.email_service import send_admin_security_alert, send_document_verification_notice
+from app.services.evidence_metadata import (
+    compute_clearance_status,
+    compute_membership_status,
+    metadata_canonical_hash,
+)
 from app.services.file_integrity import sha256_bytes
 from app.services.signing import verify_signature, verify_signature_for_institution
 from app.services.storage import storage
@@ -52,8 +57,37 @@ def _student_data(row: Document) -> dict:
     }
 
 
+def _institution_branding(row: Document) -> dict:
+    """Return institution branding fields for the verification response."""
+    inst = row.institution
+    return {
+        "institution_name": inst.name,
+        "institution_code": inst.code,
+        "institution_logo_url": inst.logo_url,
+        "institution_website": inst.website,
+        "holder_label": inst.holder_label,
+    }
+
+
 def _base_doc_data(row: Document) -> dict:
     """Common document fields returned in all verification outcomes."""
+    meta = row.document_metadata or {}
+    evidence_type = row.evidence_type or "full_transcript"
+
+    # Compute auto-calculated statuses
+    membership_status = None
+    clearance_status = None
+    if evidence_type == "membership":
+        membership_status = compute_membership_status(meta)
+    if evidence_type == "clearance":
+        clearance_status = compute_clearance_status(meta)
+
+    # Confidence indicators
+    has_pdf = bool(row.stamped_pdf_key and row.institution.allow_public_pdf)
+    has_academic_records = bool(row.student and row.student.academic_records)
+
+    student_data = _student_data(row)
+
     return {
         "public_document_id": row.public_document_id,
         "holder_name": row.holder_name,
@@ -61,13 +95,25 @@ def _base_doc_data(row: Document) -> dict:
         "department": row.department,
         "issue_year": row.issue_year,
         "grade_class": row.grade_class,
-        "institution_name": row.institution.name,
-        "institution_code": row.institution.code,
-        "stamped_pdf_url": f"/assets/stamped/{row.stamped_pdf_key}" if row.stamped_pdf_key else None,
+        "evidence_type": evidence_type,
+        "document_metadata": meta,
+        "membership_status": membership_status,
+        "clearance_status": clearance_status,
+        # Branding
+        **_institution_branding(row),
+        # PDF — only expose URL if institution allows it
+        "stamped_pdf_url": (
+            f"/assets/stamped/{row.stamped_pdf_key}"
+            if row.stamped_pdf_key and row.institution.allow_public_pdf
+            else None
+        ),
         "file_sha256": row.file_sha256,
         "created_at": row.created_at.isoformat(),
         "last_modified_at": row.last_modified_at.isoformat() if row.last_modified_at else None,
-        **_student_data(row),
+        # Confidence indicator booleans
+        "has_pdf": has_pdf,
+        "has_academic_records": has_academic_records,
+        **student_data,
     }
 
 
@@ -117,7 +163,6 @@ def verify_document_and_log(
                 if actual_hash != row.file_sha256:
                     file_hash_valid = False
             except Exception:
-                # File missing from storage — treat as tampered
                 file_hash_valid = False
 
         if not file_hash_valid:
@@ -128,6 +173,7 @@ def verify_document_and_log(
                 "public_document_id": row.public_document_id,
             }
         elif row.signature:
+            meta_hash = metadata_canonical_hash(row.document_metadata or {})
             sig_valid = verify_signature_for_institution(
                 institution=row.institution,
                 public_document_id=row.public_document_id,
@@ -137,6 +183,7 @@ def verify_document_and_log(
                 issue_year=row.issue_year,
                 signature_b64=row.signature,
                 file_sha256=row.file_sha256,
+                metadata_hash=meta_hash,
             ) or verify_signature(
                 public_document_id=row.public_document_id,
                 holder_name=row.holder_name,

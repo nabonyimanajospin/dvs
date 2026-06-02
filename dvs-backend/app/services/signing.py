@@ -84,6 +84,7 @@ def _canonical_document_payload(
     issue_year: int,
     institution_code: str,
     file_sha256: str | None = None,
+    metadata_hash: str | None = None,
 ) -> bytes:
     payload = json.dumps({
         "id": public_document_id,
@@ -93,6 +94,7 @@ def _canonical_document_payload(
         "year": issue_year,
         "inst": institution_code.strip().upper(),
         "file_hash": file_sha256 or "",
+        "meta_hash": metadata_hash or "",
     }, sort_keys=True, separators=(",", ":"))
     return payload.encode()
 
@@ -125,6 +127,7 @@ def sign_document_for_institution(
     department: str,
     issue_year: int,
     file_sha256: str | None = None,
+    metadata_hash: str | None = None,
 ) -> str:
     ensure_institution_signing_keys(db, institution)
     private_key = load_pem_private_key(
@@ -140,6 +143,7 @@ def sign_document_for_institution(
             issue_year=issue_year,
             institution_code=institution.code,
             file_sha256=file_sha256,
+            metadata_hash=metadata_hash,
         )
     )
     return base64.b64encode(signature).decode()
@@ -154,6 +158,7 @@ def verify_signature_for_institution(
     issue_year: int,
     signature_b64: str,
     file_sha256: str | None = None,
+    metadata_hash: str | None = None,
 ) -> bool:
     if not institution.signing_public_key_pem:
         return False
@@ -170,27 +175,31 @@ def verify_signature_for_institution(
                 issue_year=issue_year,
                 institution_code=institution.code,
                 file_sha256=file_sha256,
+                metadata_hash=metadata_hash,
             ),
         )
         return True
     except Exception:
-        # Try without file_hash for backward compatibility with existing documents
-        try:
-            public_key.verify(
-                signature,
-                _canonical_document_payload(
-                    public_document_id=public_document_id,
-                    holder_name=holder_name,
-                    document_type=document_type,
-                    department=department,
-                    issue_year=issue_year,
-                    institution_code=institution.code,
-                    file_sha256=None,
-                ),
-            )
-            return True
-        except Exception:
-            return False
+        # Backward compatibility: try without metadata_hash, then without file_hash
+        for fh, mh in [(file_sha256, None), (None, None)]:
+            try:
+                public_key.verify(
+                    signature,
+                    _canonical_document_payload(
+                        public_document_id=public_document_id,
+                        holder_name=holder_name,
+                        document_type=document_type,
+                        department=department,
+                        issue_year=issue_year,
+                        institution_code=institution.code,
+                        file_sha256=fh,
+                        metadata_hash=mh,
+                    ),
+                )
+                return True
+            except Exception:
+                continue
+        return False
 
 
 def verify_signature(
