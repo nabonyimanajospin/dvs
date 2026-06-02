@@ -293,10 +293,10 @@ def create_document(
 def download_csv_template():
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(["holder_name", "document_type", "department", "issue_year", "grade_class", "custom_id"])
-    writer.writerow(["Jean Pierre Habimana", "DEG", "Computer Science", "2026", "First Class Honors", ""])
-    writer.writerow(["Marie Claire Uwase", "TRN", "Data Science", "2026", "", ""])
-    writer.writerow(["Eric Nshimiyimana", "CRT", "Cybersecurity", "2025", "Distinction", "AUCA/2025/CYB/001"])
+    writer.writerow(["holder_name", "document_type", "department", "issue_year", "grade_class", "evidence_type", "custom_id"])
+    writer.writerow(["Jean Pierre Habimana", "DEG", "Computer Science", "2026", "First Class Honors", "full_transcript", ""])
+    writer.writerow(["Marie Claire Uwase", "TRN", "Data Science", "2026", "", "training_record", ""])
+    writer.writerow(["Eric Nshimiyimana", "CRT", "Cybersecurity", "2025", "Distinction", "completion", "AUCA/2025/CYB/001"])
     output.seek(0)
     return StreamingResponse(
         iter([output.getvalue()]),
@@ -347,6 +347,7 @@ def bulk_register_documents(
         issue_year_text = row.get("issue_year", "")
         grade_class = row.get("grade_class") or None
         custom_id = row.get("custom_id") or None
+        evidence_type_csv = row.get("evidence_type", "").strip() or None
 
         if not holder_name:
             failed.append({"row": row_number, "error": "holder_name is required"})
@@ -405,6 +406,7 @@ def bulk_register_documents(
                 "issue_year": issue_year,
                 "grade_class": grade_class,
                 "custom_document_id": custom_id,
+                "evidence_type": evidence_type_csv,
             }
         )
 
@@ -431,6 +433,7 @@ def bulk_register_documents(
                 custom_id_agreed_at=datetime.now(timezone.utc).replace(tzinfo=None)
                 if parsed["custom_document_id"]
                 else None,
+                evidence_type=parsed.get("evidence_type") or getattr(actor.institution, "default_evidence_type", "full_transcript") or "full_transcript",
             )
             registered.append(
                 {

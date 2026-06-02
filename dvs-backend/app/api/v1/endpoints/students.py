@@ -1,7 +1,8 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from sqlalchemy.orm import Session
+from datetime import datetime
 
 from app.api.deps import require_roles
 from app.core.database import get_db
@@ -171,6 +172,232 @@ def update_student(
     return success_response(
         data=StudentOut.model_validate(student),
         request_id=getattr(request.state, "request_id", None),
+    )
+
+
+# ── Bulk Student Import ──────────────────────────────────────────────────────
+
+@router.get("/bulk/template")
+def download_student_bulk_template():
+    import csv as _csv
+    import io as _io
+    from fastapi.responses import StreamingResponse as _SR
+    output = _io.StringIO()
+    writer = _csv.writer(output)
+    writer.writerow([
+        "student_number", "full_name", "program", "department",
+        "level", "enrollment_year", "graduation_year",
+        "course_code", "course_name", "credits", "grade", "score",
+        "semester", "academic_year",
+    ])
+    writer.writerow(["22001234", "Jean Pierre Habimana", "BSc Computer Science", "School of Computing", "Undergraduate", "2022", "2026", "CS301", "Database Systems", "3", "A", "85", "Semester 1", "2025-2026"])
+    writer.writerow(["22001234", "Jean Pierre Habimana", "BSc Computer Science", "School of Computing", "Undergraduate", "2022", "2026", "CS302", "Networking", "3", "B+", "78", "Semester 1", "2025-2026"])
+    writer.writerow(["22001235", "Marie Claire Uwase", "BSc Information Technology", "School of Computing", "Undergraduate", "2022", "", "CS301", "Database Systems", "3", "A", "90", "Semester 1", "2025-2026"])
+    output.seek(0)
+    return _SR(
+        iter([output.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=dvs_students_bulk_template.csv"},
+    )
+
+
+@router.post("/bulk")
+def bulk_import_students(
+    request: Request,
+    csv_file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.institution_admin, UserRole.registrar)),
+):
+    import csv as _csv
+    import io as _io
+
+    REQUIRED = {"student_number", "full_name"}
+    request_id = getattr(request.state, "request_id", None)
+
+    content = csv_file.file.read().decode("utf-8-sig")
+    reader = _csv.DictReader(_io.StringIO(content))
+
+    if not reader.fieldnames:
+        return success_response(
+            data={"total": 0, "created_students": 0, "updated_students": 0, "records_added": 0, "failed": [{"row": 0, "error": "CSV is empty or has no headers"}]},
+            request_id=request_id,
+        )
+
+    missing = REQUIRED - {f.strip().lower() for f in reader.fieldnames}
+    if missing:
+        return success_response(
+            data={"total": 0, "created_students": 0, "updated_students": 0, "records_added": 0, "failed": [{"row": 0, "error": f"Missing required columns: {', '.join(sorted(missing))}"}]},
+            request_id=request_id,
+        )
+
+    # Parse all rows first — collect errors before touching DB
+    parsed: list[dict] = []
+    failed: list[dict] = []
+    current_year = datetime.now().year
+
+    for row_num, raw in enumerate(reader, start=1):
+        row = {k.strip().lower(): (v or "").strip() for k, v in raw.items() if k}
+        student_number = row.get("student_number", "")
+        full_name = row.get("full_name", "")
+
+        if not student_number:
+            failed.append({"row": row_num, "error": "student_number is required"}); continue
+        if not full_name:
+            failed.append({"row": row_num, "error": "full_name is required"}); continue
+
+        enrollment_year = None
+        if row.get("enrollment_year"):
+            if not row["enrollment_year"].isdigit():
+                failed.append({"row": row_num, "error": "enrollment_year must be a number"}); continue
+            enrollment_year = int(row["enrollment_year"])
+
+        graduation_year = None
+        if row.get("graduation_year"):
+            if not row["graduation_year"].isdigit():
+                failed.append({"row": row_num, "error": "graduation_year must be a number"}); continue
+            graduation_year = int(row["graduation_year"])
+
+        credits = None
+        if row.get("credits"):
+            try: credits = int(row["credits"])
+            except ValueError: failed.append({"row": row_num, "error": "credits must be a whole number"}); continue
+
+        score = None
+        if row.get("score"):
+            try: score = float(row["score"])
+            except ValueError: failed.append({"row": row_num, "error": "score must be a number"}); continue
+
+        parsed.append({
+            "row": row_num,
+            "student_number": student_number,
+            "full_name": full_name,
+            "program": row.get("program") or None,
+            "department": row.get("department") or None,
+            "level": row.get("level") or None,
+            "enrollment_year": enrollment_year,
+            "graduation_year": graduation_year,
+            "course_code": row.get("course_code") or None,
+            "course_name": row.get("course_name") or None,
+            "credits": credits,
+            "grade": row.get("grade") or None,
+            "score": score,
+            "semester": row.get("semester") or None,
+            "academic_year": row.get("academic_year") or None,
+        })
+
+    total_rows = len(parsed) + len(failed)
+
+    if failed:
+        return success_response(
+            data={"total": total_rows, "created_students": 0, "updated_students": 0, "records_added": 0, "failed": failed},
+            request_id=request_id,
+        )
+
+    # Group rows by student_number — one student may span multiple rows (one per course)
+    from collections import defaultdict as _dd
+    student_rows: dict[str, list[dict]] = _dd(list)
+    for p in parsed:
+        student_rows[p["student_number"]].append(p)
+
+    created_students = 0
+    updated_students = 0
+    records_added = 0
+
+    try:
+        for student_number, rows in student_rows.items():
+            first = rows[0]
+            # Upsert student: create if not exists, update profile if exists
+            existing = db.query(Student).filter(
+                Student.institution_id == actor.institution_id,
+                Student.student_number == student_number,
+            ).first()
+
+            if not existing:
+                existing = Student(
+                    institution_id=actor.institution_id,
+                    student_number=student_number,
+                    full_name=sanitize_text(first["full_name"]),
+                    program=sanitize_text(first["program"]) if first["program"] else None,
+                    department=sanitize_text(first["department"]) if first["department"] else None,
+                    level=sanitize_text(first["level"]) if first["level"] else None,
+                    enrollment_year=first["enrollment_year"],
+                    graduation_year=first["graduation_year"],
+                    created_by=actor.id,
+                )
+                db.add(existing)
+                db.flush()  # get the id without committing
+                created_students += 1
+            else:
+                # Update profile fields only if they were blank before
+                if first["program"] and not existing.program:
+                    existing.program = sanitize_text(first["program"])
+                if first["department"] and not existing.department:
+                    existing.department = sanitize_text(first["department"])
+                if first["level"] and not existing.level:
+                    existing.level = sanitize_text(first["level"])
+                if first["enrollment_year"] and not existing.enrollment_year:
+                    existing.enrollment_year = first["enrollment_year"]
+                if first["graduation_year"] and not existing.graduation_year:
+                    existing.graduation_year = first["graduation_year"]
+                updated_students += 1
+
+            # Add academic records — skip if course_name is blank
+            for row in rows:
+                if not row["course_name"]:
+                    continue
+                # Skip duplicates: same student + course_name + academic_year
+                already = db.query(AcademicRecord).filter(
+                    AcademicRecord.student_id == existing.id,
+                    AcademicRecord.course_name == row["course_name"],
+                    AcademicRecord.academic_year == row["academic_year"],
+                ).first()
+                if already:
+                    continue
+                db.add(AcademicRecord(
+                    student_id=existing.id,
+                    institution_id=actor.institution_id,
+                    course_code=row["course_code"],
+                    course_name=sanitize_text(row["course_name"]),
+                    credits=row["credits"],
+                    grade=row["grade"].upper() if row["grade"] else None,
+                    score=row["score"],
+                    semester=row["semester"],
+                    academic_year=row["academic_year"],
+                    created_by=actor.id,
+                ))
+                records_added += 1
+
+        write_audit_log(
+            db,
+            action="student.bulk_import",
+            target_type="student",
+            target_id=None,
+            actor_user_id=actor.id,
+            actor_role=actor.role.value,
+            metadata={
+                "institution_id": str(actor.institution_id),
+                "created": created_students,
+                "updated": updated_students,
+                "records_added": records_added,
+            },
+        )
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        return success_response(
+            data={"total": total_rows, "created_students": 0, "updated_students": 0, "records_added": 0, "failed": [{"row": 0, "error": str(exc)}]},
+            request_id=request_id,
+        )
+
+    return success_response(
+        data={
+            "total": total_rows,
+            "created_students": created_students,
+            "updated_students": updated_students,
+            "records_added": records_added,
+            "failed": [],
+        },
+        request_id=request_id,
     )
 
 

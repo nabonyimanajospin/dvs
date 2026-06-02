@@ -1,4 +1,4 @@
-import { apiFetchWithAuth } from "@/lib/api";
+import { apiFetchWithAuth, API_BASE } from "@/lib/api";
 
 type ApiEnvelope<T> = {
   success: boolean;
@@ -130,4 +130,27 @@ export async function deleteAcademicRecord(
     { method: "DELETE" },
   );
   if (!res.success) throw new Error(res.error?.message || "Failed to delete record");
+}
+
+export type BulkStudentResult = {
+  total: number;
+  created_students: number;
+  updated_students: number;
+  records_added: number;
+  failed: { row: number; error: string }[];
+};
+
+export async function bulkImportStudents(csvFile: File): Promise<BulkStudentResult> {
+  const form = new FormData();
+  form.append("csv_file", csvFile);
+  const res = await apiFetchWithAuth<ApiEnvelope<BulkStudentResult>>("/students/bulk", {
+    method: "POST",
+    body: form,
+  });
+  if (!res.success) throw new Error(res.error?.message || "Bulk import failed");
+  return res.data;
+}
+
+export function getStudentBulkTemplateUrl(): string {
+  return `${API_BASE}/students/bulk/template`;
 }

@@ -115,6 +115,11 @@ export default function DashboardPage() {
               <Link href="/dashboard/students" className="btn btn-outline">
                 Manage Students
               </Link>
+              {canRegisterDocuments(currentUser.role) && (
+                <Link href="/dashboard/students/bulk" className="btn btn-outline">
+                  Bulk Import Students
+                </Link>
+              )}
               <Link href="/dashboard/audit-logs" className="btn btn-outline">
                 View Audit Logs
               </Link>

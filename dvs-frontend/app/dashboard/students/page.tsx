@@ -51,6 +51,9 @@ export default function StudentsPage() {
           {canWrite && (
             <Link href="/dashboard/students/new" className="btn btn-primary">Register New Student</Link>
           )}
+          {canWrite && (
+            <Link href="/dashboard/students/bulk" className="btn btn-outline">⬆ Bulk Import</Link>
+          )}
         </div>
 
         <div className="mt-4 flex flex-col gap-2 sm:flex-row">
