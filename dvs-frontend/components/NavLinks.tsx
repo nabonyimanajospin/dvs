@@ -75,6 +75,12 @@ export default function NavLinks() {
           )}
 
           {!isSuperAdmin(user.role) && (
+            <Link href="/dashboard/students" className="text-slate-700 hover:text-brand-700">
+              Students
+            </Link>
+          )}
+
+          {!isSuperAdmin(user.role) && (
             <Link href="/dashboard/change-password" className="text-slate-700 hover:text-brand-700">
               Change Password
             </Link>

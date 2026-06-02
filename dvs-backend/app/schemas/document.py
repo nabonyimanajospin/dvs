@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class DocumentCreate(BaseModel):
@@ -38,6 +38,8 @@ class DocumentCreate(BaseModel):
 
 
 class DocumentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: UUID
     public_document_id: str
     holder_name: str
@@ -51,9 +53,6 @@ class DocumentOut(BaseModel):
     stamped_pdf_url: str | None = None
     created_at: datetime
 
-    class Config:
-        from_attributes = True
-
 
 class DocumentListItem(BaseModel):
     id: UUID
@@ -65,6 +64,16 @@ class DocumentListItem(BaseModel):
     status: str
     created_at: datetime
     stamped_pdf_key: str | None = None
+
+
+class AcademicRecordVerifyItem(BaseModel):
+    course_code: str | None = None
+    course_name: str
+    credits: int | None = None
+    grade: str | None = None
+    score: float | None = None
+    semester: str | None = None
+    academic_year: str | None = None
 
 
 class VerificationResponse(BaseModel):
@@ -84,3 +93,13 @@ class VerificationResponse(BaseModel):
     signature_verified: bool | None = None
     created_at: str | None = None
     last_modified_at: str | None = None
+    file_sha256: str | None = None
+    # Student fields — present when document is linked to a registered student
+    student_id: str | None = None
+    student_number: str | None = None
+    student_program: str | None = None
+    student_department: str | None = None
+    student_level: str | None = None
+    enrollment_year: int | None = None
+    graduation_year: int | None = None
+    academic_records: list[AcademicRecordVerifyItem] = []

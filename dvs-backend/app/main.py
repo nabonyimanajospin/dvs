@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from app.core.logging_config import configure_logging
@@ -29,36 +30,11 @@ from app.models.user import User
 
 if settings.SENTRY_DSN:
     import sentry_sdk
-
     sentry_sdk.init(dsn=settings.SENTRY_DSN, traces_sample_rate=0.2)
 
 Path(settings.UPLOAD_DIR).mkdir(parents=True, exist_ok=True)
 Path(settings.QR_DIR).mkdir(parents=True, exist_ok=True)
 Path(settings.STAMPED_DIR).mkdir(parents=True, exist_ok=True)
-
-app = FastAPI(title=settings.APP_NAME)
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.CORS_ORIGINS,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-app.middleware("http")(attach_request_id)
-app.middleware("http")(add_security_headers)
-app.add_exception_handler(HTTPException, http_exception_handler)
-app.add_exception_handler(RequestValidationError, validation_exception_handler)
-app.add_exception_handler(Exception, unhandled_exception_handler)
-app.include_router(api_router, prefix=settings.API_PREFIX)
-app.mount("/assets/qr", StaticFiles(directory=settings.QR_DIR), name="qr-assets")
-app.mount("/assets/stamped", StaticFiles(directory=settings.STAMPED_DIR), name="stamped-assets")
-
-
-@app.on_event("startup")
-def startup() -> None:
-    _seed_super_admin()
 
 
 def _seed_super_admin() -> None:
@@ -82,6 +58,32 @@ def _seed_super_admin() -> None:
         db.close()
 
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    _seed_super_admin()
+    yield
+
+
+app = FastAPI(title=settings.APP_NAME, lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.CORS_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.middleware("http")(attach_request_id)
+app.middleware("http")(add_security_headers)
+app.add_exception_handler(HTTPException, http_exception_handler)
+app.add_exception_handler(RequestValidationError, validation_exception_handler)
+app.add_exception_handler(Exception, unhandled_exception_handler)
+app.include_router(api_router, prefix=settings.API_PREFIX)
+app.mount("/assets/qr", StaticFiles(directory=settings.QR_DIR), name="qr-assets")
+app.mount("/assets/stamped", StaticFiles(directory=settings.STAMPED_DIR), name="stamped-assets")
+
+
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok", "app": settings.APP_NAME}
@@ -103,7 +105,6 @@ def detailed_health() -> dict:
     if settings.REDIS_URL:
         try:
             import redis as redis_lib
-
             r = redis_lib.Redis.from_url(settings.REDIS_URL, socket_connect_timeout=0.5)
             r.ping()
             checks["redis"] = "ok"

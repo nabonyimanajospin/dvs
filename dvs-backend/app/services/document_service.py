@@ -71,6 +71,7 @@ def create_document_record(
     custom_document_id: str | None = None,
     custom_id_agreed_at: datetime | None = None,
     expires_at: datetime | None = None,
+    student_id=None,
 ) -> Document:
     if not actor.institution_id:
         raise HTTPException(status_code=403, detail="User must belong to an institution")
@@ -98,6 +99,17 @@ def create_document_record(
         )
 
     uses_custom_id = bool(custom_document_id and custom_document_id.strip())
+
+    # Validate student belongs to same institution
+    if student_id:
+        from app.models.student import Student
+        student = db.query(Student).filter(
+            Student.id == student_id,
+            Student.institution_id == actor.institution_id,
+        ).first()
+        if not student:
+            raise HTTPException(status_code=404, detail="Student not found in your institution")
+
     public_id = _resolve_public_document_id(db, actor, document_type, issue_year, custom_document_id)
     safe_file_id = _safe_storage_id(public_id)
 
@@ -152,6 +164,7 @@ def create_document_record(
         file_sha256=file_hash,
         stamped_pdf_key=stamped_pdf_key,
         custom_id_agreed_at=custom_id_agreed_at if uses_custom_id else None,
+        student_id=student_id,
         signature=sign_document_for_institution(
             db=db,
             institution=actor.institution,

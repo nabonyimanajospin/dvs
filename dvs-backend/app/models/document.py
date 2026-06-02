@@ -39,6 +39,8 @@ class Document(Base):
     last_modified_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     last_modified_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     modification_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    student_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("students.id"), nullable=True)
 
     institution = relationship("Institution")
     creator = relationship("User", foreign_keys=[created_by])
+    student = relationship("Student")

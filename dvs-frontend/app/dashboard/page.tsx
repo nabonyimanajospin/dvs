@@ -112,6 +112,9 @@ export default function DashboardPage() {
                   Bulk Register
                 </Link>
               )}
+              <Link href="/dashboard/students" className="btn btn-outline">
+                Manage Students
+              </Link>
               <Link href="/dashboard/audit-logs" className="btn btn-outline">
                 View Audit Logs
               </Link>

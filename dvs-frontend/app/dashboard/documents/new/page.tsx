@@ -10,6 +10,7 @@ import { getAccessToken } from "@/lib/auth";
 import { BACKEND_ORIGIN } from "@/lib/api";
 import { canRegisterDocuments, resolveCurrentUser, type CurrentUser } from "@/lib/services/auth";
 import { registerDocument } from "@/lib/services/documents";
+import { listStudents, type StudentListItem } from "@/lib/services/students";
 import { showToast } from "@/lib/toast";
 
 const DOCUMENT_TYPES = [
@@ -48,6 +49,9 @@ export default function RegisterDocumentPage() {
   const [customIdAgreed, setCustomIdAgreed] = useState(false);
   const [customDocumentId, setCustomDocumentId] = useState("");
   const [customIdAgreedAt, setCustomIdAgreedAt] = useState<string | null>(null);
+  const [students, setStudents] = useState<StudentListItem[]>([]);
+  const [linkedStudentId, setLinkedStudentId] = useState("");
+  const [studentSearch, setStudentSearch] = useState("");
 
   useEffect(() => {
     async function checkAccess() {
@@ -57,6 +61,13 @@ export default function RegisterDocumentPage() {
       setCurrentUser(user);
       setAccessDenied(!canRegisterDocuments(user.role));
       setAuthResolved(true);
+      // Pre-load students for linking
+      try {
+        const list = await listStudents();
+        setStudents(list);
+      } catch {
+        // Non-critical — form still works without student list
+      }
     }
     void checkAccess();
   }, [router]);
@@ -138,6 +149,9 @@ export default function RegisterDocumentPage() {
       }
     }
 
+    // Attach linked student if selected
+    if (linkedStudentId) form.set("student_id", linkedStudentId);
+
     setLoading(true);
     try {
       const payload = await registerDocument(form);
@@ -154,6 +168,8 @@ export default function RegisterDocumentPage() {
       showToast("Document registered successfully.", "success");
       formRef.current?.reset();
       resetCustomIdChoice();
+      setLinkedStudentId("");
+      setStudentSearch("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unexpected error");
     } finally {
@@ -341,6 +357,38 @@ export default function RegisterDocumentPage() {
                   </div>
                 )}
               </div>
+              {/* Link to student */}
+              <div>
+                <label className="mb-1 block text-sm font-medium">Link to Registered Student (Optional)</label>
+                <input
+                  className="input mb-2"
+                  placeholder="Search by name or student number..."
+                  value={studentSearch}
+                  onChange={(e) => setStudentSearch(e.target.value)}
+                />
+                <select
+                  className="input"
+                  value={linkedStudentId}
+                  onChange={(e) => setLinkedStudentId(e.target.value)}
+                >
+                  <option value="">— No student link (standalone document) —</option>
+                  {students
+                    .filter((s) =>
+                      !studentSearch.trim() ||
+                      s.full_name.toLowerCase().includes(studentSearch.toLowerCase()) ||
+                      s.student_number.toLowerCase().includes(studentSearch.toLowerCase())
+                    )
+                    .map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.full_name} — {s.student_number}{s.program ? ` (${s.program})` : ""}
+                      </option>
+                    ))}
+                </select>
+                <p className="mt-1 text-xs text-slate-400">
+                  Linking a student enables full student info and academic records to appear on the verification page.
+                </p>
+              </div>
+
               <TextField
                 label="Grade or Class (Optional)"
                 name="grade_class"

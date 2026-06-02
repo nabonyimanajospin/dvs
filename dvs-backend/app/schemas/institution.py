@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 import re
 
 
@@ -28,15 +28,14 @@ class InstitutionCreate(BaseModel):
 
 
 class InstitutionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: UUID
     name: str
     code: str
     official_email: EmailStr
     status: str
     created_at: datetime
-
-    class Config:
-        from_attributes = True
 
 
 class InstitutionUserOut(BaseModel):

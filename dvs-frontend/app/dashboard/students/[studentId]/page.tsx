@@ -1,0 +1,346 @@
+"use client";
+
+import { FormEvent, useEffect, useState } from "react";
+import Link from "next/link";
+import PageHeader from "@/components/PageHeader";
+import SubmitButton from "@/components/form/SubmitButton";
+import TextField from "@/components/form/TextField";
+import {
+  getStudent,
+  updateStudent,
+  addAcademicRecord,
+  deleteAcademicRecord,
+  type Student,
+  type AcademicRecordCreate,
+} from "@/lib/services/students";
+import { resolveCurrentUser, type CurrentUser } from "@/lib/services/auth";
+import { showToast } from "@/lib/toast";
+
+const LEVELS = ["Undergraduate", "Postgraduate", "Doctoral", "Diploma", "Certificate", "Short Course"];
+
+const EMPTY_RECORD: AcademicRecordCreate = {
+  course_code: "",
+  course_name: "",
+  credits: undefined,
+  grade: "",
+  score: undefined,
+  semester: "",
+  academic_year: "",
+};
+
+export default function StudentDetailPage({ params }: { params: { studentId: string } }) {
+  const { studentId } = params;
+  const [student, setStudent] = useState<Student | null>(null);
+  const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [addingRecord, setAddingRecord] = useState(false);
+  const [showRecordForm, setShowRecordForm] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [newRecord, setNewRecord] = useState<AcademicRecordCreate>(EMPTY_RECORD);
+
+  const [form, setForm] = useState({
+    student_number: "",
+    full_name: "",
+    national_id: "",
+    date_of_birth: "",
+    email: "",
+    phone: "",
+    program: "",
+    department: "",
+    level: "",
+    enrollment_year: "",
+    graduation_year: "",
+  });
+
+  function setF(field: keyof typeof form, value: string) {
+    setForm((prev) => ({ ...prev, [field]: value }));
+  }
+
+  async function load() {
+    setLoading(true);
+    const user = await resolveCurrentUser();
+    if (user) setCurrentUser(user);
+    try {
+      const s = await getStudent(studentId);
+      setStudent(s);
+      setForm({
+        student_number: s.student_number,
+        full_name: s.full_name,
+        national_id: s.national_id ?? "",
+        date_of_birth: s.date_of_birth ?? "",
+        email: s.email ?? "",
+        phone: s.phone ?? "",
+        program: s.program ?? "",
+        department: s.department ?? "",
+        level: s.level ?? "",
+        enrollment_year: s.enrollment_year?.toString() ?? "",
+        graduation_year: s.graduation_year?.toString() ?? "",
+      });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to load student.", "error");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => { void load(); }, [studentId]);
+
+  const canWrite = currentUser?.role === "institution_admin" || currentUser?.role === "registrar";
+
+  async function handleSave(e: FormEvent) {
+    e.preventDefault();
+    if (!form.student_number.trim() || !form.full_name.trim()) {
+      showToast("Student number and full name are required.", "error");
+      return;
+    }
+    setSaving(true);
+    try {
+      const updated = await updateStudent(studentId, {
+        student_number: form.student_number.trim(),
+        full_name: form.full_name.trim(),
+        national_id: form.national_id.trim() || undefined,
+        date_of_birth: form.date_of_birth || undefined,
+        email: form.email.trim() || undefined,
+        phone: form.phone.trim() || undefined,
+        program: form.program.trim() || undefined,
+        department: form.department.trim() || undefined,
+        level: form.level || undefined,
+        enrollment_year: form.enrollment_year ? parseInt(form.enrollment_year) : undefined,
+        graduation_year: form.graduation_year ? parseInt(form.graduation_year) : undefined,
+      });
+      setStudent(updated);
+      showToast("Student updated successfully.", "success");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to update student.", "error");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleAddRecord(e: FormEvent) {
+    e.preventDefault();
+    if (!newRecord.course_name.trim()) {
+      showToast("Course name is required.", "error");
+      return;
+    }
+    setAddingRecord(true);
+    try {
+      await addAcademicRecord(studentId, {
+        ...newRecord,
+        course_name: newRecord.course_name.trim(),
+        course_code: newRecord.course_code?.trim() || undefined,
+        grade: newRecord.grade?.trim() || undefined,
+        semester: newRecord.semester?.trim() || undefined,
+        academic_year: newRecord.academic_year?.trim() || undefined,
+      });
+      showToast("Academic record added.", "success");
+      setNewRecord(EMPTY_RECORD);
+      setShowRecordForm(false);
+      await load();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to add record.", "error");
+    } finally {
+      setAddingRecord(false);
+    }
+  }
+
+  async function handleDeleteRecord(recordId: string) {
+    setDeletingId(recordId);
+    try {
+      await deleteAcademicRecord(studentId, recordId);
+      showToast("Record deleted.", "success");
+      await load();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to delete record.", "error");
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="container-page">
+        <div className="card mx-auto max-w-3xl">
+          <p className="text-sm text-slate-400">Loading student...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!student) {
+    return (
+      <div className="container-page">
+        <div className="card mx-auto max-w-md text-center">
+          <p className="text-sm text-red-700">Student not found.</p>
+          <Link href="/dashboard/students" className="btn btn-outline mt-4">Back to Students</Link>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="container-page">
+      <div className="mx-auto max-w-3xl space-y-6">
+
+        {/* Student Info */}
+        <div className="card">
+          <PageHeader
+            title={student.full_name}
+            subtitle={`Student No: ${student.student_number}${student.program ? ` · ${student.program}` : ""}`}
+          />
+          <div className="mt-4">
+            <Link href="/dashboard/students" className="btn btn-outline">Back to Students</Link>
+          </div>
+
+          {canWrite ? (
+            <form className="mt-6 grid gap-4" onSubmit={handleSave}>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <TextField label="Student Number *" value={form.student_number} onChange={(v) => setF("student_number", v)} required />
+                <TextField label="Full Name *" value={form.full_name} onChange={(v) => setF("full_name", v)} required />
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <TextField label="Program / Course" value={form.program} onChange={(v) => setF("program", v)} placeholder="e.g. BSc Computer Science" />
+                <TextField label="Department" value={form.department} onChange={(v) => setF("department", v)} placeholder="e.g. School of Computing" />
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-sm font-medium">Level</label>
+                  <select className="input" value={form.level} onChange={(e) => setF("level", e.target.value)}>
+                    <option value="">Select level (optional)</option>
+                    {LEVELS.map((l) => <option key={l} value={l}>{l}</option>)}
+                  </select>
+                </div>
+                <TextField label="National ID" value={form.national_id} onChange={(v) => setF("national_id", v)} placeholder="Optional" />
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <TextField label="Enrollment Year" value={form.enrollment_year} onChange={(v) => setF("enrollment_year", v)} type="number" placeholder="e.g. 2022" />
+                <TextField label="Graduation Year" value={form.graduation_year} onChange={(v) => setF("graduation_year", v)} type="number" placeholder="e.g. 2026" />
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <TextField label="Email" value={form.email} onChange={(v) => setF("email", v)} type="email" placeholder="Optional" />
+                <TextField label="Phone" value={form.phone} onChange={(v) => setF("phone", v)} placeholder="Optional" />
+              </div>
+              <div>
+                <label className="mb-1 block text-sm font-medium">Date of Birth</label>
+                <input type="date" className="input" value={form.date_of_birth} onChange={(e) => setF("date_of_birth", e.target.value)} />
+              </div>
+              <SubmitButton label="Save Changes" loadingLabel="Saving..." isLoading={saving} />
+            </form>
+          ) : (
+            <dl className="mt-6 grid gap-3 text-sm sm:grid-cols-2">
+              {[
+                ["Student Number", student.student_number],
+                ["Program", student.program],
+                ["Department", student.department],
+                ["Level", student.level],
+                ["National ID", student.national_id],
+                ["Enrollment Year", student.enrollment_year],
+                ["Graduation Year", student.graduation_year],
+                ["Email", student.email],
+                ["Phone", student.phone],
+              ].map(([label, value]) =>
+                value ? (
+                  <div key={String(label)}>
+                    <dt className="text-xs font-medium uppercase tracking-wide text-slate-400">{label}</dt>
+                    <dd className="mt-0.5 text-slate-800">{String(value)}</dd>
+                  </div>
+                ) : null
+              )}
+            </dl>
+          )}
+        </div>
+
+        {/* Academic Records */}
+        <div className="card">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">Academic Records</h2>
+              <p className="text-sm text-slate-500">Courses, grades, and scores for this student.</p>
+            </div>
+            {canWrite && (
+              <button
+                type="button"
+                className="btn btn-primary text-sm"
+                onClick={() => setShowRecordForm((v) => !v)}
+              >
+                {showRecordForm ? "Cancel" : "+ Add Record"}
+              </button>
+            )}
+          </div>
+
+          {/* Add Record Form */}
+          {showRecordForm && canWrite && (
+            <form className="mt-4 rounded-xl border border-brand-100 bg-brand-50 p-4 grid gap-3" onSubmit={handleAddRecord}>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <TextField label="Course Name *" value={newRecord.course_name} onChange={(v) => setNewRecord((r) => ({ ...r, course_name: v }))} placeholder="e.g. Database Systems" required />
+                <TextField label="Course Code" value={newRecord.course_code ?? ""} onChange={(v) => setNewRecord((r) => ({ ...r, course_code: v }))} placeholder="e.g. CS301" />
+              </div>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <TextField label="Grade" value={newRecord.grade ?? ""} onChange={(v) => setNewRecord((r) => ({ ...r, grade: v }))} placeholder="e.g. A" />
+                <TextField label="Score" value={newRecord.score?.toString() ?? ""} onChange={(v) => setNewRecord((r) => ({ ...r, score: v ? parseFloat(v) : undefined }))} type="number" placeholder="e.g. 85" />
+                <TextField label="Credits" value={newRecord.credits?.toString() ?? ""} onChange={(v) => setNewRecord((r) => ({ ...r, credits: v ? parseInt(v) : undefined }))} type="number" placeholder="e.g. 3" />
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <TextField label="Semester" value={newRecord.semester ?? ""} onChange={(v) => setNewRecord((r) => ({ ...r, semester: v }))} placeholder="e.g. Semester 1" />
+                <TextField label="Academic Year" value={newRecord.academic_year ?? ""} onChange={(v) => setNewRecord((r) => ({ ...r, academic_year: v }))} placeholder="e.g. 2025-2026" />
+              </div>
+              <SubmitButton label="Add Record" loadingLabel="Adding..." isLoading={addingRecord} />
+            </form>
+          )}
+
+          {student.academic_records.length === 0 ? (
+            <p className="mt-4 text-sm text-slate-400">No academic records yet.</p>
+          ) : (
+            <div className="mt-4 overflow-x-auto">
+              <table className="min-w-full text-left text-sm">
+                <thead className="border-b border-slate-200 text-slate-500">
+                  <tr>
+                    <th className="py-2 pr-4 font-medium">Course</th>
+                    <th className="py-2 pr-4 font-medium">Code</th>
+                    <th className="py-2 pr-4 font-medium">Year</th>
+                    <th className="py-2 pr-4 font-medium">Semester</th>
+                    <th className="py-2 pr-4 font-medium">Grade</th>
+                    <th className="py-2 pr-4 font-medium">Score</th>
+                    <th className="py-2 pr-4 font-medium">Credits</th>
+                    {canWrite && <th className="py-2 font-medium"></th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {student.academic_records.map((r) => (
+                    <tr key={r.id} className="border-b border-slate-100 last:border-b-0">
+                      <td className="py-2 pr-4 font-medium text-slate-800">{r.course_name}</td>
+                      <td className="py-2 pr-4 font-mono text-xs text-slate-500">{r.course_code ?? "—"}</td>
+                      <td className="py-2 pr-4 text-slate-600">{r.academic_year ?? "—"}</td>
+                      <td className="py-2 pr-4 text-slate-600">{r.semester ?? "—"}</td>
+                      <td className="py-2 pr-4">
+                        {r.grade ? (
+                          <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-bold text-green-800">{r.grade}</span>
+                        ) : "—"}
+                      </td>
+                      <td className="py-2 pr-4 text-slate-600">{r.score ?? "—"}</td>
+                      <td className="py-2 pr-4 text-slate-600">{r.credits ?? "—"}</td>
+                      {canWrite && (
+                        <td className="py-2">
+                          <button
+                            type="button"
+                            className="text-xs text-red-500 hover:text-red-700"
+                            disabled={deletingId === r.id}
+                            onClick={() => void handleDeleteRecord(r.id)}
+                          >
+                            {deletingId === r.id ? "..." : "Remove"}
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+      </div>
+    </div>
+  );
+}

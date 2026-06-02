@@ -7,6 +7,16 @@ type ApiEnvelope<T> = {
   request_id?: string | null;
 };
 
+export type AcademicRecordItem = {
+  course_code: string | null;
+  course_name: string;
+  credits: number | null;
+  grade: string | null;
+  score: number | null;
+  semester: string | null;
+  academic_year: string | null;
+};
+
 export type VerifyData = {
   status: "VERIFIED" | "NOT_FOUND" | "REVOKED" | "EXPIRED" | "DISPUTED" | "TAMPERED" | "RATE_LIMITED";
   reason?: string;
@@ -19,11 +29,21 @@ export type VerifyData = {
   institution_code?: string;
   institution_name?: string;
   stamped_pdf_url?: string;
+  file_sha256?: string | null;
   revoked_at?: string;
   expires_at?: string;
   signature_verified?: boolean;
   created_at?: string;
   last_modified_at?: string;
+  // Student fields
+  student_id?: string | null;
+  student_number?: string | null;
+  student_program?: string | null;
+  student_department?: string | null;
+  student_level?: string | null;
+  enrollment_year?: number | null;
+  graduation_year?: number | null;
+  academic_records?: AcademicRecordItem[];
 };
 
 export async function verifyDocument(documentId: string): Promise<VerifyData> {

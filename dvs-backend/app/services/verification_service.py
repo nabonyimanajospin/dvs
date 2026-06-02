@@ -10,6 +10,46 @@ from app.services.email_service import send_admin_security_alert, send_document_
 from app.services.signing import verify_signature, verify_signature_for_institution
 
 
+def _student_data(row: Document) -> dict:
+    """Return student and academic record data if the document is linked to a student."""
+    if not row.student:
+        return {
+            "student_id": None,
+            "student_number": None,
+            "student_program": None,
+            "student_department": None,
+            "student_level": None,
+            "enrollment_year": None,
+            "graduation_year": None,
+            "academic_records": [],
+        }
+    s = row.student
+    return {
+        "student_id": str(s.id),
+        "student_number": s.student_number,
+        "student_program": s.program,
+        "student_department": s.department,
+        "student_level": s.level,
+        "enrollment_year": s.enrollment_year,
+        "graduation_year": s.graduation_year,
+        "academic_records": [
+            {
+                "course_code": r.course_code,
+                "course_name": r.course_name,
+                "credits": r.credits,
+                "grade": r.grade,
+                "score": r.score,
+                "semester": r.semester,
+                "academic_year": r.academic_year,
+            }
+            for r in sorted(
+                s.academic_records,
+                key=lambda r: (r.academic_year or "", r.course_name),
+            )
+        ],
+    }
+
+
 def _base_doc_data(row: Document) -> dict:
     """Common document fields returned in all verification outcomes."""
     return {
@@ -22,8 +62,10 @@ def _base_doc_data(row: Document) -> dict:
         "institution_name": row.institution.name,
         "institution_code": row.institution.code,
         "stamped_pdf_url": f"/assets/stamped/{row.stamped_pdf_key}" if row.stamped_pdf_key else None,
+        "file_sha256": row.file_sha256,
         "created_at": row.created_at.isoformat(),
         "last_modified_at": row.last_modified_at.isoformat() if row.last_modified_at else None,
+        **_student_data(row),
     }
 
 

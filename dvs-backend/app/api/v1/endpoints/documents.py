@@ -211,6 +211,7 @@ def create_document(
     expires_at: str | None = Form(default=None),
     custom_document_id: str | None = Form(default=None),
     custom_id_agreed_at: str | None = Form(default=None),
+    student_id: str | None = Form(default=None),
     source_file: UploadFile | None = File(default=None),
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.institution_admin, UserRole.registrar)),
@@ -226,6 +227,14 @@ def create_document(
         except ValueError:
             raise HTTPException(status_code=400, detail="Invalid expiry date format")
 
+    from uuid import UUID as _UUID
+    parsed_student_id = None
+    if student_id and student_id.strip():
+        try:
+            parsed_student_id = _UUID(student_id.strip())
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid student ID format")
+
     row = create_document_record(
         db=db,
         actor=actor,
@@ -238,6 +247,7 @@ def create_document(
         source_file=source_file,
         custom_document_id=custom_document_id,
         custom_id_agreed_at=parsed_custom_id_agreed_at,
+        student_id=parsed_student_id,
     )
     return success_response(
         data={
