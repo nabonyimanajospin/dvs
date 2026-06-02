@@ -186,12 +186,6 @@ export default function HomePage() {
               Institution Login
             </Link>
           </div>
-
-          {/* floating badge — moved to navbar */}
-          <div className="mt-12 inline-flex items-center gap-3 rounded-2xl border border-white/10 bg-white/5 px-5 py-3 backdrop-blur-sm">
-            <span className="flex h-2.5 w-2.5 rounded-full bg-green-400 shadow-[0_0_8px_2px_rgba(74,222,128,0.6)] animate-pulse" />
-            <span className="text-sm text-white/80">Verification available 24 / 7 · Free · No account needed</span>
-          </div>
         </div>
       </section>
 
