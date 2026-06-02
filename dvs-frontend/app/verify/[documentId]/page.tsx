@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { BACKEND_ORIGIN } from "@/lib/api";
+import { BACKEND_ORIGIN, API_BASE } from "@/lib/api";
 import { verifyDocument, type VerifyData } from "@/lib/services/verification";
 
 const STATUS_CONFIG: Record<string, { color: string; bg: string; border: string; label: string }> = {
@@ -261,7 +261,7 @@ export default function VerifyDetailPage({ params }: { params: { documentId: str
               <div>
                 <SectionLabel>Supporting Documents</SectionLabel>
                 <a
-                  href={`${BACKEND_ORIGIN}${data.stamped_pdf_url}`}
+                  href={`${API_BASE}/verification/${encodeURIComponent(data.public_document_id)}/pdf`}
                   target="_blank"
                   rel="noreferrer"
                   className="btn btn-outline text-sm"

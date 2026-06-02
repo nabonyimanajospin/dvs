@@ -114,6 +114,7 @@ def verify_document_and_log(
                 department=row.department,
                 issue_year=row.issue_year,
                 signature_b64=row.signature,
+                file_sha256=row.file_sha256,
             ) or verify_signature(
                 public_document_id=row.public_document_id,
                 holder_name=row.holder_name,

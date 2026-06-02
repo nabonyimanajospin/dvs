@@ -81,7 +81,8 @@ app.add_exception_handler(RequestValidationError, validation_exception_handler)
 app.add_exception_handler(Exception, unhandled_exception_handler)
 app.include_router(api_router, prefix=settings.API_PREFIX)
 app.mount("/assets/qr", StaticFiles(directory=settings.QR_DIR), name="qr-assets")
-app.mount("/assets/stamped", StaticFiles(directory=settings.STAMPED_DIR), name="stamped-assets")
+# NOTE: stamped PDFs are served only via the authenticated /documents/{id}/download endpoint
+# No open static mount for stamped PDFs — prevents unauthenticated file access
 
 
 @app.get("/health")

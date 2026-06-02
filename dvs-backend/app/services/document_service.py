@@ -173,6 +173,7 @@ def create_document_record(
             document_type=document_type,
             department=department,
             issue_year=issue_year,
+            file_sha256=file_hash,
         ),
         created_by=actor.id,
     )

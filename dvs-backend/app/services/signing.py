@@ -83,6 +83,7 @@ def _canonical_document_payload(
     department: str,
     issue_year: int,
     institution_code: str,
+    file_sha256: str | None = None,
 ) -> bytes:
     payload = json.dumps({
         "id": public_document_id,
@@ -91,6 +92,7 @@ def _canonical_document_payload(
         "dept": department.strip().lower(),
         "year": issue_year,
         "inst": institution_code.strip().upper(),
+        "file_hash": file_sha256 or "",
     }, sort_keys=True, separators=(",", ":"))
     return payload.encode()
 
@@ -122,6 +124,7 @@ def sign_document_for_institution(
     document_type: str,
     department: str,
     issue_year: int,
+    file_sha256: str | None = None,
 ) -> str:
     ensure_institution_signing_keys(db, institution)
     private_key = load_pem_private_key(
@@ -136,6 +139,7 @@ def sign_document_for_institution(
             department=department,
             issue_year=issue_year,
             institution_code=institution.code,
+            file_sha256=file_sha256,
         )
     )
     return base64.b64encode(signature).decode()
@@ -149,6 +153,7 @@ def verify_signature_for_institution(
     department: str,
     issue_year: int,
     signature_b64: str,
+    file_sha256: str | None = None,
 ) -> bool:
     if not institution.signing_public_key_pem:
         return False
@@ -164,11 +169,28 @@ def verify_signature_for_institution(
                 department=department,
                 issue_year=issue_year,
                 institution_code=institution.code,
+                file_sha256=file_sha256,
             ),
         )
         return True
     except Exception:
-        return False
+        # Try without file_hash for backward compatibility with existing documents
+        try:
+            public_key.verify(
+                signature,
+                _canonical_document_payload(
+                    public_document_id=public_document_id,
+                    holder_name=holder_name,
+                    document_type=document_type,
+                    department=department,
+                    issue_year=issue_year,
+                    institution_code=institution.code,
+                    file_sha256=None,
+                ),
+            )
+            return True
+        except Exception:
+            return False
 
 
 def verify_signature(

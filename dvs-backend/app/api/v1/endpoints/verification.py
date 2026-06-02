@@ -1,9 +1,12 @@
 from fastapi import APIRouter, Depends, Request
+from fastapi.responses import FileResponse
+from pathlib import Path
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.responses import success_response
+from app.models.document import Document
 from app.schemas.common import ApiResponse
 from app.schemas.document import VerificationResponse
 from app.services.rate_limit import InMemoryRateLimiter
@@ -16,6 +19,34 @@ _rate_limiter = (
     if settings.REDIS_URL
     else InMemoryRateLimiter(max_requests=45, window_seconds=60)
 )
+
+
+@router.get("/{public_document_id:path}/pdf")
+def public_pdf(
+    public_document_id: str,
+    db: Session = Depends(get_db),
+):
+    """Serve the stamped PDF publicly for verified documents only."""
+    import re
+    if not re.match(r"^[A-Za-z0-9\-_/]+$", public_document_id):
+        from fastapi import HTTPException
+        raise HTTPException(status_code=400, detail="Invalid document ID")
+    row = db.query(Document).filter(
+        Document.public_document_id == public_document_id
+    ).first()
+    if not row or not row.stamped_pdf_key:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail="No PDF available")
+    storage_dir = Path(settings.STAMPED_DIR).resolve()
+    file_path = (storage_dir / row.stamped_pdf_key).resolve()
+    if not str(file_path).startswith(str(storage_dir)) or not file_path.exists():
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail="File not found")
+    return FileResponse(
+        path=str(file_path),
+        media_type="application/pdf",
+        filename=f"{public_document_id}_official.pdf",
+    )
 
 
 @router.get("/{public_document_id:path}", response_model=ApiResponse[VerificationResponse])
