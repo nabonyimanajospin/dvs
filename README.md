@@ -43,8 +43,6 @@ This initial code slice includes:
 - Move file storage to S3-compatible storage before scale.
 - Use Alembic for every schema change and avoid direct table mutation.
 
-
-
 WHEN THIS PROJECT GETS MOVED TO THE OTHER PC, BCZ VENV IS NOT PORTABLE, THIS MUST BE RAN:
 --------------------------------------------------------------
 
@@ -61,17 +59,10 @@ pip install -r requirements.txt
 
 python -m uvicorn app.main:app --reload --port 8000
 
-
-
 ON THE BROWSER, THE ADMIN
 --------------------------
 
 http://localhost:3000/dvs-admin
-
-
-
-
-
 
 
 EASY RUN
@@ -88,7 +79,9 @@ npm run dev
 
 For any css issue;
 
+cd "C:\Users\FH Technology Ltd\Desktop\DVS\dvs-project\dvs-frontend"
 rmdir /s /q .next && npm run dev
+
 
 
 
