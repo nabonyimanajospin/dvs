@@ -21,6 +21,27 @@ _rate_limiter = (
 )
 
 
+@router.get("/public/stats")
+def public_stats(db: Session = Depends(get_db)):
+    """Public aggregate counts shown on the landing page. No auth required."""
+    from app.models.institution import Institution
+    from app.models.enums import InstitutionStatus, DocumentStatus
+    from app.models.logs import VerificationLog
+
+    institutions = db.query(Institution).filter(
+        Institution.status == InstitutionStatus.approved
+    ).count()
+    documents = db.query(Document).filter(
+        Document.status == DocumentStatus.active
+    ).count()
+    verifications = db.query(VerificationLog).count()
+
+    return success_response(data={
+        "institutions": institutions,
+        "documents": documents,
+        "verifications": verifications,
+    })
+
 @router.get("/{public_document_id:path}/pdf")
 def public_pdf(
     public_document_id: str,

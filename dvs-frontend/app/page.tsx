@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { getAccessToken } from "@/lib/auth";
 import { getDefaultRouteForRole, resolveCurrentUser } from "@/lib/services/auth";
+import { apiFetch } from "@/lib/api";
 
 // ─── animated counter hook ────────────────────────────────────────────────────
 function useCounter(target: number, duration = 1800, start = false) {
@@ -122,6 +123,7 @@ const STEPS = [
 export default function HomePage() {
   const [dashboardHref, setDashboardHref] = useState("/login");
   const statsSection = useInView(0.3);
+  const [stats, setStats] = useState({ institutions: 0, documents: 0, verifications: 0 });
 
   useEffect(() => {
     async function init() {
@@ -130,6 +132,18 @@ export default function HomePage() {
       if (user) setDashboardHref(getDefaultRouteForRole(user.role));
     }
     void init();
+  }, []);
+
+  useEffect(() => {
+    async function loadStats() {
+      try {
+        const res = await apiFetch<{ success: boolean; data: { institutions: number; documents: number; verifications: number } }>("/verification/public/stats");
+        if (res.success) setStats(res.data);
+      } catch {
+        // silently ignore — zeros remain
+      }
+    }
+    void loadStats();
   }, []);
 
   return (
@@ -184,9 +198,9 @@ export default function HomePage() {
       {/* ── STATS ────────────────────────────────────────────────────────── */}
       <section className="bg-brand-700 py-14 px-6">
         <div ref={statsSection.ref} className="mx-auto max-w-4xl grid grid-cols-2 gap-8 sm:grid-cols-4">
-          <StatCard value={0} suffix="+" label="Documents Issued" inView={statsSection.inView} />
-          <StatCard value={0} suffix="+" label="Trusted Institutions" inView={statsSection.inView} />
-          <StatCard value={0} suffix="+" label="Verifications Done" inView={statsSection.inView} />
+          <StatCard value={stats.documents} suffix="+" label="Documents Issued" inView={statsSection.inView} />
+          <StatCard value={stats.institutions} suffix="+" label="Trusted Institutions" inView={statsSection.inView} />
+          <StatCard value={stats.verifications} suffix="+" label="Verifications Done" inView={statsSection.inView} />
           <StatCard value={100} suffix="%" label="Tamper-Proof" inView={statsSection.inView} />
         </div>
       </section>
