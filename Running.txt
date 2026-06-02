@@ -1,18 +1,24 @@
-cd "c:\Users\FH Technology Ltd\Desktop\DVS\dvs-project\dvs-backend"
-venv\Scripts\activate
-uvicorn app.main:app --reload --port 8000
-
-
-cd "c:\Users\FH Technology Ltd\Desktop\DVS\dvs-project\dvs-frontend"
-npm run dev
-
 Some credentials
 ----------------
 Email: admin@dvs.rw
 Password: DVSadmin2026
 
+EASY RUN
+--------
 
+For backend:
 
-For css
+cd "C:\Users\FH Technology Ltd\Desktop\DVS\dvs-project\dvs-backend"
+.\venv\Scripts\Activate.ps1
+alembic upgrade head
+python -m uvicorn app.main:app --reload --port 8000
 
+For frontend:
+
+cd "C:\Users\FH Technology Ltd\Desktop\DVS\dvs-project\dvs-frontend"
+npm run dev
+
+For any css issue;
+
+cd "C:\Users\FH Technology Ltd\Desktop\DVS\dvs-project\dvs-frontend"
 rmdir /s /q .next && npm run dev
