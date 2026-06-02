@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { clearAccessToken, getAccessToken, subscribeToAuthState } from "@/lib/auth";
@@ -14,14 +14,14 @@ import {
 
 export default function NavLinks() {
   const router = useRouter();
+  const pathname = usePathname();
   const [user, setUser] = useState<CurrentUser | null>(null);
+
+  const isLandingPage = pathname === "/";
 
   useEffect(() => {
     const syncAuthState = async () => {
-      if (!getAccessToken()) {
-        setUser(null);
-        return;
-      }
+      if (!getAccessToken()) { setUser(null); return; }
       try {
         const currentUser = await Promise.race([
           resolveCurrentUser(),
@@ -32,7 +32,6 @@ export default function NavLinks() {
         setUser(null);
       }
     };
-
     void syncAuthState();
     return subscribeToAuthState(syncAuthState);
   }, []);
@@ -44,9 +43,36 @@ export default function NavLinks() {
     router.refresh();
   }
 
+  // ── Landing page: always minimal ─────────────────────────────────────────
+  if (isLandingPage) {
+    return (
+      <nav className="flex items-center gap-4 text-sm">
+        <span className="hidden items-center gap-1.5 sm:inline-flex">
+          <span className="flex h-2 w-2 rounded-full bg-green-400 shadow-[0_0_6px_1px_rgba(74,222,128,0.7)] animate-pulse" />
+          <span className="text-xs font-medium text-slate-500">24/7</span>
+        </span>
+        <Link href="/verify" className="text-slate-700 hover:text-brand-700">
+          Verify
+        </Link>
+        {user ? (
+          <Link
+            href={isSuperAdmin(user.role) ? "/admin" : "/dashboard"}
+            className="btn btn-primary py-1.5 px-4 text-xs"
+          >
+            Dashboard
+          </Link>
+        ) : (
+          <Link href="/register" className="btn btn-primary py-1.5 px-4 text-xs">
+            Join DVS
+          </Link>
+        )}
+      </nav>
+    );
+  }
+
+  // ── Inner pages: full nav ─────────────────────────────────────────────────
   return (
     <nav className="flex items-center gap-4 text-sm">
-      {/* System online indicator */}
       <span className="hidden items-center gap-1.5 sm:inline-flex">
         <span className="flex h-2 w-2 rounded-full bg-green-400 shadow-[0_0_6px_1px_rgba(74,222,128,0.7)] animate-pulse" />
         <span className="text-xs font-medium text-slate-500">24/7</span>
