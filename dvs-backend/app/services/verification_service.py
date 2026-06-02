@@ -7,7 +7,9 @@ from app.models.document import Document
 from app.models.enums import DocumentStatus
 from app.models.logs import VerificationLog
 from app.services.email_service import send_admin_security_alert, send_document_verification_notice
+from app.services.file_integrity import sha256_bytes
 from app.services.signing import verify_signature, verify_signature_for_institution
+from app.services.storage import storage
 
 
 def _student_data(row: Document) -> dict:
@@ -105,7 +107,27 @@ def verify_document_and_log(
         }
     elif row.status == DocumentStatus.active:
         sig_valid = True
-        if row.signature:
+        file_hash_valid = True
+
+        # Runtime file hash check — recompute actual file hash from storage
+        if row.file_sha256 and row.file_object_key:
+            try:
+                actual_bytes = storage().read(row.file_object_key)
+                actual_hash = sha256_bytes(actual_bytes)
+                if actual_hash != row.file_sha256:
+                    file_hash_valid = False
+            except Exception:
+                # File missing from storage — treat as tampered
+                file_hash_valid = False
+
+        if not file_hash_valid:
+            outcome = "TAMPERED"
+            result = {
+                "status": "TAMPERED",
+                "reason": "The PDF file for this document does not match its registered hash. The file may have been replaced. Do not trust this document.",
+                "public_document_id": row.public_document_id,
+            }
+        elif row.signature:
             sig_valid = verify_signature_for_institution(
                 institution=row.institution,
                 public_document_id=row.public_document_id,
@@ -124,14 +146,22 @@ def verify_document_and_log(
                 institution_code=row.institution.code,
                 signature_b64=row.signature,
             )
-
-        if not sig_valid:
-            outcome = "TAMPERED"
-            result = {
-                "status": "TAMPERED",
-                "reason": "This document record has been tampered with. The digital signature does not match. Do not trust this document.",
-                "public_document_id": row.public_document_id,
-            }
+            if not sig_valid:
+                outcome = "TAMPERED"
+                result = {
+                    "status": "TAMPERED",
+                    "reason": "This document record has been tampered with. The digital signature does not match. Do not trust this document.",
+                    "public_document_id": row.public_document_id,
+                }
+            else:
+                outcome = "VERIFIED"
+                result = {
+                    "status": "VERIFIED",
+                    "reason": None,
+                    **_base_doc_data(row),
+                    "expires_at": row.expires_at.isoformat() if row.expires_at else None,
+                    "signature_verified": True,
+                }
         else:
             outcome = "VERIFIED"
             result = {
@@ -139,7 +169,7 @@ def verify_document_and_log(
                 "reason": None,
                 **_base_doc_data(row),
                 "expires_at": row.expires_at.isoformat() if row.expires_at else None,
-                "signature_verified": True,
+                "signature_verified": False,
             }
     elif row.status == DocumentStatus.revoked:
         outcome = "REVOKED"

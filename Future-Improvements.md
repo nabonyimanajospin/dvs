@@ -390,6 +390,33 @@ If not, flags it as potentially altered.
 
 ---
 
+### E5. Institution Type System
+
+**Current problem:**
+The system assumes every institution is a university with students, courses, and grades.
+But many institutions are training centers, professional bodies, or conference organizers
+that issue certificates without any courses or transcripts.
+
+**What to build:**
+Add an `institution_type` field to the Institution model with these options:
+- `university` — full system: students, courses, grades, transcripts, documents
+- `training_center` — documents only, no student/course requirement
+- `professional_body` — certificates, licenses, memberships
+- `government` — clearance letters, permits, official documents
+- `other` — flexible, documents only
+
+**Behavior by type:**
+- Universities show full transcript and academic records on verification
+- Training centers show institution name, holder name, document type, date — clean and professional
+- No empty "No academic records" section shown for non-university types
+- Document registration form hides student search for non-university types
+
+**Priority:** High
+**Complexity:** Low
+**Breaking changes:** None — default is `university` for existing institutions
+
+---
+
 ## PHASE F — Email Notifications (All Missing)
 
 ---
@@ -594,39 +621,185 @@ Required before national rollout.
 
 ## Full Summary Table
 
-| # | Improvement | Phase | Priority | Complexity |
-|---|-------------|-------|----------|------------|
-| A1 | Student model | A | Critical | Medium |
-| A2 | Academic records (courses + grades) | A | High | Medium |
-| A3 | Document modification tracking | A | High | Low |
-| A4 | Supporting documents on verification page | A | Critical | Low |
-| B1 | Richer verification result page | B | Critical | Low |
-| B2 | Expiry date UI on registration | B | High | Low |
-| C1 | Student registration by institution | C | High | Medium |
-| C2 | Academic records management | C | High | Medium |
-| C3 | Document registration linked to student | C | High | Low |
-| D1 | Landing page trust signals + marquee | D | High | Low |
-| D2 | Public institution directory | D | High | Very Low |
-| E1 | PDF diagonal watermark | E | High | Very Low |
-| E2 | Document holder photo | E | High | Low |
-| E3 | Two-person document approval | E | High | Medium |
-| E4 | File hash verification endpoint | E | High | Low |
-| F1 | Email: registration received | F | High | Very Low |
-| F2 | Email: registration rejected | F | High | Low |
-| F3 | Email: document revoked to holder | F | High | Low |
-| F4 | Email: document disputed to institution | F | Medium | Very Low |
-| F5 | Email: new user welcome + password link | F | Medium | Medium |
-| G1 | Student / document holder portal | G | High | High |
-| H1 | Monetization structure + payments | H | High | High |
-| H2 | Third-party API + webhooks | H | High | Medium |
-| H3 | Analytics dashboard with charts | H | Medium | Medium |
-| H4 | SMS / offline verification | H | Medium | Medium |
-| I1 | Government integration (NIDA, REB) | I | High | Very High |
-| I2 | Blockchain anchoring | I | Medium | Medium |
-| I3 | AI integration | I | Low | High |
-| I4 | Mobile application | I | Medium | High |
-| I5 | Multi-region deployment | I | Low | High |
-| I6 | Professional penetration testing | I | High | High |
+| # | Improvement | Phase | Priority | Complexity | Status |
+|---|-------------|-------|----------|------------|--------|
+| A1 | Student model | A | Critical | Medium | ✅ Done |
+| A2 | Academic records (courses + grades) | A | High | Medium | ✅ Done |
+| A3 | Document modification tracking | A | High | Low | ✅ Done |
+| A4 | Supporting documents on verification page | A | Critical | Low | ✅ Done |
+| B1 | Richer verification result page | B | Critical | Low | ✅ Done |
+| B2 | Expiry date UI on registration | B | High | Low | ✅ Done |
+| C1 | Student registration by institution | C | High | Medium | ✅ Done |
+| C2 | Academic records management | C | High | Medium | ✅ Done |
+| C3 | Document registration linked to student | C | High | Low | ✅ Done |
+| D1 | Landing page trust signals + marquee | D | High | Low | ⬜ Pending |
+| D2 | Public institution directory | D | High | Very Low | ⬜ Pending |
+| E1 | PDF diagonal watermark | E | High | Very Low | ⬜ Pending |
+| E2 | Document holder photo | E | High | Low | ⬜ Pending |
+| E3 | Two-person document approval | E | High | Medium | ⬜ Pending |
+| E4 | File hash verification endpoint (upload PDF to check) | E | High | Low | ⬜ Pending |
+| E5 | Institution type system (University, Training Center, etc.) | E | High | Low | ⬜ Pending |
+| F1 | Email: registration received | F | High | Very Low | ⬜ Pending |
+| F2 | Email: registration rejected | F | High | Low | ⬜ Pending |
+| F3 | Email: document revoked to holder | F | High | Low | ⬜ Pending |
+| F4 | Email: document disputed to institution | F | Medium | Very Low | ⬜ Pending |
+| F5 | Email: new user welcome + password link | F | Medium | Medium | ⬜ Pending |
+| G1 | Student / document holder portal | G | High | High | ⬜ Pending |
+| H1 | Monetization structure + payments | H | High | High | ⬜ Pending |
+| H2 | Third-party API + webhooks | H | High | Medium | ⬜ Pending |
+| H3 | Analytics dashboard with charts | H | Medium | Medium | ⬜ Pending |
+| H4 | SMS / offline verification | H | Medium | Medium | ⬜ Pending |
+| I1 | Government integration (NIDA, REB) | I | High | Very High | ⬜ Pending |
+| I2 | Blockchain anchoring | I | Medium | Medium | ⬜ Pending |
+| I3 | AI integration | I | Low | High | ⬜ Pending |
+| I4 | Mobile application | I | Medium | High | ⬜ Pending |
+| I5 | Multi-region deployment | I | Low | High | ⬜ Pending |
+| I6 | Professional penetration testing | I | High | High | ⬜ Pending |
+| J1 | Scheduled audit chain verification job | J | High | Low | ⬜ Pending |
+| J2 | Key vault / HSM for signing keys | J | High | High | ⬜ Pending |
+| J3 | Transcript + certificate consistency soft warning | J | Medium | Low | ⬜ Pending |
+| J4 | Admin alert dashboard (failed logins, tampered docs today) | J | High | Low | ⬜ Pending |
+| J5 | JWT in httpOnly cookies (replace localStorage) | J | High | Medium | ⬜ Pending |
+| J6 | Confirmation dialog component (replace inline confirm panels) | J | Medium | Low | ⬜ Pending |
+| J7 | GitHub Actions CI/CD pipeline | J | Medium | Medium | ⬜ Pending |
+| J8 | Docker health checks and auto-migration on startup | J | Medium | Low | ⬜ Pending |
+| J9 | Nginx rate limiting and gzip at proxy level | J | Medium | Low | ⬜ Pending |
+
+---
+
+---
+
+## PHASE J — Security Hardening and Infrastructure (From Audit)
+
+These items were identified during security audits. All are additive.
+
+---
+
+### J1. Scheduled Audit Chain Verification Job
+
+**Current status:**
+The `/admin/audit-logs/verify-chain` endpoint exists and works.
+But nobody calls it automatically. A chain break could go unnoticed for days.
+
+**What to add:**
+A scheduled background job (runs daily) that calls the chain verification logic
+and sends an email alert to the super admin if the chain is broken.
+
+**Priority:** High
+**Complexity:** Low
+
+---
+
+### J2. Key Vault / HSM for Signing Keys
+
+**Current situation:**
+Institution private keys are stored encrypted in the database.
+A database administrator with access to the DB and the encryption password
+could theoretically modify a record and recompute the signature.
+
+**Long-term solution:**
+Move private keys to a dedicated key vault (HashiCorp Vault, AWS KMS, or similar).
+The signing service already abstracts key loading into one function —
+replacing the backend requires changing only that function.
+
+**For presentation answer:**
+"The long-term solution is an HSM or key vault. The foundation is ready.
+Blockchain anchoring adds external proof. This is documented as a known limitation
+for the current scope."
+
+**Priority:** High (enterprise scale)
+**Complexity:** High
+
+---
+
+### J3. Transcript and Certificate Consistency Soft Warning
+
+**What it is:**
+If a document's department field differs from the linked student's department,
+show a soft warning on the verification page.
+Not a hard block — institutions may have valid reasons.
+Just a visible note: "Note: document department differs from student program."
+
+**Priority:** Medium
+**Complexity:** Low
+
+---
+
+### J4. Admin Alert Dashboard
+
+**What it is:**
+A section in the super admin panel showing today's security events:
+- Failed login attempts count
+- Tampered documents detected today
+- Rate limit hits from same IP
+- Audit chain status (last verified)
+
+**Priority:** High
+**Complexity:** Low
+
+---
+
+### J5. JWT Tokens in httpOnly Cookies
+
+**Current situation:**
+JWT access and refresh tokens are stored in localStorage.
+This exposes them to XSS attacks in theory.
+
+**What to change:**
+Move tokens to httpOnly cookies so JavaScript cannot read them.
+Requires backend to set cookie headers and frontend to stop reading from localStorage.
+
+**Priority:** High
+**Complexity:** Medium
+
+---
+
+### J6. Confirmation Dialog Component
+
+**Current situation:**
+Some destructive actions (suspend institution, delete institution) use inline
+confirmation panels inside table rows. These work but look unprofessional.
+
+**What to add:**
+A reusable modal confirmation dialog component used for all destructive actions.
+
+**Priority:** Medium
+**Complexity:** Low
+
+---
+
+### J7. GitHub Actions CI/CD Pipeline
+
+**What to build:**
+- Run all tests automatically on every push to main
+- Build Docker images on successful test
+- Check for accidentally committed secrets
+
+**Priority:** Medium
+**Complexity:** Medium
+
+---
+
+### J8. Docker Health Checks and Auto-Migration on Startup
+
+**What to add:**
+- Docker Compose health checks so containers wait for database before starting
+- Automatic `alembic upgrade head` on backend container startup
+
+**Priority:** Medium
+**Complexity:** Low
+
+---
+
+### J9. Nginx Rate Limiting and Gzip at Proxy Level
+
+**What to add:**
+- Rate limiting at the Nginx level (before requests reach FastAPI)
+- Gzip compression for static assets
+- Cache headers for QR code images
+
+**Priority:** Medium
+**Complexity:** Low
 
 ---
 
