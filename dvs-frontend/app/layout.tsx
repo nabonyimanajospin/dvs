@@ -25,9 +25,6 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         </header>
         <main className="min-h-screen">{children}</main>
         <Toast />
-        <footer className="mt-16 border-t border-slate-200 bg-white py-6 text-center text-sm text-slate-400">
-          © {new Date().getFullYear()} Digital Verification System · Rwanda
-        </footer>
       </body>
     </html>
   );
