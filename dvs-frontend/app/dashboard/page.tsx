@@ -25,10 +25,7 @@ export default function DashboardPage() {
 
       const user = await resolveCurrentUser();
       if (!user) {
-        const message = "Please login to view your dashboard.";
-        setError(message);
-        showToast(message, "error");
-        setLoading(false);
+        router.replace("/login");
         return;
       }
 

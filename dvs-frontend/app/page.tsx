@@ -173,10 +173,10 @@ export default function HomePage() {
             </Link>
           </div>
 
-          {/* floating badge */}
+          {/* floating badge — moved to navbar */}
           <div className="mt-12 inline-flex items-center gap-3 rounded-2xl border border-white/10 bg-white/5 px-5 py-3 backdrop-blur-sm">
             <span className="flex h-2.5 w-2.5 rounded-full bg-green-400 shadow-[0_0_8px_2px_rgba(74,222,128,0.6)] animate-pulse" />
-            <span className="text-sm text-white/80">System online · Verification available 24/7</span>
+            <span className="text-sm text-white/80">Verification available 24 / 7 · Free · No account needed</span>
           </div>
         </div>
       </section>
@@ -184,9 +184,9 @@ export default function HomePage() {
       {/* ── STATS ────────────────────────────────────────────────────────── */}
       <section className="bg-brand-700 py-14 px-6">
         <div ref={statsSection.ref} className="mx-auto max-w-4xl grid grid-cols-2 gap-8 sm:grid-cols-4">
-          <StatCard value={2400} suffix="+" label="Documents Issued" inView={statsSection.inView} />
-          <StatCard value={12} suffix="+" label="Trusted Institutions" inView={statsSection.inView} />
-          <StatCard value={9800} suffix="+" label="Verifications Done" inView={statsSection.inView} />
+          <StatCard value={0} suffix="+" label="Documents Issued" inView={statsSection.inView} />
+          <StatCard value={0} suffix="+" label="Trusted Institutions" inView={statsSection.inView} />
+          <StatCard value={0} suffix="+" label="Verifications Done" inView={statsSection.inView} />
           <StatCard value={100} suffix="%" label="Tamper-Proof" inView={statsSection.inView} />
         </div>
       </section>
