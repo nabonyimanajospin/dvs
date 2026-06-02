@@ -119,6 +119,11 @@ export default function DashboardPage() {
                 View Audit Logs
               </Link>
               {currentUser.role === "institution_admin" && (
+                <Link href="/dashboard/settings" className="btn btn-outline">
+                  Institution Settings
+                </Link>
+              )}
+              {currentUser.role === "institution_admin" && (
                 <Link href="/dashboard/terms?view=1" className="btn btn-outline text-xs text-slate-500">
                   View Terms
                 </Link>

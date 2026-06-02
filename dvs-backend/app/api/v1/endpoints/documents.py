@@ -212,10 +212,13 @@ def create_document(
     custom_document_id: str | None = Form(default=None),
     custom_id_agreed_at: str | None = Form(default=None),
     student_id: str | None = Form(default=None),
+    evidence_type: str | None = Form(default=None),
+    document_metadata: str | None = Form(default=None),
     source_file: UploadFile | None = File(default=None),
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.institution_admin, UserRole.registrar)),
 ):
+    import json as _json
     parsed_custom_id_agreed_at = None
     if _has_custom_id(custom_document_id):
         parsed_custom_id_agreed_at = _parse_custom_id_agreement(custom_id_agreed_at)
@@ -235,6 +238,22 @@ def create_document(
         except ValueError:
             raise HTTPException(status_code=400, detail="Invalid student ID format")
 
+    parsed_metadata: dict = {}
+    if document_metadata and document_metadata.strip():
+        try:
+            parsed_metadata = _json.loads(document_metadata)
+            if not isinstance(parsed_metadata, dict):
+                raise ValueError
+        except (ValueError, _json.JSONDecodeError):
+            raise HTTPException(status_code=400, detail="document_metadata must be a valid JSON object")
+
+    # Use institution default_evidence_type if caller did not supply one
+    resolved_evidence_type = (
+        evidence_type.strip()
+        if evidence_type and evidence_type.strip()
+        else getattr(actor.institution, "default_evidence_type", "full_transcript") or "full_transcript"
+    )
+
     row = create_document_record(
         db=db,
         actor=actor,
@@ -248,6 +267,8 @@ def create_document(
         custom_document_id=custom_document_id,
         custom_id_agreed_at=parsed_custom_id_agreed_at,
         student_id=parsed_student_id,
+        evidence_type=resolved_evidence_type,
+        document_metadata=parsed_metadata,
     )
     return success_response(
         data={

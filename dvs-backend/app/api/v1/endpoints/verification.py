@@ -26,21 +26,22 @@ def public_pdf(
     public_document_id: str,
     db: Session = Depends(get_db),
 ):
-    """Serve the stamped PDF publicly for verified documents only."""
+    """Serve the stamped PDF publicly — only if institution allows it."""
     import re
+    from fastapi import HTTPException
     if not re.match(r"^[A-Za-z0-9\-_/]+$", public_document_id):
-        from fastapi import HTTPException
         raise HTTPException(status_code=400, detail="Invalid document ID")
     row = db.query(Document).filter(
         Document.public_document_id == public_document_id
     ).first()
     if not row or not row.stamped_pdf_key:
-        from fastapi import HTTPException
         raise HTTPException(status_code=404, detail="No PDF available")
+    # Respect institution allow_public_pdf setting
+    if not getattr(row.institution, "allow_public_pdf", True):
+        raise HTTPException(status_code=403, detail="This institution has restricted public PDF access")
     storage_dir = Path(settings.STAMPED_DIR).resolve()
     file_path = (storage_dir / row.stamped_pdf_key).resolve()
     if not str(file_path).startswith(str(storage_dir)) or not file_path.exists():
-        from fastapi import HTTPException
         raise HTTPException(status_code=404, detail="File not found")
     return FileResponse(
         path=str(file_path),

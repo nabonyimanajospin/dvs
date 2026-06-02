@@ -5,7 +5,8 @@ from app.core.security import hash_password
 from app.models.institution import Institution
 from app.models.user import User
 from app.models.enums import InstitutionStatus, UserRole
-from app.schemas.institution import InstitutionCreate
+from app.schemas.institution import InstitutionCreate, InstitutionSettingsUpdate
+from app.services.audit import write_audit_log
 from app.services.text_sanitizer import sanitize_text
 
 
@@ -56,3 +57,75 @@ def create_institution_request(db: Session, payload: InstitutionCreate) -> Insti
     db.commit()
     db.refresh(row)
     return row
+
+
+def update_institution_settings(db: Session, actor: User, payload: InstitutionSettingsUpdate) -> Institution:
+    inst = db.query(Institution).filter(Institution.id == actor.institution_id).first()
+    if not inst:
+        raise HTTPException(status_code=404, detail="Institution not found")
+
+    changed: dict = {}
+
+    if payload.has_students is not None:
+        # Boolean cascade: no students implies no courses or grades
+        has_students = payload.has_students
+        inst.has_students = has_students
+        if not has_students:
+            inst.has_courses = False
+            inst.has_grades = False
+            changed["has_courses"] = False
+            changed["has_grades"] = False
+        changed["has_students"] = has_students
+
+    if payload.has_courses is not None:
+        has_courses = payload.has_courses
+        # Cannot enable courses if students disabled
+        if has_courses and not inst.has_students:
+            raise HTTPException(status_code=400, detail="Cannot enable courses when has_students is false")
+        inst.has_courses = has_courses
+        if not has_courses:
+            inst.has_grades = False
+            changed["has_grades"] = False
+        changed["has_courses"] = has_courses
+
+    if payload.has_grades is not None:
+        has_grades = payload.has_grades
+        if has_grades and not inst.has_courses:
+            raise HTTPException(status_code=400, detail="Cannot enable grades when has_courses is false")
+        inst.has_grades = has_grades
+        changed["has_grades"] = has_grades
+
+    if payload.holder_label is not None:
+        inst.holder_label = sanitize_text(payload.holder_label)
+        changed["holder_label"] = inst.holder_label
+
+    if payload.default_evidence_type is not None:
+        inst.default_evidence_type = payload.default_evidence_type
+        changed["default_evidence_type"] = inst.default_evidence_type
+
+    if payload.logo_url is not None:
+        inst.logo_url = payload.logo_url.strip() or None
+        changed["logo_url"] = inst.logo_url
+
+    if payload.website is not None:
+        inst.website = payload.website.strip() or None
+        changed["website"] = inst.website
+
+    if payload.allow_public_pdf is not None:
+        inst.allow_public_pdf = payload.allow_public_pdf
+        changed["allow_public_pdf"] = inst.allow_public_pdf
+
+    if changed:
+        write_audit_log(
+            db,
+            action="institution.settings_updated",
+            target_type="institution",
+            target_id=str(inst.id),
+            actor_user_id=actor.id,
+            actor_role=actor.role.value,
+            metadata=changed,
+        )
+        db.commit()
+        db.refresh(inst)
+
+    return inst

@@ -27,6 +27,35 @@ class InstitutionCreate(BaseModel):
         return v.strip()
 
 
+class InstitutionSettingsUpdate(BaseModel):
+    """All fields optional — PATCH semantics, only provided fields are updated."""
+    has_students: bool | None = None
+    has_courses: bool | None = None
+    has_grades: bool | None = None
+    holder_label: str | None = Field(default=None, max_length=50)
+    default_evidence_type: str | None = Field(default=None, max_length=30)
+    logo_url: str | None = Field(default=None, max_length=500)
+    website: str | None = Field(default=None, max_length=255)
+    allow_public_pdf: bool | None = None
+
+    @field_validator("default_evidence_type")
+    @classmethod
+    def valid_evidence_type(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        allowed = {"full_transcript", "training_record", "completion", "attendance", "membership", "clearance", "none"}
+        if v.strip() not in allowed:
+            raise ValueError(f"evidence_type must be one of: {', '.join(sorted(allowed))}")
+        return v.strip()
+
+    @field_validator("holder_label")
+    @classmethod
+    def not_blank(cls, v: str | None) -> str | None:
+        if v is not None and not v.strip():
+            raise ValueError("holder_label cannot be blank")
+        return v.strip() if v else v
+
+
 class InstitutionOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

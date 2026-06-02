@@ -14,6 +14,32 @@ type InstitutionRequestResult = {
   status: string;
 };
 
+export type InstitutionSettings = {
+  id: string;
+  name: string;
+  code: string;
+  official_email: string;
+  has_students: boolean;
+  has_courses: boolean;
+  has_grades: boolean;
+  holder_label: string;
+  default_evidence_type: string;
+  logo_url: string | null;
+  website: string | null;
+  allow_public_pdf: boolean;
+};
+
+export type InstitutionSettingsUpdate = {
+  has_students?: boolean;
+  has_courses?: boolean;
+  has_grades?: boolean;
+  holder_label?: string;
+  default_evidence_type?: string;
+  logo_url?: string | null;
+  website?: string | null;
+  allow_public_pdf?: boolean;
+};
+
 export async function requestInstitution(payload: {
   name: string;
   code: string;
@@ -34,4 +60,20 @@ export async function agreeToTerms(): Promise<void> {
     method: "POST",
   });
   if (!res.success) throw new Error(res.error?.message || "Failed to record agreement");
+}
+
+export async function getInstitutionSettings(): Promise<InstitutionSettings> {
+  const res = await apiFetchWithAuth<ApiEnvelope<InstitutionSettings>>("/institutions/settings");
+  if (!res.success) throw new Error(res.error?.message || "Failed to load settings");
+  return res.data;
+}
+
+export async function updateInstitutionSettings(update: InstitutionSettingsUpdate): Promise<InstitutionSettings> {
+  const res = await apiFetchWithAuth<ApiEnvelope<InstitutionSettings>>("/institutions/settings", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(update),
+  });
+  if (!res.success) throw new Error(res.error?.message || "Failed to update settings");
+  return res.data;
 }
