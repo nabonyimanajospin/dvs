@@ -5,7 +5,7 @@ import Link from "next/link";
 import PageHeader from "@/components/PageHeader";
 import { TableSkeleton } from "@/components/Skeleton";
 import EmptyState from "@/components/EmptyState";
-import { getAccessToken } from "@/lib/auth";
+// auth: use resolveCurrentUser() for cookie-based sessions
 import { resolveCurrentUser, type CurrentUser } from "@/lib/services/auth";
 import {
   listInstitutionAuditLogs,
@@ -40,7 +40,6 @@ export default function AuditLogsPage() {
 
   useEffect(() => {
     async function init() {
-      if (!getAccessToken()) return;
       const user = await resolveCurrentUser();
       if (!user) return;
       setCurrentUser(user);
@@ -52,9 +51,8 @@ export default function AuditLogsPage() {
 
   async function handleExport() {
     try {
-      const token = getAccessToken();
       const res = await fetch(getInstitutionAuditLogExportUrl(), {
-        headers: { Authorization: `Bearer ${token}` },
+        credentials: "include",
       });
       if (!res.ok) throw new Error("Export failed");
       const blob = await res.blob();
@@ -71,7 +69,7 @@ export default function AuditLogsPage() {
 
   if (!authReady) return (
     <div className="container-page">
-      <p className="text-sm text-slate-400">Loading...</p>
+      <div className="mx-auto max-w-5xl"><TableSkeleton rows={6} /></div>
     </div>
   );
 

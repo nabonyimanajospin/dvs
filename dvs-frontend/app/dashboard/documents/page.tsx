@@ -6,6 +6,7 @@ import EmptyState from "@/components/EmptyState";
 import PageHeader from "@/components/PageHeader";
 import { TableSkeleton } from "@/components/Skeleton";
 import StatusBadge from "@/components/StatusBadge";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import { resolveCurrentUser, type CurrentUser } from "@/lib/services/auth";
 import { listDocuments, type DocumentListItem } from "@/lib/services/documents";
 import { apiFetchWithAuth, BACKEND_ORIGIN } from "@/lib/api";
@@ -18,19 +19,23 @@ export default function DocumentsPage() {
   const [documents, setDocuments] = useState<DocumentListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [revoking, setRevoking] = useState<string | null>(null);
+  const [revoking, setRevoking] = useState(false);
   const [revokeReason, setRevokeReason] = useState("");
   const [revokeTarget, setRevokeTarget] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const [approving, setApproving] = useState<string | null>(null);
+
+  // PIN modal state
+  const [pinModal, setPinModal] = useState<{ open: boolean; pin: string; docId: string }>({
+    open: false, pin: "", docId: "",
+  });
 
   async function loadDocuments(q?: string) {
     setLoading(true);
     setError(null);
     const user = await resolveCurrentUser();
     if (!user) {
-      const message = "Please login.";
-      setError(message);
-      showToast(message, "error");
+      showToast("Please login.", "error");
       setLoading(false);
       return;
     }
@@ -49,23 +54,44 @@ export default function DocumentsPage() {
   useEffect(() => { void loadDocuments(); }, []);
 
   useEffect(() => {
-    const timeout = setTimeout(() => {
-      void loadDocuments(search);
-    }, 300);
+    const timeout = setTimeout(() => { void loadDocuments(search); }, 300);
     return () => clearTimeout(timeout);
   }, [search]);
 
-  async function handleRevoke(publicDocumentId: string) {
+  async function handleApprove(publicDocumentId: string) {
+    setApproving(publicDocumentId);
+    try {
+      const res = await apiFetchWithAuth<ApiEnvelope<{ status: string; verification_pin?: string | null }>>(
+        `/documents/${encodeURIComponent(publicDocumentId)}/approve`,
+        { method: "POST" }
+      );
+      if (!res.success) throw new Error(res.error?.message || "Approval failed");
+      const pin = res.data.verification_pin;
+      if (pin) {
+        setPinModal({ open: true, pin, docId: publicDocumentId });
+      } else {
+        showToast("Document approved successfully.", "success");
+      }
+      await loadDocuments();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to approve.", "error");
+    } finally {
+      setApproving(null);
+    }
+  }
+
+  async function handleRevoke() {
+    if (!revokeTarget) return;
     if (!revokeReason.trim()) {
       showToast("Please enter a reason for revocation.", "error");
       return;
     }
-    setRevoking(publicDocumentId);
+    setRevoking(true);
     try {
       const form = new FormData();
       form.append("reason", revokeReason.trim());
       const res = await apiFetchWithAuth<ApiEnvelope<{ status: string }>>(
-        `/documents/${encodeURIComponent(publicDocumentId)}/revoke`,
+        `/documents/${encodeURIComponent(revokeTarget)}/revoke`,
         { method: "POST", body: form }
       );
       if (!res.success) throw new Error(res.error?.message || "Revoke failed");
@@ -76,15 +102,17 @@ export default function DocumentsPage() {
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to revoke.", "error");
     } finally {
-      setRevoking(null);
+      setRevoking(false);
     }
   }
 
   const canRevoke = currentUser?.role === "institution_admin" || currentUser?.role === "registrar";
+  const canApprove = currentUser?.role === "institution_admin";
   const statusFor = (status: DocumentListItem["status"]) =>
     status === "active" ? "VERIFIED" :
     status === "revoked" ? "REVOKED" :
-    status === "disputed" ? "DISPUTED" : "EXPIRED";
+    status === "disputed" ? "DISPUTED" :
+    status === "pending_approval" ? "PENDING_APPROVAL" : "EXPIRED";
 
   return (
     <div className="container-page">
@@ -107,29 +135,17 @@ export default function DocumentsPage() {
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") void loadDocuments(search); }}
           />
-          <button
-            className="btn btn-primary"
-            type="button"
-            onClick={() => void loadDocuments(search)}
-          >
+          <button className="btn btn-primary" type="button" onClick={() => void loadDocuments(search)}>
             Search
           </button>
           {search && (
-            <button
-              className="btn btn-outline"
-              type="button"
-              onClick={() => { setSearch(""); void loadDocuments(""); }}
-            >
+            <button className="btn btn-outline" type="button" onClick={() => { setSearch(""); void loadDocuments(""); }}>
               Clear
             </button>
           )}
         </div>
 
-        {loading && (
-          <div className="mt-6">
-            <TableSkeleton rows={6} />
-          </div>
-        )}
+        {loading && <div className="mt-6"><TableSkeleton rows={6} /></div>}
 
         {!loading && !error && documents.length === 0 && (
           <EmptyState
@@ -141,6 +157,7 @@ export default function DocumentsPage() {
           />
         )}
 
+        {/* ── Mobile cards ── */}
         {!loading && !error && documents.length > 0 && (
           <div className="mt-6 space-y-3 sm:hidden">
             {documents.map((item) => (
@@ -149,163 +166,78 @@ export default function DocumentsPage() {
                   <div className="min-w-0">
                     <p className="break-all font-mono text-xs font-semibold text-slate-700">{item.public_document_id}</p>
                     <p className="mt-2 text-sm font-semibold text-slate-900">{item.holder_name}</p>
-                    <p className="mt-1 text-xs text-slate-500">
-                      {item.document_type} | {item.issue_year}
-                    </p>
+                    <p className="mt-1 text-xs text-slate-500">{item.document_type} | {item.issue_year}</p>
                   </div>
                   <StatusBadge status={statusFor(item.status)} />
                 </div>
                 <div className="mt-4 flex flex-wrap gap-2">
                   {item.stamped_pdf_key && (
-                    <a
-                      href={`${BACKEND_ORIGIN}/assets/stamped/${item.stamped_pdf_key}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="btn btn-outline text-xs"
-                      download
-                    >
-                      PDF
-                    </a>
+                    <a href={`${BACKEND_ORIGIN}/assets/stamped/${item.stamped_pdf_key}`} target="_blank" rel="noreferrer" className="btn btn-outline text-xs" download>PDF</a>
+                  )}
+                  {canApprove && item.status === "pending_approval" && (
+                    <button className="btn btn-primary text-xs" type="button" disabled={approving === item.public_document_id} onClick={() => void handleApprove(item.public_document_id)}>
+                      {approving === item.public_document_id ? "Approving..." : "Approve"}
+                    </button>
                   )}
                   {canRevoke && item.status === "active" && (
-                    <button
-                      className="btn btn-outline border-red-300 text-xs text-red-600 hover:bg-red-50"
-                      type="button"
-                      onClick={() => setRevokeTarget(item.public_document_id)}
-                    >
+                    <button className="btn btn-outline border-red-300 text-xs text-red-600 hover:bg-red-50" type="button" onClick={() => setRevokeTarget(item.public_document_id)}>
                       Revoke
                     </button>
                   )}
                 </div>
-                {revokeTarget === item.public_document_id && (
-                  <div className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3">
-                    <p className="text-sm font-medium text-red-800">
-                      You are about to revoke this document.
-                    </p>
-                    <p className="mt-1 text-xs text-red-700">
-                      The reason will be permanently stored and shown publicly.
-                    </p>
-                    <textarea
-                      className="input mt-3 text-sm"
-                      rows={3}
-                      placeholder="Enter mandatory reason for revocation..."
-                      value={revokeReason}
-                      onChange={(e) => setRevokeReason(e.target.value)}
-                    />
-                    <div className="mt-3 flex gap-2">
-                      <button
-                        className="btn btn-primary bg-red-600 text-sm hover:bg-red-700"
-                        type="button"
-                        disabled={revoking === item.public_document_id}
-                        onClick={() => void handleRevoke(item.public_document_id)}
-                      >
-                        {revoking === item.public_document_id ? "Revoking..." : "Confirm"}
-                      </button>
-                      <button
-                        className="btn btn-outline text-sm"
-                        type="button"
-                        onClick={() => { setRevokeTarget(null); setRevokeReason(""); }}
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </div>
-                )}
               </div>
             ))}
           </div>
         )}
 
+        {/* ── Desktop table ── */}
         {!loading && !error && documents.length > 0 && (
           <div className="mt-6 hidden overflow-x-auto sm:block">
             <table className="min-w-full text-left text-sm">
               <thead>
                 <tr>
-                  <th>Document ID</th>
-                  <th>Holder</th>
-                  <th>Type</th>
-                  <th>Year</th>
-                  <th>Grade</th>
-                  <th>Status</th>
-                  <th>Registered</th>
-                  <th>PDF</th>
-                  {canRevoke && <th>Action</th>}
+                  <th className="py-3 pr-4 font-medium text-slate-500">Document ID</th>
+                  <th className="py-3 pr-4 font-medium text-slate-500">Holder</th>
+                  <th className="py-3 pr-4 font-medium text-slate-500">Type</th>
+                  <th className="py-3 pr-4 font-medium text-slate-500">Year</th>
+                  <th className="py-3 pr-4 font-medium text-slate-500">Grade</th>
+                  <th className="py-3 pr-4 font-medium text-slate-500">Status</th>
+                  <th className="py-3 pr-4 font-medium text-slate-500">Registered</th>
+                  <th className="py-3 pr-4 font-medium text-slate-500">PDF</th>
+                  {(canRevoke || canApprove) && <th className="py-3 pr-4 font-medium text-slate-500">Action</th>}
                 </tr>
               </thead>
               <tbody>
                 {documents.map((item) => (
                   <Fragment key={item.id}>
-                    <tr>
-                      <td className="font-mono text-xs">{item.public_document_id}</td>
-                      <td>{item.holder_name}</td>
-                      <td>{item.document_type}</td>
-                      <td>{item.issue_year}</td>
-                      <td>{item.grade_class || <span className="text-slate-400">-</span>}</td>
-                      <td><StatusBadge status={statusFor(item.status)} /></td>
-                      <td className="text-slate-500">{new Date(item.created_at).toLocaleDateString()}</td>
-                      <td>
+                    <tr className="border-b border-slate-100 last:border-b-0">
+                      <td className="py-3 pr-4 font-mono text-xs text-slate-700">{item.public_document_id}</td>
+                      <td className="py-3 pr-4 text-slate-800">{item.holder_name}</td>
+                      <td className="py-3 pr-4 text-slate-800">{item.document_type}</td>
+                      <td className="py-3 pr-4 text-slate-800">{item.issue_year}</td>
+                      <td className="py-3 pr-4 text-slate-600">{item.grade_class || <span className="text-slate-400">—</span>}</td>
+                      <td className="py-3 pr-4"><StatusBadge status={statusFor(item.status)} /></td>
+                      <td className="py-3 pr-4 text-slate-500">{new Date(item.created_at).toLocaleDateString()}</td>
+                      <td className="py-3 pr-4">
                         {item.stamped_pdf_key && (
-                          <a
-                            href={`${BACKEND_ORIGIN}/assets/stamped/${item.stamped_pdf_key}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="text-xs text-brand-700 underline"
-                            download
-                          >
-                            PDF
-                          </a>
+                          <a href={`${BACKEND_ORIGIN}/assets/stamped/${item.stamped_pdf_key}`} target="_blank" rel="noreferrer" className="text-xs text-brand-700 underline" download>PDF</a>
                         )}
                       </td>
-                      {canRevoke && (
-                        <td>
-                          {item.status === "active" && (
-                            <button
-                              className="btn btn-outline border-red-300 text-xs text-red-600 hover:bg-red-50"
-                              type="button"
-                              onClick={() => setRevokeTarget(item.public_document_id)}
-                            >
+                      {(canRevoke || canApprove) && (
+                        <td className="py-3 pr-4">
+                          {item.status === "active" && canRevoke && (
+                            <button className="btn btn-outline border-red-300 text-xs text-red-600 hover:bg-red-50" type="button" onClick={() => setRevokeTarget(item.public_document_id)}>
                               Revoke
+                            </button>
+                          )}
+                          {item.status === "pending_approval" && canApprove && (
+                            <button className="btn btn-primary text-xs" type="button" disabled={approving === item.public_document_id} onClick={() => void handleApprove(item.public_document_id)}>
+                              {approving === item.public_document_id ? "Approving..." : "Approve"}
                             </button>
                           )}
                         </td>
                       )}
                     </tr>
-                    {revokeTarget === item.public_document_id && (
-                      <tr key={`${item.id}-revoke`}>
-                        <td colSpan={canRevoke ? 9 : 8} className="bg-red-50 px-4 py-3">
-                          <p className="mb-2 text-sm font-medium text-red-800">
-                            You are about to revoke: <span className="font-mono">{item.public_document_id}</span>
-                          </p>
-                          <p className="mb-2 text-xs text-red-700">
-                            The reason will be permanently stored and shown publicly to anyone who verifies this document.
-                          </p>
-                          <textarea
-                            className="input mb-2 text-sm"
-                            rows={2}
-                            placeholder="Enter mandatory reason for revocation..."
-                            value={revokeReason}
-                            onChange={(e) => setRevokeReason(e.target.value)}
-                          />
-                          <div className="flex gap-2">
-                            <button
-                              className="btn btn-primary bg-red-600 text-sm hover:bg-red-700"
-                              type="button"
-                              disabled={revoking === item.public_document_id}
-                              onClick={() => void handleRevoke(item.public_document_id)}
-                            >
-                              {revoking === item.public_document_id ? "Revoking..." : "Confirm Revoke"}
-                            </button>
-                            <button
-                              className="btn btn-outline text-sm"
-                              type="button"
-                              onClick={() => { setRevokeTarget(null); setRevokeReason(""); }}
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    )}
                   </Fragment>
                 ))}
               </tbody>
@@ -313,6 +245,61 @@ export default function DocumentsPage() {
           </div>
         )}
       </div>
+
+      {/* ── Revoke modal ── */}
+      {revokeTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4" onClick={() => { setRevokeTarget(null); setRevokeReason(""); }}>
+          <div className="card w-full max-w-md space-y-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-lg font-bold text-red-800">Revoke Document</h3>
+            <p className="text-sm text-slate-700">
+              You are about to revoke <span className="font-mono font-semibold">{revokeTarget}</span>.
+            </p>
+            <p className="text-xs text-slate-500">
+              The reason will be permanently stored and shown publicly to anyone who verifies this document.
+            </p>
+            <textarea
+              className="input text-sm"
+              rows={3}
+              placeholder="Enter mandatory reason for revocation..."
+              value={revokeReason}
+              onChange={(e) => setRevokeReason(e.target.value)}
+              autoFocus
+            />
+            <div className="flex justify-end gap-3">
+              <button className="btn btn-outline" type="button" onClick={() => { setRevokeTarget(null); setRevokeReason(""); }}>
+                Cancel
+              </button>
+              <button className="btn bg-red-600 text-white hover:bg-red-700 border-red-600" type="button" disabled={revoking || !revokeReason.trim()} onClick={() => void handleRevoke()}>
+                {revoking ? "Revoking..." : "Confirm Revoke"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── PIN modal (shown after approve) ── */}
+      {pinModal.open && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
+          <div className="card w-full max-w-sm space-y-4 shadow-2xl text-center">
+            <div className="text-3xl">✅</div>
+            <h3 className="text-lg font-bold text-green-800">Document Approved</h3>
+            <p className="text-sm text-slate-600">
+              Document <span className="font-mono font-semibold">{pinModal.docId}</span> is now active.
+            </p>
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+              <p className="text-xs font-semibold uppercase tracking-wide text-amber-700 mb-2">Verification PIN</p>
+              <p className="font-mono text-3xl font-bold tracking-widest text-amber-900">{pinModal.pin}</p>
+              <p className="mt-2 text-xs text-amber-700">
+                Write this down immediately. It unlocks the detailed transcript on the public verification page.
+                It will <strong>not</strong> be shown again.
+              </p>
+            </div>
+            <button className="btn btn-primary w-full" type="button" onClick={() => setPinModal({ open: false, pin: "", docId: "" })}>
+              I have noted the PIN
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
