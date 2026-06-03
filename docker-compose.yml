@@ -11,23 +11,33 @@ services:
       - "5432:5432"
     volumes:
       - dvs_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
 
   backend:
     build:
       context: ./dvs-backend
+    env_file:
+      - ./dvs-backend/.env
     environment:
       DATABASE_URL: postgresql+psycopg://postgres:postgres@postgres:5432/dvs
       VERIFY_BASE_URL: http://localhost:3000/verify
       API_PREFIX: /api/v1
-      SECRET_KEY: change-me-in-production
-      SUPER_ADMIN_EMAIL: admin@dvs.rw
-      SUPER_ADMIN_PASSWORD: ChangeThisNow123!
     volumes:
       - ./dvs-backend:/app
     ports:
       - "8000:8000"
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   frontend:
     image: node:20-alpine
