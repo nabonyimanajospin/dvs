@@ -14,6 +14,7 @@ import {
   type AcademicRecordCreate,
 } from "@/lib/services/students";
 import { resolveCurrentUser, type CurrentUser } from "@/lib/services/auth";
+import { CardSkeleton } from "@/components/Skeleton";
 import { showToast } from "@/lib/toast";
 
 const LEVELS = ["Undergraduate", "Postgraduate", "Doctoral", "Diploma", "Certificate", "Short Course"];
@@ -161,9 +162,7 @@ export default function StudentDetailPage({ params }: { params: { studentId: str
   if (loading) {
     return (
       <div className="container-page">
-        <div className="card mx-auto max-w-3xl">
-          <p className="text-sm text-slate-400">Loading student...</p>
-        </div>
+        <div className="mx-auto max-w-3xl"><CardSkeleton /></div>
       </div>
     );
   }

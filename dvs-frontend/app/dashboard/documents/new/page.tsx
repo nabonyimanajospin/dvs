@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
 import SubmitButton from "@/components/form/SubmitButton";
 import TextField from "@/components/form/TextField";
-import { getAccessToken } from "@/lib/auth";
+// auth: use resolveCurrentUser() for cookie-based sessions
 import { BACKEND_ORIGIN } from "@/lib/api";
 import { canRegisterDocuments, resolveCurrentUser, type CurrentUser } from "@/lib/services/auth";
 import { registerDocument } from "@/lib/services/documents";
@@ -70,6 +70,8 @@ type RegisteredDoc = {
   department: string;
   issueYear: string;
   gradeClass: string;
+  verificationPin?: string | null;
+  status?: string;
 };
 
 export default function RegisterDocumentPage() {
@@ -98,7 +100,6 @@ export default function RegisterDocumentPage() {
 
   useEffect(() => {
     async function checkAccess() {
-      if (!getAccessToken()) { router.replace("/login"); return; }
       const user = await resolveCurrentUser();
       if (!user) { router.replace("/login"); return; }
       setCurrentUser(user);
@@ -208,6 +209,8 @@ export default function RegisterDocumentPage() {
         department,
         issueYear,
         gradeClass,
+        verificationPin: payload.verification_pin,
+        status: payload.status,
       });
       showToast("Document registered successfully.", "success");
       formRef.current?.reset();
@@ -453,19 +456,44 @@ export default function RegisterDocumentPage() {
                     <div className="flex gap-2"><span className="w-32 font-medium text-slate-500">Grade</span><span className="text-slate-800">{registeredDoc.gradeClass}</span></div>
                   )}
                 </div>
-                <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50 p-3 text-xs text-blue-700">
-                  Print or attach the QR code to the certificate. Anyone can scan it to verify instantly.
-                </div>
+                {registeredDoc.status === "pending_approval" ? (
+                  <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50 p-4 text-xs text-blue-700 space-y-2">
+                    <p className="font-semibold flex items-center gap-1">📝 Draft Document Pending Approval</p>
+                    <p>
+                      This document has been registered as a draft. An Institution Admin must review and approve it on the dashboard before it becomes active, gets cryptographically signed/stamped, and can be verified.
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    {registeredDoc.verificationPin && (
+                      <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900 space-y-2">
+                        <p className="font-semibold flex items-center gap-1.5">
+                          🔑 Verification PIN: <span className="font-mono text-sm font-bold bg-white border border-amber-200 rounded px-2 py-0.5">{registeredDoc.verificationPin}</span>
+                        </p>
+                        <p className="text-amber-700">
+                          This PIN is required to unlock the detailed academic transcript. <strong>Write this PIN down immediately.</strong> It will not be shown again.
+                        </p>
+                      </div>
+                    )}
+                    <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50 p-3 text-xs text-blue-700">
+                      Print or attach the QR code to the certificate. Anyone can scan it to verify instantly.
+                    </div>
+                  </>
+                )}
                 <div className="mt-4 flex flex-wrap gap-3">
                   <button type="button" className="btn btn-primary text-sm" onClick={() => setRegisteredDoc(null)}>Register Another</button>
                   <Link href="/dashboard/documents" className="btn btn-outline text-sm">View All Documents</Link>
-                  <Link href={`/verify/${encodeURIComponent(registeredDoc.publicId)}`} target="_blank" className="btn btn-outline text-sm">Test Verification</Link>
-                  {registeredDoc.stampedPdfUrl && (
-                    <a href={`${BACKEND_ORIGIN}${registeredDoc.stampedPdfUrl}`} target="_blank" rel="noreferrer" className="btn btn-primary text-sm" download>Download Stamped PDF</a>
+                  {registeredDoc.status !== "pending_approval" && (
+                    <>
+                      <Link href={`/verify/${encodeURIComponent(registeredDoc.publicId)}`} target="_blank" className="btn btn-outline text-sm">Test Verification</Link>
+                      {registeredDoc.stampedPdfUrl && (
+                        <a href={`${BACKEND_ORIGIN}${registeredDoc.stampedPdfUrl}`} target="_blank" rel="noreferrer" className="btn btn-primary text-sm" download>Download Stamped PDF</a>
+                      )}
+                    </>
                   )}
                 </div>
               </div>
-              {registeredDoc.qrUrl && (
+              {registeredDoc.status !== "pending_approval" && registeredDoc.qrUrl && (
                 <div className="shrink-0 text-center">
                   <p className="text-xs font-medium text-slate-500 mb-2">QR Code</p>
                   <img src={`${BACKEND_ORIGIN}${registeredDoc.qrUrl}`} alt="QR Code" className="h-36 w-36 rounded-xl border border-slate-200 bg-white p-2 shadow-sm" />

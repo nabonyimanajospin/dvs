@@ -1,13 +1,14 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useState, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { getAccessToken } from "@/lib/auth";
+// auth: use resolveCurrentUser() for cookie-based sessions
 import { resolveCurrentUser } from "@/lib/services/auth";
+import { CardSkeleton } from "@/components/Skeleton";
 import { agreeToTerms } from "@/lib/services/institutions";
 import { showToast } from "@/lib/toast";
 
-export default function TermsPage() {
+function TermsPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const viewOnly = searchParams.get("view") === "1";
@@ -19,7 +20,6 @@ export default function TermsPage() {
 
   useEffect(() => {
     async function check() {
-      if (!getAccessToken()) { router.replace("/login"); return; }
       const user = await resolveCurrentUser();
       if (!user) { router.replace("/login"); return; }
       if (user.role !== "institution_admin") { router.replace("/dashboard"); return; }
@@ -47,7 +47,7 @@ export default function TermsPage() {
 
   if (!authReady) return (
     <div className="container-page">
-      <p className="text-sm text-slate-400">Loading...</p>
+      <div className="mx-auto max-w-2xl"><CardSkeleton /></div>
     </div>
   );
 
@@ -123,5 +123,17 @@ export default function TermsPage() {
         )}
       </div>
     </div>
+  );
+}
+
+export default function TermsPage() {
+  return (
+    <Suspense fallback={
+      <div className="container-page">
+        <div className="mx-auto max-w-2xl"><CardSkeleton /></div>
+      </div>
+    }>
+      <TermsPageContent />
+    </Suspense>
   );
 }

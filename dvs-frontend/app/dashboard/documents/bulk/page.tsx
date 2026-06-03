@@ -4,7 +4,7 @@ import { useEffect, useState, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
-import { getAccessToken } from "@/lib/auth";
+// auth: use resolveCurrentUser() for cookie-based sessions
 import { canRegisterDocuments, resolveCurrentUser } from "@/lib/services/auth";
 import { bulkRegisterDocuments, getBulkTemplateUrl, type BulkResult } from "@/lib/services/documents";
 import { showToast } from "@/lib/toast";
@@ -43,7 +43,6 @@ export default function BulkRegisterPage() {
 
   useEffect(() => {
     async function check() {
-      if (!getAccessToken()) { router.replace("/login"); return; }
       const user = await resolveCurrentUser();
       if (!user) { router.replace("/login"); return; }
       if (!canRegisterDocuments(user.role)) { setAccessDenied(true); }

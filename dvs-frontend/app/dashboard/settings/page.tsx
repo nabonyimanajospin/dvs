@@ -3,8 +3,9 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
-import { getAccessToken } from "@/lib/auth";
+// auth: use resolveCurrentUser() for cookie-based sessions
 import { resolveCurrentUser } from "@/lib/services/auth";
+import { CardSkeleton } from "@/components/Skeleton";
 import {
   getInstitutionSettings,
   updateInstitutionSettings,
@@ -40,7 +41,6 @@ export default function InstitutionSettingsPage() {
 
   useEffect(() => {
     async function load() {
-      if (!getAccessToken()) { router.replace("/login"); return; }
       const user = await resolveCurrentUser();
       if (!user || user.role !== "institution_admin") { router.replace("/dashboard"); return; }
       try {
@@ -97,7 +97,7 @@ export default function InstitutionSettingsPage() {
 
   if (loading) return (
     <div className="container-page">
-      <p className="text-sm text-slate-400 animate-pulse">Loading settings...</p>
+      <div className="mx-auto max-w-2xl"><CardSkeleton /></div>
     </div>
   );
 
