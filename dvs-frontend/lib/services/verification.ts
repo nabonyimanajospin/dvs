@@ -55,10 +55,15 @@ export type VerifyData = {
   enrollment_year?: number | null;
   graduation_year?: number | null;
   academic_records?: AcademicRecordItem[];
+  details_locked?: boolean | null;
 };
 
-export async function verifyDocument(documentId: string): Promise<VerifyData> {
-  const res = await apiFetch<ApiEnvelope<VerifyData>>(`/verification/${encodeURIComponent(documentId)}`);
+export async function verifyDocument(documentId: string, pin?: string): Promise<VerifyData> {
+  let url = `/verification/${encodeURIComponent(documentId)}`;
+  if (pin) {
+    url += `?pin=${encodeURIComponent(pin)}`;
+  }
+  const res = await apiFetch<ApiEnvelope<VerifyData>>(url);
 
   if (!res.success) {
     throw new Error(res.error?.message || "Verification failed");

@@ -289,12 +289,38 @@ export default function VerifyDetailPage({ params }: { params: { documentId: str
   const { documentId } = params;
   const [data, setData] = useState<VerifyData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [pinInput, setPinInput] = useState("");
+  const [isUnlocking, setIsUnlocking] = useState(false);
+  const [unlockError, setUnlockError] = useState<string | null>(null);
 
   useEffect(() => {
     verifyDocument(documentId)
       .then(setData)
       .catch((err) => setError(err instanceof Error ? err.message : "Unexpected error"));
   }, [documentId]);
+
+  const handleUnlock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (pinInput.length !== 6) {
+      setUnlockError("Verification PIN must be 6 digits.");
+      return;
+    }
+    setIsUnlocking(true);
+    setUnlockError(null);
+    try {
+      const updatedData = await verifyDocument(documentId, pinInput);
+      setData(updatedData);
+      if (updatedData.details_locked) {
+        setUnlockError("Incorrect Verification PIN.");
+      } else {
+        setPinInput("");
+      }
+    } catch (err) {
+      setUnlockError(err instanceof Error ? err.message : "Unlock failed");
+    } finally {
+      setIsUnlocking(false);
+    }
+  };
 
   if (error) {
     return (
@@ -377,108 +403,147 @@ export default function VerifyDetailPage({ params }: { params: { documentId: str
 
         {showDetails && (
           <>
-            {/* Confidence indicators */}
-            <ConfidenceIndicators data={data} />
-
-            {/* Dynamic evidence sections */}
-            <EvidenceSections data={data} />
-
-            {/* Record History */}
-            {data.created_at && (
-              <div>
-                <SectionLabel>Record History</SectionLabel>
-                <table className="w-full">
-                  <tbody>
-                    <Row
-                      label="Registered"
-                      value={new Date(data.created_at).toLocaleDateString("en-GB", {
-                        day: "numeric", month: "long", year: "numeric",
-                      })}
+            {data.details_locked ? (
+              <>
+                {/* Minimal base metadata shown for locked state */}
+                <EvidenceSections data={data} />
+                
+                {/* PIN unlock card */}
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-center space-y-4">
+                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 text-amber-600 text-xl font-bold">
+                    🔒
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-semibold text-amber-900">Academic Records Locked</h3>
+                    <p className="mt-1 text-xs text-amber-700">
+                      The academic transcript, grades, GPA, and official PDF are locked for privacy.
+                      Enter the 6-digit Verification PIN to view the full details.
+                    </p>
+                  </div>
+                  <form onSubmit={handleUnlock} className="mx-auto flex max-w-xs gap-2">
+                    <input
+                      type="text"
+                      maxLength={6}
+                      pattern="[0-9]{6}"
+                      placeholder="PIN"
+                      value={pinInput}
+                      onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ""))}
+                      className="input text-center font-mono font-bold tracking-widest placeholder:tracking-normal w-full"
+                      required
                     />
-                    <Row
-                      label="Last Modified"
-                      value={
-                        data.last_modified_at ? (
-                          <span className="text-amber-700">
-                            {new Date(data.last_modified_at).toLocaleDateString("en-GB", {
-                              day: "numeric", month: "long", year: "numeric",
-                            })}
-                          </span>
-                        ) : (
-                          <span className="text-green-700">Never modified</span>
-                        )
-                      }
-                    />
-                  </tbody>
-                </table>
-              </div>
-            )}
+                    <button type="submit" disabled={isUnlocking} className="btn btn-primary px-4 whitespace-nowrap">
+                      {isUnlocking ? "Unlocking..." : "Unlock"}
+                    </button>
+                  </form>
+                  {unlockError && <p className="text-xs font-semibold text-red-600">{unlockError}</p>}
+                </div>
+              </>
+            ) : (
+              <>
+                {/* Confidence indicators */}
+                <ConfidenceIndicators data={data} />
 
-            {/* Expiry / Revocation dates */}
-            {(data.expires_at || data.revoked_at) && (
-              <div>
-                <SectionLabel>Validity</SectionLabel>
-                <table className="w-full">
-                  <tbody>
-                    {data.expires_at && (
-                      <Row
-                        label="Expires"
-                        value={
-                          <span className="text-amber-700">
-                            {new Date(data.expires_at).toLocaleDateString("en-GB", {
-                              day: "numeric", month: "long", year: "numeric",
-                            })}
-                          </span>
-                        }
-                      />
-                    )}
-                    {data.revoked_at && (
-                      <Row
-                        label="Revoked On"
-                        value={
-                          <span className="text-red-700">
-                            {new Date(data.revoked_at).toLocaleDateString("en-GB", {
-                              day: "numeric", month: "long", year: "numeric",
-                            })}
-                          </span>
-                        }
-                      />
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            )}
+                {/* Dynamic evidence sections */}
+                <EvidenceSections data={data} />
 
-            {/* Official PDF */}
-            {data.stamped_pdf_url && (
-              <div>
-                <SectionLabel>Official Document</SectionLabel>
-                <a
-                  href={`${API_BASE}/verification/${encodeURIComponent(data.public_document_id)}/pdf`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="btn btn-outline text-sm"
-                >
-                  View Official Document PDF
-                </a>
-                <p className="mt-2 text-xs text-slate-400">
-                  This is the institution's official copy stored in DVS — not the holder's personal copy.
-                </p>
-                {data.file_sha256 && (
-                  <details className="mt-3">
-                    <summary className="cursor-pointer text-xs text-slate-400 hover:text-slate-600 select-none">
-                      Technical details (for auditors)
-                    </summary>
-                    <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1">PDF Integrity Hash (SHA-256)</p>
-                      <p className="font-mono text-xs text-slate-600 break-all">{data.file_sha256}</p>
-                      <p className="mt-1 text-xs text-slate-400">
-                        Download the PDF and compute its SHA-256 hash to independently confirm the file has not been replaced.
-                      </p>
-                    </div>
-                  </details>
+                {/* Record History */}
+                {data.created_at && (
+                  <div>
+                    <SectionLabel>Record History</SectionLabel>
+                    <table className="w-full">
+                      <tbody>
+                        <Row
+                          label="Registered"
+                          value={new Date(data.created_at).toLocaleDateString("en-GB", {
+                            day: "numeric", month: "long", year: "numeric",
+                          })}
+                        />
+                        <Row
+                          label="Last Modified"
+                          value={
+                            data.last_modified_at ? (
+                              <span className="text-amber-700">
+                                {new Date(data.last_modified_at).toLocaleDateString("en-GB", {
+                                  day: "numeric", month: "long", year: "numeric",
+                                })}
+                              </span>
+                            ) : (
+                              <span className="text-green-700">Never modified</span>
+                            )
+                          }
+                        />
+                      </tbody>
+                    </table>
+                  </div>
                 )}
-              </div>
+
+                {/* Expiry / Revocation dates */}
+                {(data.expires_at || data.revoked_at) && (
+                  <div>
+                    <SectionLabel>Validity</SectionLabel>
+                    <table className="w-full">
+                      <tbody>
+                        {data.expires_at && (
+                          <Row
+                            label="Expires"
+                            value={
+                              <span className="text-amber-700">
+                                {new Date(data.expires_at).toLocaleDateString("en-GB", {
+                                  day: "numeric", month: "long", year: "numeric",
+                                })}
+                              </span>
+                            }
+                          />
+                        )}
+                        {data.revoked_at && (
+                          <Row
+                            label="Revoked On"
+                            value={
+                              <span className="text-red-700">
+                                {new Date(data.revoked_at).toLocaleDateString("en-GB", {
+                                  day: "numeric", month: "long", year: "numeric",
+                                })}
+                              </span>
+                            }
+                          />
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {/* Official PDF */}
+                {data.stamped_pdf_url && (
+                  <div>
+                    <SectionLabel>Official Document</SectionLabel>
+                    <a
+                      href={`${API_BASE}/verification/${encodeURIComponent(data.public_document_id)}/pdf`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="btn btn-outline text-sm"
+                    >
+                      View Official Document PDF
+                    </a>
+                    <p className="mt-2 text-xs text-slate-400">
+                      This is the institution's official copy stored in DVS — not the holder's personal copy.
+                    </p>
+                    {data.file_sha256 && (
+                      <details className="mt-3">
+                        <summary className="cursor-pointer text-xs text-slate-400 hover:text-slate-600 select-none">
+                          Technical details (for auditors)
+                        </summary>
+                        <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                          <p className="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1">PDF Integrity Hash (SHA-256)</p>
+                          <p className="font-mono text-xs text-slate-600 break-all">{data.file_sha256}</p>
+                          <p className="mt-1 text-xs text-slate-400">
+                            Download the PDF and compute its SHA-256 hash to independently confirm the file has not been replaced.
+                          </p>
+                        </div>
+                      </details>
+                    )}
+                  </div>
+                )}
+              </>
             )}
           </>
         )}

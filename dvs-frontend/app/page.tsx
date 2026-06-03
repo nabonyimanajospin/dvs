@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { getAccessToken } from "@/lib/auth";
+// auth: use resolveCurrentUser() for cookie-based sessions
 import { getDefaultRouteForRole, resolveCurrentUser } from "@/lib/services/auth";
 import { apiFetch } from "@/lib/api";
 
@@ -127,7 +127,6 @@ export default function HomePage() {
 
   useEffect(() => {
     async function init() {
-      if (!getAccessToken()) return;
       const user = await resolveCurrentUser();
       if (user) setDashboardHref(getDefaultRouteForRole(user.role));
     }

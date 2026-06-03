@@ -11,6 +11,8 @@ type RegisterDocumentResult = {
   public_document_id: string;
   qr_public_url?: string;
   stamped_pdf_url?: string;
+  verification_pin?: string | null;
+  status?: string;
 };
 
 export type DocumentListItem = {
@@ -20,7 +22,7 @@ export type DocumentListItem = {
   document_type: string;
   issue_year: number;
   grade_class: string | null;
-  status: "active" | "revoked" | "expired" | "disputed";
+  status: "active" | "revoked" | "expired" | "disputed" | "pending_approval";
   created_at: string;
   stamped_pdf_key: string | null;
 };
