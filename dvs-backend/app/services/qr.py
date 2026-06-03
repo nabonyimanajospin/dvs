@@ -1,3 +1,4 @@
+import io
 import re
 from pathlib import Path
 
@@ -6,6 +7,14 @@ import qrcode
 
 def _safe_filename(document_id: str) -> str:
     return re.sub(r"[^A-Za-z0-9\-_]", "", document_id)
+
+
+def generate_qr_bytes(verify_url: str) -> bytes:
+    """Generate QR code PNG bytes in memory."""
+    img = qrcode.make(verify_url)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
 
 
 def generate_qr_image(document_id: str, verify_url: str, qr_dir: str) -> str:
@@ -18,3 +27,4 @@ def generate_qr_image(document_id: str, verify_url: str, qr_dir: str) -> str:
     img = qrcode.make(verify_url)
     img.save(output_path)
     return file_name
+

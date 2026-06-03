@@ -1,3 +1,4 @@
+import hashlib
 import threading
 from datetime import datetime, timezone
 
@@ -69,7 +70,7 @@ def _institution_branding(row: Document) -> dict:
     }
 
 
-def _base_doc_data(row: Document) -> dict:
+def _base_doc_data(row: Document, lock_details: bool = False) -> dict:
     """Common document fields returned in all verification outcomes."""
     meta = row.document_metadata or {}
     evidence_type = row.evidence_type or "full_transcript"
@@ -77,42 +78,59 @@ def _base_doc_data(row: Document) -> dict:
     # Compute auto-calculated statuses
     membership_status = None
     clearance_status = None
-    if evidence_type == "membership":
+    if evidence_type == "membership" and not lock_details:
         membership_status = compute_membership_status(meta)
-    if evidence_type == "clearance":
+    if evidence_type == "clearance" and not lock_details:
         clearance_status = compute_clearance_status(meta)
 
     # Confidence indicators
     has_pdf = bool(row.stamped_pdf_key and row.institution.allow_public_pdf)
     has_academic_records = bool(row.student and row.student.academic_records)
 
-    student_data = _student_data(row)
+    if lock_details:
+        student_data = {
+            "student_id": None,
+            "student_number": None,
+            "student_program": None,
+            "student_department": None,
+            "student_level": None,
+            "enrollment_year": None,
+            "graduation_year": None,
+            "academic_records": [],
+        }
+        stamped_pdf_url = None
+        evidence_meta = {}
+    else:
+        student_data = _student_data(row)
+        stamped_pdf_url = (
+            f"/assets/stamped/{row.stamped_pdf_key}"
+            if row.stamped_pdf_key and row.institution.allow_public_pdf
+            else None
+        )
+        evidence_meta = meta
 
     return {
         "public_document_id": row.public_document_id,
         "holder_name": row.holder_name,
         "document_type": row.document_type,
-        "department": row.department,
+        "department": row.department if not lock_details else None,
         "issue_year": row.issue_year,
-        "grade_class": row.grade_class,
+        "grade_class": row.grade_class if not lock_details else None,
         "evidence_type": evidence_type,
-        "document_metadata": meta,
+        "document_metadata": evidence_meta,
         "membership_status": membership_status,
         "clearance_status": clearance_status,
         # Branding
         **_institution_branding(row),
         # PDF — only expose URL if institution allows it
-        "stamped_pdf_url": (
-            f"/assets/stamped/{row.stamped_pdf_key}"
-            if row.stamped_pdf_key and row.institution.allow_public_pdf
-            else None
-        ),
-        "file_sha256": row.file_sha256,
+        "stamped_pdf_url": stamped_pdf_url,
+        "file_sha256": row.file_sha256 if not lock_details else None,
         "created_at": row.created_at.isoformat(),
         "last_modified_at": row.last_modified_at.isoformat() if row.last_modified_at else None,
         # Confidence indicator booleans
         "has_pdf": has_pdf,
         "has_academic_records": has_academic_records,
+        "details_locked": lock_details,
         **student_data,
     }
 
@@ -122,6 +140,7 @@ def verify_document_and_log(
     public_document_id: str,
     requester_ip: str,
     user_agent: str | None,
+    pin: str | None = None,
 ) -> dict:
     row = db.query(Document).filter(Document.public_document_id == public_document_id).first()
 
@@ -143,12 +162,39 @@ def verify_document_and_log(
             "public_document_id": public_document_id,
         }
 
+    # Draft / pending approval status check
+    if row.status == DocumentStatus.pending_approval:
+        db.add(VerificationLog(
+            public_document_id=public_document_id,
+            outcome="NOT_FOUND",
+            requester_ip=requester_ip,
+            user_agent=user_agent,
+        ))
+        db.commit()
+        return {
+            "status": "NOT_FOUND",
+            "reason": (
+                "This document is a draft pending institutional approval and is not yet active."
+            ),
+            "public_document_id": public_document_id,
+        }
+
+    # Check Verification PIN matching if set on active document
+    lock_details = False
+    if row.verification_pin_hash:
+        if not pin:
+            lock_details = True
+        else:
+            hashed_input = hashlib.sha256(pin.strip().encode()).hexdigest()
+            if hashed_input != row.verification_pin_hash:
+                lock_details = True
+
     if row.expires_at and datetime.now(timezone.utc) > row.expires_at.replace(tzinfo=timezone.utc):
         outcome = "EXPIRED"
         result = {
             "status": "EXPIRED",
-            "reason": "This document was genuine but its validity period has ended.",
-            **_base_doc_data(row),
+            "reason": "This document was genuine but its validity period has ended. Detailed records are locked." if lock_details else "This document was genuine but its validity period has ended.",
+            **_base_doc_data(row, lock_details),
             "expires_at": row.expires_at.isoformat(),
         }
     elif row.status == DocumentStatus.active:
@@ -204,8 +250,8 @@ def verify_document_and_log(
                 outcome = "VERIFIED"
                 result = {
                     "status": "VERIFIED",
-                    "reason": None,
-                    **_base_doc_data(row),
+                    "reason": "Detailed records are locked. Enter the 6-digit Verification PIN to view academic records." if lock_details else None,
+                    **_base_doc_data(row, lock_details),
                     "expires_at": row.expires_at.isoformat() if row.expires_at else None,
                     "signature_verified": True,
                 }
@@ -213,8 +259,8 @@ def verify_document_and_log(
             outcome = "VERIFIED"
             result = {
                 "status": "VERIFIED",
-                "reason": None,
-                **_base_doc_data(row),
+                "reason": "Detailed records are locked. Enter the 6-digit Verification PIN to view academic records." if lock_details else None,
+                **_base_doc_data(row, lock_details),
                 "expires_at": row.expires_at.isoformat() if row.expires_at else None,
                 "signature_verified": False,
             }
@@ -222,8 +268,8 @@ def verify_document_and_log(
         outcome = "REVOKED"
         result = {
             "status": "REVOKED",
-            "reason": row.revoke_reason or "This document has been revoked by the issuing institution.",
-            **_base_doc_data(row),
+            "reason": "This document was revoked by the issuing institution. Detailed records are locked." if lock_details else (row.revoke_reason or "This document has been revoked by the issuing institution."),
+            **_base_doc_data(row, lock_details),
             "revoked_at": row.revoked_at.isoformat() if row.revoked_at else None,
         }
     elif row.status == DocumentStatus.disputed:
@@ -235,14 +281,14 @@ def verify_document_and_log(
                 "but the document holder has contested this decision. "
                 "Please contact the institution directly for clarification."
             ),
-            **_base_doc_data(row),
+            **_base_doc_data(row, lock_details),
         }
     else:
         outcome = "EXPIRED"
         result = {
             "status": "EXPIRED",
             "reason": "This document is no longer valid.",
-            **_base_doc_data(row),
+            **_base_doc_data(row, lock_details),
         }
 
     checked_at = datetime.now(timezone.utc)

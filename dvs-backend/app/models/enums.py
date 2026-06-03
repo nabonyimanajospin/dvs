@@ -15,6 +15,7 @@ class UserRole(str, Enum):
 
 
 class DocumentStatus(str, Enum):
+    pending_approval = "pending_approval"
     active = "active"
     revoked = "revoked"
     expired = "expired"

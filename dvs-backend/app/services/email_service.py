@@ -19,7 +19,7 @@ def _smtp_configured() -> bool:
 
 def _send_email(to: str, subject: str, body: str) -> None:
     if not _smtp_configured():
-        logger.info(f"[EMAIL - not configured] To: {to} | Subject: {subject}")
+        logger.warning(f"[EMAIL - not configured] SMTP not configured; would send to: {to} | Subject: {subject}")
         return
 
     msg = MIMEMultipart("alternative")
@@ -36,6 +36,7 @@ def _send_email(to: str, subject: str, body: str) -> None:
         logger.info(f"Email sent to {to}: {subject}")
     except Exception as e:
         logger.error(f"Failed to send email to {to}: {e}")
+        raise
 
 
 def send_institution_approved(institution_name: str, to_email: str) -> None:

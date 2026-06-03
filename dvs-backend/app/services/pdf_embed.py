@@ -5,7 +5,7 @@ from reportlab.lib.units import cm
 from reportlab.pdfgen import canvas
 
 
-def embed_qr_in_pdf(pdf_bytes: bytes, qr_image_path: str, document_id: str) -> bytes:
+def embed_qr_in_pdf(pdf_bytes: bytes, qr_bytes: bytes, document_id: str) -> bytes:
     """
     Embed the QR code into the top-right corner of the first page of the PDF.
     Includes a white background, thin border, DVS label, and document ID.
@@ -48,9 +48,10 @@ def embed_qr_in_pdf(pdf_bytes: bytes, qr_image_path: str, document_id: str) -> b
     )
 
     # QR image
+    from reportlab.lib.utils import ImageReader
     qr_x = box_x + padding
     qr_y = box_y + id_h + padding
-    c.drawImage(qr_image_path, qr_x, qr_y, width=qr_size, height=qr_size)
+    c.drawImage(ImageReader(io.BytesIO(qr_bytes)), qr_x, qr_y, width=qr_size, height=qr_size)
 
     # Document ID at bottom of box
     c.setFillColorRGB(0.4, 0.4, 0.4)

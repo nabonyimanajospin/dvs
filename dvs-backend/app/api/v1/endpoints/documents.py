@@ -3,6 +3,7 @@ import io
 import re
 from datetime import date, datetime, timezone
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
@@ -22,6 +23,7 @@ from app.services.document_service import (
     dispute_document_record,
     list_documents_for_actor,
     revoke_document_record,
+    approve_document_record,
 )
 
 router = APIRouter()
@@ -281,8 +283,9 @@ def create_document(
             "grade_class": row.grade_class,
             "status": row.status.value,
             "qr_code_path": row.qr_code_path,
-            "qr_public_url": f"/assets/qr/{row.qr_code_path}",
+            "qr_public_url": f"/api/v1/verification/{quote(row.public_document_id, safe='')}/qr" if row.status.value == "active" else None,
             "stamped_pdf_url": f"/assets/stamped/{row.stamped_pdf_key}" if getattr(row, "stamped_pdf_key", None) else None,
+            "verification_pin": getattr(row, "plaintext_pin", None),
             "created_at": row.created_at.isoformat(),
         },
         request_id=getattr(request.state, "request_id", None),
@@ -411,14 +414,11 @@ def bulk_register_documents(
         )
 
     total_rows = len(parsed_rows) + len(failed)
-    if failed:
-        return success_response(data=_bulk_result(total_rows, [], failed), request_id=request_id)
 
     registered: list[dict] = []
-    failed_row = 0
-    try:
-        for parsed in parsed_rows:
-            failed_row = parsed["row"]
+    for parsed in parsed_rows:
+        db.begin_nested()
+        try:
             doc = create_document_record(
                 db=db,
                 actor=actor,
@@ -444,20 +444,25 @@ def bulk_register_documents(
                     "issue_year": doc.issue_year,
                     "grade_class": doc.grade_class,
                     "public_document_id": doc.public_document_id,
-                    "qr_public_url": f"/assets/qr/{doc.qr_code_path}",
+                    "qr_public_url": f"/api/v1/verification/{quote(doc.public_document_id, safe='')}/qr" if doc.status.value == "active" else None,
+                    "verification_pin": getattr(doc, "plaintext_pin", None),
+                    "status": doc.status.value,
                 }
             )
-        db.commit()
-    except HTTPException as exc:
-        db.rollback()
-        failed = [{"row": failed_row, "error": _friendly_bulk_error(exc.detail)}]
-        return success_response(data=_bulk_result(total_rows, [], failed), request_id=request_id)
-    except Exception as exc:
-        db.rollback()
-        failed = [{"row": failed_row, "error": str(exc)}]
-        return success_response(data=_bulk_result(total_rows, [], failed), request_id=request_id)
+        except HTTPException as exc:
+            db.rollback()
+            failed.append({"row": parsed["row"], "error": _friendly_bulk_error(exc.detail)})
+        except Exception as exc:
+            db.rollback()
+            failed.append({"row": parsed["row"], "error": str(exc)})
 
-    return success_response(data=_bulk_result(total_rows, registered, []), request_id=request_id)
+    if registered:
+        db.commit()
+
+    return success_response(
+        data=_bulk_result(total_rows, registered, sorted(failed, key=lambda x: x["row"])),
+        request_id=request_id,
+    )
 
 
 @router.get("/{public_document_id:path}/download")
@@ -515,5 +520,34 @@ def dispute_document(
     row = dispute_document_record(db=db, public_document_id=public_document_id)
     return success_response(
         data={"status": row.status.value, "public_document_id": row.public_document_id},
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.post("/{public_document_id:path}/approve", response_model=ApiResponse[DocumentOut])
+def approve_document(
+    public_document_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.institution_admin)),
+):
+    from urllib.parse import quote
+    row, pin = approve_document_record(db=db, actor=actor, public_document_id=public_document_id)
+    return success_response(
+        data={
+            "id": str(row.id),
+            "public_document_id": row.public_document_id,
+            "holder_name": row.holder_name,
+            "document_type": row.document_type,
+            "department": row.department,
+            "issue_year": row.issue_year,
+            "grade_class": row.grade_class,
+            "status": row.status.value,
+            "qr_code_path": row.qr_code_path,
+            "qr_public_url": f"/api/v1/verification/{quote(row.public_document_id, safe='')}/qr",
+            "stamped_pdf_url": f"/assets/stamped/{row.stamped_pdf_key}" if getattr(row, "stamped_pdf_key", None) else None,
+            "verification_pin": pin,
+            "created_at": row.created_at.isoformat(),
+        },
         request_id=getattr(request.state, "request_id", None),
     )

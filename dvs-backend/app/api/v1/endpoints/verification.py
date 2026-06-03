@@ -1,6 +1,7 @@
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import FileResponse
 from pathlib import Path
+from urllib.parse import quote
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -75,6 +76,7 @@ def public_pdf(
 def verify_document(
     public_document_id: str,
     request: Request,
+    pin: str | None = None,
     db: Session = Depends(get_db),
 ):
     client_ip = request.client.host if request.client else "unknown"
@@ -95,8 +97,30 @@ def verify_document(
         public_document_id=public_document_id,
         requester_ip=client_ip,
         user_agent=user_agent,
+        pin=pin,
     )
     return success_response(
         data=result,
         request_id=getattr(request.state, "request_id", None),
     )
+
+
+@router.get("/{public_document_id:path}/qr")
+def get_dynamic_qr(
+    public_document_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    import re
+    from fastapi import HTTPException
+    from app.services.qr import generate_qr_bytes
+    if not re.match(r"^[A-Za-z0-9\-_/]+$", public_document_id):
+        raise HTTPException(status_code=400, detail="Invalid document ID")
+
+    row = db.query(Document).filter(Document.public_document_id == public_document_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    verify_url = f"{settings.VERIFY_BASE_URL}/{quote(public_document_id, safe='')}"
+    qr_data = generate_qr_bytes(verify_url)
+    return Response(content=qr_data, media_type="image/png")

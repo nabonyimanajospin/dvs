@@ -51,6 +51,7 @@ class DocumentOut(BaseModel):
     qr_code_path: str
     qr_public_url: str | None = None
     stamped_pdf_url: str | None = None
+    verification_pin: str | None = None
     created_at: datetime
 
 
@@ -114,3 +115,4 @@ class VerificationResponse(BaseModel):
     enrollment_year: int | None = None
     graduation_year: int | None = None
     academic_records: list[AcademicRecordVerifyItem] = []
+    details_locked: bool | None = None
