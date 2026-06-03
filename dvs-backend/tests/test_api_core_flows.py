@@ -199,7 +199,7 @@ def test_document_create_success_returns_envelope(client, monkeypatch):
     assert response.status_code == 200
     assert body["success"] is True
     assert body["data"]["public_document_id"] == "AUCA-DEG-2026-ABC123DEF456"
-    assert body["data"]["qr_public_url"] == "/assets/qr/AUCA-DEG-2026-ABC123DEF456.png"
+    assert body["data"]["qr_public_url"] == "/api/v1/verification/AUCA-DEG-2026-ABC123DEF456/qr"
     assert body["request_id"] == "document-create"
 
 
