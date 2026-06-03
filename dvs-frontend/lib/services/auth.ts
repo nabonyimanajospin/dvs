@@ -1,5 +1,5 @@
 import { apiFetch, apiFetchWithAuth } from "@/lib/api";
-import { clearAccessToken, setAccessToken, setRefreshToken } from "@/lib/auth";
+import { clearAccessToken } from "@/lib/auth";
 
 type ApiEnvelope<T> = {
   success: boolean;
@@ -53,8 +53,7 @@ export async function loginUser(email: string, password: string): Promise<LoginR
     throw new Error(res.error?.message || "Login failed");
   }
 
-  setAccessToken(res.data.access_token);
-  setRefreshToken(res.data.refresh_token);
+  // Tokens are set as httpOnly cookies by the backend — nothing to store in JS.
   return res.data;
 }
 

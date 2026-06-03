@@ -1,15 +1,28 @@
-import { getAccessToken, getRefreshToken, setAccessToken, clearAccessToken } from "@/lib/auth";
+import { clearAccessToken } from "@/lib/auth";
 
 export const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1";
 export const BACKEND_ORIGIN = API_BASE.replace(/\/api\/v\d+$/, "");
 
+function getCsrfToken(): string | null {
+  if (typeof document === "undefined") return null;
+  const m = document.cookie.match(/(?:^|; )csrf_token=([^;]*)/);
+  return m ? decodeURIComponent(m[1]) : null;
+}
+
+// All requests include credentials (cookies) so the backend receives the
+// httpOnly access_token and refresh_token automatically.
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const method = (init?.method || "GET").toUpperCase();
+  const csrf = getCsrfToken();
+  const headers: Record<string, string> = {
+    ...(init?.headers as Record<string, string> || {}),
+    ...(method !== "GET" && method !== "HEAD" && csrf ? { "X-CSRF-Token": csrf } : {}),
+  };
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
-    headers: {
-      ...(init?.headers || {}),
-    },
+    headers,
     cache: "no-store",
+    credentials: "include",
   });
 
   if (!res.ok) {
@@ -26,57 +39,59 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   return res.json() as Promise<T>;
 }
 
-async function tryRefreshAccessToken(): Promise<string | null> {
-  const refreshToken = getRefreshToken();
-  if (!refreshToken) return null;
+async function tryRefreshViaCookie(): Promise<boolean> {
   try {
+    const csrf = getCsrfToken();
     const res = await fetch(`${API_BASE}/auth/refresh`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ refresh_token: refreshToken }),
+      headers: {
+        "Content-Type": "application/json",
+        ...(csrf ? { "X-CSRF-Token": csrf } : {}),
+      },
+      // Send an empty body — backend reads refresh token from cookie
+      body: JSON.stringify({ refresh_token: "" }),
       cache: "no-store",
+      credentials: "include",
     });
-    if (!res.ok) return null;
-    const data = await res.json();
-    if (data?.data?.access_token) {
-      setAccessToken(data.data.access_token);
-      return data.data.access_token;
-    }
-    return null;
+    return res.ok;
   } catch {
-    return null;
+    return false;
   }
 }
 
+// Authenticated requests — token comes from httpOnly cookie automatically.
+// On 401, attempts a silent cookie-based token refresh once before giving up.
 export async function apiFetchWithAuth<T>(path: string, init?: RequestInit): Promise<T> {
-  let token = getAccessToken();
-  if (!token) {
-    throw new Error("Please login first. No access token found.");
-  }
+  const method = (init?.method || "GET").toUpperCase();
+  const csrf = getCsrfToken();
+  const headers: Record<string, string> = {
+    ...(init?.headers as Record<string, string> || {}),
+    ...(method !== "GET" && method !== "HEAD" && csrf ? { "X-CSRF-Token": csrf } : {}),
+  };
 
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
-    headers: {
-      ...(init?.headers || {}),
-      Authorization: `Bearer ${token}`,
-    },
+    headers,
     cache: "no-store",
+    credentials: "include",
   });
 
-  // If 401, try to refresh token silently and retry once
   if (res.status === 401) {
-    const newToken = await tryRefreshAccessToken();
-    if (!newToken) {
+    const refreshed = await tryRefreshViaCookie();
+    if (!refreshed) {
       clearAccessToken();
       throw new Error("Session expired. Please login again.");
     }
+    const csrf2 = getCsrfToken();
+    const retryHeaders: Record<string, string> = {
+      ...(init?.headers as Record<string, string> || {}),
+      ...(method !== "GET" && method !== "HEAD" && csrf2 ? { "X-CSRF-Token": csrf2 } : {}),
+    };
     const retryRes = await fetch(`${API_BASE}${path}`, {
       ...init,
-      headers: {
-        ...(init?.headers || {}),
-        Authorization: `Bearer ${newToken}`,
-      },
+      headers: retryHeaders,
       cache: "no-store",
+      credentials: "include",
     });
     if (!retryRes.ok) {
       let message = `Request failed: ${retryRes.status}`;

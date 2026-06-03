@@ -1,37 +1,39 @@
-const ACCESS_TOKEN_KEY = "dvs_access_token";
-const REFRESH_TOKEN_KEY = "dvs_refresh_token";
+// Tokens are stored in httpOnly cookies set by the backend — NOT in localStorage.
+// This file only manages the auth-state event so the UI can react to login/logout.
+
 const AUTH_STATE_EVENT = "dvs-auth-state-changed";
 
-function notifyAuthStateChanged(): void {
+export function notifyAuthStateChanged(): void {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new Event(AUTH_STATE_EVENT));
 }
 
+// No-op — kept for call-sites that haven't been updated yet.
 export function getAccessToken(): string | null {
-  if (typeof window === "undefined") return null;
-  return localStorage.getItem(ACCESS_TOKEN_KEY);
+  return null;
 }
 
-export function setAccessToken(token: string): void {
-  if (typeof window === "undefined") return;
-  localStorage.setItem(ACCESS_TOKEN_KEY, token);
-  notifyAuthStateChanged();
-}
+// No-op — tokens are set as httpOnly cookies by the backend.
+export function setAccessToken(_token: string): void {}
 
+// No-op — refresh token is in httpOnly cookie.
 export function getRefreshToken(): string | null {
-  if (typeof window === "undefined") return null;
-  return localStorage.getItem(REFRESH_TOKEN_KEY);
+  return null;
 }
 
-export function setRefreshToken(token: string): void {
-  if (typeof window === "undefined") return;
-  localStorage.setItem(REFRESH_TOKEN_KEY, token);
-}
+// No-op — refresh token is in httpOnly cookie.
+export function setRefreshToken(_token: string): void {}
 
+// Clears any legacy localStorage tokens and fires the auth-state event.
 export function clearAccessToken(): void {
   if (typeof window === "undefined") return;
-  localStorage.removeItem(ACCESS_TOKEN_KEY);
-  localStorage.removeItem(REFRESH_TOKEN_KEY);
+  // Clean up any old localStorage tokens from previous versions
+  try {
+    localStorage.removeItem("dvs_access_token");
+    localStorage.removeItem("dvs_refresh_token");
+  } catch {
+    // ignore
+  }
   notifyAuthStateChanged();
 }
 
@@ -39,12 +41,8 @@ export function subscribeToAuthState(listener: () => void | Promise<void>): () =
   if (typeof window === "undefined") {
     return () => {};
   }
-
   window.addEventListener(AUTH_STATE_EVENT, listener);
-  window.addEventListener("storage", listener);
-
   return () => {
     window.removeEventListener(AUTH_STATE_EVENT, listener);
-    window.removeEventListener("storage", listener);
   };
 }
