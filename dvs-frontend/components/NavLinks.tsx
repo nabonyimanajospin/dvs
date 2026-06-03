@@ -4,7 +4,8 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
-import { clearAccessToken, getAccessToken, subscribeToAuthState } from "@/lib/auth";
+import { clearAccessToken, subscribeToAuthState } from "@/lib/auth";
+import { apiFetch } from "@/lib/api";
 import {
   canRegisterDocuments,
   isSuperAdmin,
@@ -21,7 +22,6 @@ export default function NavLinks() {
 
   useEffect(() => {
     const syncAuthState = async () => {
-      if (!getAccessToken()) { setUser(null); return; }
       try {
         const currentUser = await Promise.race([
           resolveCurrentUser(),
@@ -38,9 +38,17 @@ export default function NavLinks() {
 
   function handleLogout() {
     const wasAdmin = user?.role === "super_admin";
-    clearAccessToken();
-    router.push(wasAdmin ? "/dvs-admin" : "/login");
-    router.refresh();
+    // Call backend to clear httpOnly cookies, then clear local tokens and redirect
+    void (async () => {
+      try {
+        await apiFetch("/auth/logout", { method: "POST", credentials: "include" as RequestCredentials });
+      } catch {
+        // ignore errors
+      }
+      clearAccessToken();
+      router.push(wasAdmin ? "/dvs-admin" : "/login");
+      router.refresh();
+    })();
   }
 
   // ── Landing page: always minimal ─────────────────────────────────────────

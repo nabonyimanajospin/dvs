@@ -1,4 +1,4 @@
-type Status = "VERIFIED" | "VALID" | "NOT_FOUND" | "INVALID" | "REVOKED" | "EXPIRED" | "DISPUTED" | "TAMPERED" | "RATE_LIMITED";
+type Status = "VERIFIED" | "VALID" | "NOT_FOUND" | "INVALID" | "REVOKED" | "EXPIRED" | "DISPUTED" | "TAMPERED" | "RATE_LIMITED" | "PENDING_APPROVAL";
 
 type StatusBadgeProps = {
   status: Status;
@@ -14,6 +14,7 @@ const styles: Record<Status, string> = {
   DISPUTED:     "bg-orange-100 text-orange-800 border border-orange-200",
   TAMPERED:     "bg-red-200 text-red-900 border border-red-300",
   RATE_LIMITED: "bg-slate-100 text-slate-700 border border-slate-200",
+  PENDING_APPROVAL: "bg-blue-100 text-blue-800 border border-blue-200",
 };
 
 const icons: Record<Status, string> = {
@@ -26,6 +27,7 @@ const icons: Record<Status, string> = {
   DISPUTED:     "⚖️",
   TAMPERED:     "🚨",
   RATE_LIMITED: "⏳",
+  PENDING_APPROVAL: "📝",
 };
 
 export default function StatusBadge({ status }: StatusBadgeProps) {

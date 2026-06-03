@@ -4,7 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import SubmitButton from "@/components/form/SubmitButton";
 import TextField from "@/components/form/TextField";
-import { getAccessToken } from "@/lib/auth";
+// auth: cookie-based sessions handled via resolveCurrentUser()
 import { getCurrentUser, loginUser, resolveCurrentUser } from "@/lib/services/auth";
 import { showToast } from "@/lib/toast";
 
@@ -16,7 +16,6 @@ export default function AdminLoginPage() {
 
   useEffect(() => {
     async function redirectIfAuthenticated() {
-      if (!getAccessToken()) return;
       const user = await resolveCurrentUser();
       if (user && user.role === "super_admin") {
         router.replace("/admin");

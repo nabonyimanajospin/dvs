@@ -4,7 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import SubmitButton from "@/components/form/SubmitButton";
 import TextField from "@/components/form/TextField";
-import { clearAccessToken, getAccessToken } from "@/lib/auth";
+import { clearAccessToken } from "@/lib/auth";
 import { getCurrentUser, getDefaultRouteForRole, loginUser, resolveCurrentUser, type CurrentUser } from "@/lib/services/auth";
 import { showToast } from "@/lib/toast";
 
@@ -17,7 +17,6 @@ export default function LoginPage() {
 
   useEffect(() => {
     async function redirectIfAuthenticated() {
-      if (!getAccessToken()) return;
       const user = await resolveCurrentUser();
       if (user) {
         if (user.role === "super_admin") {
@@ -57,7 +56,11 @@ export default function LoginPage() {
           <p className="text-slate-700">You are already signed in as <strong>{loggedInUser.email}</strong>.</p>
           <button
             className="btn btn-outline mt-4"
-            onClick={() => { clearAccessToken(); setLoggedInUser(null); }}
+            onClick={async () => {
+              try { await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8000/api/v1'}/auth/logout`, { method: 'POST', credentials: 'include' }); } catch {}
+              clearAccessToken();
+              setLoggedInUser(null);
+            }}
             type="button"
           >
             Sign out
