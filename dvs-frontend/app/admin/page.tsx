@@ -8,6 +8,7 @@ import { CardSkeleton, TableSkeleton } from "@/components/Skeleton";
 import SubmitButton from "@/components/form/SubmitButton";
 import TextField from "@/components/form/TextField";
 import { isSuperAdmin, resolveCurrentUser, type CurrentUser } from "@/lib/services/auth";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import {
   approveInstitution,
   createInstitutionUser,
@@ -169,38 +170,6 @@ export default function AdminPage() {
     }
   }
 
-  // Inline confirmation panel rendered inside the table row context
-  function InlineConfirm({ item }: { item: InstitutionRecord }) {
-    if (!inlineAction || inlineAction.institutionId !== item.id) return null;
-    const isDelete = inlineAction.type === "delete";
-    return (
-      <tr>
-        <td colSpan={4} className={`px-4 py-3 ${isDelete ? "bg-red-50" : "bg-amber-50"}`}>
-          <p className={`text-sm font-semibold ${isDelete ? "text-red-900" : "text-amber-900"}`}>
-            Are you sure?
-          </p>
-          <p className={`mt-1 text-sm ${isDelete ? "text-red-800" : "text-amber-800"}`}>
-            {inlineAction.type === "suspend" && `Suspend "${item.name}"? Their users will lose access immediately.`}
-            {inlineAction.type === "reactivate" && `Reactivate "${item.name}"? They will regain full access.`}
-            {inlineAction.type === "delete" && `Permanently delete "${item.name}"? This cannot be undone.`}
-          </p>
-          <div className="mt-3 flex gap-2">
-            <button
-              className={`btn text-sm ${isDelete ? "btn-primary bg-red-600 hover:bg-red-700" : "btn-primary"}`}
-              type="button"
-              onClick={() => void handleConfirmAction()}
-            >
-              Confirm
-            </button>
-            <button className="btn btn-outline text-sm" type="button" onClick={() => setInlineAction(null)}>
-              Cancel
-            </button>
-          </div>
-        </td>
-      </tr>
-    );
-  }
-
   if (fatalError) return (
     <div className="container-page">
       <div className="card mx-auto max-w-md text-center">
@@ -350,27 +319,24 @@ export default function AdminPage() {
                       </thead>
                       <tbody>
                         {pendingInstitutions.map((item) => (
-                          <>
-                            <tr key={item.id} className="border-b border-slate-100 last:border-b-0">
-                              <td className="py-3 pr-4">
-                                <div className="font-medium text-slate-800">{item.name}</div>
-                                <div className="font-mono text-xs text-slate-400">{item.code}</div>
-                              </td>
-                              <td className="py-3 pr-4 text-slate-700">{item.official_email}</td>
-                              <td className="py-3 pr-4 text-slate-500">{new Date(item.created_at).toLocaleDateString()}</td>
-                              <td className="py-3 pr-4">
-                                <div className="flex gap-2">
-                                  <button className="btn btn-primary text-sm" type="button" onClick={() => void handleApprove(item.id)}>
-                                    Approve
-                                  </button>
-                                  <button className="btn btn-outline text-sm" type="button" onClick={() => setInlineAction({ type: "suspend", institutionId: item.id, institutionName: item.name })}>
-                                    Reject
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                            <InlineConfirm item={item} />
-                          </>
+                          <tr key={item.id} className="border-b border-slate-100 last:border-b-0">
+                            <td className="py-3 pr-4">
+                              <div className="font-medium text-slate-800">{item.name}</div>
+                              <div className="font-mono text-xs text-slate-400">{item.code}</div>
+                            </td>
+                            <td className="py-3 pr-4 text-slate-700">{item.official_email}</td>
+                            <td className="py-3 pr-4 text-slate-500">{new Date(item.created_at).toLocaleDateString()}</td>
+                            <td className="py-3 pr-4">
+                              <div className="flex gap-2">
+                                <button className="btn btn-primary text-sm" type="button" onClick={() => void handleApprove(item.id)}>
+                                  Approve
+                                </button>
+                                <button className="btn btn-outline text-sm" type="button" onClick={() => setInlineAction({ type: "suspend", institutionId: item.id, institutionName: item.name })}>
+                                  Reject
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
                         ))}
                       </tbody>
                     </table>
@@ -398,22 +364,19 @@ export default function AdminPage() {
                       </thead>
                       <tbody>
                         {approvedInstitutions.map((item) => (
-                          <>
-                            <tr key={item.id} className="border-b border-slate-100 last:border-b-0">
-                              <td className="py-3 pr-4">
-                                <div className="font-medium text-slate-800">{item.name}</div>
-                                <div className="font-mono text-xs text-slate-400">{item.code}</div>
-                              </td>
-                              <td className="py-3 pr-4 text-slate-700">{item.official_email}</td>
-                              <td className="py-3 pr-4"><StatusBadge status="VALID" /></td>
-                              <td className="py-3 pr-4">
-                                <button className="btn btn-outline text-sm" type="button" onClick={() => setInlineAction({ type: "suspend", institutionId: item.id, institutionName: item.name })}>
-                                  Suspend
-                                </button>
-                              </td>
-                            </tr>
-                            <InlineConfirm item={item} />
-                          </>
+                          <tr key={item.id} className="border-b border-slate-100 last:border-b-0">
+                            <td className="py-3 pr-4">
+                              <div className="font-medium text-slate-800">{item.name}</div>
+                              <div className="font-mono text-xs text-slate-400">{item.code}</div>
+                            </td>
+                            <td className="py-3 pr-4 text-slate-700">{item.official_email}</td>
+                            <td className="py-3 pr-4"><StatusBadge status="VALID" /></td>
+                            <td className="py-3 pr-4">
+                              <button className="btn btn-outline text-sm" type="button" onClick={() => setInlineAction({ type: "suspend", institutionId: item.id, institutionName: item.name })}>
+                                Suspend
+                              </button>
+                            </td>
+                          </tr>
                         ))}
                       </tbody>
                     </table>
@@ -440,26 +403,23 @@ export default function AdminPage() {
                       </thead>
                       <tbody>
                         {suspendedInstitutions.map((item) => (
-                          <>
-                            <tr key={item.id} className="border-b border-slate-100 last:border-b-0">
-                              <td className="py-3 pr-4">
-                                <div className="font-medium text-slate-800">{item.name}</div>
-                                <div className="font-mono text-xs text-slate-400">{item.code}</div>
-                              </td>
-                              <td className="py-3 pr-4 text-slate-700">{item.official_email}</td>
-                              <td className="py-3 pr-4">
-                                <div className="flex gap-2">
-                                  <button className="btn btn-primary text-sm" type="button" onClick={() => setInlineAction({ type: "reactivate", institutionId: item.id, institutionName: item.name })}>
-                                    Reactivate
-                                  </button>
-                                  <button className="btn btn-outline border-red-300 text-sm text-red-600 hover:bg-red-50" type="button" onClick={() => setInlineAction({ type: "delete", institutionId: item.id, institutionName: item.name })}>
-                                    Delete
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                            <InlineConfirm item={item} />
-                          </>
+                          <tr key={item.id} className="border-b border-slate-100 last:border-b-0">
+                            <td className="py-3 pr-4">
+                              <div className="font-medium text-slate-800">{item.name}</div>
+                              <div className="font-mono text-xs text-slate-400">{item.code}</div>
+                            </td>
+                            <td className="py-3 pr-4 text-slate-700">{item.official_email}</td>
+                            <td className="py-3 pr-4">
+                              <div className="flex gap-2">
+                                <button className="btn btn-primary text-sm" type="button" onClick={() => setInlineAction({ type: "reactivate", institutionId: item.id, institutionName: item.name })}>
+                                  Reactivate
+                                </button>
+                                <button className="btn btn-outline border-red-300 text-sm text-red-600 hover:bg-red-50" type="button" onClick={() => setInlineAction({ type: "delete", institutionId: item.id, institutionName: item.name })}>
+                                  Delete
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
                         ))}
                       </tbody>
                     </table>
@@ -554,6 +514,30 @@ export default function AdminPage() {
           </>
         )}
       </div>
+
+      <ConfirmDialog
+        open={!!inlineAction}
+        title={
+          inlineAction?.type === "suspend" ? "Suspend Institution" :
+          inlineAction?.type === "reactivate" ? "Reactivate Institution" :
+          "Delete Institution"
+        }
+        message={
+          inlineAction?.type === "suspend"
+            ? `Suspend "${inlineAction.institutionName}"? Their users will lose access immediately.`
+            : inlineAction?.type === "reactivate"
+            ? `Reactivate "${inlineAction.institutionName}"? They will regain full access.`
+            : `Permanently delete "${inlineAction?.institutionName}"? This cannot be undone.`
+        }
+        confirmLabel={
+          inlineAction?.type === "suspend" ? "Suspend" :
+          inlineAction?.type === "reactivate" ? "Reactivate" :
+          "Delete Permanently"
+        }
+        danger={inlineAction?.type === "delete" || inlineAction?.type === "suspend"}
+        onConfirm={() => void handleConfirmAction()}
+        onCancel={() => setInlineAction(null)}
+      />
     </div>
   );
 }
