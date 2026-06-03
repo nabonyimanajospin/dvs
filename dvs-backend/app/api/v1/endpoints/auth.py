@@ -1,19 +1,29 @@
+import json
+import secrets
+from uuid import UUID
+
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse
+from jose import JWTError, jwt
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.responses import success_response
-from app.core.security import create_access_token, create_refresh_token, hash_password, verify_password, ALGORITHM
+from app.core.security import (
+    ALGORITHM,
+    create_access_token,
+    create_refresh_token,
+    hash_password,
+    verify_password,
+)
 from app.models.enums import InstitutionStatus
 from app.models.institution import Institution
 from app.models.user import User
 from app.schemas.auth import CurrentUserOut, LoginRequest, TokenResponse
 from app.schemas.common import ApiResponse
-from jose import JWTError, jwt
-from app.core.config import settings
-from uuid import UUID
 from app.services.login_limiter import LoginRateLimiter
 from app.services.login_limiter_redis import RedisLoginRateLimiter
 
@@ -31,7 +41,39 @@ class ChangePasswordRequest(BaseModel):
 
 
 class RefreshRequest(BaseModel):
-    refresh_token: str
+    refresh_token: str = ""
+
+
+def _secure_flag() -> bool:
+    return bool(settings.ENV and settings.ENV.lower() == "production")
+
+
+def _cookie_response(content: dict, access_token: str, refresh_token: str | None = None) -> JSONResponse:
+    resp = JSONResponse(content=content)
+    secure = _secure_flag()
+    resp.set_cookie(
+        "access_token",
+        access_token,
+        httponly=True,
+        samesite="lax",
+        secure=secure,
+        max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        path="/",
+    )
+    if refresh_token:
+        resp.set_cookie(
+            "refresh_token",
+            refresh_token,
+            httponly=True,
+            samesite="lax",
+            secure=secure,
+            max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 24 * 3600,
+            path="/",
+        )
+    # Non-httpOnly CSRF token for double-submit cookie pattern
+    csrf = secrets.token_urlsafe(32)
+    resp.set_cookie("csrf_token", csrf, httponly=False, samesite="lax", secure=secure, path="/")
+    return resp
 
 
 @router.post("/login", response_model=ApiResponse[TokenResponse])
@@ -68,23 +110,29 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         if inst and inst.status == InstitutionStatus.suspended:
             raise HTTPException(
                 status_code=403,
-                detail="Your institution has been suspended. Contact DVS support."
+                detail="Your institution has been suspended. Contact DVS support.",
             )
 
     _login_limiter.record_success(limiter_key)
     access_token = create_access_token(str(user.id))
     refresh_token = create_refresh_token(str(user.id))
-    return success_response(
+
+    content = success_response(
         data={"access_token": access_token, "refresh_token": refresh_token, "token_type": "bearer"},
         request_id=getattr(request.state, "request_id", None),
     )
+    return _cookie_response(content, access_token, refresh_token)
 
 
 @router.post("/refresh")
 def refresh_token(payload: RefreshRequest, request: Request, db: Session = Depends(get_db)):
     credentials_exception = HTTPException(status_code=401, detail="Invalid or expired refresh token")
+    # Accept token from body (legacy) or httpOnly cookie (preferred)
+    token = payload.refresh_token or request.cookies.get("refresh_token") or ""
+    if not token:
+        raise credentials_exception
     try:
-        data = jwt.decode(payload.refresh_token, settings.SECRET_KEY, algorithms=[ALGORITHM])
+        data = jwt.decode(token, settings.SECRET_KEY, algorithms=[ALGORITHM])
         if data.get("type") != "refresh":
             raise credentials_exception
         user_id = UUID(data.get("sub"))
@@ -96,10 +144,25 @@ def refresh_token(payload: RefreshRequest, request: Request, db: Session = Depen
         raise credentials_exception
 
     access_token = create_access_token(str(user.id))
-    return success_response(
+    content = success_response(
         data={"access_token": access_token, "token_type": "bearer"},
         request_id=getattr(request.state, "request_id", None),
     )
+    return _cookie_response(content, access_token)
+
+
+@router.post("/logout")
+def logout(request: Request):
+    secure = _secure_flag()
+    content = success_response(
+        data={"status": "logged_out"},
+        request_id=getattr(request.state, "request_id", None),
+    )
+    resp = JSONResponse(content=content)
+    resp.delete_cookie("access_token", path="/")
+    resp.delete_cookie("refresh_token", path="/")
+    resp.delete_cookie("csrf_token", path="/")
+    return resp
 
 
 @router.post("/change-password")

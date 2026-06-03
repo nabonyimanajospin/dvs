@@ -11,7 +11,7 @@ async def add_security_headers(request: Request, call_next):
         "default-src 'self'; "
         "img-src 'self' data: http://localhost:8000 http://127.0.0.1:8000; "
         "style-src 'self' 'unsafe-inline'; "
-        "script-src 'self' 'unsafe-inline'; "
+        "script-src 'self'; "
         "connect-src 'self' http://localhost:8000 http://127.0.0.1:8000"
     )
     if request.url.scheme == "https":
