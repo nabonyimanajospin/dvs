@@ -17,6 +17,11 @@ export default function VerifyIndexPage() {
   return (
     <div className="container-page">
       <div className="card mx-auto max-w-xl">
+        <div className="mb-4">
+          <Link href="/" className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-brand-700 transition-colors">
+            ← Back to Home
+          </Link>
+        </div>
         <div className="text-center">
           <p className="text-4xl">🔍</p>
           <h1 className="mt-3 text-2xl font-semibold text-brand-900">Verify a Document</h1>

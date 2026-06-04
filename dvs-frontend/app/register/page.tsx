@@ -144,6 +144,11 @@ export default function RegisterInstitutionPage() {
   return (
     <div className="container-page">
       <div className="card mx-auto max-w-md">
+        <div className="mb-4">
+          <Link href="/" className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-brand-700 transition-colors">
+            ← Back to Home
+          </Link>
+        </div>
         <PageHeader
           title="Register Your Institution"
           subtitle="Submit your institution's details for review. Once approved, you can start issuing verified documents."

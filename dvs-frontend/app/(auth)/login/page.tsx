@@ -74,6 +74,11 @@ export default function LoginPage() {
   return (
     <div className="flex min-h-[calc(100vh-120px)] items-center justify-center px-4">
       <div className="card w-full max-w-md">
+        <div className="mb-4">
+          <Link href="/" className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-brand-700 transition-colors">
+            ← Back to Home
+          </Link>
+        </div>
         <div className="text-center mb-6">
           <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-500 text-white text-xl font-bold mb-3">D</div>
           <h1 className="text-2xl font-bold text-brand-900">Institution Login</h1>
