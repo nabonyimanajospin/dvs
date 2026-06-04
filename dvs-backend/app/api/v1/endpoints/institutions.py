@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
@@ -65,6 +66,104 @@ def agree_terms(
     db.commit()
     return success_response(
         data={"status": "agreed"},
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.get("/users")
+def list_institution_users(
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.institution_admin)),
+):
+    from app.models.user import User as UserModel
+    rows = (
+        db.query(UserModel)
+        .filter(UserModel.institution_id == actor.institution_id)
+        .order_by(UserModel.created_at.asc())
+        .all()
+    )
+    return success_response(
+        data=[
+            {
+                "id": str(u.id),
+                "email": u.email,
+                "role": u.role.value,
+                "is_active": u.is_active,
+                "created_at": u.created_at.isoformat(),
+            }
+            for u in rows
+        ],
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.post("/users/{user_id}/toggle")
+def toggle_institution_user(
+    user_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.institution_admin)),
+):
+    from app.models.user import User as UserModel
+    from fastapi import HTTPException
+    target = db.query(UserModel).filter(
+        UserModel.id == user_id,
+        UserModel.institution_id == actor.institution_id,
+    ).first()
+    if not target:
+        raise HTTPException(status_code=404, detail="User not found in your institution")
+    if target.id == actor.id:
+        raise HTTPException(status_code=400, detail="You cannot disable your own account")
+    target.is_active = not target.is_active
+    write_audit_log(
+        db,
+        action="user.disable" if not target.is_active else "user.enable",
+        target_type="user",
+        target_id=target.email,
+        actor_user_id=actor.id,
+        actor_role=actor.role.value,
+    )
+    db.commit()
+    return success_response(
+        data={"status": "disabled" if not target.is_active else "enabled"},
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.post("/users/{user_id}/reset-password")
+def reset_institution_user_password(
+    user_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.institution_admin)),
+):
+    from app.models.user import User as UserModel
+    from app.core.security import hash_password
+    from fastapi import HTTPException
+    import secrets, string
+    target = db.query(UserModel).filter(
+        UserModel.id == user_id,
+        UserModel.institution_id == actor.institution_id,
+    ).first()
+    if not target:
+        raise HTTPException(status_code=404, detail="User not found in your institution")
+    if target.id == actor.id:
+        raise HTTPException(status_code=400, detail="Use the Change Password page to update your own password")
+    alphabet = string.ascii_letters + string.digits
+    temp_password = "".join(secrets.choice(alphabet) for _ in range(12))
+    target.password_hash = hash_password(temp_password)
+    write_audit_log(
+        db,
+        action="user.password_reset",
+        target_type="user",
+        target_id=target.email,
+        actor_user_id=actor.id,
+        actor_role=actor.role.value,
+    )
+    db.commit()
+    return success_response(
+        data={"temp_password": temp_password},
         request_id=getattr(request.state, "request_id", None),
     )
 

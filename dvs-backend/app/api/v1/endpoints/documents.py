@@ -74,6 +74,74 @@ def _parse_custom_id_agreement(value: str | None) -> datetime:
     return parsed
 
 
+@router.get("/stats")
+def get_institution_document_stats(
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
+):
+    from app.models.enums import DocumentStatus
+    base = db.query(Document).filter(Document.institution_id == actor.institution_id)
+    return success_response(
+        data={
+            "total": base.count(),
+            "active": base.filter(Document.status == DocumentStatus.active).count(),
+            "revoked": base.filter(Document.status == DocumentStatus.revoked).count(),
+            "disputed": base.filter(Document.status == DocumentStatus.disputed).count(),
+            "pending_approval": base.filter(Document.status == DocumentStatus.pending_approval).count(),
+            "expired": base.filter(Document.status == DocumentStatus.expired).count(),
+        },
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.get("/verifications")
+def list_institution_verification_logs(
+    request: Request,
+    limit: int = 50,
+    offset: int = 0,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
+):
+    from app.models.logs import VerificationLog
+    safe_limit = max(1, min(limit, 200))
+    safe_offset = max(0, offset)
+    doc_ids = [
+        row.public_document_id
+        for row in db.query(Document).filter(Document.institution_id == actor.institution_id).all()
+    ]
+    if not doc_ids:
+        return success_response(
+            data={"total": 0, "limit": safe_limit, "offset": safe_offset, "items": [], "summary": {"verified": 0, "not_found": 0, "revoked": 0, "total": 0}},
+            request_id=getattr(request.state, "request_id", None),
+        )
+    from app.services.verification_service import OUTCOME_VERIFIED, OUTCOME_NOT_FOUND, OUTCOME_REVOKED
+    base_query = db.query(VerificationLog).filter(VerificationLog.public_document_id.in_(doc_ids))
+    total = base_query.count()
+    rows = base_query.order_by(VerificationLog.checked_at.desc()).offset(safe_offset).limit(safe_limit).all()
+    verified = base_query.filter(VerificationLog.outcome == OUTCOME_VERIFIED).count()
+    not_found = base_query.filter(VerificationLog.outcome == OUTCOME_NOT_FOUND).count()
+    revoked = base_query.filter(VerificationLog.outcome == OUTCOME_REVOKED).count()
+    return success_response(
+        data={
+            "total": total,
+            "limit": safe_limit,
+            "offset": safe_offset,
+            "summary": {"total": total, "verified": verified, "not_found": not_found, "revoked": revoked},
+            "items": [
+                {
+                    "document_id": v.public_document_id,
+                    "outcome": v.outcome,
+                    "ip": v.requester_ip,
+                    "checked_at": v.checked_at.isoformat(),
+                }
+                for v in rows
+            ],
+        },
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
 @router.get("/audit-logs/export")
 def export_institution_audit_logs(
     request: Request,
@@ -82,10 +150,13 @@ def export_institution_audit_logs(
 ):
     from app.models.logs import AuditLog
     from app.models.institution import Institution
-    import json
+    from app.models.user import User as UserModel
+    from sqlalchemy import or_
     inst = db.query(Institution).filter(Institution.id == actor.institution_id).first()
     inst_code = inst.code if inst else "institution"
-    inst_id_str = str(actor.institution_id)
+    institution_user_ids = [
+        u.id for u in db.query(UserModel).filter(UserModel.institution_id == actor.institution_id).all()
+    ]
     doc_ids = [
         row.public_document_id
         for row in db.query(Document).filter(Document.institution_id == actor.institution_id).all()
@@ -93,8 +164,10 @@ def export_institution_audit_logs(
     rows = (
         db.query(AuditLog)
         .filter(
-            (AuditLog.target_id.in_(doc_ids)) |
-            (AuditLog.metadata_json.contains(inst_id_str))
+            or_(
+                AuditLog.target_id.in_(doc_ids),
+                AuditLog.actor_user_id.in_(institution_user_ids),
+            )
         )
         .order_by(AuditLog.created_at.desc())
         .limit(5000)
@@ -130,16 +203,27 @@ def list_institution_audit_logs(
     actor: User = Depends(require_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
 ):
     from app.models.logs import AuditLog
+    from app.models.user import User as UserModel
     safe_limit = max(1, min(limit, 200))
     safe_offset = max(0, offset)
-    inst_id_str = str(actor.institution_id)
+    # Get all user IDs belonging to this institution for reliable filtering
+    institution_user_ids = [
+        str(u.id)
+        for u in db.query(UserModel).filter(UserModel.institution_id == actor.institution_id).all()
+    ]
     doc_ids = [
         row.public_document_id
         for row in db.query(Document).filter(Document.institution_id == actor.institution_id).all()
     ]
+    from sqlalchemy import or_, cast
+    from sqlalchemy.dialects.postgresql import UUID as PG_UUID
     base_query = db.query(AuditLog).filter(
-        (AuditLog.target_id.in_(doc_ids)) |
-        (AuditLog.metadata_json.contains(inst_id_str))
+        or_(
+            AuditLog.target_id.in_(doc_ids),
+            AuditLog.actor_user_id.in_(
+                [u.id for u in db.query(UserModel).filter(UserModel.institution_id == actor.institution_id).all()]
+            ),
+        )
     )
     total = base_query.count()
     rows = base_query.order_by(AuditLog.created_at.desc()).offset(safe_offset).limit(safe_limit).all()
