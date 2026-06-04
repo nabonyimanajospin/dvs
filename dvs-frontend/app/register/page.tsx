@@ -145,8 +145,8 @@ export default function RegisterInstitutionPage() {
     <div className="container-page">
       <div className="card mx-auto max-w-md">
         <PageHeader
-          title="Join as an Institution"
-          subtitle="Fill in your institution's details. Your request will be reviewed before access is granted."
+          title="Register Your Institution"
+          subtitle="Submit your institution's details for review. Once approved, you can start issuing verified documents."
         />
         <form className="mt-5 space-y-4" onSubmit={onSubmit}>
           <TextField
