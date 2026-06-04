@@ -23,7 +23,7 @@ export default function LoginPage() {
         if (user.role === "super_admin") {
           setLoggedInUser(user);
         } else {
-          router.replace(getDefaultRouteForRole(user.role));
+          router.push(getDefaultRouteForRole(user.role));
         }
       }
     }

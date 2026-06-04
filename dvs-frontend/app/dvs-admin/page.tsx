@@ -18,7 +18,7 @@ export default function AdminLoginPage() {
     async function redirectIfAuthenticated() {
       const user = await resolveCurrentUser();
       if (user && user.role === "super_admin") {
-        router.replace("/admin");
+        router.push("/admin");
       }
     }
     void redirectIfAuthenticated();

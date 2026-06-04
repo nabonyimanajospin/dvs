@@ -94,7 +94,7 @@ function TermsPageContent() {
             <button
               type="button"
               className="btn btn-outline"
-              onClick={() => router.replace("/dashboard")}
+              onClick={() => router.push("/dashboard")}
             >
               Back to Dashboard
             </button>
