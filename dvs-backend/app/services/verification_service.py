@@ -17,6 +17,14 @@ from app.services.file_integrity import sha256_bytes
 from app.services.signing import verify_signature, verify_signature_for_institution
 from app.services.storage import storage
 
+# Outcome constants — use these everywhere instead of raw strings
+OUTCOME_VERIFIED = "VERIFIED"
+OUTCOME_NOT_FOUND = "NOT_FOUND"
+OUTCOME_REVOKED = "REVOKED"
+OUTCOME_DISPUTED = "DISPUTED"
+OUTCOME_EXPIRED = "EXPIRED"
+OUTCOME_TAMPERED = "TAMPERED"
+
 
 def _student_data(row: Document) -> dict:
     """Return student and academic record data if the document is linked to a student."""
@@ -147,13 +155,13 @@ def verify_document_and_log(
     if not row:
         db.add(VerificationLog(
             public_document_id=public_document_id,
-            outcome="NOT_FOUND",
+            outcome=OUTCOME_NOT_FOUND,
             requester_ip=requester_ip,
             user_agent=user_agent,
         ))
         db.commit()
         return {
-            "status": "NOT_FOUND",
+            "status": OUTCOME_NOT_FOUND,
             "reason": (
                 "This Document ID does not exist in the system. "
                 "Possible reasons: the document was never registered on this platform, "
@@ -166,13 +174,13 @@ def verify_document_and_log(
     if row.status == DocumentStatus.pending_approval:
         db.add(VerificationLog(
             public_document_id=public_document_id,
-            outcome="NOT_FOUND",
+            outcome=OUTCOME_NOT_FOUND,
             requester_ip=requester_ip,
             user_agent=user_agent,
         ))
         db.commit()
         return {
-            "status": "NOT_FOUND",
+            "status": OUTCOME_NOT_FOUND,
             "reason": (
                 "This document is a draft pending institutional approval and is not yet active."
             ),
@@ -190,9 +198,9 @@ def verify_document_and_log(
                 lock_details = True
 
     if row.expires_at and datetime.now(timezone.utc) > row.expires_at.replace(tzinfo=timezone.utc):
-        outcome = "EXPIRED"
+        outcome = OUTCOME_EXPIRED
         result = {
-            "status": "EXPIRED",
+            "status": OUTCOME_EXPIRED,
             "reason": "This document was genuine but its validity period has ended. Detailed records are locked." if lock_details else "This document was genuine but its validity period has ended.",
             **_base_doc_data(row, lock_details),
             "expires_at": row.expires_at.isoformat(),
@@ -212,9 +220,9 @@ def verify_document_and_log(
                 file_hash_valid = False
 
         if not file_hash_valid:
-            outcome = "TAMPERED"
+            outcome = OUTCOME_TAMPERED
             result = {
-                "status": "TAMPERED",
+                "status": OUTCOME_TAMPERED,
                 "reason": "The PDF file for this document does not match its registered hash. The file may have been replaced. Do not trust this document.",
                 "public_document_id": row.public_document_id,
             }
@@ -240,42 +248,42 @@ def verify_document_and_log(
                 signature_b64=row.signature,
             )
             if not sig_valid:
-                outcome = "TAMPERED"
+                outcome = OUTCOME_TAMPERED
                 result = {
-                    "status": "TAMPERED",
+                    "status": OUTCOME_TAMPERED,
                     "reason": "This document record has been tampered with. The digital signature does not match. Do not trust this document.",
                     "public_document_id": row.public_document_id,
                 }
             else:
-                outcome = "VERIFIED"
+                outcome = OUTCOME_VERIFIED
                 result = {
-                    "status": "VERIFIED",
+                    "status": OUTCOME_VERIFIED,
                     "reason": "Detailed records are locked. Enter the 6-digit Verification PIN to view academic records." if lock_details else None,
                     **_base_doc_data(row, lock_details),
                     "expires_at": row.expires_at.isoformat() if row.expires_at else None,
                     "signature_verified": True,
                 }
         else:
-            outcome = "VERIFIED"
+            outcome = OUTCOME_VERIFIED
             result = {
-                "status": "VERIFIED",
+                "status": OUTCOME_VERIFIED,
                 "reason": "Detailed records are locked. Enter the 6-digit Verification PIN to view academic records." if lock_details else None,
                 **_base_doc_data(row, lock_details),
                 "expires_at": row.expires_at.isoformat() if row.expires_at else None,
                 "signature_verified": False,
             }
     elif row.status == DocumentStatus.revoked:
-        outcome = "REVOKED"
+        outcome = OUTCOME_REVOKED
         result = {
-            "status": "REVOKED",
+            "status": OUTCOME_REVOKED,
             "reason": "This document was revoked by the issuing institution. Detailed records are locked." if lock_details else (row.revoke_reason or "This document has been revoked by the issuing institution."),
             **_base_doc_data(row, lock_details),
             "revoked_at": row.revoked_at.isoformat() if row.revoked_at else None,
         }
     elif row.status == DocumentStatus.disputed:
-        outcome = "DISPUTED"
+        outcome = OUTCOME_DISPUTED
         result = {
-            "status": "DISPUTED",
+            "status": OUTCOME_DISPUTED,
             "reason": (
                 "This document has been revoked by the issuing institution, "
                 "but the document holder has contested this decision. "
@@ -284,16 +292,16 @@ def verify_document_and_log(
             **_base_doc_data(row, lock_details),
         }
     else:
-        outcome = "EXPIRED"
+        outcome = OUTCOME_EXPIRED
         result = {
-            "status": "EXPIRED",
+            "status": OUTCOME_EXPIRED,
             "reason": "This document is no longer valid.",
             **_base_doc_data(row, lock_details),
         }
 
     checked_at = datetime.now(timezone.utc)
 
-    if outcome == "TAMPERED":
+    if outcome == OUTCOME_TAMPERED:
         threading.Thread(
             target=send_admin_security_alert,
             kwargs={
