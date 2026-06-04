@@ -43,6 +43,32 @@ def public_stats(db: Session = Depends(get_db)):
         "verifications": verifications,
     })
 
+
+# ── Static suffixed routes MUST be declared before the bare /:path catch-all ──
+# If /{public_document_id:path} is declared first, FastAPI will match
+# /{id}/qr and /{id}/pdf against it, causing phantom verification log writes.
+
+@router.get("/{public_document_id:path}/qr")
+def get_dynamic_qr(
+    public_document_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    import re
+    from fastapi import HTTPException
+    from app.services.qr import generate_qr_bytes
+    if not re.match(r"^[A-Za-z0-9\-_/]+$", public_document_id):
+        raise HTTPException(status_code=400, detail="Invalid document ID")
+
+    row = db.query(Document).filter(Document.public_document_id == public_document_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    verify_url = f"{settings.VERIFY_BASE_URL}/{quote(public_document_id, safe='')}"
+    qr_data = generate_qr_bytes(verify_url)
+    return Response(content=qr_data, media_type="image/png")
+
+
 @router.get("/{public_document_id:path}/pdf")
 def public_pdf(
     public_document_id: str,
@@ -58,7 +84,6 @@ def public_pdf(
     ).first()
     if not row or not row.stamped_pdf_key:
         raise HTTPException(status_code=404, detail="No PDF available")
-    # Respect institution allow_public_pdf setting
     if not getattr(row.institution, "allow_public_pdf", True):
         raise HTTPException(status_code=403, detail="This institution has restricted public PDF access")
     storage_dir = Path(settings.STAMPED_DIR).resolve()
@@ -103,24 +128,3 @@ def verify_document(
         data=result,
         request_id=getattr(request.state, "request_id", None),
     )
-
-
-@router.get("/{public_document_id:path}/qr")
-def get_dynamic_qr(
-    public_document_id: str,
-    request: Request,
-    db: Session = Depends(get_db),
-):
-    import re
-    from fastapi import HTTPException
-    from app.services.qr import generate_qr_bytes
-    if not re.match(r"^[A-Za-z0-9\-_/]+$", public_document_id):
-        raise HTTPException(status_code=400, detail="Invalid document ID")
-
-    row = db.query(Document).filter(Document.public_document_id == public_document_id).first()
-    if not row:
-        raise HTTPException(status_code=404, detail="Document not found")
-
-    verify_url = f"{settings.VERIFY_BASE_URL}/{quote(public_document_id, safe='')}"
-    qr_data = generate_qr_bytes(verify_url)
-    return Response(content=qr_data, media_type="image/png")

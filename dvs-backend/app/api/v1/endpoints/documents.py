@@ -292,7 +292,7 @@ def create_document(
     holder_name: str = Form(...),
     document_type: str = Form(...),
     department: str = Form(...),
-    issue_year: int = Form(...),
+    issue_year: int = Form(..., ge=1900),
     grade_class: str | None = Form(default=None),
     expires_at: str | None = Form(default=None),
     custom_document_id: str | None = Form(default=None),
@@ -305,6 +305,10 @@ def create_document(
     actor: User = Depends(require_roles(UserRole.institution_admin, UserRole.registrar)),
 ):
     import json as _json
+    current_year = date.today().year
+    if issue_year > current_year:
+        raise HTTPException(status_code=400, detail=f"Issue year cannot be in the future. Current year is {current_year}")
+
     parsed_custom_id_agreed_at = None
     if _has_custom_id(custom_document_id):
         parsed_custom_id_agreed_at = _parse_custom_id_agreement(custom_id_agreed_at)
@@ -599,7 +603,6 @@ def dispute_document(
     public_document_id: str,
     request: Request,
     db: Session = Depends(get_db),
-    actor: User = Depends(get_current_user),
 ):
     row = dispute_document_record(db=db, public_document_id=public_document_id)
     return success_response(
