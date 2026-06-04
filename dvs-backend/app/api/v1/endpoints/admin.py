@@ -26,6 +26,7 @@ from app.services.admin_service import (
     suspend_institution as suspend_institution_service,
     reactivate_institution as reactivate_institution_service,
 )
+from app.services.audit import write_audit_log
 
 router = APIRouter()
 
@@ -36,6 +37,8 @@ class CreateInstitutionUserRequest(BaseModel):
     password: str = Field(min_length=8, max_length=128)
     role: Literal["institution_admin", "registrar", "auditor"]
 
+
+# ── Audit logs ────────────────────────────────────────────────────────────────
 
 @router.get("/audit-logs/verify-chain")
 def verify_audit_chain(
@@ -50,7 +53,6 @@ def verify_audit_chain(
             data={"status": "ok", "checked": 0, "message": "No audit log entries found."},
             request_id=getattr(request.state, "request_id", None),
         )
-
     broken_at = None
     prev_hash = None
     for row in rows:
@@ -60,7 +62,6 @@ def verify_audit_chain(
             broken_at = row.id
             break
         prev_hash = row.chain_hash
-
     if broken_at:
         return success_response(
             data={
@@ -71,7 +72,6 @@ def verify_audit_chain(
             },
             request_id=getattr(request.state, "request_id", None),
         )
-
     return success_response(
         data={
             "status": "ok",
@@ -90,17 +90,7 @@ def export_audit_logs(
     rows = db.query(AuditLog).order_by(AuditLog.created_at.desc()).limit(5000).all()
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow([
-        "id",
-        "created_at",
-        "actor_user_id",
-        "actor_role",
-        "action",
-        "target_type",
-        "target_id",
-        "metadata_json",
-        "chain_hash",
-    ])
+    writer.writerow(["id", "created_at", "actor_user_id", "actor_role", "action", "target_type", "target_id", "metadata_json", "chain_hash"])
     for row in rows:
         writer.writerow([
             row.id,
@@ -163,6 +153,8 @@ def list_audit_logs(
     )
 
 
+# ── Stats ─────────────────────────────────────────────────────────────────────
+
 @router.get("/stats")
 def get_stats(
     request: Request,
@@ -172,6 +164,9 @@ def get_stats(
     from app.models.document import Document
     from app.models.logs import VerificationLog
     from app.models.institution import Institution
+    from app.services.verification_service import (
+        OUTCOME_VERIFIED, OUTCOME_NOT_FOUND,
+    )
 
     total_institutions = db.query(Institution).count()
     pending_institutions = db.query(Institution).filter(Institution.status == "pending").count()
@@ -180,13 +175,12 @@ def get_stats(
     total_documents = db.query(Document).count()
     active_documents = db.query(Document).filter(Document.status == "active").count()
     revoked_documents = db.query(Document).filter(Document.status == "revoked").count()
+    disputed_documents = db.query(Document).filter(Document.status == "disputed").count()
+    pending_approval_documents = db.query(Document).filter(Document.status == "pending_approval").count()
     total_verifications = db.query(VerificationLog).count()
-    verified_count = db.query(VerificationLog).filter(VerificationLog.outcome == "VERIFIED").count()
-    not_found_count = db.query(VerificationLog).filter(VerificationLog.outcome == "NOT_FOUND").count()
-
-    recent_verifications = db.query(VerificationLog).order_by(
-        VerificationLog.checked_at.desc()
-    ).limit(10).all()
+    verified_count = db.query(VerificationLog).filter(VerificationLog.outcome == OUTCOME_VERIFIED).count()
+    not_found_count = db.query(VerificationLog).filter(VerificationLog.outcome == OUTCOME_NOT_FOUND).count()
+    recent_verifications = db.query(VerificationLog).order_by(VerificationLog.checked_at.desc()).limit(10).all()
 
     return success_response(
         data={
@@ -200,6 +194,8 @@ def get_stats(
                 "total": total_documents,
                 "active": active_documents,
                 "revoked": revoked_documents,
+                "disputed": disputed_documents,
+                "pending_approval": pending_approval_documents,
             },
             "verifications": {
                 "total": total_verifications,
@@ -216,6 +212,182 @@ def get_stats(
                 for v in recent_verifications
             ],
         },
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+# ── Disputes ──────────────────────────────────────────────────────────────────
+
+@router.get("/disputes")
+def list_disputes(
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    from app.models.document import Document
+    from app.models.institution import Institution as InstitutionModel
+    # Single JOIN query — no N+1
+    rows = (
+        db.query(Document, InstitutionModel.name.label("institution_name"))
+        .outerjoin(InstitutionModel, Document.institution_id == InstitutionModel.id)
+        .filter(Document.status == "disputed")
+        .order_by(Document.last_modified_at.desc())
+        .all()
+    )
+    return success_response(
+        data=[
+            {
+                "public_document_id": doc.public_document_id,
+                "holder_name": doc.holder_name,
+                "document_type": doc.document_type,
+                "institution_name": inst_name or "Unknown",
+                "institution_id": str(doc.institution_id),
+                "revoke_reason": doc.revoke_reason,
+                "created_at": doc.created_at.isoformat(),
+                "last_modified_at": doc.last_modified_at.isoformat() if doc.last_modified_at else None,
+            }
+            for doc, inst_name in rows
+        ],
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.post("/disputes/{public_document_id}/resolve")
+def resolve_dispute(
+    public_document_id: str,
+    request: Request,
+    resolution_note: str = "",
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    from app.models.document import Document
+    from app.models.enums import DocumentStatus
+    from fastapi import HTTPException
+    doc = db.query(Document).filter(Document.public_document_id == public_document_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+    if doc.status != DocumentStatus.disputed:
+        raise HTTPException(status_code=400, detail="Document is not disputed")
+    doc.status = DocumentStatus.active
+    write_audit_log(
+        db,
+        action="document.dispute_resolved",
+        target_type="document",
+        target_id=public_document_id,
+        actor_user_id=actor.id,
+        actor_role=actor.role.value,
+        metadata={"resolution_note": resolution_note.strip() or "Resolved by super admin"},
+    )
+    db.commit()
+    return success_response(
+        data={"status": "resolved", "public_document_id": public_document_id},
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+# ── Users ─────────────────────────────────────────────────────────────────────
+
+@router.get("/users")
+def list_all_users(
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    from app.models.institution import Institution
+    rows = (
+        db.query(User, Institution.name.label("institution_name"))
+        .outerjoin(Institution, User.institution_id == Institution.id)
+        .order_by(User.created_at.desc())
+        .all()
+    )
+    return success_response(
+        data=[
+            {
+                "id": str(u.id),
+                "email": u.email,
+                "role": u.role.value,
+                "institution_name": inst_name,
+                "is_active": u.is_active,
+                "created_at": u.created_at.isoformat(),
+            }
+            for u, inst_name in rows
+        ],
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.post("/users/create", response_model=ApiResponse[InstitutionUserOut])
+def create_institution_user(
+    payload: CreateInstitutionUserRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    user = create_institution_user_service(
+        db=db,
+        institution_id=payload.institution_id,
+        email=str(payload.email),
+        password=payload.password,
+        role=UserRole(payload.role),
+        actor=actor,
+    )
+    return success_response(
+        data={"status": "created", "email": user.email, "role": user.role.value},
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.post("/users/{user_id}/toggle")
+def toggle_user_active(
+    user_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    from fastapi import HTTPException as _HTTPException
+    target = db.query(User).filter(User.id == user_id).first()
+    if not target:
+        raise _HTTPException(status_code=404, detail="User not found")
+    if target.role == UserRole.super_admin:
+        raise _HTTPException(status_code=400, detail="Cannot disable a super admin account")
+    target.is_active = not target.is_active
+    write_audit_log(
+        db,
+        action="user.disable" if not target.is_active else "user.enable",
+        target_type="user",
+        target_id=target.email,
+        actor_user_id=actor.id,
+        actor_role=actor.role.value,
+    )
+    db.commit()
+    return success_response(
+        data={"status": "disabled" if not target.is_active else "enabled", "user_id": str(user_id)},
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+# ── Institutions — STATIC routes MUST come before dynamic /{institution_id} ──
+
+@router.get("/institutions/all")
+def list_all_institutions(
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    from app.models.institution import Institution as InstitutionModel
+    rows = db.query(InstitutionModel).order_by(InstitutionModel.created_at.desc()).all()
+    return success_response(
+        data=[
+            {
+                "id": str(r.id),
+                "name": r.name,
+                "code": r.code,
+                "official_email": r.official_email,
+                "status": r.status.value,
+                "created_at": r.created_at.isoformat(),
+            }
+            for r in rows
+        ],
         request_id=getattr(request.state, "request_id", None),
     )
 
@@ -283,6 +455,64 @@ def list_suspended_institutions(
     return success_response(data=data, request_id=getattr(request.state, "request_id", None))
 
 
+# ── Dynamic institution route — MUST be after all static /institutions/* ─────
+
+@router.get("/institutions/{institution_id}")
+def get_institution_detail(
+    institution_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    from app.models.institution import Institution as InstitutionModel
+    from app.models.document import Document
+    from app.models.student import Student
+    from fastapi import HTTPException
+    inst = db.query(InstitutionModel).filter(InstitutionModel.id == institution_id).first()
+    if not inst:
+        raise HTTPException(status_code=404, detail="Institution not found")
+    users = db.query(User).filter(User.institution_id == institution_id).all()
+    doc_count = db.query(Document).filter(Document.institution_id == institution_id).count()
+    active_docs = db.query(Document).filter(Document.institution_id == institution_id, Document.status == "active").count()
+    revoked_docs = db.query(Document).filter(Document.institution_id == institution_id, Document.status == "revoked").count()
+    disputed_docs = db.query(Document).filter(Document.institution_id == institution_id, Document.status == "disputed").count()
+    student_count = db.query(Student).filter(Student.institution_id == institution_id).count()
+    return success_response(
+        data={
+            "id": str(inst.id),
+            "name": inst.name,
+            "code": inst.code,
+            "official_email": inst.official_email,
+            "status": inst.status.value,
+            "website": inst.website,
+            "logo_url": inst.logo_url,
+            "holder_label": inst.holder_label,
+            "terms_agreed_at": inst.terms_agreed_at.isoformat() if inst.terms_agreed_at else None,
+            "signing_key_created_at": inst.signing_key_created_at.isoformat() if inst.signing_key_created_at else None,
+            "created_at": inst.created_at.isoformat(),
+            "stats": {
+                "documents": doc_count,
+                "active_documents": active_docs,
+                "revoked_documents": revoked_docs,
+                "disputed_documents": disputed_docs,
+                "students": student_count,
+                "users": len(users),
+            },
+            "users": [
+                {
+                    "id": str(u.id),
+                    "email": u.email,
+                    "role": u.role.value,
+                    "is_active": u.is_active,
+                    "created_at": u.created_at.isoformat(),
+                }
+                for u in users
+            ],
+        },
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
 @router.post("/institutions/{institution_id}/approve", response_model=ApiResponse[StatusResponse])
 def approve_institution(
     institution_id: UUID,
@@ -335,26 +565,5 @@ def delete_institution(
     delete_institution_service(db=db, institution_id=institution_id, actor=actor)
     return success_response(
         data={"status": "deleted", "institution_id": str(institution_id)},
-        request_id=getattr(request.state, "request_id", None),
-    )
-
-
-@router.post("/users/create", response_model=ApiResponse[InstitutionUserOut])
-def create_institution_user(
-    payload: CreateInstitutionUserRequest,
-    request: Request,
-    db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(UserRole.super_admin)),
-):
-    user = create_institution_user_service(
-        db=db,
-        institution_id=payload.institution_id,
-        email=str(payload.email),
-        password=payload.password,
-        role=UserRole(payload.role),
-        actor=actor,
-    )
-    return success_response(
-        data={"status": "created", "email": user.email, "role": user.role.value},
         request_id=getattr(request.state, "request_id", None),
     )
