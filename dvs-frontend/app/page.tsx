@@ -122,13 +122,20 @@ const STEPS = [
 // ─── page ─────────────────────────────────────────────────────────────────────
 export default function HomePage() {
   const [dashboardHref, setDashboardHref] = useState("/login");
+  const [authChecked, setAuthChecked] = useState(false);
   const statsSection = useInView(0.3);
   const [stats, setStats] = useState({ institutions: 0, documents: 0, verifications: 0 });
 
   useEffect(() => {
     async function init() {
-      const user = await resolveCurrentUser();
-      if (user) setDashboardHref(getDefaultRouteForRole(user.role));
+      try {
+        const user = await resolveCurrentUser();
+        if (user) setDashboardHref(getDefaultRouteForRole(user.role));
+      } catch {
+        // not logged in, keep /login
+      } finally {
+        setAuthChecked(true);
+      }
     }
     void init();
   }, []);
@@ -144,6 +151,9 @@ export default function HomePage() {
     }
     void loadStats();
   }, []);
+
+  // Hero CTA label — before auth check just show generic labels
+  const loginLabel = !authChecked ? "Institution Login" : (dashboardHref === "/login" ? "Institution Login" : "Go to Dashboard");
 
   return (
     <div className="overflow-x-hidden">
@@ -182,7 +192,7 @@ export default function HomePage() {
               href={dashboardHref}
               className="inline-flex items-center gap-2 rounded-2xl border-2 border-white/50 px-8 py-3.5 text-base font-bold text-white transition-all duration-200 hover:bg-white/10 hover:border-white hover:scale-105 active:scale-100"
             >
-              Institution Login
+              {loginLabel}
             </Link>
           </div>
         </div>
