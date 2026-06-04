@@ -12,9 +12,9 @@ def _safe_filename(document_id: str) -> str:
 def generate_qr_bytes(verify_url: str) -> bytes:
     """Generate QR code PNG bytes in memory."""
     img = qrcode.make(verify_url)
-    buf = io.BytesIO()
-    img.save(buf, format="PNG")
-    return buf.getvalue()
+    with io.BytesIO() as buf:
+        img.save(buf, format="PNG")
+        return buf.getvalue()
 
 
 def generate_qr_image(document_id: str, verify_url: str, qr_dir: str) -> str:

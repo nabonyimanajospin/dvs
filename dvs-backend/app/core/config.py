@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     SECRET_KEY: str = "change-me"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
-    DATABASE_URL: str = "postgresql+psycopg://postgres:jospin123@localhost:5432/dvs"
+    DATABASE_URL: str = "postgresql+psycopg://postgres:postgres@localhost:5432/dvs"
     VERIFY_BASE_URL: str = "http://localhost:3000/verify"
     UPLOAD_DIR: str = "./storage"
     QR_DIR: str = "./storage/qr"

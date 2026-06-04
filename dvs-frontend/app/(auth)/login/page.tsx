@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import SubmitButton from "@/components/form/SubmitButton";
 import TextField from "@/components/form/TextField";
+import { apiFetch } from "@/lib/api";
 import { clearAccessToken } from "@/lib/auth";
 import { getCurrentUser, getDefaultRouteForRole, loginUser, resolveCurrentUser, type CurrentUser } from "@/lib/services/auth";
 import { showToast } from "@/lib/toast";
@@ -57,7 +58,7 @@ export default function LoginPage() {
           <button
             className="btn btn-outline mt-4"
             onClick={async () => {
-              try { await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8000/api/v1'}/auth/logout`, { method: 'POST', credentials: 'include' }); } catch {}
+              try { await apiFetch("/auth/logout", { method: "POST" }); } catch {}
               clearAccessToken();
               setLoggedInUser(null);
             }}
