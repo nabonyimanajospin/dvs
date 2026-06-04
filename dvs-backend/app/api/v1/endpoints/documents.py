@@ -204,25 +204,21 @@ def list_institution_audit_logs(
 ):
     from app.models.logs import AuditLog
     from app.models.user import User as UserModel
+    from sqlalchemy import or_
     safe_limit = max(1, min(limit, 200))
     safe_offset = max(0, offset)
-    # Get all user IDs belonging to this institution for reliable filtering
     institution_user_ids = [
-        str(u.id)
+        u.id
         for u in db.query(UserModel).filter(UserModel.institution_id == actor.institution_id).all()
     ]
     doc_ids = [
         row.public_document_id
         for row in db.query(Document).filter(Document.institution_id == actor.institution_id).all()
     ]
-    from sqlalchemy import or_, cast
-    from sqlalchemy.dialects.postgresql import UUID as PG_UUID
     base_query = db.query(AuditLog).filter(
         or_(
             AuditLog.target_id.in_(doc_ids),
-            AuditLog.actor_user_id.in_(
-                [u.id for u in db.query(UserModel).filter(UserModel.institution_id == actor.institution_id).all()]
-            ),
+            AuditLog.actor_user_id.in_(institution_user_ids),
         )
     )
     total = base_query.count()
@@ -289,7 +285,7 @@ def list_documents(
 @router.post("", response_model=ApiResponse[DocumentOut])
 def create_document(
     request: Request,
-    holder_name: str = Form(...),
+    holder_name: str = Form(..., max_length=200),
     document_type: str = Form(...),
     department: str = Form(...),
     issue_year: int = Form(..., ge=1900),

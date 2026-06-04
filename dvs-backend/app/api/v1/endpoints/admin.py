@@ -47,26 +47,44 @@ def verify_audit_chain(
     actor: User = Depends(require_roles(UserRole.super_admin)),
 ):
     import hashlib
-    rows = db.query(AuditLog).order_by(AuditLog.id.asc()).all()
-    if not rows:
+    CHUNK = 500
+    total_checked = 0
+    broken_at = None
+    prev_hash = None
+    offset = 0
+
+    while True:
+        chunk = (
+            db.query(AuditLog)
+            .order_by(AuditLog.id.asc())
+            .offset(offset)
+            .limit(CHUNK)
+            .all()
+        )
+        if not chunk:
+            break
+        for row in chunk:
+            content = f"{prev_hash or 'GENESIS'}|{row.action}|{row.target_id or ''}|{row.metadata_json or ''}"
+            expected = hashlib.sha256(content.encode()).hexdigest()
+            if row.chain_hash != expected:
+                broken_at = row.id
+                break
+            prev_hash = row.chain_hash
+            total_checked += 1
+        if broken_at:
+            break
+        offset += CHUNK
+
+    if total_checked == 0 and not broken_at:
         return success_response(
             data={"status": "ok", "checked": 0, "message": "No audit log entries found."},
             request_id=getattr(request.state, "request_id", None),
         )
-    broken_at = None
-    prev_hash = None
-    for row in rows:
-        content = f"{prev_hash or 'GENESIS'}|{row.action}|{row.target_id or ''}|{row.metadata_json or ''}"
-        expected = hashlib.sha256(content.encode()).hexdigest()
-        if row.chain_hash != expected:
-            broken_at = row.id
-            break
-        prev_hash = row.chain_hash
     if broken_at:
         return success_response(
             data={
                 "status": "broken",
-                "checked": rows.index(next(r for r in rows if r.id == broken_at)) + 1,
+                "checked": total_checked + 1,
                 "broken_at_id": broken_at,
                 "message": "Audit chain integrity check FAILED. A log entry has been tampered with or deleted.",
             },
@@ -75,8 +93,8 @@ def verify_audit_chain(
     return success_response(
         data={
             "status": "ok",
-            "checked": len(rows),
-            "message": f"Audit chain verified. All {len(rows)} entries are intact.",
+            "checked": total_checked,
+            "message": f"Audit chain verified. All {total_checked} entries are intact.",
         },
         request_id=getattr(request.state, "request_id", None),
     )

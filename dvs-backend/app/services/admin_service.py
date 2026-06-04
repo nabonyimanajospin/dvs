@@ -59,7 +59,10 @@ def approve_institution(db: Session, institution_id: UUID, actor: User) -> Insti
         actor_role=actor.role.value,
     )
     db.commit()
-    send_institution_approved(row.name, row.official_email)
+    try:
+        send_institution_approved(row.name, row.official_email)
+    except Exception:
+        pass  # email failure must not roll back a successful approval
     return row
 
 
@@ -80,7 +83,10 @@ def suspend_institution(db: Session, institution_id: UUID, actor: User) -> Insti
         actor_role=actor.role.value,
     )
     db.commit()
-    send_institution_suspended(row.name, row.official_email)
+    try:
+        send_institution_suspended(row.name, row.official_email)
+    except Exception:
+        pass
     return row
 
 
@@ -101,7 +107,10 @@ def reactivate_institution(db: Session, institution_id: UUID, actor: User) -> In
         actor_role=actor.role.value,
     )
     db.commit()
-    send_institution_reactivated(row.name, row.official_email)
+    try:
+        send_institution_reactivated(row.name, row.official_email)
+    except Exception:
+        pass
     return row
 
 

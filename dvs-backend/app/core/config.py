@@ -47,6 +47,8 @@ def _warn_default_secrets(s: Settings) -> None:
         warnings.warn("SECRET_KEY is using the default value; change before production", UserWarning)
     if s.SUPER_ADMIN_PASSWORD in ("ChangeThisNow123!", ""):
         warnings.warn("SUPER_ADMIN_PASSWORD is using the default value; rotate before production", UserWarning)
+    if s.SIGNING_KEY_PASSWORD in ("change-signing-key-password", ""):
+        warnings.warn("SIGNING_KEY_PASSWORD is using the default value; change before production", UserWarning)
 
     if s.ENV and s.ENV.lower() == "production":
         missing = []
@@ -54,6 +56,8 @@ def _warn_default_secrets(s: Settings) -> None:
             missing.append("SECRET_KEY")
         if s.SUPER_ADMIN_PASSWORD in ("ChangeThisNow123!", ""):
             missing.append("SUPER_ADMIN_PASSWORD")
+        if s.SIGNING_KEY_PASSWORD in ("change-signing-key-password", ""):
+            missing.append("SIGNING_KEY_PASSWORD")
         if missing:
             raise RuntimeError(f"Missing or unsafe env vars for production: {', '.join(missing)}")
 
