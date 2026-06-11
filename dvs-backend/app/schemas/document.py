@@ -60,11 +60,19 @@ class DocumentListItem(BaseModel):
     public_document_id: str
     holder_name: str
     document_type: str
+    department: str
     issue_year: int
     grade_class: str | None = None
     status: str
     created_at: datetime
     stamped_pdf_key: str | None = None
+
+
+class DocumentListPage(BaseModel):
+    total: int
+    limit: int
+    offset: int
+    items: list[DocumentListItem]
 
 
 class AcademicRecordVerifyItem(BaseModel):
@@ -90,6 +98,7 @@ class VerificationResponse(BaseModel):
     institution_name: str | None = None
     institution_logo_url: str | None = None
     institution_website: str | None = None
+    institution_email: str | None = None
     holder_label: str | None = None
     stamped_pdf_url: str | None = None
     revoked_at: str | None = None

@@ -1,6 +1,6 @@
 import hashlib
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.orm import Session
 
@@ -24,6 +24,44 @@ OUTCOME_REVOKED = "REVOKED"
 OUTCOME_DISPUTED = "DISPUTED"
 OUTCOME_EXPIRED = "EXPIRED"
 OUTCOME_TAMPERED = "TAMPERED"
+FILE_HASH_CHECK_TTL = timedelta(hours=24)
+
+
+def _now_utc() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _as_aware_utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def _stored_file_hash_is_valid(row: Document, checked_at: datetime) -> bool:
+    if not row.file_sha256 or not row.file_object_key:
+        return True
+
+    last_failed_at = _as_aware_utc(row.file_hash_check_failed_at)
+    last_checked_at = _as_aware_utc(row.file_hash_checked_at)
+    if last_failed_at:
+        return False
+    if last_checked_at and checked_at - last_checked_at < FILE_HASH_CHECK_TTL:
+        return True
+
+    try:
+        actual_bytes = storage().read(row.file_object_key)
+        actual_hash = sha256_bytes(actual_bytes)
+        if actual_hash != row.file_sha256:
+            row.file_hash_check_failed_at = checked_at.replace(tzinfo=None)
+            return False
+        row.file_hash_checked_at = checked_at.replace(tzinfo=None)
+        row.file_hash_check_failed_at = None
+        return True
+    except Exception:
+        row.file_hash_check_failed_at = checked_at.replace(tzinfo=None)
+        return False
 
 
 def _student_data(row: Document) -> dict:
@@ -74,6 +112,7 @@ def _institution_branding(row: Document) -> dict:
         "institution_code": inst.code,
         "institution_logo_url": inst.logo_url,
         "institution_website": inst.website,
+        "institution_email": inst.official_email,
         "holder_label": inst.holder_label,
     }
 
@@ -111,7 +150,7 @@ def _base_doc_data(row: Document, lock_details: bool = False) -> dict:
     else:
         student_data = _student_data(row)
         stamped_pdf_url = (
-            f"/assets/stamped/{row.stamped_pdf_key}"
+            f"/api/v1/verification/{row.public_document_id}/pdf"
             if row.stamped_pdf_key and row.institution.allow_public_pdf
             else None
         )
@@ -150,6 +189,7 @@ def verify_document_and_log(
     user_agent: str | None,
     pin: str | None = None,
 ) -> dict:
+    checked_at = _now_utc()
     row = db.query(Document).filter(Document.public_document_id == public_document_id).first()
 
     if not row:
@@ -197,7 +237,7 @@ def verify_document_and_log(
             if hashed_input != row.verification_pin_hash:
                 lock_details = True
 
-    if row.expires_at and datetime.now(timezone.utc) > row.expires_at.replace(tzinfo=timezone.utc):
+    if row.expires_at and checked_at > row.expires_at.replace(tzinfo=timezone.utc):
         outcome = OUTCOME_EXPIRED
         result = {
             "status": OUTCOME_EXPIRED,
@@ -207,17 +247,7 @@ def verify_document_and_log(
         }
     elif row.status == DocumentStatus.active:
         sig_valid = True
-        file_hash_valid = True
-
-        # Runtime file hash check — recompute actual file hash from storage
-        if row.file_sha256 and row.file_object_key:
-            try:
-                actual_bytes = storage().read(row.file_object_key)
-                actual_hash = sha256_bytes(actual_bytes)
-                if actual_hash != row.file_sha256:
-                    file_hash_valid = False
-            except Exception:
-                file_hash_valid = False
+        file_hash_valid = _stored_file_hash_is_valid(row, checked_at)
 
         if not file_hash_valid:
             outcome = OUTCOME_TAMPERED
@@ -298,8 +328,6 @@ def verify_document_and_log(
             "reason": "This document is no longer valid.",
             **_base_doc_data(row, lock_details),
         }
-
-    checked_at = datetime.now(timezone.utc)
 
     if outcome == OUTCOME_TAMPERED:
         threading.Thread(

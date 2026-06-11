@@ -40,40 +40,40 @@ def _send_email(to: str, subject: str, body: str) -> None:
 
 
 def send_institution_approved(institution_name: str, to_email: str) -> None:
-    subject = "Your institution has been approved on DVS"
+    subject = "Your institution has been approved on DDVS"
     body = f"""
     <p>Dear {institution_name} team,</p>
-    <p>Your institution has been <strong>approved</strong> on the Digital Verification System (DVS).</p>
+    <p>Your institution has been <strong>approved</strong> on the Digital Document Verification System (DDVS).</p>
     <p>You can now log in and start registering documents for verification.</p>
     <p>If you have any questions, contact us at <a href="mailto:{settings.SUPPORT_EMAIL}">{settings.SUPPORT_EMAIL}</a>.</p>
     <br>
-    <p>DVS Team</p>
+    <p>DDVS Team</p>
     """
     _send_email(to_email, subject, body)
 
 
 def send_institution_suspended(institution_name: str, to_email: str) -> None:
-    subject = "Your institution account has been suspended on DVS"
+    subject = "Your institution account has been suspended on DDVS"
     body = f"""
     <p>Dear {institution_name} team,</p>
-    <p>Your institution account on the Digital Verification System (DVS) has been <strong>suspended</strong>.</p>
+    <p>Your institution account on the Digital Document Verification System (DDVS) has been <strong>suspended</strong>.</p>
     <p>Your users will not be able to log in or register documents until the suspension is lifted.</p>
     <p>To appeal or get more information, please contact us at <a href="mailto:{settings.SUPPORT_EMAIL}">{settings.SUPPORT_EMAIL}</a>.</p>
     <br>
-    <p>DVS Team</p>
+    <p>DDVS Team</p>
     """
     _send_email(to_email, subject, body)
 
 
 def send_institution_reactivated(institution_name: str, to_email: str) -> None:
-    subject = "Your institution account has been reactivated on DVS"
+    subject = "Your institution account has been reactivated on DDVS"
     body = f"""
     <p>Dear {institution_name} team,</p>
-    <p>Your institution account on the Digital Verification System (DVS) has been <strong>reactivated</strong>.</p>
+    <p>Your institution account on the Digital Document Verification System (DDVS) has been <strong>reactivated</strong>.</p>
     <p>You can now log in and continue registering documents.</p>
     <p>If you have any questions, contact us at <a href="mailto:{settings.SUPPORT_EMAIL}">{settings.SUPPORT_EMAIL}</a>.</p>
     <br>
-    <p>DVS Team</p>
+    <p>DDVS Team</p>
     """
     _send_email(to_email, subject, body)
 
@@ -90,18 +90,18 @@ def send_document_verification_notice(
     checked_at: str,
     outcome: str,
 ) -> None:
-    subject = f"DVS document verification notice: {public_document_id}"
+    subject = f"DDVS document verification notice: {public_document_id}"
     body = f"""
     <p>Dear {institution_name} team,</p>
-    <p>A document issued by your institution was checked on the Digital Verification System (DVS).</p>
+    <p>A document issued by your institution was checked on the Digital Document Verification System (DDVS).</p>
     <ul>
       <li><strong>Document ID:</strong> {public_document_id}</li>
       <li><strong>Outcome:</strong> {outcome}</li>
       <li><strong>Verifier IP:</strong> {verifier_ip}</li>
       <li><strong>Timestamp:</strong> {checked_at}</li>
     </ul>
-    <p>If this activity looks unusual, review the document and audit logs in your DVS dashboard.</p>
+    <p>If this activity looks unusual, review the document and audit logs in your DDVS dashboard.</p>
     <br>
-    <p>DVS Team</p>
+    <p>DDVS Team</p>
     """
     _send_email(to_email, subject, body)
