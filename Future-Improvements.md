@@ -1,13 +1,14 @@
 # DVS — Future Improvements
 ### Planned Enhancements Beyond Current Prototype
-**Project:** Digital Verification System (DVS)
+**Correct project name:** Digital Document Verification System (DDVS)
+**Project:** Digital Document Verification System (DDVS)
 **Status:** Living document — updated as the system evolves
 
 ---
 
 ## Overview
 
-This document describes all planned improvements to DVS beyond the current working prototype.
+This document describes all planned improvements to DDVS beyond the current working prototype.
 Items are organized by phase — from what should be done soonest to what comes later.
 Every improvement listed here is additive — nothing currently working will be broken.
 
@@ -942,4 +943,4 @@ This separation must be maintained as the system grows.
 
 ---
 
-*This document is maintained by the DVS project team and updated as the system evolves.*
+*This document is maintained by the DDVS project team and updated as the system evolves.*
