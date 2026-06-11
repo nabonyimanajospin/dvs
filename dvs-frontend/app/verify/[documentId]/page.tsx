@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { API_BASE } from "@/lib/api";
+import { rememberVerification } from "@/lib/recent-verifications";
 import { verifyDocument, type VerifyData } from "@/lib/services/verification";
 
 const STATUS_CONFIG: Record<string, { color: string; bg: string; border: string; label: string }> = {
@@ -41,7 +42,7 @@ function SectionLabel({ children }: { children: React.ReactNode }) {
 function ConfidenceIndicators({ data }: { data: VerifyData }) {
   if (data.status !== "VERIFIED") return null;
   const items = [
-    { label: "Institution verified by DVS", ok: true },
+    { label: "Institution verified by DDVS", ok: true },
     { label: "Digital signature valid", ok: data.signature_verified === true },
     { label: "Document active", ok: data.status === "VERIFIED" },
     { label: "Official PDF available", ok: data.has_pdf === true },
@@ -64,6 +65,20 @@ function ConfidenceIndicators({ data }: { data: VerifyData }) {
   );
 }
 
+function HashTamperSeal({ hash }: { hash?: string | null }) {
+  if (!hash) return null;
+  const preview = hash.length > 16 ? `${hash.slice(0, 8)}...${hash.slice(-8)}` : hash;
+  return (
+    <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4">
+      <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">PDF Tamper Seal</p>
+      <p className="mt-1 text-sm text-emerald-900">
+        The official PDF hash is registered with DDVS and checked during verification.
+      </p>
+      <p className="mt-2 break-all font-mono text-xs font-semibold text-emerald-800">{preview}</p>
+    </div>
+  );
+}
+
 function MetaRow({ label, value }: { label: string; value: unknown }) {
   if (value === null || value === undefined || value === "") return null;
   return <Row label={label} value={String(value)} />;
@@ -74,7 +89,6 @@ function EvidenceSections({ data }: { data: VerifyData }) {
   const holderLabel = data.holder_label || "Holder";
   const et = data.evidence_type;
 
-  // full_transcript — student + courses + grades
   if (et === "full_transcript") {
     const hasStudent = Boolean(data.student_number);
     const hasAcademicRecords = (data.academic_records?.length ?? 0) > 0;
@@ -149,7 +163,6 @@ function EvidenceSections({ data }: { data: VerifyData }) {
     );
   }
 
-  // training_record — participant + modules/sessions, no grades
   if (et === "training_record") {
     return (
       <div>
@@ -169,7 +182,6 @@ function EvidenceSections({ data }: { data: VerifyData }) {
     );
   }
 
-  // completion — participant + completion date + duration
   if (et === "completion") {
     return (
       <div>
@@ -188,7 +200,6 @@ function EvidenceSections({ data }: { data: VerifyData }) {
     );
   }
 
-  // attendance — attendee + event + date
   if (et === "attendance") {
     return (
       <div>
@@ -208,7 +219,6 @@ function EvidenceSections({ data }: { data: VerifyData }) {
     );
   }
 
-  // membership — member + validity + auto-calculated status
   if (et === "membership") {
     const ms = data.membership_status;
     return (
@@ -238,7 +248,6 @@ function EvidenceSections({ data }: { data: VerifyData }) {
     );
   }
 
-  // clearance — holder + issue/expiry + auto-calculated status
   if (et === "clearance") {
     const cs = data.clearance_status;
     return (
@@ -268,7 +277,6 @@ function EvidenceSections({ data }: { data: VerifyData }) {
     );
   }
 
-  // none or fallback — holder name + document type
   return (
     <div>
       <SectionLabel>Document Details</SectionLabel>
@@ -295,7 +303,10 @@ export default function VerifyDetailPage({ params }: { params: { documentId: str
 
   useEffect(() => {
     verifyDocument(documentId)
-      .then(setData)
+      .then((result) => {
+        setData(result);
+        rememberVerification(result.public_document_id || documentId);
+      })
       .catch((err) => setError(err instanceof Error ? err.message : "Unexpected error"));
   }, [documentId]);
 
@@ -353,7 +364,6 @@ export default function VerifyDetailPage({ params }: { params: { documentId: str
 
         {/* Status banner */}
         <div className={`rounded-xl border ${c.border} ${c.bg} p-6 text-center`}>
-          {/* Institution logo */}
           {data.institution_logo_url && (
             <img
               src={data.institution_logo_url}
@@ -365,17 +375,11 @@ export default function VerifyDetailPage({ params }: { params: { documentId: str
           {data.reason && (
             <p className={`mt-2 text-sm ${c.color} opacity-80 max-w-md mx-auto`}>{data.reason}</p>
           )}
-          {/* Institution name + website */}
           {data.institution_name && (
             <p className="mt-3 text-sm font-medium text-slate-600">
               Issued by:{" "}
               {data.institution_website ? (
-                <a
-                  href={data.institution_website}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-blue-600 hover:underline"
-                >
+                <a href={data.institution_website} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline">
                   {data.institution_name}
                 </a>
               ) : (
@@ -405,9 +409,8 @@ export default function VerifyDetailPage({ params }: { params: { documentId: str
           <>
             {data.details_locked ? (
               <>
-                {/* Minimal base metadata shown for locked state */}
                 <EvidenceSections data={data} />
-                
+
                 {/* PIN unlock card */}
                 <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-center space-y-4">
                   <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 text-amber-600 text-xl font-bold">
@@ -436,14 +439,32 @@ export default function VerifyDetailPage({ params }: { params: { documentId: str
                     </button>
                   </form>
                   {unlockError && <p className="text-xs font-semibold text-red-600">{unlockError}</p>}
+                  {/* Contact institution to get PIN */}
+                  {data.institution_name && (
+                    <p className="text-xs text-amber-600">
+                      Don&apos;t have the PIN?{" "}
+                      {data.institution_email ? (
+                        <a
+                          href={`mailto:${data.institution_email}?subject=Request Verification PIN for document ${data.public_document_id}&body=Hello,%0A%0AI need the verification PIN for document ID: ${data.public_document_id}%0A%0AThank you.`}
+                          className="underline font-semibold hover:text-amber-800"
+                        >
+                          Contact {data.institution_name}
+                        </a>
+                      ) : (
+                        <span className="font-semibold">{data.institution_name}</span>
+                      )}{" "}
+                      to request it.
+                      {/* Future: Email OTP — send a one-time code to the holder's
+                          registered email (15-min expiry). Requires backend OTP table,
+                          email delivery, and student email being on file. */}
+                    </p>
+                  )}
                 </div>
               </>
             ) : (
               <>
-                {/* Confidence indicators */}
                 <ConfidenceIndicators data={data} />
-
-                {/* Dynamic evidence sections */}
+                <HashTamperSeal hash={data.file_sha256} />
                 <EvidenceSections data={data} />
 
                 {/* Record History */}
@@ -477,7 +498,7 @@ export default function VerifyDetailPage({ params }: { params: { documentId: str
                   </div>
                 )}
 
-                {/* Expiry / Revocation dates */}
+                {/* Expiry / Revocation */}
                 {(data.expires_at || data.revoked_at) && (
                   <div>
                     <SectionLabel>Validity</SectionLabel>
@@ -525,7 +546,7 @@ export default function VerifyDetailPage({ params }: { params: { documentId: str
                       View Official Document PDF
                     </a>
                     <p className="mt-2 text-xs text-slate-400">
-                      This is the institution's official copy stored in DVS — not the holder's personal copy.
+                      This is the institution&apos;s official copy stored in DDVS — not the holder&apos;s personal copy.
                     </p>
                     {data.file_sha256 && (
                       <details className="mt-3">

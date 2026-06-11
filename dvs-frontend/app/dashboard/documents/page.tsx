@@ -8,11 +8,12 @@ import { TableSkeleton } from "@/components/Skeleton";
 import StatusBadge from "@/components/StatusBadge";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { resolveCurrentUser, type CurrentUser } from "@/lib/services/auth";
-import { listDocuments, type DocumentListItem } from "@/lib/services/documents";
-import { apiFetchWithAuth, BACKEND_ORIGIN } from "@/lib/api";
+import { listDocumentPage, type DocumentListItem } from "@/lib/services/documents";
+import { apiFetchWithAuth, API_BASE } from "@/lib/api";
 import { showToast } from "@/lib/toast";
 
 type ApiEnvelope<T> = { success: boolean; data: T; error?: { message: string } | null };
+const PAGE_SIZE = 50;
 
 export default function DocumentsPage() {
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
@@ -23,6 +24,8 @@ export default function DocumentsPage() {
   const [revokeReason, setRevokeReason] = useState("");
   const [revokeTarget, setRevokeTarget] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const [total, setTotal] = useState(0);
+  const [offset, setOffset] = useState(0);
   const [approving, setApproving] = useState<string | null>(null);
 
   // PIN modal state
@@ -30,7 +33,7 @@ export default function DocumentsPage() {
     open: false, pin: "", docId: "",
   });
 
-  async function loadDocuments(q?: string) {
+  async function loadDocuments(q?: string, newOffset = 0) {
     setLoading(true);
     setError(null);
     const user = await resolveCurrentUser();
@@ -41,7 +44,10 @@ export default function DocumentsPage() {
     }
     setCurrentUser(user);
     try {
-      setDocuments(await listDocuments(q));
+      const page = await listDocumentPage({ search: q, limit: PAGE_SIZE, offset: newOffset });
+      setDocuments(page.items);
+      setTotal(page.total);
+      setOffset(page.offset);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed to load documents.";
       setError(message);
@@ -54,7 +60,7 @@ export default function DocumentsPage() {
   useEffect(() => { void loadDocuments(); }, []);
 
   useEffect(() => {
-    const timeout = setTimeout(() => { void loadDocuments(search); }, 300);
+    const timeout = setTimeout(() => { void loadDocuments(search, 0); }, 300);
     return () => clearTimeout(timeout);
   }, [search]);
 
@@ -72,7 +78,7 @@ export default function DocumentsPage() {
       } else {
         showToast("Document approved successfully.", "success");
       }
-      await loadDocuments();
+      await loadDocuments(search, offset);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to approve.", "error");
     } finally {
@@ -98,7 +104,7 @@ export default function DocumentsPage() {
       showToast("Document revoked successfully.", "success");
       setRevokeTarget(null);
       setRevokeReason("");
-      await loadDocuments();
+      await loadDocuments(search, offset);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to revoke.", "error");
     } finally {
@@ -119,7 +125,7 @@ export default function DocumentsPage() {
       <div className="card mx-auto max-w-6xl">
         <PageHeader
           title="Registered Documents"
-          subtitle="All documents your institution has registered in DVS."
+          subtitle="All documents your institution has registered in DDVS."
         />
 
         <div className="mt-4 flex flex-wrap gap-3">
@@ -135,11 +141,11 @@ export default function DocumentsPage() {
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") void loadDocuments(search); }}
           />
-          <button className="btn btn-primary" type="button" onClick={() => void loadDocuments(search)}>
+          <button className="btn btn-primary" type="button" onClick={() => void loadDocuments(search, 0)}>
             Search
           </button>
           {search && (
-            <button className="btn btn-outline" type="button" onClick={() => { setSearch(""); void loadDocuments(""); }}>
+            <button className="btn btn-outline" type="button" onClick={() => { setSearch(""); void loadDocuments("", 0); }}>
               Clear
             </button>
           )}
@@ -172,7 +178,7 @@ export default function DocumentsPage() {
                 </div>
                 <div className="mt-4 flex flex-wrap gap-2">
                   {item.stamped_pdf_key && (
-                    <a href={`${BACKEND_ORIGIN}/assets/stamped/${item.stamped_pdf_key}`} target="_blank" rel="noreferrer" className="btn btn-outline text-xs" download>PDF</a>
+                    <a href={`${API_BASE}/documents/${encodeURIComponent(item.public_document_id)}/download`} target="_blank" rel="noreferrer" className="btn btn-outline text-xs" download>PDF</a>
                   )}
                   {canApprove && item.status === "pending_approval" && (
                     <button className="btn btn-primary text-xs" type="button" disabled={approving === item.public_document_id} onClick={() => void handleApprove(item.public_document_id)}>
@@ -220,7 +226,7 @@ export default function DocumentsPage() {
                       <td className="py-3 pr-4 text-slate-500">{new Date(item.created_at).toLocaleDateString()}</td>
                       <td className="py-3 pr-4">
                         {item.stamped_pdf_key && (
-                          <a href={`${BACKEND_ORIGIN}/assets/stamped/${item.stamped_pdf_key}`} target="_blank" rel="noreferrer" className="text-xs text-brand-700 underline" download>PDF</a>
+                          <a href={`${API_BASE}/documents/${encodeURIComponent(item.public_document_id)}/download`} target="_blank" rel="noreferrer" className="text-xs text-brand-700 underline" download>PDF</a>
                         )}
                       </td>
                       {(canRevoke || canApprove) && (
@@ -242,6 +248,32 @@ export default function DocumentsPage() {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {!loading && !error && total > 0 && (
+          <div className="mt-4 flex flex-col gap-3 border-t border-slate-100 pt-4 text-sm text-slate-500 sm:flex-row sm:items-center sm:justify-between">
+            <span>
+              Showing {offset + 1}-{Math.min(offset + documents.length, total)} of {total} documents
+            </span>
+            <div className="flex gap-2">
+              <button
+                className="btn btn-outline text-xs"
+                type="button"
+                disabled={offset === 0}
+                onClick={() => void loadDocuments(search, Math.max(0, offset - PAGE_SIZE))}
+              >
+                Previous
+              </button>
+              <button
+                className="btn btn-outline text-xs"
+                type="button"
+                disabled={offset + PAGE_SIZE >= total}
+                onClick={() => void loadDocuments(search, offset + PAGE_SIZE)}
+              >
+                Next
+              </button>
+            </div>
           </div>
         )}
       </div>

@@ -20,11 +20,19 @@ export type DocumentListItem = {
   public_document_id: string;
   holder_name: string;
   document_type: string;
+  department: string;
   issue_year: number;
   grade_class: string | null;
   status: "active" | "revoked" | "expired" | "disputed" | "pending_approval";
   created_at: string;
   stamped_pdf_key: string | null;
+};
+
+export type DocumentListPage = {
+  total: number;
+  limit: number;
+  offset: number;
+  items: DocumentListItem[];
 };
 
 export type BulkResult = {
@@ -53,11 +61,28 @@ export async function registerDocument(form: FormData): Promise<RegisterDocument
   return res.data;
 }
 
-export async function listDocuments(search?: string): Promise<DocumentListItem[]> {
-  const url = search ? `/documents?search=${encodeURIComponent(search)}` : "/documents";
-  const res = await apiFetchWithAuth<ApiEnvelope<DocumentListItem[]>>(url);
+type DocumentListOptions = {
+  search?: string;
+  status?: DocumentListItem["status"];
+  limit?: number;
+  offset?: number;
+};
+
+export async function listDocumentPage(options: DocumentListOptions = {}): Promise<DocumentListPage> {
+  const params = new URLSearchParams();
+  if (options.search?.trim()) params.set("search", options.search.trim());
+  if (options.status) params.set("status", options.status);
+  params.set("limit", String(options.limit ?? 50));
+  params.set("offset", String(options.offset ?? 0));
+
+  const res = await apiFetchWithAuth<ApiEnvelope<DocumentListPage>>(`/documents?${params.toString()}`);
   if (!res.success) throw new Error(res.error?.message || "Failed to load documents");
   return res.data;
+}
+
+export async function listDocuments(search?: string): Promise<DocumentListItem[]> {
+  const page = await listDocumentPage({ search, limit: 50, offset: 0 });
+  return page.items;
 }
 
 export async function bulkRegisterDocuments(csvFile: File, termsAgreed = false): Promise<BulkResult> {

@@ -12,6 +12,13 @@ type LoginResult = {
   access_token: string;
   refresh_token: string;
   token_type: string;
+  user?: {
+    id: string;
+    email: string;
+    role: UserRole;
+    institution_id: string | null;
+    terms_agreed: boolean;
+  };
 };
 
 export type UserRole = "super_admin" | "institution_admin" | "registrar" | "auditor";

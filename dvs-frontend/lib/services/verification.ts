@@ -30,6 +30,7 @@ export type VerifyData = {
   institution_name?: string;
   institution_logo_url?: string | null;
   institution_website?: string | null;
+  institution_email?: string | null;
   holder_label?: string | null;
   stamped_pdf_url?: string;
   file_sha256?: string | null;

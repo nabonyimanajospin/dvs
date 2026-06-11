@@ -8,26 +8,15 @@ import { TableSkeleton } from "@/components/Skeleton";
 import EmptyState from "@/components/EmptyState";
 import { resolveCurrentUser, type CurrentUser } from "@/lib/services/auth";
 import { apiFetchWithAuth } from "@/lib/api";
+import { listDocumentPage, type DocumentListItem } from "@/lib/services/documents";
 import { showToast } from "@/lib/toast";
-
-type PendingDoc = {
-  id: string;
-  public_document_id: string;
-  holder_name: string;
-  document_type: string;
-  department: string;
-  issue_year: number;
-  grade_class: string | null;
-  created_at: string;
-  status: string;
-};
 
 type ApiEnvelope<T> = { success: boolean; data: T; error?: { message: string } | null };
 
 export default function PendingDocumentsPage() {
   const router = useRouter();
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
-  const [docs, setDocs] = useState<PendingDoc[]>([]);
+  const [docs, setDocs] = useState<DocumentListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [approvingId, setApprovingId] = useState<string | null>(null);
   const [pinModal, setPinModal] = useState<{ open: boolean; pin: string; docId: string }>({ open: false, pin: "", docId: "" });
@@ -41,10 +30,8 @@ export default function PendingDocumentsPage() {
     }
     setCurrentUser(user);
     try {
-      const res = await apiFetchWithAuth<ApiEnvelope<PendingDoc[]>>("/documents");
-      if (res.success) {
-        setDocs(res.data.filter((d) => d.status === "pending_approval"));
-      }
+      const page = await listDocumentPage({ status: "pending_approval", limit: 100, offset: 0 });
+      setDocs(page.items);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to load pending documents.", "error");
     } finally {
