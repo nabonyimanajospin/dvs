@@ -104,6 +104,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     if not user.is_active:
         raise HTTPException(status_code=403, detail="User account is disabled")
 
+    inst = None
     institution_id = getattr(user, "institution_id", None)
     if institution_id:
         inst = db.query(Institution).filter(Institution.id == institution_id).first()
@@ -117,8 +118,29 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     access_token = create_access_token(str(user.id))
     refresh_token = create_refresh_token(str(user.id))
 
+    # Check terms agreement for institution users
+    terms_agreed = True
+    if institution_id and inst:
+        terms_agreed = bool(getattr(inst, "terms_agreed_at", None))
+
+    data = {
+        "access_token": access_token,
+        "refresh_token": refresh_token,
+        "token_type": "bearer",
+    }
+    role = getattr(user, "role", None)
+    role_value = getattr(role, "value", role)
+    if role_value:
+        data["user"] = {
+            "id": str(user.id),
+            "email": user.email,
+            "role": role_value,
+            "institution_id": str(institution_id) if institution_id else None,
+            "terms_agreed": terms_agreed,
+        }
+
     content = success_response(
-        data={"access_token": access_token, "refresh_token": refresh_token, "token_type": "bearer"},
+        data=data,
         request_id=getattr(request.state, "request_id", None),
     )
     return _cookie_response(content, access_token, refresh_token)

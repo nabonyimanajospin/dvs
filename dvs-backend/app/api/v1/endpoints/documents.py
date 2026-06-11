@@ -7,6 +7,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_roles
@@ -17,7 +18,7 @@ from app.models.document import Document
 from app.models.enums import UserRole
 from app.models.user import User
 from app.schemas.common import ApiResponse, StatusResponse
-from app.schemas.document import DocumentListItem, DocumentOut
+from app.schemas.document import DocumentListPage, DocumentOut
 from app.services.document_service import (
     create_document_record,
     dispute_document_record,
@@ -25,8 +26,15 @@ from app.services.document_service import (
     revoke_document_record,
     approve_document_record,
 )
+from app.services.rate_limit import InMemoryRateLimiter
+from app.services.rate_limit_redis import RedisRateLimiter
 
 router = APIRouter()
+_dispute_limiter = (
+    RedisRateLimiter(max_requests=3, window_seconds=3600)
+    if settings.REDIS_URL
+    else InMemoryRateLimiter(max_requests=3, window_seconds=3600)
+)
 
 REQUIRED_COLUMNS = {"holder_name", "document_type", "department", "issue_year"}
 ALLOWED_DOCUMENT_TYPES = {"DEG", "TRN", "CRS", "LIC", "CRT"}
@@ -106,17 +114,9 @@ def list_institution_verification_logs(
     from app.models.logs import VerificationLog
     safe_limit = max(1, min(limit, 200))
     safe_offset = max(0, offset)
-    doc_ids = [
-        row.public_document_id
-        for row in db.query(Document).filter(Document.institution_id == actor.institution_id).all()
-    ]
-    if not doc_ids:
-        return success_response(
-            data={"total": 0, "limit": safe_limit, "offset": safe_offset, "items": [], "summary": {"verified": 0, "not_found": 0, "revoked": 0, "total": 0}},
-            request_id=getattr(request.state, "request_id", None),
-        )
     from app.services.verification_service import OUTCOME_VERIFIED, OUTCOME_NOT_FOUND, OUTCOME_REVOKED
-    base_query = db.query(VerificationLog).filter(VerificationLog.public_document_id.in_(doc_ids))
+    institution_doc_ids = select(Document.public_document_id).where(Document.institution_id == actor.institution_id)
+    base_query = db.query(VerificationLog).filter(VerificationLog.public_document_id.in_(institution_doc_ids))
     total = base_query.count()
     rows = base_query.order_by(VerificationLog.checked_at.desc()).offset(safe_offset).limit(safe_limit).all()
     verified = base_query.filter(VerificationLog.outcome == OUTCOME_VERIFIED).count()
@@ -151,16 +151,10 @@ def export_institution_audit_logs(
     from app.models.logs import AuditLog
     from app.models.institution import Institution
     from app.models.user import User as UserModel
-    from sqlalchemy import or_
     inst = db.query(Institution).filter(Institution.id == actor.institution_id).first()
     inst_code = inst.code if inst else "institution"
-    institution_user_ids = [
-        u.id for u in db.query(UserModel).filter(UserModel.institution_id == actor.institution_id).all()
-    ]
-    doc_ids = [
-        row.public_document_id
-        for row in db.query(Document).filter(Document.institution_id == actor.institution_id).all()
-    ]
+    institution_user_ids = select(UserModel.id).where(UserModel.institution_id == actor.institution_id)
+    doc_ids = select(Document.public_document_id).where(Document.institution_id == actor.institution_id)
     rows = (
         db.query(AuditLog)
         .filter(
@@ -204,17 +198,10 @@ def list_institution_audit_logs(
 ):
     from app.models.logs import AuditLog
     from app.models.user import User as UserModel
-    from sqlalchemy import or_
     safe_limit = max(1, min(limit, 200))
     safe_offset = max(0, offset)
-    institution_user_ids = [
-        u.id
-        for u in db.query(UserModel).filter(UserModel.institution_id == actor.institution_id).all()
-    ]
-    doc_ids = [
-        row.public_document_id
-        for row in db.query(Document).filter(Document.institution_id == actor.institution_id).all()
-    ]
+    institution_user_ids = select(UserModel.id).where(UserModel.institution_id == actor.institution_id)
+    doc_ids = select(Document.public_document_id).where(Document.institution_id == actor.institution_id)
     base_query = db.query(AuditLog).filter(
         or_(
             AuditLog.target_id.in_(doc_ids),
@@ -246,31 +233,47 @@ def list_institution_audit_logs(
     )
 
 
-@router.get("", response_model=ApiResponse[list[DocumentListItem]])
+@router.get("", response_model=ApiResponse[DocumentListPage])
 def list_documents(
     request: Request,
     search: str | None = None,
+    status: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
 ):
-    if not search or not search.strip():
-        rows = list_documents_for_actor(db, actor)
-    else:
+    safe_limit = max(1, min(limit, 200))
+    safe_offset = max(0, offset)
+    query = db.query(Document).filter(Document.institution_id == actor.institution_id)
+
+    if search and search.strip():
         term = f"%{search.strip()}%"
-        query = db.query(Document).filter(Document.institution_id == actor.institution_id)
         query = query.filter(
             Document.holder_name.ilike(term)
             | Document.department.ilike(term)
             | Document.document_type.ilike(term)
             | Document.public_document_id.ilike(term)
         )
-        rows = query.order_by(Document.created_at.desc()).all()
+
+    if status and status.strip():
+        from app.models.enums import DocumentStatus
+        try:
+            status_value = DocumentStatus(status.strip())
+        except ValueError as exc:
+            allowed = ", ".join(item.value for item in DocumentStatus)
+            raise HTTPException(status_code=400, detail=f"Invalid status. Must be one of: {allowed}") from exc
+        query = query.filter(Document.status == status_value)
+
+    total = query.count()
+    rows = query.order_by(Document.created_at.desc()).offset(safe_offset).limit(safe_limit).all()
     data = [
         {
             "id": str(row.id),
             "public_document_id": row.public_document_id,
             "holder_name": row.holder_name,
             "document_type": row.document_type,
+            "department": row.department,
             "issue_year": row.issue_year,
             "grade_class": row.grade_class,
             "status": row.status.value,
@@ -279,7 +282,10 @@ def list_documents(
         }
         for row in rows
     ]
-    return success_response(data=data, request_id=getattr(request.state, "request_id", None))
+    return success_response(
+        data={"total": total, "limit": safe_limit, "offset": safe_offset, "items": data},
+        request_id=getattr(request.state, "request_id", None),
+    )
 
 
 @router.post("", response_model=ApiResponse[DocumentOut])
@@ -600,6 +606,14 @@ def dispute_document(
     request: Request,
     db: Session = Depends(get_db),
 ):
+    # Rate limit disputes: max 3 per IP per hour to prevent abuse
+    client_ip = request.client.host if request.client else "unknown"
+    dispute_key = f"dispute:{client_ip}"
+    if not _dispute_limiter.allow_request(dispute_key):
+        raise HTTPException(
+            status_code=429,
+            detail="Too many dispute requests. Please try again later.",
+        )
     row = dispute_document_record(db=db, public_document_id=public_document_id)
     return success_response(
         data={"status": row.status.value, "public_document_id": row.public_document_id},

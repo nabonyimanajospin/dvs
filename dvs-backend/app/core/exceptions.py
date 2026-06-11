@@ -23,7 +23,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
     request_id = getattr(request.state, "request_id", None)
     logger.exception("Unhandled error on %s: %s", request.url.path, exc)
     payload = error_response(
-        message=f"Unexpected server error: {type(exc).__name__}: {exc}",
+        message="An unexpected server error occurred. Please try again later.",
         code="INTERNAL_SERVER_ERROR",
         request_id=request_id,
     )

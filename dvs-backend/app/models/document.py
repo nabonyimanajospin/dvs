@@ -32,6 +32,8 @@ class Document(Base):
     qr_code_path: Mapped[str] = mapped_column(String(255), nullable=False)
     file_object_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
     file_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    file_hash_checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    file_hash_check_failed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     stamped_pdf_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
     signature: Mapped[str | None] = mapped_column(Text, nullable=True)
     verification_pin_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)

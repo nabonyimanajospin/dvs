@@ -203,6 +203,8 @@ def create_document_record(
         qr_code_path=qr_path,
         file_object_key=object_key,
         file_sha256=file_hash,
+        file_hash_checked_at=datetime.now(timezone.utc).replace(tzinfo=None) if file_hash else None,
+        file_hash_check_failed_at=None,
         stamped_pdf_key=stamped_pdf_key,
         custom_id_agreed_at=custom_id_agreed_at if uses_custom_id else None,
         student_id=student_id,

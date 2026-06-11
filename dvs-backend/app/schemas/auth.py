@@ -6,10 +6,19 @@ class LoginRequest(BaseModel):
     password: str
 
 
+class LoginUserOut(BaseModel):
+    id: str
+    email: EmailStr
+    role: str
+    institution_id: str | None = None
+    terms_agreed: bool = True
+
+
 class TokenResponse(BaseModel):
     access_token: str
     refresh_token: str | None = None
     token_type: str = "bearer"
+    user: LoginUserOut | None = None
 
 
 class CurrentUserOut(BaseModel):
@@ -17,3 +26,4 @@ class CurrentUserOut(BaseModel):
     email: EmailStr
     role: str
     institution_id: str | None = None
+    terms_agreed: bool = True
