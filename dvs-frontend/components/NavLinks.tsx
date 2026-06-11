@@ -21,6 +21,7 @@ export default function NavLinks() {
   const menuRef = useRef<HTMLDivElement>(null);
 
   const isLandingPage = pathname === "/";
+  const isPublicPage = pathname === "/" || pathname === "/verify" || pathname.startsWith("/verify/") || pathname === "/register";
 
   useEffect(() => {
     const syncAuthState = async () => {
@@ -70,19 +71,24 @@ export default function NavLinks() {
     </span>
   );
 
-  // ── Landing page: minimal ────────────────────────────────────────────────
-  if (isLandingPage) {
+  // ── Landing page and public pages: minimal nav ──────────────────────────
+  if (isPublicPage) {
     return (
       <nav className="flex items-center gap-4 text-sm">
         {pulse}
         <Link href="/verify" className="text-slate-700 hover:text-brand-700">Verify</Link>
         {user ? (
-          <Link
-            href={isSuperAdmin(user.role) ? "/admin" : "/dashboard"}
-            className="btn btn-primary py-1.5 px-4 text-xs"
-          >
-            {isSuperAdmin(user.role) ? "Admin Console" : "Dashboard"}
-          </Link>
+          <>
+            <Link
+              href={isSuperAdmin(user.role) ? "/admin" : "/dashboard"}
+              className="btn btn-primary py-1.5 px-4 text-xs"
+            >
+              {isSuperAdmin(user.role) ? "Admin Console" : "Dashboard"}
+            </Link>
+            <button className="text-xs text-slate-500 hover:text-brand-700" onClick={handleLogout} type="button">
+              Logout
+            </button>
+          </>
         ) : (
           <Link href="/register" className="btn btn-primary py-1.5 px-4 text-xs">Join DDVS</Link>
         )}
