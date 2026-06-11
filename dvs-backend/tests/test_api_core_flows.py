@@ -8,6 +8,7 @@ pytest.importorskip("passlib")
 pytest.importorskip("email_validator")
 
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
@@ -327,29 +328,39 @@ def test_admin_create_user_rejects_super_admin_role_at_input_level(client):
 def test_documents_list_returns_envelope_for_authorized_user(client, monkeypatch):
     registrar_user = SimpleNamespace(role=UserRole.registrar, id=uuid4(), institution_id=uuid4())
     app.dependency_overrides[deps_module.get_current_user] = lambda: registrar_user
-    app.dependency_overrides[document_endpoints.get_db] = lambda: iter([None])
 
-    monkeypatch.setattr(
-        document_endpoints,
-        "list_documents_for_actor",
-        lambda db, actor: [
-            SimpleNamespace(
-                id=uuid4(),
-                public_document_id="AUCA-DEG-2026-ABC123DEF456",
-                holder_name="Jean Pierre",
-                document_type="DEG",
-                issue_year=2026,
-                grade_class="First Class Honors",
-                status=SimpleNamespace(value="active"),
-                created_at=SimpleNamespace(isoformat=lambda: "2026-04-22T11:00:00"),
-            )
-        ],
+    row = SimpleNamespace(
+        id=uuid4(),
+        public_document_id="AUCA-DEG-2026-ABC123DEF456",
+        holder_name="Jean Pierre",
+        document_type="DEG",
+        department="Computer Science",
+        issue_year=2026,
+        grade_class="First Class Honors",
+        status=SimpleNamespace(value="active"),
+        created_at=SimpleNamespace(isoformat=lambda: "2026-04-22T11:00:00"),
+        stamped_pdf_key=None,
     )
+    query = MagicMock()
+    query.filter.return_value = query
+    query.order_by.return_value = query
+    query.offset.return_value = query
+    query.limit.return_value = query
+    query.count.return_value = 1
+    query.all.return_value = [row]
+    db = MagicMock()
+    db.query.return_value = query
+
+    def mock_db():
+        yield db
+
+    app.dependency_overrides[document_endpoints.get_db] = mock_db
 
     response = client.get("/api/v1/documents", headers={"x-request-id": "documents-list"})
 
     body = response.json()
     assert response.status_code == 200
     assert body["success"] is True
-    assert body["data"][0]["grade_class"] == "First Class Honors"
+    assert body["data"]["total"] == 1
+    assert body["data"]["items"][0]["grade_class"] == "First Class Honors"
     assert body["request_id"] == "documents-list"
