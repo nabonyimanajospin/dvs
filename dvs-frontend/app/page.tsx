@@ -71,7 +71,7 @@ const AUDIENCES = [
   {
     title: "Institutions",
     desc: "Universities, training centers, professional bodies, government offices — register once and issue trusted documents forever.",
-    cta: "Join DVS",
+    cta: "Join DDVS",
     href: "/register",
   },
   {
@@ -105,12 +105,12 @@ const STEPS = [
   {
     n: "01",
     title: "Institution Joins",
-    desc: "Any approved organization registers on DVS — university, training center, government office, or professional body.",
+    desc: "Any approved organization registers on DDVS — university, training center, government office, or professional body.",
   },
   {
     n: "02",
     title: "Document is Issued",
-    desc: "The registrar adds the document. DVS instantly generates a unique ID, QR code, and secure digital seal.",
+    desc: "The registrar adds the document. DDVS instantly generates a unique ID, QR code, and secure digital seal.",
   },
   {
     n: "03",
@@ -175,7 +175,7 @@ export default function HomePage() {
           </h1>
 
           <p className="mt-6 text-lg text-white/75 max-w-xl mx-auto leading-relaxed">
-            Degrees, licenses, memberships, clearances — DVS gives every document
+            Degrees, licenses, memberships, clearances — DDVS gives every document
             a secure digital identity that anyone can verify in seconds.
             No fakes. No doubt. No calls.
           </p>
@@ -290,7 +290,7 @@ export default function HomePage() {
           <div className="text-center mb-10">
             <h2 className="text-2xl font-bold text-brand-900">Trusted Institutions</h2>
             <p className="mt-2 text-slate-500">
-              Every institution on DVS is reviewed and approved before issuing documents.
+              Every institution on DDVS is reviewed and approved before issuing documents.
             </p>
           </div>
           <div className="grid gap-4 sm:grid-cols-3">
@@ -313,7 +313,7 @@ export default function HomePage() {
             ))}
           </div>
           <p className="mt-6 text-center text-xs text-slate-400">
-            These are example institutions shown for demonstration. Actual registered institutions are verified by the DVS admin team.
+            These are example institutions shown for demonstration. Actual registered institutions are verified by the DDVS admin team.
           </p>
         </div>
       </section>
@@ -362,7 +362,7 @@ export default function HomePage() {
                 <span className="text-lg font-bold text-brand-900">DVS</span>
               </div>
               <p className="text-sm text-slate-500 leading-relaxed">
-                Rwanda's Digital Verification System. Every document. Instantly trusted.
+                Rwanda's Digital Document Verification System. Every document. Instantly trusted.
               </p>
             </div>
             <div>
@@ -376,7 +376,7 @@ export default function HomePage() {
             <div>
               <p className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">Contact</p>
               <div className="space-y-2 text-sm text-slate-500">
-                <p>support@dvs.rw</p>
+                <p>support@ddvs.rw</p>
                 <p>Kigali, Rwanda</p>
                 <p className="flex items-center gap-1.5">
                   <span className="flex h-2 w-2 rounded-full bg-green-400" />
@@ -386,7 +386,7 @@ export default function HomePage() {
             </div>
           </div>
           <div className="mt-8 border-t border-slate-100 pt-6 text-center text-xs text-slate-400">
-            © {new Date().getFullYear()} Digital Verification System · Rwanda · All rights reserved
+            © {new Date().getFullYear()} Digital Document Verification System · Rwanda · All rights reserved
           </div>
         </div>
       </footer>

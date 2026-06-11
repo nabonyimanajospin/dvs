@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
@@ -59,7 +59,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "users", label: "Create User" },
 ];
 
-export default function AdminPage() {
+function AdminPageContent() {
   const searchParams = useSearchParams();
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>((searchParams.get("tab") as Tab) ?? "overview");
@@ -805,5 +805,13 @@ export default function AdminPage() {
         onCancel={() => setInlineAction(null)}
       />
     </div>
+  );
+}
+
+export default function AdminPage() {
+  return (
+    <Suspense fallback={<div className="container-page"><CardSkeleton /></div>}>
+      <AdminPageContent />
+    </Suspense>
   );
 }

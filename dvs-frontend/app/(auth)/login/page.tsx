@@ -35,8 +35,9 @@ export default function LoginPage() {
     e.preventDefault();
     setLoading(true);
     try {
-      await loginUser(email, password);
-      const user = await getCurrentUser();
+      const result = await loginUser(email, password);
+      // Use user data from login response directly (no extra API call)
+      const user = result.user ?? await getCurrentUser();
       if (user.role === "super_admin") {
         showToast("Please use the administration portal to sign in.", "info");
         setLoading(false);

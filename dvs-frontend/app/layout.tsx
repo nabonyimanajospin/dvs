@@ -6,7 +6,7 @@ import NavLinks from "@/components/NavLinks";
 import Toast from "@/components/Toast";
 
 export const metadata: Metadata = {
-  title: "DVS — Digital Verification System",
+  title: "DDVS — Digital Document Verification System",
   description: "Instantly verify the authenticity of any certificate issued by a trusted institution.",
 };
 

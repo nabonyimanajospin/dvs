@@ -1,17 +1,25 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { getRecentVerifications, rememberVerification } from "@/lib/recent-verifications";
 
 export default function VerifyIndexPage() {
   const [documentId, setDocumentId] = useState("");
+  const [recent, setRecent] = useState<string[]>([]);
   const router = useRouter();
+
+  useEffect(() => {
+    setRecent(getRecentVerifications());
+  }, []);
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!documentId.trim()) return;
-    router.push(`/verify/${encodeURIComponent(documentId.trim())}`);
+    const normalized = documentId.trim();
+    if (!normalized) return;
+    setRecent(rememberVerification(normalized));
+    router.push(`/verify/${encodeURIComponent(normalized)}`);
   }
 
   return (
@@ -41,6 +49,23 @@ export default function VerifyIndexPage() {
             Verify
           </button>
         </form>
+        {recent.length > 0 && (
+          <div className="mt-5 rounded-lg border border-slate-200 bg-slate-50 p-3">
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Recent Verifications</p>
+            <div className="flex flex-wrap gap-2">
+              {recent.map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  onClick={() => router.push(`/verify/${encodeURIComponent(item)}`)}
+                  className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-600 transition-colors hover:border-brand-300 hover:text-brand-700"
+                >
+                  {item}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <p className="mt-6 text-center text-sm text-slate-400">
           Are you an institution and want to join?{" "}
           <Link href="/register" className="font-medium text-brand-700 underline">

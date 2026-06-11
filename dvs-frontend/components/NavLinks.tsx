@@ -84,7 +84,7 @@ export default function NavLinks() {
             {isSuperAdmin(user.role) ? "Admin Console" : "Dashboard"}
           </Link>
         ) : (
-          <Link href="/register" className="btn btn-primary py-1.5 px-4 text-xs">Join DVS</Link>
+          <Link href="/register" className="btn btn-primary py-1.5 px-4 text-xs">Join DDVS</Link>
         )}
       </nav>
     );
@@ -98,7 +98,7 @@ export default function NavLinks() {
       <Link href="/verify" className="text-slate-700 hover:text-brand-700">Verify</Link>
 
       {!user && (
-        <Link href="/register" className="btn btn-primary py-1.5 px-4 text-xs">Join DVS</Link>
+        <Link href="/register" className="btn btn-primary py-1.5 px-4 text-xs">Join DDVS</Link>
       )}
 
       {user && isSuperAdmin(user.role) && (
