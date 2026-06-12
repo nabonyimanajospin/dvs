@@ -11,6 +11,9 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
     DATABASE_URL: str = "postgresql+psycopg://postgres:postgres@localhost:5432/dvs"
+    DB_POOL_SIZE: int = 10
+    DB_MAX_OVERFLOW: int = 20
+    DB_POOL_TIMEOUT: int = 30
     VERIFY_BASE_URL: str = "http://localhost:3000/verify"
     UPLOAD_DIR: str = "./storage"
     QR_DIR: str = "./storage/qr"

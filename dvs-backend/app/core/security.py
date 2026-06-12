@@ -11,10 +11,23 @@ ALGORITHM = "HS256"
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    return pwd_context.verify(plain_password[:72], hashed_password)
+    import time
+    import logging
+
+    logger = logging.getLogger(__name__)
+    start = time.monotonic()
+    try:
+        ok = pwd_context.verify(plain_password[:72], hashed_password)
+        return ok
+    finally:
+        dur_ms = (time.monotonic() - start) * 1000
+        # Only log slow password verifications to avoid noise and never log secrets
+        if dur_ms > 200:
+            logger.warning("security.verify_password: slow bcrypt verify %.1fms", dur_ms)
 
 
 def hash_password(password: str) -> str:
+    # keep hashing behavior unchanged
     return pwd_context.hash(password[:72])
 
 

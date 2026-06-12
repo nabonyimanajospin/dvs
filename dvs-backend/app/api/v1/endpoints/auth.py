@@ -3,6 +3,8 @@ import secrets
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+import time
+import logging
 from fastapi.responses import JSONResponse
 from jose import JWTError, jwt
 from pydantic import BaseModel, Field
@@ -33,6 +35,8 @@ _login_limiter = (
     if settings.REDIS_URL
     else LoginRateLimiter(max_attempts=5, block_minutes=10)
 )
+
+logger = logging.getLogger(__name__)
 
 
 class ChangePasswordRequest(BaseModel):
@@ -78,6 +82,7 @@ def _cookie_response(content: dict, access_token: str, refresh_token: str | None
 
 @router.post("/login", response_model=ApiResponse[TokenResponse])
 def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
+    start = time.monotonic()
     client_ip = request.client.host if request.client else "unknown"
     normalized_email = payload.email.lower()
     limiter_key = f"{client_ip}:{normalized_email}"
@@ -86,6 +91,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
     user = db.query(User).filter(User.email == normalized_email).first()
+    logger.debug("auth.login: db lookup took %.3fms", (time.monotonic() - start) * 1000)
 
     if not user:
         institution = db.query(Institution).filter(Institution.official_email == normalized_email).first()
@@ -100,6 +106,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
 
     if not user or not verify_password(payload.password, user.password_hash):
         _login_limiter.record_failure(limiter_key)
+        logger.debug("auth.login: password verify took %.3fms", (time.monotonic() - start) * 1000)
         raise HTTPException(status_code=401, detail="Invalid email or password")
     if not user.is_active:
         raise HTTPException(status_code=403, detail="User account is disabled")
@@ -117,6 +124,13 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     _login_limiter.record_success(limiter_key)
     access_token = create_access_token(str(user.id))
     refresh_token = create_refresh_token(str(user.id))
+
+    logger.info(
+        "auth.login: user=%s ip=%s duration_ms=%.3f",
+        user.email,
+        client_ip,
+        (time.monotonic() - start) * 1000,
+    )
 
     # Check terms agreement for institution users
     terms_agreed = True
