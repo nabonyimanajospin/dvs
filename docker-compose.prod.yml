@@ -10,6 +10,41 @@ services:
       POSTGRES_DB: dvs
     volumes:
       - dvs_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: always
+    command: redis-server --requirepass ${REDIS_PASSWORD} --maxmemory 256mb --maxmemory-policy allkeys-lru
+    volumes:
+      - dvs_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  minio:
+    image: minio/minio:latest
+    restart: always
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY}
+    volumes:
+      - dvs_minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    # MinIO console on port 9001 — bind to localhost only, access via SSH tunnel
+    ports:
+      - "127.0.0.1:9001:9001"
 
   backend:
     build:
@@ -17,31 +52,41 @@ services:
     restart: always
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/dvs
-      VERIFY_BASE_URL: https://verify.rw/verify
+      VERIFY_BASE_URL: ${VERIFY_BASE_URL}
       API_PREFIX: /api/v1
       SECRET_KEY: ${SECRET_KEY}
       SUPER_ADMIN_EMAIL: ${SUPER_ADMIN_EMAIL}
       SUPER_ADMIN_PASSWORD: ${SUPER_ADMIN_PASSWORD}
       SIGNING_KEY_PASSWORD: ${SIGNING_KEY_PASSWORD}
-      CORS_ORIGINS: '["https://verify.rw"]'
+      CORS_ORIGINS: ${CORS_ORIGINS}
       SMTP_HOST: ${SMTP_HOST}
       SMTP_PORT: ${SMTP_PORT}
       SMTP_USER: ${SMTP_USER}
       SMTP_PASSWORD: ${SMTP_PASSWORD}
       SMTP_FROM: ${SMTP_FROM}
       SUPPORT_EMAIL: ${SUPPORT_EMAIL}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
+      MINIO_BUCKET: ${MINIO_BUCKET:-dvs-storage}
+      MINIO_SECURE: "false"
+      SENTRY_DSN: ${SENTRY_DSN:-}
       ENV: production
-    volumes:
-      - dvs_storage:/app/storage
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
 
   frontend:
     build:
       context: ./dvs-frontend
     restart: always
     environment:
-      NEXT_PUBLIC_API_BASE_URL: https://api.verify.rw/api/v1
+      NEXT_PUBLIC_API_BASE: ${NEXT_PUBLIC_API_BASE}
     depends_on:
       - backend
 
@@ -60,4 +105,5 @@ services:
 
 volumes:
   dvs_pg_data:
-  dvs_storage:
+  dvs_redis_data:
+  dvs_minio_data:

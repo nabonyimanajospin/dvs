@@ -29,6 +29,49 @@ That is the direction of all improvements below.
 
 ---
 
+## Current Status Update (July 2026)
+
+The following items are now considered implemented and have been removed from the active backlog below:
+
+- Student profile and document linking for institutions
+- Academic records management for students and transcripts
+- Document modification tracking and audit visibility
+- Supporting documents and richer verification results
+- Institution capability settings and evidence-type flexibility
+- Email notifications for registration, rejection, revocation, disputes, and welcome messages
+- Student portal access flow and cookie-based student authentication
+- Maker-checker approval flow for registrar/admin documents
+- Docker health checks and auto-migration on startup
+- Migration hardening for repeated database upgrades
+
+### Immediate priorities for the next sprint
+
+These are the next items to focus on now that the core workflow is in place:
+
+1. Production email configuration and SMTP validation
+   - Set real SMTP credentials in the backend environment
+   - Test all notification flows end to end
+
+2. Monetization MVP
+   - Add institution subscription plans and billing basics
+   - Introduce simple usage limits and a payment entry point
+
+3. Trust and growth features
+   - Landing page trust signals and a public institution directory
+   - Featured institutions and clearer public verification messaging
+
+4. Anti-abuse and safety
+   - CAPTCHA on OTP requests for the public verification flow
+   - Admin alert dashboard for suspicious activity and failed logins
+
+5. DevOps and deployment hardening
+   - CI/CD pipeline for automated tests and container builds
+   - Better deployment secrets management and environment validation
+
+These remaining items are still important and should stay in the backlog below.
+
+---
+
 ## PHASE A — Structural Foundation (Most Important, Do First)
 
 These are architectural changes. They do not break anything existing.
@@ -532,6 +575,93 @@ from the student — no need to ask the institution.
 
 ### H1. Monetization Structure
 
+**Suggested future design for payments and subscriptions**
+
+The cleanest approach is to treat DDVS as a multi-tenant SaaS platform where each institution is a customer account with a subscription plan and monthly usage limits.
+
+**Recommended model:**
+- Each institution gets a `subscription_plan` field
+- Each institution has a monthly usage counter for registered documents and verifications
+- A billing record is created for every successful payment
+- The platform blocks or warns when an institution exceeds plan limits
+
+**Suggested database design:**
+
+1. `plans`
+   - `id`
+   - `name` (free, starter, professional, enterprise)
+   - `price_amount`
+   - `currency`
+   - `max_documents_per_month`
+   - `max_verifications_per_month`
+   - `supports_api`
+   - `supports_analytics`
+   - `is_active`
+
+2. `subscriptions`
+   - `id`
+   - `institution_id`
+   - `plan_id`
+   - `status` (trial, active, past_due, cancelled, expired)
+   - `started_at`
+   - `expires_at`
+   - `auto_renew`
+   - `current_period_start`
+   - `current_period_end`
+
+3. `usage_counters`
+   - `institution_id`
+   - `month`
+   - `documents_created`
+   - `verifications_performed`
+   - `updated_at`
+
+4. `payments`
+   - `id`
+   - `institution_id`
+   - `subscription_id`
+   - `provider` (flutterwave, mtn, airtel, manual)
+   - `provider_reference`
+   - `amount`
+   - `currency`
+   - `status` (pending, success, failed, refunded)
+   - `paid_at`
+
+**Suggested rollout plan:**
+- Phase 1: manual billing and admin approval for pilot institutions
+- Phase 2: add subscription plan selection in the admin dashboard
+- Phase 3: integrate payment gateway for mobile money or card payments
+- Phase 4: add automated meter-based limit enforcement and alerts
+
+**Suggested business logic:**
+- Free plan: up to 50 documents/month
+- Starter: 500 documents/month
+- Professional: unlimited documents + analytics + API
+- Enterprise: custom onboarding and support
+
+**Suggested UI flow:**
+- Institution admin opens Billing page
+- Chooses a plan
+- Sees price and limits
+- Pays through provider
+- System confirms and activates subscription
+
+**Suggested caution:**
+Do not build the full payment stack first. Start with a simple version:
+- plan selection
+- monthly usage tracking
+- admin-approved upgrades
+- payment reference storage
+
+That is enough for a realistic pilot and much easier to implement safely.
+
+**Priority:** High
+**Complexity:** High
+
+---
+
+### H2. Third-Party API with API Key Authentication
+
 **Current status:** Free for all institutions (correct for pilot phase)
 
 **Planned model:**
@@ -688,19 +818,19 @@ Required before national rollout.
 | C3 | Document registration linked to student | C | High | Low | ✅ Done |
 | D1 | Landing page trust signals + marquee | D | High | Low | ⬜ Pending |
 | D2 | Public institution directory | D | High | Very Low | ⬜ Pending |
-| E1 | PDF diagonal watermark | E | High | Very Low | ⬜ Pending |
+| E1 | PDF diagonal watermark | E | High | Very Low | ✅ Done |
 | E2 | Document holder photo | E | High | Low | ⬜ Pending |
-| E3 | Two-person document approval | E | High | Medium | ⬜ Pending |
-| E4 | File hash verification endpoint (upload PDF to check) | E | High | Low | ⬜ Pending |
-| E5 | Institution type system (flexibility for all institution types) | E | High | Medium | ⬜ Next to build |
-| E6 | Institution branding (logo, website, allow_public_pdf) | E | High | Low | ⬜ Included in E5 |
-| E7 | Verification confidence indicators | E | High | Low | ⬜ Included in E5 |
-| F1 | Email: registration received | F | High | Very Low | ⬜ Pending |
-| F2 | Email: registration rejected | F | High | Low | ⬜ Pending |
-| F3 | Email: document revoked to holder | F | High | Low | ⬜ Pending |
-| F4 | Email: document disputed to institution | F | Medium | Very Low | ⬜ Pending |
-| F5 | Email: new user welcome + password link | F | Medium | Medium | ⬜ Pending |
-| G1 | Student / document holder portal | G | High | High | ⬜ Pending |
+| E3 | Two-person document approval | E | High | Medium | ✅ Done |
+| E4 | File hash verification endpoint (upload PDF to check) | E | High | Low | ✅ Done |
+| E5 | Institution type system (flexibility for all institution types) | E | High | Medium | ✅ Done |
+| E6 | Institution branding (logo, website, allow_public_pdf) | E | High | Low | ✅ Done |
+| E7 | Verification confidence indicators | E | High | Low | ✅ Done |
+| F1 | Email: registration received | F | High | Very Low | ✅ Done |
+| F2 | Email: registration rejected | F | High | Low | ✅ Done |
+| F3 | Email: document revoked to holder | F | High | Low | ✅ Done |
+| F4 | Email: document disputed to institution | F | Medium | Very Low | ✅ Done |
+| F5 | Email: new user welcome + password link | F | Medium | Medium | ✅ Done |
+| G1 | Student / document holder portal | G | High | High | ✅ Done |
 | H1 | Monetization structure + payments | H | High | High | ⬜ Pending |
 | H2 | Third-party API + webhooks | H | High | Medium | ⬜ Pending |
 | H3 | Analytics dashboard with charts | H | Medium | Medium | ⬜ Pending |
@@ -715,11 +845,11 @@ Required before national rollout.
 | J2 | Key vault / HSM for signing keys | J | High | High | ⬜ Pending |
 | J3 | Transcript + certificate consistency soft warning | J | Medium | Low | ⬜ Pending |
 | J4 | Admin alert dashboard (failed logins, tampered docs today) | J | High | Low | ⬜ Pending |
-| J5 | JWT in httpOnly cookies (replace localStorage) | J | High | Medium | ⬜ Pending |
+| J5 | JWT in httpOnly cookies (replace localStorage) | J | High | Medium | ✅ Done |
 | J6 | Confirmation dialog component (replace inline confirm panels) | J | Medium | Low | ⬜ Pending |
 | J7 | GitHub Actions CI/CD pipeline | J | Medium | Medium | ⬜ Pending |
-| J8 | Docker health checks and auto-migration on startup | J | Medium | Low | ⬜ Pending |
-| J9 | Nginx rate limiting and gzip at proxy level | J | Medium | Low | ⬜ Pending |
+| J8 | Docker health checks and auto-migration on startup | J | Medium | Low | ✅ Done |
+| J9 | Nginx rate limiting and gzip at proxy level | J | Medium | Low | ✅ Done |
 
 ---
 
@@ -914,6 +1044,86 @@ Verification logs already exist — this is a dashboard aggregation feature.
 
 **Priority:** Medium (Version 2)
 **Complexity:** Low
+
+---
+
+## PHASE L — Privacy, Anti-Abuse & Scaling Challenges (Added June 2026)
+
+These security, privacy, and architectural challenges were identified during design reviews to ensure DDVS remains secure, compliant, and scale-resilient.
+
+---
+
+### L1. Stateless Proof Access Tokens (Cryptographic Tokens)
+
+**Current Problem:**
+Upon verification of a valid OTP, the backend generates a random `proof_access_token` and caches it in Redis/Memory keyed by the `public_document_id` (e.g. `dvs:proof-token:{public_document_id}`). If two verifiers are checking the same student's document at the same time, Verifier B's request will overwrite Verifier A's token. When Verifier A clicks "View PDF", the download will fail (403) because their token was invalidated.
+
+**What to build:**
+Generate stateless, self-contained, cryptographically signed access tokens (similar to a JWT or an HMAC-signed token).
+- The token payload should contain: `public_document_id`, `expiration_timestamp`, and a random salt.
+- The backend signs this payload using the application's secret key.
+- The `/pdf` endpoint verifies the cryptographic signature and expiration on-the-fly, removing database queries and token collisions.
+
+**Priority:** High
+**Complexity:** Low
+
+---
+
+### L2. Recipient Email-Based OTP Rate Limiting (Implemented)
+
+**Current Problem:**
+Rate limiting OTP requests solely by client IP + Document ID allows an attacker to script requests across multiple IP addresses or documents, spamming OTP codes to thousands of different students. This disrupts students, compromises trust, and raises email service provider fees.
+
+**What was built:**
+An additional rate-limiting layer keyed on `email:{otp_email}` was added. If an email address receives more than 3 OTP requests within the OTP TTL window (15 minutes), subsequent requests are blocked with a `429 Too Many Requests` error, preventing mass mail flooding.
+- *Recommended Next Step:* Integrate CAPTCHA (e.g., Cloudflare Turnstile or Google reCAPTCHA) on the frontend verification page before allowing any OTP requests.
+
+**Priority:** Critical
+**Complexity:** Completed (Backend) / Low (Frontend CAPTCHA)
+
+---
+
+### L3. Masking Holder Identity on Public Lookup (Privacy Law Compliance)
+
+**Current Problem:**
+Under Rwanda’s Law N° 058/2021 relating to the Protection of Personal Data, exposing a student's full name, graduation year, and degree details publicly without explicit situational consent presents a minor compliance risk and exposes students to scraper bots.
+
+**What to build:**
+When a document is verified but locked (`details_locked: true`), the frontend and backend should mask the student's name (e.g. `J**** P***** H********`) and only reveal the issuing institution and a generic confirmation (e.g. "This document ID is registered and valid"). The full holder name, department, academic records, and PDF link are only unmasked after the verifier enters the correct OTP or PIN.
+
+**Priority:** High
+**Complexity:** Low
+
+---
+
+### L4. Offline Verification with Verifiable Credentials (W3C VCs)
+
+**Current Problem:**
+Verification currently requires an active database connection. If the DVS servers are offline, or if the verifier has no internet access (common in remote areas of Rwanda), verification fails. Additionally, logging every verification request allows the central platform to trace whenever a student applies for a job, raising surveillance concerns.
+
+**What to build:**
+Transition to offline-verifiable credentials:
+- When an institution registers a document, compile a W3C-compliant Verifiable Credential (VC) in JSON-LD format.
+- Sign this payload using the institution's private key and store it as a metadata envelope inside the QR code or as a visual watermark/PDF attachment.
+- Verifiers scan the QR code and use a mobile app that decodes the payload, validates the cryptographic signature locally using the institution's public key (fetched once or pre-distributed), and displays the validity status without making a network request to DVS.
+
+**Priority:** Medium
+**Complexity:** High
+
+---
+
+### L5. Student-Controlled Delegation & Portals
+
+**Current Problem:**
+Relying purely on a real-time email OTP can be problematic if the student's registered email is incorrect, outdated, or if email delivery is delayed.
+
+**What to build:**
+Within the Student Portal (Phase G), give students full ownership over their credentials:
+- Allow students to generate static, temporary **Shareable Access Links** or **Sharing PINs** with custom limits (e.g. "expires in 7 days or after 3 views").
+- Let students view a history of who accessed their documents (IPs, dates, and status checks), providing them with transparency over their data.
+
+**Priority:** High
+**Complexity:** Medium
 
 ---
 

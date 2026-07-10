@@ -1,0 +1,136 @@
+# DDVS Production Deployment & Operational Guide
+
+This document serves as the guide for deploying and operating the **Digital Document Verification System (DDVS)** in a secure production environment.
+
+---
+
+## 1. System Architecture
+
+The DDVS production stack is composed of:
+1. **Frontend**: Next.js App Router (React), compiled to static files and served with optimized rendering.
+2. **Backend**: FastAPI (Python 3.12-slim) running in a hardened container under a non-root system user.
+3. **Database**: PostgreSQL 16 for student profile storage, document records, signatures, and audit logs.
+4. **Storage**: local filesystem or MinIO/S3-compatible object store for original PDF documents.
+5. **Caching/Rate-limiting**: Redis or local in-memory fallback.
+6. **Reverse Proxy / TLS**: Nginx serving as the edge router, SSL termination point, and static asset router.
+
+---
+
+## 2. Production Prerequisites
+
+Ensure the target deployment server has the following configured:
+* **Docker Engine** (version 20.10+) and **Docker Compose V2**.
+* **Domain Names**:
+  * Frontend: `verify.rw` (and `www.verify.rw`)
+  * Backend API: `api.verify.rw`
+* **SSL Certificates**: TLS 1.3 certificates (e.g., Let's Encrypt / Certbot certificates configured on host `/etc/letsencrypt`).
+* **SMTP Gateway**: An official email dispatch gateway (AWS SES, Mailgun, SendGrid) to send OTP and notice emails.
+
+---
+
+## 3. Environment Configuration (`.env`)
+
+Create a secure `.env` file in the project root. Never commit this file to source control.
+
+```ini
+# Production environment indicator
+ENV=production
+
+# Security & Encryption Secrets
+SECRET_KEY=generate-a-strong-64-character-random-hex-key-here
+SIGNING_KEY_PASSWORD=strong-master-passphrase-to-encrypt-institution-keys
+
+# Database configuration
+POSTGRES_USER=dvs_db_admin
+POSTGRES_PASSWORD=use-a-highly-secure-password-here
+DATABASE_URL=postgresql+psycopg://dvs_db_admin:POSTGRES_PASSWORD@postgres:5432/dvs
+
+# Super Admin Initial Credentials (Only used during first startup initialization)
+SUPER_ADMIN_EMAIL=admin@verify.rw
+SUPER_ADMIN_PASSWORD=change-me-immediately-after-first-login
+
+# Base URLs
+VERIFY_BASE_URL=https://verify.rw/verify
+API_PREFIX=/api/v1
+CORS_ORIGINS=["https://verify.rw"]
+
+# SMTP Configuration (TLS/SSL)
+SMTP_HOST=smtp.mailgun.org
+SMTP_PORT=587
+SMTP_USER=postmaster@verify.rw
+SMTP_PASSWORD=smtp-gateway-password
+SMTP_FROM=DDVS Verification <noreply@verify.rw>
+SUPPORT_EMAIL=support@verify.rw
+
+# Redis Caching (highly recommended for production rate-limiting)
+REDIS_URL=redis://redis:6379/0
+
+# Object Storage (Local / S3 Options)
+STORAGE_PROVIDER=local
+LOCAL_STORAGE_DIR=/app/storage
+# If using MinIO / AWS S3:
+# STORAGE_PROVIDER=s3
+# S3_ENDPOINT=s3.us-east-1.amazonaws.com
+# S3_ACCESS_KEY=your-s3-access-key
+# S3_SECRET_KEY=your-s3-secret-key
+# S3_BUCKET_NAME=dvs-production-storage
+```
+
+---
+
+## 4. Deployment Steps
+
+DDVS uses Docker Compose for orchestrating containers. Follow these steps to build and start the system:
+
+### Step 1: Deploy with Docker Compose
+Run the production compose file to build and spawn services:
+```bash
+docker compose -f docker-compose.prod.yml up -d --build
+```
+This command:
+1. Spawns the PostgreSQL container.
+2. Builds the hardened multi-stage Python container and runs database migrations (`alembic upgrade head`) automatically prior to launching the FastAPI app as a non-root user.
+3. Compiles the Next.js production build and starts the frontend server.
+4. Launches Nginx to bind ports `80` and `443` for routing.
+
+### Step 2: Verification of Service Health
+Run the following to check if all containers are healthy:
+```bash
+docker compose -f docker-compose.prod.yml ps
+```
+
+Verify backend health by querying the public health check endpoint:
+```bash
+curl -I https://api.verify.rw/api/v1/health
+```
+Ensure it returns `HTTP/1.1 200 OK`.
+
+---
+
+## 5. Production Hardening & Best Practices
+
+### A. KMS/HSM Key Management
+* **Current Setup**: Institution private signing keys are encrypted using AES with a PBKDF2 derived key from `SIGNING_KEY_PASSWORD` and stored in the database.
+* **Hardening Path**: In production, integrate HashiCorp Vault or AWS KMS. Modify `app/services/signing.py` to route Ed25519 signing queries directly to Vault’s Transit Secrets engine, ensuring the private keys never exist in application memory or the database.
+
+### B. Database Backups
+Schedule daily database snapshots using `pg_dump`. Set up a cron task on the host machine:
+```bash
+#!/bin/bash
+BACKUP_DIR="/var/backups/dvs"
+FILENAME="$BACKUP_DIR/dvs-db-$(date +%Y%m%d).sql.gz"
+mkdir -p "$BACKUP_DIR"
+docker compose -f /path/to/dvs-project/docker-compose.prod.yml exec -t postgres pg_dump -U dvs_db_admin dvs | gzip > "$FILENAME"
+# Sync backup to offsite secure cold storage (S3 glacier, etc.)
+aws s3 cp "$FILENAME" s3://dvs-production-backups/database/
+```
+
+### C. Rate-Limiting & DDOS Mitigation
+* **Backend limits**: Ensure Redis rate-limiting is active (`REDIS_URL` configured). This blocks brute force document queries and OTP requests.
+* **Edge limits**: Configure Nginx or Cloudflare at the DNS level to rate-limit endpoints:
+  * `/api/v1/verification/*/otp/request` -> Max 5 per minute per IP.
+  * `/api/v1/documents/*/dispute` -> Max 3 per hour per IP.
+
+### D. Audit Log Sealing
+* Every write or verification log is saved to the database.
+* The system utilizes hash-chaining to make the audit log tamper-evident. Run database log integrity verifications regularly to detect any unauthorized database direct writes.

@@ -31,3 +31,9 @@ dist/
 Thumbs.db
 .vscode/
 .idea/
+
+# Local running and credentials notes
+Running.txt
+*secrets*
+*.txt
+!requirements.txt
