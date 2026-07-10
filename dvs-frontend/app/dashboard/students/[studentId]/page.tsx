@@ -95,6 +95,25 @@ export default function StudentDetailPage({ params }: { params: { studentId: str
       showToast("Student number and full name are required.", "error");
       return;
     }
+    const currentYear = new Date().getFullYear();
+    const enrollmentYear = form.enrollment_year ? parseInt(form.enrollment_year) : undefined;
+    const graduationYear = form.graduation_year ? parseInt(form.graduation_year) : undefined;
+    if (form.date_of_birth && new Date(form.date_of_birth) > new Date()) {
+      showToast("Date of birth cannot be in the future.", "error");
+      return;
+    }
+    if (enrollmentYear !== undefined && !Number.isNaN(enrollmentYear) && (enrollmentYear < 1900 || enrollmentYear > currentYear + 10)) {
+      showToast(`Enrollment year must be between 1900 and ${currentYear + 10}.`, "error");
+      return;
+    }
+    if (graduationYear !== undefined && !Number.isNaN(graduationYear) && (graduationYear < 1900 || graduationYear > currentYear + 10)) {
+      showToast(`Graduation year must be between 1900 and ${currentYear + 10}.`, "error");
+      return;
+    }
+    if (enrollmentYear !== undefined && graduationYear !== undefined && !Number.isNaN(enrollmentYear) && !Number.isNaN(graduationYear) && graduationYear < enrollmentYear) {
+      showToast("Graduation year cannot be before enrollment year.", "error");
+      return;
+    }
     setSaving(true);
     try {
       const updated = await updateStudent(studentId, {
@@ -107,8 +126,8 @@ export default function StudentDetailPage({ params }: { params: { studentId: str
         program: form.program.trim() || undefined,
         department: form.department.trim() || undefined,
         level: form.level || undefined,
-        enrollment_year: form.enrollment_year ? parseInt(form.enrollment_year) : undefined,
-        graduation_year: form.graduation_year ? parseInt(form.graduation_year) : undefined,
+        enrollment_year: enrollmentYear,
+        graduation_year: graduationYear,
       });
       setStudent(updated);
       showToast("Student updated successfully.", "success");

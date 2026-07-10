@@ -70,7 +70,6 @@ type RegisteredDoc = {
   department: string;
   issueYear: string;
   gradeClass: string;
-  verificationPin?: string | null;
   status?: string;
 };
 
@@ -142,6 +141,7 @@ export default function RegisterDocumentPage() {
 
     const form = new FormData(e.currentTarget);
     const holderName   = (form.get("holder_name") as string).trim();
+    const holderEmail  = ((form.get("holder_email") as string | null) || "").trim();
     const documentType = (form.get("document_type") as string).trim();
     const department   = (form.get("department") as string).trim();
     const issueYear    = form.get("issue_year") as string;
@@ -155,6 +155,7 @@ export default function RegisterDocumentPage() {
     const currentYear = new Date().getFullYear();
     if (yearNum > currentYear) { setError(`Issue year cannot be in the future. Current year is ${currentYear}.`); return; }
     if (!holderName) { setError("Holder full name is required."); return; }
+    if (holderEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(holderEmail)) { setError("Holder email is not valid."); return; }
     if (!department) { setError("Department or program is required."); return; }
 
     const fields = METADATA_FIELDS[evidenceType] || [];
@@ -209,7 +210,6 @@ export default function RegisterDocumentPage() {
         department,
         issueYear,
         gradeClass,
-        verificationPin: payload.verification_pin,
         status: payload.status,
       });
       showToast("Document registered successfully.", "success");
@@ -272,6 +272,7 @@ export default function RegisterDocumentPage() {
             />
             <form ref={formRef} className="mt-5 grid gap-4" onSubmit={onSubmit}>
               <TextField label={`${holderLabel} Full Name`} name="holder_name" placeholder="e.g. Jean Pierre Habimana" required />
+              <TextField label={`${holderLabel} Email for Proof Access (Optional)`} name="holder_email" type="email" placeholder="e.g. jean@example.com" />
 
               <div>
                 <label className="mb-1 block text-sm font-medium">Document Type</label>
@@ -464,21 +465,9 @@ export default function RegisterDocumentPage() {
                     </p>
                   </div>
                 ) : (
-                  <>
-                    {registeredDoc.verificationPin && (
-                      <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900 space-y-2">
-                        <p className="font-semibold flex items-center gap-1.5">
-                          🔑 Verification PIN: <span className="font-mono text-sm font-bold bg-white border border-amber-200 rounded px-2 py-0.5">{registeredDoc.verificationPin}</span>
-                        </p>
-                        <p className="text-amber-700">
-                          This PIN is required to unlock the detailed academic transcript. <strong>Write this PIN down immediately.</strong> It will not be shown again.
-                        </p>
-                      </div>
-                    )}
-                    <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50 p-3 text-xs text-blue-700">
-                      Print or attach the QR code to the certificate. Anyone can scan it to verify instantly.
-                    </div>
-                  </>
+                  <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50 p-3 text-xs text-blue-700">
+                    Print or attach the QR code to the certificate. Anyone can scan it to verify instantly.
+                  </div>
                 )}
                 <div className="mt-4 flex flex-wrap gap-3">
                   <button type="button" className="btn btn-primary text-sm" onClick={() => setRegisteredDoc(null)}>Register Another</button>

@@ -1,0 +1,260 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import PageHeader from "@/components/PageHeader";
+import ConfirmDialog from "@/components/ConfirmDialog";
+import { BACKEND_ORIGIN } from "@/lib/api";
+import { getStudentDocuments, resolveStudentSession, disputeStudentDocument, logoutStudent, type StudentMeResponse, type StudentDocument } from "@/lib/services/student_portal";
+import { showToast } from "@/lib/toast";
+
+export default function StudentDashboardPage() {
+  const router = useRouter();
+  const [session, setSession] = useState<StudentMeResponse | null>(null);
+  const [documents, setDocuments] = useState<StudentDocument[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const [disputeTarget, setDisputeTarget] = useState<string | null>(null);
+
+  useEffect(() => {
+    async function loadData() {
+      const student = await resolveStudentSession();
+      if (!student) {
+        router.replace("/student/login");
+        return;
+      }
+      setSession(student);
+
+      try {
+        const docs = await getStudentDocuments();
+        setDocuments(docs);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "Failed to load credentials", "error");
+      } finally {
+        setLoading(false);
+      }
+    }
+    void loadData();
+  }, [router]);
+
+  async function handleLogout() {
+    try {
+      await logoutStudent();
+      showToast("Signed out successfully", "success");
+      window.dispatchEvent(new Event("student-auth-changed"));
+      router.replace("/student/login");
+    } catch {
+      showToast("Sign out failed", "error");
+    }
+  }
+
+  async function confirmDispute() {
+    if (!disputeTarget) return;
+    const publicDocumentId = disputeTarget;
+    setDisputeTarget(null);
+    setActionLoading(publicDocumentId);
+    try {
+      const ok = await disputeStudentDocument(publicDocumentId);
+      if (ok) {
+        showToast("Revocation disputed. The institution has been notified.", "success");
+        const docs = await getStudentDocuments();
+        setDocuments(docs);
+      } else {
+        showToast("Failed to dispute revocation.", "error");
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Request failed", "error");
+    } finally {
+      setActionLoading(null);
+    }
+  }
+
+  function getStatusBadgeClass(status: string) {
+    switch (status) {
+      case "active":
+        return "bg-green-100 text-green-800 border-green-200";
+      case "revoked":
+        return "bg-red-100 text-red-800 border-red-200";
+      case "disputed":
+        return "bg-amber-100 text-amber-800 border-amber-200";
+      case "expired":
+        return "bg-slate-100 text-slate-800 border-slate-200";
+      default:
+        return "bg-slate-100 text-slate-800 border-slate-200";
+    }
+  }
+
+  if (loading || !session) {
+    return (
+      <div className="container-page">
+        <p className="text-sm text-slate-400">Loading your profile and credentials...</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="container-page max-w-6xl mx-auto space-y-8">
+      <ConfirmDialog
+        open={disputeTarget !== null}
+        title="Dispute This Revocation?"
+        message="The issuing institution and administrators will be notified. This action cannot be undone."
+        confirmLabel="Yes, Dispute"
+        danger
+        onConfirm={() => void confirmDispute()}
+        onCancel={() => setDisputeTarget(null)}
+      />
+      {/* Dashboard Top Banner */}
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5">
+        <div>
+          <PageHeader
+            title="Student Credentials Dashboard"
+            subtitle={`Logged in as ${session.email}`}
+          />
+        </div>
+        <div className="flex items-center gap-3">
+          <Link href="/" className="btn btn-outline text-sm">
+            Public Verifier
+          </Link>
+          <button onClick={handleLogout} className="btn btn-outline btn-danger text-sm">
+            Sign Out
+          </button>
+        </div>
+      </div>
+
+      {/* Profiles Info Cards */}
+      {session.profiles.length > 0 && (
+        <div className="space-y-3">
+          <h2 className="text-lg font-bold text-slate-800">Your Student Profiles</h2>
+          <div className="grid gap-4 md:grid-cols-2">
+            {session.profiles.map((profile) => (
+              <div key={profile.id} className="card relative overflow-hidden border border-indigo-50 bg-indigo-50/30 p-5 rounded-2xl">
+                <div className="absolute top-0 right-0 p-3 text-2xl font-bold opacity-10">🎓</div>
+                <h3 className="text-md font-bold text-indigo-900">{profile.institution_name}</h3>
+                <div className="mt-3 grid grid-cols-2 gap-y-2 gap-x-4 text-sm text-slate-600">
+                  <div>
+                    <span className="block text-xs font-semibold text-slate-400 uppercase tracking-wide">Name</span>
+                    <span className="font-medium text-slate-800">{profile.full_name}</span>
+                  </div>
+                  <div>
+                    <span className="block text-xs font-semibold text-slate-400 uppercase tracking-wide">ID / Student No</span>
+                    <span className="font-mono text-slate-800">{profile.student_number}</span>
+                  </div>
+                  {profile.program && (
+                    <div className="col-span-2 mt-1">
+                      <span className="block text-xs font-semibold text-slate-400 uppercase tracking-wide">Program</span>
+                      <span className="font-medium text-slate-800">{profile.program}</span>
+                    </div>
+                  )}
+                  {profile.department && (
+                    <div>
+                      <span className="block text-xs font-semibold text-slate-400 uppercase tracking-wide">Department</span>
+                      <span className="font-medium text-slate-800">{profile.department}</span>
+                    </div>
+                  )}
+                  {profile.level && (
+                    <div>
+                      <span className="block text-xs font-semibold text-slate-400 uppercase tracking-wide">Level</span>
+                      <span className="font-medium text-slate-800">{profile.level}</span>
+                    </div>
+                  )}
+                  {profile.enrollment_year && (
+                    <div className="mt-1">
+                      <span className="block text-xs font-semibold text-slate-400 uppercase tracking-wide">Enrollment Year</span>
+                      <span className="font-medium text-slate-800">{profile.enrollment_year}</span>
+                    </div>
+                  )}
+                  {profile.graduation_year && (
+                    <div className="mt-1">
+                      <span className="block text-xs font-semibold text-slate-400 uppercase tracking-wide">Graduation Year</span>
+                      <span className="font-medium text-slate-800">{profile.graduation_year}</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Credentials Listing */}
+      <div className="space-y-4">
+        <h2 className="text-lg font-bold text-slate-800">Your Credentials</h2>
+
+        {documents.length === 0 ? (
+          <div className="card text-center py-10 bg-slate-50/50 border border-slate-200 border-dashed rounded-2xl">
+            <span className="text-4xl block mb-2">📄</span>
+            <h3 className="font-bold text-slate-700 text-md">No credentials found</h3>
+            <p className="text-slate-400 text-sm mt-1 max-w-md mx-auto">
+              We couldn't find any credentials associated with your email. Make sure your institution registered your exact email (<strong>{session.email}</strong>) on your certificate.
+            </p>
+          </div>
+        ) : (
+          <div className="card overflow-hidden p-0 border border-slate-200 rounded-2xl shadow-sm bg-white">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    <th className="px-6 py-4">Document ID</th>
+                    <th className="px-6 py-4">Institution</th>
+                    <th className="px-6 py-4">Type / Department</th>
+                    <th className="px-6 py-4">Issue Year</th>
+                    <th className="px-6 py-4">Status</th>
+                    <th className="px-6 py-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-sm text-slate-700">
+                  {documents.map((d) => (
+                    <tr key={d.public_document_id} className="hover:bg-slate-50/60 transition-colors">
+                      <td className="px-6 py-4 font-mono font-bold text-slate-900">{d.public_document_id}</td>
+                      <td className="px-6 py-4 font-medium text-slate-800">{d.institution_name}</td>
+                      <td className="px-6 py-4">
+                        <span className="font-semibold">{d.document_type}</span>
+                        <span className="block text-xs text-slate-400">{d.department}</span>
+                      </td>
+                      <td className="px-6 py-4">{d.issue_year}</td>
+                      <td className="px-6 py-4">
+                        <span className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold border ${getStatusBadgeClass(d.status)}`}>
+                          {d.status.toUpperCase()}
+                        </span>
+                      </td>
+                      <td className="px-6 py-4 text-right space-x-2">
+                        <Link
+                          href={`/verify/${encodeURIComponent(d.public_document_id)}`}
+                          target="_blank"
+                          className="btn btn-outline text-xs inline-block"
+                        >
+                          Verify Page
+                        </Link>
+                        {d.has_pdf && d.status !== "pending_approval" && (
+                          <a
+                            href={`${BACKEND_ORIGIN}/api/v1/student-portal/documents/${encodeURIComponent(d.public_document_id)}/pdf`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="btn btn-primary text-xs inline-block"
+                            download
+                          >
+                            Download PDF
+                          </a>
+                        )}
+                        {d.status === "revoked" && (
+                          <button
+                            onClick={() => setDisputeTarget(d.public_document_id)}
+                            className="btn btn-danger text-xs"
+                            disabled={actionLoading === d.public_document_id}
+                          >
+                            {actionLoading === d.public_document_id ? "Flagging..." : "Dispute Revocation"}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

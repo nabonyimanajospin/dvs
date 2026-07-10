@@ -61,7 +61,11 @@ export default function DashboardPage() {
 
   return (
     <div className="container-page">
-      <div className="mx-auto max-w-5xl space-y-6">
+      <div className="mx-auto max-w-5xl space-y-4">
+        <Link href="/" className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-brand-700 transition-colors">
+          <span>←</span> Back to Public Site
+        </Link>
+
         <div className="card">
           <PageHeader
             title="Institution Dashboard"

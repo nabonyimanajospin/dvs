@@ -8,28 +8,28 @@ import { clearAccessToken, subscribeToAuthState } from "@/lib/auth";
 import { apiFetch } from "@/lib/api";
 import {
   canRegisterDocuments,
+  clearAuthCache,
   isSuperAdmin,
   resolveCurrentUser,
   type CurrentUser,
 } from "@/lib/services/auth";
+import { resolveStudentSession, logoutStudent } from "@/lib/services/student_portal";
 
 export default function NavLinks() {
   const router = useRouter();
   const pathname = usePathname();
   const [user, setUser] = useState<CurrentUser | null>(null);
+  const [studentEmail, setStudentEmail] = useState<string | null>(null);
   const [adminMenuOpen, setAdminMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   const isLandingPage = pathname === "/";
-  const isPublicPage = pathname === "/" || pathname === "/verify" || pathname.startsWith("/verify/") || pathname === "/register";
+  const isPublicPage = pathname === "/" || pathname === "/verify" || pathname.startsWith("/verify/") || pathname === "/register" || pathname.startsWith("/student/");
 
   useEffect(() => {
     const syncAuthState = async () => {
       try {
-        const currentUser = await Promise.race([
-          resolveCurrentUser(),
-          new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
-        ]);
+        const currentUser = await resolveCurrentUser();
         setUser(currentUser);
       } catch {
         setUser(null);
@@ -37,6 +37,22 @@ export default function NavLinks() {
     };
     void syncAuthState();
     return subscribeToAuthState(syncAuthState);
+  }, []);
+
+  useEffect(() => {
+    const syncStudentState = async () => {
+      try {
+        const student = await resolveStudentSession();
+        setStudentEmail(student ? student.email : null);
+      } catch {
+        setStudentEmail(null);
+      }
+    };
+    void syncStudentState();
+    window.addEventListener("student-auth-changed", syncStudentState);
+    return () => {
+      window.removeEventListener("student-auth-changed", syncStudentState);
+    };
   }, []);
 
   // Close dropdown when clicking outside
@@ -58,9 +74,24 @@ export default function NavLinks() {
       } catch {
         // ignore
       }
+      clearAuthCache();
       clearAccessToken();
       router.push(wasAdmin ? "/dvs-admin" : "/login");
       router.refresh();
+    })();
+  }
+
+  function handleStudentLogout() {
+    void (async () => {
+      try {
+        await logoutStudent();
+      } catch {
+        // ignore
+      }
+      setStudentEmail(null);
+      router.push("/student/login");
+      router.refresh();
+      window.dispatchEvent(new Event("student-auth-changed"));
     })();
   }
 
@@ -77,7 +108,15 @@ export default function NavLinks() {
       <nav className="flex items-center gap-4 text-sm">
         {pulse}
         <Link href="/verify" className="text-slate-700 hover:text-brand-700">Verify</Link>
-        {user ? (
+        <Link href="/institutions" className="text-slate-700 hover:text-brand-700">Institutions</Link>
+        {studentEmail ? (
+          <>
+            <Link href="/student/dashboard" className="text-slate-700 hover:text-brand-700 font-semibold">Student Portal</Link>
+            <button className="text-xs text-slate-500 hover:text-brand-700 font-medium" onClick={handleStudentLogout} type="button">
+              Logout
+            </button>
+          </>
+        ) : user ? (
           <>
             <Link
               href={isSuperAdmin(user.role) ? "/admin" : "/dashboard"}
@@ -90,7 +129,10 @@ export default function NavLinks() {
             </button>
           </>
         ) : (
-          <Link href="/register" className="btn btn-primary py-1.5 px-4 text-xs">Join DDVS</Link>
+          <>
+            <Link href="/student/login" className="text-slate-700 hover:text-brand-700">Student Portal</Link>
+            <Link href="/register" className="btn btn-primary py-1.5 px-4 text-xs">Join DVS</Link>
+          </>
         )}
       </nav>
     );
@@ -104,7 +146,7 @@ export default function NavLinks() {
       <Link href="/verify" className="text-slate-700 hover:text-brand-700">Verify</Link>
 
       {!user && (
-        <Link href="/register" className="btn btn-primary py-1.5 px-4 text-xs">Join DDVS</Link>
+        <Link href="/register" className="btn btn-primary py-1.5 px-4 text-xs">Join DVS</Link>
       )}
 
       {user && isSuperAdmin(user.role) && (

@@ -9,31 +9,36 @@ function getCsrfToken(): string | null {
   return m ? decodeURIComponent(m[1]) : null;
 }
 
+async function _parseErrorMessage(res: Response, fallback: string): Promise<string> {
+  try {
+    const data = await res.json();
+    return data?.error?.message || data?.detail || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function _buildHeaders(init: RequestInit | undefined, method: string): Record<string, string> {
+  const csrf = getCsrfToken();
+  return {
+    ...(init?.headers as Record<string, string> || {}),
+    ...(method !== "GET" && method !== "HEAD" && csrf ? { "X-CSRF-Token": csrf } : {}),
+  };
+}
+
 // All requests include credentials (cookies) so the backend receives the
 // httpOnly access_token and refresh_token automatically.
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const method = (init?.method || "GET").toUpperCase();
-  const csrf = getCsrfToken();
-  const headers: Record<string, string> = {
-    ...(init?.headers as Record<string, string> || {}),
-    ...(method !== "GET" && method !== "HEAD" && csrf ? { "X-CSRF-Token": csrf } : {}),
-  };
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
-    headers,
+    headers: _buildHeaders(init, method),
     cache: "no-store",
     credentials: "include",
   });
 
   if (!res.ok) {
-    let message = `Request failed: ${res.status}`;
-    try {
-      const data = await res.json();
-      message = data?.error?.message || data?.detail || message;
-    } catch {
-      // keep default
-    }
-    throw new Error(message);
+    throw new Error(await _parseErrorMessage(res, `Request failed: ${res.status}`));
   }
 
   return res.json() as Promise<T>;
@@ -63,15 +68,10 @@ async function tryRefreshViaCookie(): Promise<boolean> {
 // On 401, attempts a silent cookie-based token refresh once before giving up.
 export async function apiFetchWithAuth<T>(path: string, init?: RequestInit): Promise<T> {
   const method = (init?.method || "GET").toUpperCase();
-  const csrf = getCsrfToken();
-  const headers: Record<string, string> = {
-    ...(init?.headers as Record<string, string> || {}),
-    ...(method !== "GET" && method !== "HEAD" && csrf ? { "X-CSRF-Token": csrf } : {}),
-  };
 
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
-    headers,
+    headers: _buildHeaders(init, method),
     cache: "no-store",
     credentials: "include",
   });
@@ -82,37 +82,20 @@ export async function apiFetchWithAuth<T>(path: string, init?: RequestInit): Pro
       clearAccessToken();
       throw new Error("Session expired. Please login again.");
     }
-    const csrf2 = getCsrfToken();
-    const retryHeaders: Record<string, string> = {
-      ...(init?.headers as Record<string, string> || {}),
-      ...(method !== "GET" && method !== "HEAD" && csrf2 ? { "X-CSRF-Token": csrf2 } : {}),
-    };
     const retryRes = await fetch(`${API_BASE}${path}`, {
       ...init,
-      headers: retryHeaders,
+      headers: _buildHeaders(init, method),
       cache: "no-store",
       credentials: "include",
     });
     if (!retryRes.ok) {
-      let message = `Request failed: ${retryRes.status}`;
-      try {
-        const data = await retryRes.json();
-        message = data?.error?.message || data?.detail || message;
-      } catch { /* keep default */ }
-      throw new Error(message);
+      throw new Error(await _parseErrorMessage(retryRes, `Request failed: ${retryRes.status}`));
     }
     return retryRes.json() as Promise<T>;
   }
 
   if (!res.ok) {
-    let message = `Request failed: ${res.status}`;
-    try {
-      const data = await res.json();
-      message = data?.error?.message || data?.detail || message;
-    } catch {
-      // keep default
-    }
-    throw new Error(message);
+    throw new Error(await _parseErrorMessage(res, `Request failed: ${res.status}`));
   }
 
   return res.json() as Promise<T>;

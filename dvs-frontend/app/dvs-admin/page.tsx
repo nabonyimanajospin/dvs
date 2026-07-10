@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import SubmitButton from "@/components/form/SubmitButton";
 import TextField from "@/components/form/TextField";
 // auth: cookie-based sessions handled via resolveCurrentUser()
-import { getCurrentUser, loginUser, resolveCurrentUser } from "@/lib/services/auth";
+import { loginUser, resolveCurrentUser } from "@/lib/services/auth";
 import { showToast } from "@/lib/toast";
 
 export default function AdminLoginPage() {
@@ -28,9 +28,11 @@ export default function AdminLoginPage() {
     e.preventDefault();
     setLoading(true);
     try {
-      await loginUser(email, password);
-      const user = await getCurrentUser();
-      if (user.role !== "super_admin") {
+      // loginUser() already returns the user object and seeds the auth cache —
+      // no need for an extra getCurrentUser() / /auth/me call here.
+      const result = await loginUser(email, password);
+      const user = result.user;
+      if (!user || user.role !== "super_admin") {
         showToast("Access denied. This portal is for system administrators only.", "error");
         setLoading(false);
         return;

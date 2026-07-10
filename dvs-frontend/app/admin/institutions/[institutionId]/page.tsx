@@ -56,6 +56,13 @@ export default function InstitutionDetailPage({ params }: { params: { institutio
   const [detail, setDetail] = useState<InstitutionDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuNotice, setMenuNotice] = useState<string | null>(null);
+
+  function handleMenuAction(label: string) {
+    setMenuOpen(false);
+    setMenuNotice(`${label} is not yet available. This feature is coming soon.`);
+  }
 
   async function load() {
     setLoading(true);
@@ -94,6 +101,43 @@ export default function InstitutionDetailPage({ params }: { params: { institutio
     auditor: "bg-purple-100 text-purple-800",
   };
 
+  const HamburgerMenu = (
+    <div className="fixed top-4 right-4 z-30">
+      <button
+        type="button"
+        onClick={() => setMenuOpen((v) => !v)}
+        onBlur={() => setTimeout(() => setMenuOpen(false), 150)}
+        className="flex h-9 w-9 flex-col items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white shadow-md hover:bg-slate-50 transition-colors"
+        aria-label="Institution menu"
+      >
+        <span className="block h-0.5 w-4 rounded bg-slate-600" />
+        <span className="block h-0.5 w-4 rounded bg-slate-600" />
+        <span className="block h-0.5 w-4 rounded bg-slate-600" />
+      </button>
+      {menuOpen && (
+        <div className="absolute right-0 mt-2 w-52 rounded-xl border border-slate-200 bg-white shadow-lg overflow-hidden">
+          <div className="px-3 py-2 border-b border-slate-100">
+            <p className="text-[10px] font-semibold uppercase tracking-widest text-slate-400">Institution</p>
+          </div>
+          {([
+            { icon: "⚙️", label: "Settings" },
+            { icon: "💳", label: "Payments" },
+          ] as const).map(({ icon, label }) => (
+            <button
+              key={label}
+              type="button"
+              onMouseDown={() => handleMenuAction(label)}
+              className="flex w-full items-center gap-3 px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50 transition-colors"
+            >
+              <span>{icon}</span>
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
   if (loading) return (
     <div className="container-page">
       <div className="mx-auto max-w-4xl space-y-6">
@@ -113,7 +157,18 @@ export default function InstitutionDetailPage({ params }: { params: { institutio
 
   return (
     <div className="container-page">
-      <div className="mx-auto max-w-4xl space-y-6">
+      {HamburgerMenu}
+      {menuNotice && (
+        <div className="fixed bottom-6 left-1/2 z-40 -translate-x-1/2 rounded-xl border border-slate-200 bg-white px-5 py-3 shadow-lg text-sm text-slate-700 flex items-center gap-3">
+          <span>🔒</span>
+          <span>{menuNotice}</span>
+          <button type="button" onClick={() => setMenuNotice(null)} className="ml-2 text-slate-400 hover:text-slate-700 text-base leading-none">✕</button>
+        </div>
+      )}
+      <div className="mx-auto max-w-4xl space-y-4">
+        <Link href={backHref} className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-brand-700 transition-colors">
+          <span>←</span> Back to Admin Console
+        </Link>
 
         {/* Header */}
         <div className="card">

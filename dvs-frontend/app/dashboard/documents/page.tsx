@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import EmptyState from "@/components/EmptyState";
 import PageHeader from "@/components/PageHeader";
@@ -28,12 +28,7 @@ export default function DocumentsPage() {
   const [offset, setOffset] = useState(0);
   const [approving, setApproving] = useState<string | null>(null);
 
-  // PIN modal state
-  const [pinModal, setPinModal] = useState<{ open: boolean; pin: string; docId: string }>({
-    open: false, pin: "", docId: "",
-  });
-
-  async function loadDocuments(q?: string, newOffset = 0) {
+  const loadDocuments = useCallback(async (q?: string, newOffset = 0) => {
     setLoading(true);
     setError(null);
     const user = await resolveCurrentUser();
@@ -55,29 +50,24 @@ export default function DocumentsPage() {
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
-  useEffect(() => { void loadDocuments(); }, []);
+  useEffect(() => { void loadDocuments(); }, [loadDocuments]);
 
   useEffect(() => {
     const timeout = setTimeout(() => { void loadDocuments(search, 0); }, 300);
     return () => clearTimeout(timeout);
-  }, [search]);
+  }, [search, loadDocuments]);
 
   async function handleApprove(publicDocumentId: string) {
     setApproving(publicDocumentId);
     try {
-      const res = await apiFetchWithAuth<ApiEnvelope<{ status: string; verification_pin?: string | null }>>(
+      const res = await apiFetchWithAuth<ApiEnvelope<{ status: string }>>(
         `/documents/${encodeURIComponent(publicDocumentId)}/approve`,
         { method: "POST" }
       );
       if (!res.success) throw new Error(res.error?.message || "Approval failed");
-      const pin = res.data.verification_pin;
-      if (pin) {
-        setPinModal({ open: true, pin, docId: publicDocumentId });
-      } else {
-        showToast("Document approved successfully.", "success");
-      }
+      showToast("Document approved. The holder will receive access via their registered email.", "success");
       await loadDocuments(search, offset);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to approve.", "error");
@@ -309,29 +299,6 @@ export default function DocumentsPage() {
         </div>
       )}
 
-      {/* ── PIN modal (shown after approve) ── */}
-      {pinModal.open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
-          <div className="card w-full max-w-sm space-y-4 shadow-2xl text-center">
-            <div className="text-3xl">✅</div>
-            <h3 className="text-lg font-bold text-green-800">Document Approved</h3>
-            <p className="text-sm text-slate-600">
-              Document <span className="font-mono font-semibold">{pinModal.docId}</span> is now active.
-            </p>
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
-              <p className="text-xs font-semibold uppercase tracking-wide text-amber-700 mb-2">Verification PIN</p>
-              <p className="font-mono text-3xl font-bold tracking-widest text-amber-900">{pinModal.pin}</p>
-              <p className="mt-2 text-xs text-amber-700">
-                Write this down immediately. It unlocks the detailed transcript on the public verification page.
-                It will <strong>not</strong> be shown again.
-              </p>
-            </div>
-            <button className="btn btn-primary w-full" type="button" onClick={() => setPinModal({ open: false, pin: "", docId: "" })}>
-              I have noted the PIN
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

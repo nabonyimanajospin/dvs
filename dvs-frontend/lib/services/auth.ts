@@ -31,6 +31,13 @@ export type CurrentUser = {
   terms_agreed: boolean;
 };
 
+let userCache: { user: CurrentUser | null; timestamp: number } | null = null;
+const CACHE_TTL = 60000;
+
+export function clearAuthCache() {
+  userCache = null;
+}
+
 export function canRegisterDocuments(role: UserRole): boolean {
   return role === "institution_admin" || role === "registrar";
 }
@@ -61,6 +68,14 @@ export async function loginUser(email: string, password: string): Promise<LoginR
   }
 
   // Tokens are set as httpOnly cookies by the backend — nothing to store in JS.
+  // Seed the cache with the user already in the login response so that the very
+  // first resolveCurrentUser() call (dashboard load, NavLinks mount) is instant.
+  if (res.data.user) {
+    userCache = { user: res.data.user as CurrentUser, timestamp: Date.now() };
+  } else {
+    clearAuthCache();
+  }
+
   return res.data;
 }
 
@@ -71,14 +86,24 @@ export async function getCurrentUser(): Promise<CurrentUser> {
     throw new Error(res.error?.message || "Failed to load current user");
   }
 
+  // Keep the cache warm whenever we actually hit /auth/me.
+  userCache = { user: res.data, timestamp: Date.now() };
   return res.data;
 }
 
 export async function resolveCurrentUser(): Promise<CurrentUser | null> {
+  const now = Date.now();
+  if (userCache && now - userCache.timestamp < CACHE_TTL) {
+    return userCache.user;
+  }
+
   try {
-    return await getCurrentUser();
+    const user = await getCurrentUser();
+    userCache = { user, timestamp: now };
+    return user;
   } catch {
     clearAccessToken();
+    userCache = { user: null, timestamp: now };
     return null;
   }
 }

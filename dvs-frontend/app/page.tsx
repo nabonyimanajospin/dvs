@@ -57,14 +57,13 @@ function StatCard({ value, suffix = "", label, inView }: {
 }
 
 // ─── trusted institutions ─────────────────────────────────────────────────────
-const INSTITUTIONS = [
-  { name: "AUCA", full: "Adventist University of Central Africa", type: "University" },
-  { name: "ULK", full: "Université Libre de Kigali", type: "University" },
-  { name: "IPRC", full: "Integrated Polytechnic Regional Centre", type: "Polytechnic" },
-  { name: "ICPAR", full: "Institute of CPAs of Rwanda", type: "Professional Body" },
-  { name: "RDB", full: "Rwanda Development Board", type: "Government" },
-  { name: "RISA", full: "Rwanda Information Society Authority", type: "Government" },
-];
+type LiveInstitution = {
+  name: string;
+  code: string;
+  website: string | null;
+  logo_url: string | null;
+  holder_label: string;
+};
 
 // ─── who is it for ────────────────────────────────────────────────────────────
 const AUDIENCES = [
@@ -125,31 +124,24 @@ export default function HomePage() {
   const [authChecked, setAuthChecked] = useState(false);
   const statsSection = useInView(0.3);
   const [stats, setStats] = useState({ institutions: 0, documents: 0, verifications: 0 });
+  const [liveInstitutions, setLiveInstitutions] = useState<LiveInstitution[]>([]);
 
   useEffect(() => {
     async function init() {
       try {
-        const user = await resolveCurrentUser();
+        const [user, statsRes, institutionsRes] = await Promise.all([
+          resolveCurrentUser().catch(() => null),
+          apiFetch<{ success: boolean; data: { institutions: number; documents: number; verifications: number } }>("/verification/public/stats").catch(() => null),
+          apiFetch<{ success: boolean; data: LiveInstitution[] }>("/verification/public/institutions").catch(() => null),
+        ]);
         if (user) setDashboardHref(getDefaultRouteForRole(user.role));
-      } catch {
-        // not logged in, keep /login
+        if (statsRes?.success) setStats(statsRes.data);
+        if (institutionsRes?.success) setLiveInstitutions(institutionsRes.data);
       } finally {
         setAuthChecked(true);
       }
     }
     void init();
-  }, []);
-
-  useEffect(() => {
-    async function loadStats() {
-      try {
-        const res = await apiFetch<{ success: boolean; data: { institutions: number; documents: number; verifications: number } }>("/verification/public/stats");
-        if (res.success) setStats(res.data);
-      } catch {
-        // silently ignore — zeros remain
-      }
-    }
-    void loadStats();
   }, []);
 
   // Hero CTA label — before auth check just show generic labels
@@ -285,38 +277,56 @@ export default function HomePage() {
       </section>
 
       {/* ── TRUSTED INSTITUTIONS ─────────────────────────────────────────── */}
-      <section className="bg-slate-50 py-16 px-6">
-        <div className="mx-auto max-w-5xl">
-          <div className="text-center mb-10">
-            <h2 className="text-2xl font-bold text-brand-900">Trusted Institutions</h2>
-            <p className="mt-2 text-slate-500">
-              Every institution on DDVS is reviewed and approved before issuing documents.
-            </p>
-          </div>
-          <div className="grid gap-4 sm:grid-cols-3">
-            {INSTITUTIONS.map((inst) => (
-              <div
-                key={inst.name}
-                className="group flex items-center gap-4 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm transition-all duration-200 hover:border-brand-400 hover:shadow-md hover:-translate-y-0.5 cursor-default"
-              >
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-base font-extrabold text-brand-700 transition-all duration-200 group-hover:bg-brand-700 group-hover:text-white">
-                  {inst.name.slice(0, 2)}
+      {liveInstitutions.length > 0 && (
+        <section className="bg-slate-50 py-16 px-6">
+          <div className="mx-auto max-w-5xl">
+            <div className="text-center mb-10">
+              <h2 className="text-2xl font-bold text-brand-900">Trusted Institutions</h2>
+              <p className="mt-2 text-slate-500">
+                Every institution on DDVS is reviewed and approved before issuing documents.
+              </p>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-3">
+              {liveInstitutions.map((inst) => (
+                <div
+                  key={inst.code}
+                  className="group flex items-center gap-4 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm transition-all duration-200 hover:border-brand-400 hover:shadow-md hover:-translate-y-0.5 cursor-default"
+                >
+                  {inst.logo_url ? (
+                    <img
+                      src={inst.logo_url}
+                      alt={inst.name}
+                      className="h-12 w-12 shrink-0 rounded-xl object-contain border border-slate-100"
+                    />
+                  ) : (
+                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-base font-extrabold text-brand-700 transition-all duration-200 group-hover:bg-brand-700 group-hover:text-white">
+                      {inst.code.slice(0, 2)}
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    {inst.website ? (
+                      <a
+                        href={inst.website}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-sm font-bold text-brand-700 hover:underline truncate block"
+                      >
+                        {inst.name}
+                      </a>
+                    ) : (
+                      <p className="text-sm font-bold text-slate-900 truncate">{inst.name}</p>
+                    )}
+                    <p className="font-mono text-xs text-slate-400">{inst.code}</p>
+                    <span className="mt-1 inline-block rounded-full bg-brand-50 px-2 py-0.5 text-[10px] font-semibold text-brand-700">
+                      {inst.holder_label === "Student" ? "University" : inst.holder_label}
+                    </span>
+                  </div>
                 </div>
-                <div>
-                  <p className="text-sm font-bold text-slate-900">{inst.name}</p>
-                  <p className="text-xs text-slate-500 leading-snug">{inst.full}</p>
-                  <span className="mt-1 inline-block rounded-full bg-brand-50 px-2 py-0.5 text-[10px] font-semibold text-brand-700">
-                    {inst.type}
-                  </span>
-                </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
-          <p className="mt-6 text-center text-xs text-slate-400">
-            These are example institutions shown for demonstration. Actual registered institutions are verified by the DDVS admin team.
-          </p>
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* ── FINAL CTA ────────────────────────────────────────────────────── */}
       <section className="container-page">
@@ -369,6 +379,7 @@ export default function HomePage() {
               <p className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">Platform</p>
               <div className="space-y-2">
                 <Link href="/verify" className="block text-sm text-slate-600 hover:text-brand-700 transition-colors">Verify a Document</Link>
+                <Link href="/institutions" className="block text-sm text-slate-600 hover:text-brand-700 transition-colors">Trusted Institutions</Link>
                 <Link href="/register" className="block text-sm text-slate-600 hover:text-brand-700 transition-colors">Register Institution</Link>
                 <Link href="/login" className="block text-sm text-slate-600 hover:text-brand-700 transition-colors">Institution Login</Link>
               </div>

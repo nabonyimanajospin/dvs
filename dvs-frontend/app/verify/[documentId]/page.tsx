@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useParams } from "next/navigation";
 import Link from "next/link";
 import { API_BASE } from "@/lib/api";
 import { rememberVerification } from "@/lib/recent-verifications";
-import { verifyDocument, type VerifyData } from "@/lib/services/verification";
+import { requestDocumentOtp, verifyDocument, verifyDocumentOtp, type VerifyData } from "@/lib/services/verification";
 
 const STATUS_CONFIG: Record<string, { color: string; bg: string; border: string; label: string }> = {
   VERIFIED:  { color: "text-green-800",  bg: "bg-green-50",  border: "border-green-200",  label: "✓ VERIFIED" },
@@ -27,8 +28,8 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
   if (value === null || value === undefined || value === "") return null;
   return (
     <tr className="border-b border-slate-100 last:border-b-0">
-      <td className="py-2 pr-6 text-sm font-medium text-slate-500 w-44 align-top">{label}</td>
-      <td className="py-2 text-sm text-slate-800">{value}</td>
+      <td className="py-2 pr-4 text-sm font-medium text-slate-500 w-36 sm:w-44 align-top shrink-0">{label}</td>
+      <td className="py-2 text-sm text-slate-800 break-words min-w-0">{value}</td>
     </tr>
   );
 }
@@ -125,16 +126,18 @@ function EvidenceSections({ data }: { data: VerifyData }) {
         {hasAcademicRecords && (
           <div>
             <SectionLabel>Academic Records</SectionLabel>
-            <div className="overflow-x-auto rounded-lg border border-slate-200">
+            <div className="-mx-2 overflow-x-auto sm:mx-0">
+            <div className="inline-block min-w-full align-middle">
+            <div className="overflow-hidden rounded-lg border border-slate-200">
               <table className="min-w-full text-sm">
                 <thead className="bg-slate-50 text-slate-500">
                   <tr>
-                    <th className="px-4 py-2 text-left font-medium">Course</th>
-                    <th className="px-4 py-2 text-left font-medium">Code</th>
-                    <th className="px-4 py-2 text-left font-medium">Year</th>
-                    <th className="px-4 py-2 text-left font-medium">Semester</th>
-                    <th className="px-4 py-2 text-left font-medium">Grade</th>
-                    <th className="px-4 py-2 text-left font-medium">Score</th>
+                    <th className="px-4 py-2 text-left font-medium whitespace-nowrap">Course</th>
+                    <th className="px-4 py-2 text-left font-medium whitespace-nowrap">Code</th>
+                    <th className="px-4 py-2 text-left font-medium whitespace-nowrap">Year</th>
+                    <th className="px-4 py-2 text-left font-medium whitespace-nowrap">Semester</th>
+                    <th className="px-4 py-2 text-left font-medium whitespace-nowrap">Grade</th>
+                    <th className="px-4 py-2 text-left font-medium whitespace-nowrap">Score</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -142,9 +145,9 @@ function EvidenceSections({ data }: { data: VerifyData }) {
                     <tr key={i} className="border-t border-slate-100">
                       <td className="px-4 py-2 font-medium text-slate-800">{r.course_name}</td>
                       <td className="px-4 py-2 font-mono text-xs text-slate-500">{r.course_code ?? "—"}</td>
-                      <td className="px-4 py-2 text-slate-600">{r.academic_year ?? "—"}</td>
-                      <td className="px-4 py-2 text-slate-600">{r.semester ?? "—"}</td>
-                      <td className="px-4 py-2">
+                      <td className="px-4 py-2 text-slate-600 whitespace-nowrap">{r.academic_year ?? "—"}</td>
+                      <td className="px-4 py-2 text-slate-600 whitespace-nowrap">{r.semester ?? "—"}</td>
+                      <td className="px-4 py-2 whitespace-nowrap">
                         {r.grade ? (
                           <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-bold text-green-800">
                             {r.grade}
@@ -156,6 +159,8 @@ function EvidenceSections({ data }: { data: VerifyData }) {
                   ))}
                 </tbody>
               </table>
+            </div>
+            </div>
             </div>
           </div>
         )}
@@ -293,15 +298,30 @@ function EvidenceSections({ data }: { data: VerifyData }) {
   );
 }
 
-export default function VerifyDetailPage({ params }: { params: { documentId: string } }) {
-  const { documentId } = params;
+export default function VerifyDetailPage() {
+  const params = useParams();
+  const documentId = params.documentId as string;
   const [data, setData] = useState<VerifyData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pinInput, setPinInput] = useState("");
+  const [otpInput, setOtpInput] = useState("");
   const [isUnlocking, setIsUnlocking] = useState(false);
+  const [isRequestingOtp, setIsRequestingOtp] = useState(false);
+  const [otpRequested, setOtpRequested] = useState(false);
+  const [otpChallengeId, setOtpChallengeId] = useState<string | null>(null);
   const [unlockError, setUnlockError] = useState<string | null>(null);
+  const verifyRequestKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
+    if (!documentId) return;
+    if (verifyRequestKeyRef.current === documentId) return;
+
+    verifyRequestKeyRef.current = documentId;
+    setOtpRequested(false);
+    setOtpInput("");
+    setOtpChallengeId(null);
+    setPinInput("");
+    setUnlockError(null);
     verifyDocument(documentId)
       .then((result) => {
         setData(result);
@@ -333,6 +353,48 @@ export default function VerifyDetailPage({ params }: { params: { documentId: str
     }
   };
 
+  const handleRequestOtp = async () => {
+    setIsRequestingOtp(true);
+    setUnlockError(null);
+    try {
+      const result = await requestDocumentOtp(documentId);
+      setOtpChallengeId(result.challenge_id);
+      setOtpRequested(true);
+    } catch (err) {
+      setUnlockError(err instanceof Error ? err.message : "Failed to request OTP code");
+    } finally {
+      setIsRequestingOtp(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (otpInput.length !== 6) {
+      setUnlockError("Verification code must be 6 digits.");
+      return;
+    }
+    if (!otpChallengeId) {
+      setUnlockError("Please request a new verification code first.");
+      return;
+    }
+    setIsUnlocking(true);
+    setUnlockError(null);
+    try {
+      const updatedData = await verifyDocumentOtp(documentId, otpInput, otpChallengeId);
+      setData(updatedData);
+      if (updatedData.details_locked) {
+        setUnlockError("Incorrect or expired verification code.");
+      } else {
+        setOtpInput("");
+        setOtpChallengeId(null);
+      }
+    } catch (err) {
+      setUnlockError(err instanceof Error ? err.message : "OTP verification failed");
+    } finally {
+      setIsUnlocking(false);
+    }
+  };
+
   if (error) {
     return (
       <div className="container-page">
@@ -357,6 +419,11 @@ export default function VerifyDetailPage({ params }: { params: { documentId: str
 
   const c = STATUS_CONFIG[data.status] ?? STATUS_CONFIG["NOT_FOUND"];
   const showDetails = data.status !== "NOT_FOUND" && data.status !== "TAMPERED";
+  const officialPdfUrl = data.stamped_pdf_url
+    ? `${API_BASE}/verification/${encodeURIComponent(data.public_document_id)}/pdf${
+        data.proof_access_token ? `?token=${encodeURIComponent(data.proof_access_token)}` : ""
+      }`
+    : null;
 
   return (
     <div className="container-page">
@@ -402,6 +469,16 @@ export default function VerifyDetailPage({ params }: { params: { documentId: str
           </div>
         )}
 
+        {/* Department mismatch warning */}
+        {data.status === "VERIFIED" && !data.details_locked && data.department_mismatch && (
+          <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-700">
+            <span>⚠</span>
+            <span className="font-semibold">
+              Note: The document&apos;s department ({data.department}) differs from the student&apos;s program/department.
+            </span>
+          </div>
+        )}
+
         {/* Document ID */}
         <p className="text-center font-mono text-xs text-slate-400">{data.public_document_id}</p>
 
@@ -411,53 +488,94 @@ export default function VerifyDetailPage({ params }: { params: { documentId: str
               <>
                 <EvidenceSections data={data} />
 
-                {/* PIN unlock card */}
-                <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-center space-y-4">
-                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 text-amber-600 text-xl font-bold">
-                    🔒
+                <div className="space-y-4">
+                  {data.otp_available && (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-center space-y-4">
+                      <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 text-amber-600 text-xl font-bold">
+                        🔒
+                      </div>
+                      <div>
+                        <h3 className="text-sm font-semibold text-amber-900">One-Time Code Available</h3>
+                        <p className="mt-1 text-xs text-amber-700">
+                          A one-time verification code can be sent to the registered email address for this document.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isRequestingOtp}
+                        onClick={handleRequestOtp}
+                        className="btn btn-primary mx-auto"
+                      >
+                        {isRequestingOtp ? "Requesting..." : otpRequested ? "Resend Code" : "Request Code"}
+                      </button>
+                      {otpRequested && (
+                        <p className="text-xs text-slate-600">
+                          A one-time code has been sent to the registered email address. It expires in 15 minutes.
+                        </p>
+                      )}
+                      <form onSubmit={handleVerifyOtp} className="mx-auto flex max-w-xs gap-2">
+                        <input
+                          type="text"
+                          maxLength={6}
+                          pattern="[0-9]{6}"
+                          placeholder="Verification code"
+                          value={otpInput}
+                          onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, ""))}
+                          className="input text-center font-mono font-bold tracking-widest placeholder:tracking-normal w-full"
+                          required
+                        />
+                        <button type="submit" disabled={isUnlocking} className="btn btn-primary px-4 whitespace-nowrap">
+                          {isUnlocking ? "Verifying..." : "Verify"}
+                        </button>
+                      </form>
+                    </div>
+                  )}
+
+                  {!data.otp_available && data.details_locked && (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-center space-y-4">
+                    <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 text-amber-600 text-xl font-bold">
+                      🔒
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-semibold text-amber-900">Full Details Locked</h3>
+                      <p className="mt-1 text-xs text-amber-700">
+                        The full proof details, academic records, and official PDF are locked.
+                        Contact the issuing institution to obtain the verification PIN.
+                      </p>
+                    </div>
+                    {/* PIN form — only shown when the document actually has a PIN hash */}
+                    <form onSubmit={handleUnlock} className="mx-auto flex max-w-xs gap-2">
+                      <input
+                        type="text"
+                        maxLength={6}
+                        pattern="[0-9]{6}"
+                        placeholder="PIN"
+                        value={pinInput}
+                        onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ""))}
+                        className="input text-center font-mono font-bold tracking-widest placeholder:tracking-normal w-full"
+                        required
+                      />
+                      <button type="submit" disabled={isUnlocking} className="btn btn-primary px-4 whitespace-nowrap">
+                        {isUnlocking ? "Unlocking..." : "Unlock"}
+                      </button>
+                    </form>
+                    {unlockError && <p className="text-xs font-semibold text-red-600">{unlockError}</p>}
+                    {data.institution_name && (
+                      <p className="text-xs text-amber-600">
+                        {data.institution_email ? (
+                          <a
+                            href={`mailto:${data.institution_email}?subject=Request Verification PIN for document ${data.public_document_id}&body=Hello,%0A%0AI need the verification PIN for document ID: ${data.public_document_id}%0A%0AThank you.`}
+                            className="underline font-semibold hover:text-amber-800"
+                          >
+                            Contact {data.institution_name}
+                          </a>
+                        ) : (
+                          <span className="font-semibold">Contact {data.institution_name}</span>
+                        )}{" "}
+                        to request access.
+                      </p>
+                    )}
                   </div>
-                  <div>
-                    <h3 className="text-sm font-semibold text-amber-900">Academic Records Locked</h3>
-                    <p className="mt-1 text-xs text-amber-700">
-                      The academic transcript, grades, GPA, and official PDF are locked for privacy.
-                      Enter the 6-digit Verification PIN to view the full details.
-                    </p>
-                  </div>
-                  <form onSubmit={handleUnlock} className="mx-auto flex max-w-xs gap-2">
-                    <input
-                      type="text"
-                      maxLength={6}
-                      pattern="[0-9]{6}"
-                      placeholder="PIN"
-                      value={pinInput}
-                      onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ""))}
-                      className="input text-center font-mono font-bold tracking-widest placeholder:tracking-normal w-full"
-                      required
-                    />
-                    <button type="submit" disabled={isUnlocking} className="btn btn-primary px-4 whitespace-nowrap">
-                      {isUnlocking ? "Unlocking..." : "Unlock"}
-                    </button>
-                  </form>
-                  {unlockError && <p className="text-xs font-semibold text-red-600">{unlockError}</p>}
-                  {/* Contact institution to get PIN */}
-                  {data.institution_name && (
-                    <p className="text-xs text-amber-600">
-                      Don&apos;t have the PIN?{" "}
-                      {data.institution_email ? (
-                        <a
-                          href={`mailto:${data.institution_email}?subject=Request Verification PIN for document ${data.public_document_id}&body=Hello,%0A%0AI need the verification PIN for document ID: ${data.public_document_id}%0A%0AThank you.`}
-                          className="underline font-semibold hover:text-amber-800"
-                        >
-                          Contact {data.institution_name}
-                        </a>
-                      ) : (
-                        <span className="font-semibold">{data.institution_name}</span>
-                      )}{" "}
-                      to request it.
-                      {/* Future: Email OTP — send a one-time code to the holder's
-                          registered email (15-min expiry). Requires backend OTP table,
-                          email delivery, and student email being on file. */}
-                    </p>
                   )}
                 </div>
               </>
@@ -534,11 +652,11 @@ export default function VerifyDetailPage({ params }: { params: { documentId: str
                 )}
 
                 {/* Official PDF */}
-                {data.stamped_pdf_url && (
+                {officialPdfUrl && (
                   <div>
                     <SectionLabel>Official Document</SectionLabel>
                     <a
-                      href={`${API_BASE}/verification/${encodeURIComponent(data.public_document_id)}/pdf`}
+                      href={officialPdfUrl}
                       target="_blank"
                       rel="noreferrer"
                       className="btn btn-outline text-sm"

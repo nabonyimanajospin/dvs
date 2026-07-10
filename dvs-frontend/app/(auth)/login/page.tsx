@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import SubmitButton from "@/components/form/SubmitButton";
 import TextField from "@/components/form/TextField";
 import { apiFetch } from "@/lib/api";
-import { clearAccessToken } from "@/lib/auth";
+import { clearAccessToken, notifyAuthStateChanged } from "@/lib/auth";
 import { getCurrentUser, getDefaultRouteForRole, loginUser, resolveCurrentUser, type CurrentUser } from "@/lib/services/auth";
 import { showToast } from "@/lib/toast";
 
@@ -44,6 +44,7 @@ export default function LoginPage() {
         return;
       }
       showToast("Login successful. Redirecting...", "success");
+      notifyAuthStateChanged();
       router.replace(getDefaultRouteForRole(user.role));
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Login failed", "error");

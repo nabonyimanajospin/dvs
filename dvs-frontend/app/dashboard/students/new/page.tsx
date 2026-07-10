@@ -37,6 +37,25 @@ export default function RegisterStudentPage() {
     e.preventDefault();
     if (!form.student_number.trim()) { showToast("Student number is required.", "error"); return; }
     if (!form.full_name.trim()) { showToast("Full name is required.", "error"); return; }
+    const currentYear = new Date().getFullYear();
+    const enrollmentYear = form.enrollment_year ? parseInt(form.enrollment_year) : undefined;
+    const graduationYear = form.graduation_year ? parseInt(form.graduation_year) : undefined;
+    if (form.date_of_birth && new Date(form.date_of_birth) > new Date()) {
+      showToast("Date of birth cannot be in the future.", "error");
+      return;
+    }
+    if (enrollmentYear !== undefined && (Number.isNaN(enrollmentYear) || enrollmentYear < 1900 || enrollmentYear > currentYear + 10)) {
+      showToast(`Enrollment year must be between 1900 and ${currentYear + 10}.`, "error");
+      return;
+    }
+    if (graduationYear !== undefined && (Number.isNaN(graduationYear) || graduationYear < 1900 || graduationYear > currentYear + 10)) {
+      showToast(`Graduation year must be between 1900 and ${currentYear + 10}.`, "error");
+      return;
+    }
+    if (enrollmentYear !== undefined && graduationYear !== undefined && graduationYear < enrollmentYear) {
+      showToast("Graduation year cannot be before enrollment year.", "error");
+      return;
+    }
 
     setLoading(true);
     try {
@@ -50,8 +69,8 @@ export default function RegisterStudentPage() {
         program: form.program.trim() || undefined,
         department: form.department.trim() || undefined,
         level: form.level || undefined,
-        enrollment_year: form.enrollment_year ? parseInt(form.enrollment_year) : undefined,
-        graduation_year: form.graduation_year ? parseInt(form.graduation_year) : undefined,
+        enrollment_year: enrollmentYear,
+        graduation_year: graduationYear,
       });
       showToast(`Student "${student.full_name}" registered successfully.`, "success");
       router.push(`/dashboard/students/${student.id}`);
@@ -133,6 +152,8 @@ export default function RegisterStudentPage() {
               value={form.enrollment_year}
               onChange={(v) => set("enrollment_year", v)}
               type="number"
+              min={1900}
+              max={new Date().getFullYear() + 10}
               placeholder="e.g. 2022"
             />
             <TextField
@@ -140,6 +161,8 @@ export default function RegisterStudentPage() {
               value={form.graduation_year}
               onChange={(v) => set("graduation_year", v)}
               type="number"
+              min={1900}
+              max={new Date().getFullYear() + 10}
               placeholder="e.g. 2026"
             />
           </div>
@@ -165,6 +188,7 @@ export default function RegisterStudentPage() {
             <input
               type="date"
               className="input"
+              max={new Date().toISOString().split("T")[0]}
               value={form.date_of_birth}
               onChange={(e) => set("date_of_birth", e.target.value)}
             />

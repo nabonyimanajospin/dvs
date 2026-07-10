@@ -19,6 +19,7 @@ type ManualRow = {
   issue_year: string;
   grade_class: string;
   custom_id: string;
+  student_number: string;
 };
 
 export default function BulkRegisterPage() {
@@ -34,7 +35,7 @@ export default function BulkRegisterPage() {
   const [csvHasCustomIds, setCsvHasCustomIds] = useState(false);
   const [customIdTermsAgreed, setCustomIdTermsAgreed] = useState(false);
   const [manualRows, setManualRows] = useState<ManualRow[]>([
-    { id: 1, holder_name: "", document_type: "DEG", department: "", issue_year: "", grade_class: "", custom_id: "" },
+    { id: 1, holder_name: "", document_type: "DEG", department: "", issue_year: "", grade_class: "", custom_id: "", student_number: "" },
   ]);
 
   useEffect(() => {
@@ -54,7 +55,7 @@ export default function BulkRegisterPage() {
   function addRow() {
     setManualRows((prev) => [
       ...prev,
-      { id: Date.now(), holder_name: "", document_type: "DEG", department: "", issue_year: "", grade_class: "", custom_id: "" },
+      { id: Date.now(), holder_name: "", document_type: "DEG", department: "", issue_year: "", grade_class: "", custom_id: "", student_number: "" },
     ]);
   }
 
@@ -120,7 +121,7 @@ export default function BulkRegisterPage() {
     }
 
     const csvContent = [
-      "holder_name,document_type,department,issue_year,grade_class,custom_id",
+      "holder_name,document_type,department,issue_year,grade_class,custom_id,student_number",
       ...valid.map((r) => [
         `"${r.holder_name.replace(/"/g, '""')}"`,
         r.document_type,
@@ -128,6 +129,7 @@ export default function BulkRegisterPage() {
         r.issue_year,
         `"${(r.grade_class || "").replace(/"/g, '""')}"`,
         `"${(r.custom_id || "").replace(/"/g, '""')}"`,
+        `"${(r.student_number || "").replace(/"/g, '""')}"`,
       ].join(",")),
     ].join("\n");
 
@@ -285,6 +287,7 @@ export default function BulkRegisterPage() {
                 <thead>
                   <tr>
                     <th>Holder Name *</th>
+                    <th>Student No (optional)</th>
                     <th>Type *</th>
                     <th>Department *</th>
                     <th>Year *</th>
@@ -302,6 +305,14 @@ export default function BulkRegisterPage() {
                           placeholder="Full name"
                           value={row.holder_name}
                           onChange={(e) => updateRow(row.id, "holder_name", e.target.value)}
+                        />
+                      </td>
+                      <td>
+                        <input
+                          className="input text-sm"
+                          placeholder="e.g. 22001234"
+                          value={row.student_number}
+                          onChange={(e) => updateRow(row.id, "student_number", e.target.value)}
                         />
                       </td>
                       <td>

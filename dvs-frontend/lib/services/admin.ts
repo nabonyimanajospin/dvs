@@ -65,6 +65,12 @@ export async function approveInstitution(institutionId: string): Promise<void> {
   if (!res.success) throw new Error(res.error?.message || "Failed to approve institution");
 }
 
+export async function rejectInstitution(institutionId: string, reason: string = ""): Promise<void> {
+  const params = reason.trim() ? `?reason=${encodeURIComponent(reason.trim())}` : "";
+  const res = await apiFetchWithAuth<ApiEnvelope<{ status: string }>>(`/admin/institutions/${institutionId}/reject${params}`, { method: "POST" });
+  if (!res.success) throw new Error(res.error?.message || "Failed to reject institution");
+}
+
 export async function suspendInstitution(institutionId: string): Promise<void> {
   const res = await apiFetchWithAuth<ApiEnvelope<{ status: string }>>(`/admin/institutions/${institutionId}/suspend`, { method: "POST" });
   if (!res.success) throw new Error(res.error?.message || "Failed to suspend institution");

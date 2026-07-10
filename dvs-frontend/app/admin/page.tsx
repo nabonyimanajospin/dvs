@@ -18,6 +18,7 @@ import {
   listApprovedInstitutions,
   listPendingInstitutions,
   listSuspendedInstitutions,
+  rejectInstitution,
   suspendInstitution,
   reactivateInstitution,
   type AuditLogRecord,
@@ -37,10 +38,42 @@ type Stats = {
 type ApiEnvelope<T> = { success: boolean; data: T; error?: { message: string } | null };
 type Tab = "overview" | "pending" | "approved" | "suspended" | "audit" | "users" | "manage_users" | "disputes";
 type InlineAction = {
-  type: "suspend" | "reactivate" | "delete";
+  type: "suspend" | "reactivate" | "delete" | "reject";
   institutionId: string;
   institutionName: string;
 } | null;
+
+function ThreeDotsMenu({ institutionId }: { institutionId: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors"
+        title="More options"
+        aria-label="More options"
+      >
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+          <circle cx="8" cy="3" r="1.4" />
+          <circle cx="8" cy="8" r="1.4" />
+          <circle cx="8" cy="13" r="1.4" />
+        </svg>
+      </button>
+      {open && (
+        <div className="absolute right-0 z-20 mt-1 w-52 rounded-xl border border-slate-200 bg-white shadow-lg">
+          <div className="px-3 py-2 border-b border-slate-100">
+            <p className="text-[10px] font-semibold uppercase tracking-widest text-slate-400">Subscription</p>
+          </div>
+          <div className="px-3 py-3">
+            <p className="text-xs text-slate-500 italic">Billing &amp; subscription management — coming soon.</p>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 const INSTITUTION_ROLES = [
   { value: "institution_admin", label: "Institution Admin" },
@@ -80,7 +113,11 @@ function AdminPageContent() {
   const [allUsers, setAllUsers] = useState<{ id: string; email: string; role: string; institution_name: string | null; is_active: boolean; created_at: string }[]>([]);
   const [usersLoading, setUsersLoading] = useState(false);
   const [togglingUserId, setTogglingUserId] = useState<string | null>(null);
-  const [disputes, setDisputes] = useState<{ public_document_id: string; holder_name: string; document_type: string; institution_name: string; institution_id: string; revoke_reason: string | null; created_at: string; last_modified_at: string | null }[]>([]);
+  type DisputeItem = { public_document_id: string; holder_name: string; document_type: string; institution_name: string; institution_id: string; revoke_reason: string | null; created_at: string; last_modified_at: string | null };
+  const [disputes, setDisputes] = useState<DisputeItem[]>([]);
+  const [disputesTotal, setDisputesTotal] = useState(0);
+  const [disputesOffset, setDisputesOffset] = useState(0);
+  const DISPUTES_LIMIT = 50;
   const [disputesLoading, setDisputesLoading] = useState(false);
   const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [creatingUser, setCreatingUser] = useState(false);
@@ -182,11 +219,15 @@ function AdminPageContent() {
     }
   }
 
-  async function loadDisputes() {
+  async function loadDisputes(offset = disputesOffset) {
     setDisputesLoading(true);
     try {
-      const res = await apiFetchWithAuth<ApiEnvelope<typeof disputes>>("/admin/disputes");
-      if (res.success) setDisputes(res.data);
+      const res = await apiFetchWithAuth<ApiEnvelope<{ total: number; limit: number; offset: number; items: DisputeItem[] }>>(`/admin/disputes?limit=${DISPUTES_LIMIT}&offset=${offset}`);
+      if (res.success) {
+        setDisputes(res.data.items);
+        setDisputesTotal(res.data.total);
+        setDisputesOffset(offset);
+      }
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to load disputes.", "error");
     } finally {
@@ -200,7 +241,7 @@ function AdminPageContent() {
       const res = await apiFetchWithAuth<ApiEnvelope<{ status: string }>>(`/admin/disputes/${encodeURIComponent(publicDocumentId)}/resolve`, { method: "POST" });
       if (res.success) {
         showToast("Dispute resolved. Document is active again.", "success");
-        await loadDisputes();
+        await loadDisputes(disputesOffset);
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to resolve.", "error");
@@ -240,6 +281,9 @@ function AdminPageContent() {
       if (inlineAction.type === "suspend") {
         await suspendInstitution(inlineAction.institutionId);
         showToast("Institution suspended.", "success");
+      } else if (inlineAction.type === "reject") {
+        await rejectInstitution(inlineAction.institutionId);
+        showToast("Institution rejected and removed.", "success");
       } else if (inlineAction.type === "reactivate") {
         await reactivateInstitution(inlineAction.institutionId);
         showToast("Institution reactivated.", "success");
@@ -291,7 +335,10 @@ function AdminPageContent() {
 
   return (
     <div className="container-page">
-      <div className="mx-auto max-w-6xl space-y-6">
+      <div className="mx-auto max-w-6xl space-y-4">
+        <Link href="/" className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-brand-700 transition-colors">
+          <span>←</span> Back to Public Site
+        </Link>
 
         {/* Header */}
         <div className="card">
@@ -329,9 +376,9 @@ function AdminPageContent() {
                     {pendingInstitutions.length}
                   </span>
                 )}
-                {tab.id === "disputes" && disputes.length > 0 && (
+                {tab.id === "disputes" && disputesTotal > 0 && (
                   <span className="ml-2 rounded-full bg-orange-100 px-1.5 py-0.5 text-xs font-semibold text-orange-700">
-                    {disputes.length}
+                    {disputesTotal}
                   </span>
                 )}
               </button>
@@ -432,6 +479,7 @@ function AdminPageContent() {
                           <th className="py-3 pr-4 font-medium">Email</th>
                           <th className="py-3 pr-4 font-medium">Created</th>
                           <th className="py-3 pr-4 font-medium">Action</th>
+                          <th className="py-3 font-medium"></th>
                         </tr>
                       </thead>
                       <tbody>
@@ -448,11 +496,12 @@ function AdminPageContent() {
                                 <button className="btn btn-primary text-sm" type="button" onClick={() => void handleApprove(item.id)}>
                                   Approve
                                 </button>
-                                <button className="btn btn-outline text-sm" type="button" onClick={() => setInlineAction({ type: "suspend", institutionId: item.id, institutionName: item.name })}>
+                                <button className="btn btn-outline text-sm" type="button" onClick={() => setInlineAction({ type: "reject", institutionId: item.id, institutionName: item.name })}>
                                   Reject
                                 </button>
                               </div>
                             </td>
+                            <td className="py-3"><ThreeDotsMenu institutionId={item.id} /></td>
                           </tr>
                         ))}
                       </tbody>
@@ -477,6 +526,7 @@ function AdminPageContent() {
                           <th className="py-3 pr-4 font-medium">Email</th>
                           <th className="py-3 pr-4 font-medium">Status</th>
                           <th className="py-3 pr-4 font-medium">Action</th>
+                          <th className="py-3 font-medium"></th>
                         </tr>
                       </thead>
                       <tbody>
@@ -496,6 +546,7 @@ function AdminPageContent() {
                                 </button>
                               </div>
                             </td>
+                            <td className="py-3"><ThreeDotsMenu institutionId={item.id} /></td>
                           </tr>
                         ))}
                       </tbody>
@@ -519,6 +570,7 @@ function AdminPageContent() {
                           <th className="py-3 pr-4 font-medium">Institution</th>
                           <th className="py-3 pr-4 font-medium">Email</th>
                           <th className="py-3 pr-4 font-medium">Action</th>
+                          <th className="py-3 font-medium"></th>
                         </tr>
                       </thead>
                       <tbody>
@@ -539,6 +591,7 @@ function AdminPageContent() {
                                 </button>
                               </div>
                             </td>
+                            <td className="py-3"><ThreeDotsMenu institutionId={item.id} /></td>
                           </tr>
                         ))}
                       </tbody>
@@ -635,48 +688,57 @@ function AdminPageContent() {
                   <p className="mt-4 text-sm text-slate-500">No disputed documents on the platform.</p>
                 )}
                 {!disputesLoading && disputes.length > 0 && (
-                  <div className="mt-4 overflow-x-auto">
-                    <table className="min-w-full text-left text-sm">
-                      <thead className="border-b border-slate-200 text-slate-500">
-                        <tr>
-                          <th className="py-3 pr-4 font-medium">Document ID</th>
-                          <th className="py-3 pr-4 font-medium">Holder</th>
-                          <th className="py-3 pr-4 font-medium">Type</th>
-                          <th className="py-3 pr-4 font-medium">Institution</th>
-                          <th className="py-3 pr-4 font-medium">Dispute Reason</th>
-                          <th className="py-3 pr-4 font-medium">Action</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {disputes.map((d) => (
-                          <tr key={d.public_document_id} className="border-b border-slate-100 last:border-b-0">
-                            <td className="py-3 pr-4 font-mono text-xs text-slate-700">{d.public_document_id}</td>
-                            <td className="py-3 pr-4 text-slate-800">{d.holder_name}</td>
-                            <td className="py-3 pr-4 text-slate-600">{d.document_type}</td>
-                            <td className="py-3 pr-4">
-                              <Link href={`/admin/institutions/${d.institution_id}`} className="text-brand-700 underline text-xs">
-                                {d.institution_name}
-                              </Link>
-                            </td>
-                            <td className="py-3 pr-4 text-slate-500 text-xs max-w-xs truncate">{d.revoke_reason ?? <span className="text-slate-400">—</span>}</td>
-                            <td className="py-3 pr-4">
-                              <div className="flex gap-2">
-                                <Link href={`/verify/${encodeURIComponent(d.public_document_id)}`} target="_blank" className="btn btn-outline text-xs">Inspect</Link>
-                                <button
-                                  type="button"
-                                  className="btn btn-primary text-xs"
-                                  disabled={resolvingId === d.public_document_id}
-                                  onClick={() => void handleResolveDispute(d.public_document_id)}
-                                >
-                                  {resolvingId === d.public_document_id ? "..." : "Resolve"}
-                                </button>
-                              </div>
-                            </td>
+                  <>
+                    <div className="mt-4 overflow-x-auto">
+                      <table className="min-w-full text-left text-sm">
+                        <thead className="border-b border-slate-200 text-slate-500">
+                          <tr>
+                            <th className="py-3 pr-4 font-medium">Document ID</th>
+                            <th className="py-3 pr-4 font-medium">Holder</th>
+                            <th className="py-3 pr-4 font-medium">Type</th>
+                            <th className="py-3 pr-4 font-medium">Institution</th>
+                            <th className="py-3 pr-4 font-medium">Dispute Reason</th>
+                            <th className="py-3 pr-4 font-medium">Action</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                        </thead>
+                        <tbody>
+                          {disputes.map((d) => (
+                            <tr key={d.public_document_id} className="border-b border-slate-100 last:border-b-0">
+                              <td className="py-3 pr-4 font-mono text-xs text-slate-700">{d.public_document_id}</td>
+                              <td className="py-3 pr-4 text-slate-800">{d.holder_name}</td>
+                              <td className="py-3 pr-4 text-slate-600">{d.document_type}</td>
+                              <td className="py-3 pr-4">
+                                <Link href={`/admin/institutions/${d.institution_id}`} className="text-brand-700 underline text-xs">
+                                  {d.institution_name}
+                                </Link>
+                              </td>
+                              <td className="py-3 pr-4 text-slate-500 text-xs max-w-xs truncate">{d.revoke_reason ?? <span className="text-slate-400">—</span>}</td>
+                              <td className="py-3 pr-4">
+                                <div className="flex gap-2">
+                                  <Link href={`/verify/${encodeURIComponent(d.public_document_id)}`} target="_blank" className="btn btn-outline text-xs">Inspect</Link>
+                                  <button
+                                    type="button"
+                                    className="btn btn-primary text-xs"
+                                    disabled={resolvingId === d.public_document_id}
+                                    onClick={() => void handleResolveDispute(d.public_document_id)}
+                                  >
+                                    {resolvingId === d.public_document_id ? "..." : "Resolve"}
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <div className="mt-3 flex items-center justify-between text-sm text-slate-500">
+                      <span>{disputesTotal} total · showing {disputesOffset + 1}–{Math.min(disputesOffset + DISPUTES_LIMIT, disputesTotal)}</span>
+                      <div className="flex gap-2">
+                        <button className="btn btn-outline text-xs" disabled={disputesOffset === 0} onClick={() => void loadDisputes(Math.max(0, disputesOffset - DISPUTES_LIMIT))}>← Previous</button>
+                        <button className="btn btn-outline text-xs" disabled={disputesOffset + DISPUTES_LIMIT >= disputesTotal} onClick={() => void loadDisputes(disputesOffset + DISPUTES_LIMIT)}>Next →</button>
+                      </div>
+                    </div>
+                  </>
                 )}
               </div>
             )}
@@ -785,22 +847,26 @@ function AdminPageContent() {
         open={!!inlineAction}
         title={
           inlineAction?.type === "suspend" ? "Suspend Institution" :
+          inlineAction?.type === "reject" ? "Reject Institution" :
           inlineAction?.type === "reactivate" ? "Reactivate Institution" :
           "Delete Institution"
         }
         message={
           inlineAction?.type === "suspend"
             ? `Suspend "${inlineAction.institutionName}"? Their users will lose access immediately.`
+            : inlineAction?.type === "reject"
+            ? `Reject "${inlineAction.institutionName}"? This will permanently remove their application and notify them by email.`
             : inlineAction?.type === "reactivate"
             ? `Reactivate "${inlineAction.institutionName}"? They will regain full access.`
             : `Permanently delete "${inlineAction?.institutionName}"? This cannot be undone.`
         }
         confirmLabel={
           inlineAction?.type === "suspend" ? "Suspend" :
+          inlineAction?.type === "reject" ? "Reject" :
           inlineAction?.type === "reactivate" ? "Reactivate" :
           "Delete Permanently"
         }
-        danger={inlineAction?.type === "delete" || inlineAction?.type === "suspend"}
+        danger={inlineAction?.type === "delete" || inlineAction?.type === "suspend" || inlineAction?.type === "reject"}
         onConfirm={() => void handleConfirmAction()}
         onCancel={() => setInlineAction(null)}
       />

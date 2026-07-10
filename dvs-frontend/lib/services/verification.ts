@@ -33,6 +33,7 @@ export type VerifyData = {
   institution_email?: string | null;
   holder_label?: string | null;
   stamped_pdf_url?: string;
+  proof_access_token?: string | null;
   file_sha256?: string | null;
   revoked_at?: string;
   expires_at?: string;
@@ -47,6 +48,7 @@ export type VerifyData = {
   // Confidence indicators
   has_pdf?: boolean | null;
   has_academic_records?: boolean | null;
+  otp_available?: boolean | null;
   // Student fields
   student_id?: string | null;
   student_number?: string | null;
@@ -57,6 +59,7 @@ export type VerifyData = {
   graduation_year?: number | null;
   academic_records?: AcademicRecordItem[];
   details_locked?: boolean | null;
+  department_mismatch?: boolean;
 };
 
 export async function verifyDocument(documentId: string, pin?: string): Promise<VerifyData> {
@@ -68,6 +71,39 @@ export async function verifyDocument(documentId: string, pin?: string): Promise<
 
   if (!res.success) {
     throw new Error(res.error?.message || "Verification failed");
+  }
+
+  return res.data;
+}
+
+export async function requestDocumentOtp(documentId: string): Promise<{ otp_requested: boolean; challenge_id: string }> {
+  const res = await apiFetch<ApiEnvelope<{ otp_requested: boolean; challenge_id: string }>>(
+    `/verification/${encodeURIComponent(documentId)}/otp/request`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+    }
+  );
+
+  if (!res.success) {
+    throw new Error(res.error?.message || "OTP request failed");
+  }
+
+  return res.data;
+}
+
+export async function verifyDocumentOtp(documentId: string, code: string, challengeId: string): Promise<VerifyData> {
+  const res = await apiFetch<ApiEnvelope<VerifyData>>(
+    `/verification/${encodeURIComponent(documentId)}/otp/verify`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code, challenge_id: challengeId }),
+    }
+  );
+
+  if (!res.success) {
+    throw new Error(res.error?.message || "OTP verification failed");
   }
 
   return res.data;
