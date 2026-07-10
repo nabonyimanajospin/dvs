@@ -162,8 +162,29 @@ def reset_institution_user_password(
         actor_role=actor.role.value,
     )
     db.commit()
+    # Send the temp password directly to the user's email — never return it in the response
+    import threading
+    from app.services.email_service import send_new_user_welcome
+    from app.models.institution import Institution as _Institution
+    inst = db.query(_Institution).filter(_Institution.id == actor.institution_id).first()
+    def _send_reset_email(**kwargs):
+        try:
+            send_new_user_welcome(**kwargs)
+        except Exception as exc:
+            import logging
+            logging.getLogger(__name__).error("Failed to send password reset email to %s: %s", kwargs.get('to_email'), exc)
+    threading.Thread(
+        target=_send_reset_email,
+        kwargs={
+            "to_email": target.email,
+            "institution_name": inst.name if inst else "your institution",
+            "role": target.role.value,
+            "temp_password": temp_password,
+        },
+        daemon=True,
+    ).start()
     return success_response(
-        data={"temp_password": temp_password},
+        data={"status": "password_reset", "message": "A temporary password has been sent to the user's email."},
         request_id=getattr(request.state, "request_id", None),
     )
 

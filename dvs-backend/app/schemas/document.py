@@ -101,6 +101,7 @@ class VerificationResponse(BaseModel):
     institution_email: str | None = None
     holder_label: str | None = None
     stamped_pdf_url: str | None = None
+    proof_access_token: str | None = None
     revoked_at: str | None = None
     expires_at: str | None = None
     signature_verified: bool | None = None
@@ -115,6 +116,7 @@ class VerificationResponse(BaseModel):
     # Confidence indicators
     has_pdf: bool | None = None
     has_academic_records: bool | None = None
+    otp_available: bool | None = None
     # Student fields — present when document is linked to a registered student
     student_id: str | None = None
     student_number: str | None = None

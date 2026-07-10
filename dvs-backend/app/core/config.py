@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     SMTP_FROM: str = "noreply@dvs.rw"
     SUPPORT_EMAIL: str = "support@dvs.rw"
     REDIS_URL: str = ""
+    OTP_CODE_LENGTH: int = 6
+    OTP_CODE_TTL_SECONDS: int = 900
     MINIO_ENDPOINT: str = ""
     MINIO_ACCESS_KEY: str = ""
     MINIO_SECRET_KEY: str = ""
@@ -61,6 +63,14 @@ def _warn_default_secrets(s: Settings) -> None:
             missing.append("SUPER_ADMIN_PASSWORD")
         if s.SIGNING_KEY_PASSWORD in ("change-signing-key-password", ""):
             missing.append("SIGNING_KEY_PASSWORD")
+        if not s.REDIS_URL:
+            missing.append("REDIS_URL")
+        if not s.MINIO_ENDPOINT:
+            missing.append("MINIO_ENDPOINT")
+        if not s.MINIO_ACCESS_KEY:
+            missing.append("MINIO_ACCESS_KEY")
+        if not s.MINIO_SECRET_KEY:
+            missing.append("MINIO_SECRET_KEY")
         if missing:
             raise RuntimeError(f"Missing or unsafe env vars for production: {', '.join(missing)}")
 

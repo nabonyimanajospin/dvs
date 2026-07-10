@@ -11,10 +11,23 @@ async def validate_csrf(request: Request, call_next):
     if request.headers.get("authorization"):
         return await call_next(request)
 
-    # If no csrf_token cookie exists, the request is from an API client
-    # (not a browser cookie session) — skip CSRF check entirely.
+    # If access_token cookie is present, this is a browser session — CSRF must be enforced.
+    # If neither cookie is present, treat as an API client and skip CSRF.
     cookie_token = request.cookies.get("csrf_token")
+    has_session = bool(
+        request.cookies.get("access_token") or request.cookies.get("student_access_token")
+    )
     if not cookie_token:
+        if has_session:
+            return JSONResponse(
+                status_code=403,
+                content={
+                    "success": False,
+                    "data": None,
+                    "error": {"message": "CSRF token missing", "code": "CSRF_INVALID"},
+                    "request_id": None,
+                },
+            )
         return await call_next(request)
 
     # Enforce double-submit: X-CSRF-Token header must match the cookie value

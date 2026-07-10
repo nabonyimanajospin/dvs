@@ -2,7 +2,8 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from sqlalchemy.orm import Session
-from datetime import datetime
+from datetime import date, datetime
+from email_validator import EmailNotValidError, validate_email
 
 from app.api.deps import require_roles
 from app.core.database import get_db
@@ -35,24 +36,34 @@ def _get_student_or_404(db: Session, student_id: UUID, institution_id: UUID) -> 
     return student
 
 
-@router.get("", response_model=ApiResponse[list[StudentListItem]])
+@router.get("", response_model=ApiResponse[dict])
 def list_students(
     request: Request,
     search: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(
         UserRole.institution_admin, UserRole.registrar, UserRole.auditor
     )),
 ):
+    safe_limit = max(1, min(limit, 200))
+    safe_offset = max(0, offset)
     query = db.query(Student).filter(Student.institution_id == actor.institution_id)
     if search and search.strip():
         term = f"%{search.strip()}%"
         query = query.filter(
             Student.full_name.ilike(term) | Student.student_number.ilike(term)
         )
-    students = query.order_by(Student.full_name).all()
+    total = query.count()
+    students = query.order_by(Student.full_name).offset(safe_offset).limit(safe_limit).all()
     return success_response(
-        data=[StudentListItem.model_validate(s) for s in students],
+        data={
+            "total": total,
+            "limit": safe_limit,
+            "offset": safe_offset,
+            "items": [StudentListItem.model_validate(s) for s in students],
+        },
         request_id=getattr(request.state, "request_id", None),
     )
 
@@ -187,12 +198,13 @@ def download_student_bulk_template():
     writer.writerow([
         "student_number", "full_name", "program", "department",
         "level", "enrollment_year", "graduation_year",
+        "email", "phone", "date_of_birth",
         "course_code", "course_name", "credits", "grade", "score",
         "semester", "academic_year",
     ])
-    writer.writerow(["22001234", "Jean Pierre Habimana", "BSc Computer Science", "School of Computing", "Undergraduate", "2022", "2026", "CS301", "Database Systems", "3", "A", "85", "Semester 1", "2025-2026"])
-    writer.writerow(["22001234", "Jean Pierre Habimana", "BSc Computer Science", "School of Computing", "Undergraduate", "2022", "2026", "CS302", "Networking", "3", "B+", "78", "Semester 1", "2025-2026"])
-    writer.writerow(["22001235", "Marie Claire Uwase", "BSc Information Technology", "School of Computing", "Undergraduate", "2022", "", "CS301", "Database Systems", "3", "A", "90", "Semester 1", "2025-2026"])
+    writer.writerow(["22001234", "Jean Pierre Habimana", "BSc Computer Science", "School of Computing", "Undergraduate", "2022", "2026", "jean@example.com", "+250700000001", "2002-04-12", "CS301", "Database Systems", "3", "A", "85", "Semester 1", "2025-2026"])
+    writer.writerow(["22001234", "Jean Pierre Habimana", "BSc Computer Science", "School of Computing", "Undergraduate", "2022", "2026", "jean@example.com", "+250700000001", "2002-04-12", "CS302", "Networking", "3", "B+", "78", "Semester 1", "2025-2026"])
+    writer.writerow(["22001235", "Marie Claire Uwase", "BSc Information Technology", "School of Computing", "Undergraduate", "2022", "", "marie@example.com", "", "2001-09-03", "CS301", "Database Systems", "3", "A", "90", "Semester 1", "2025-2026"])
     output.seek(0)
     return _SR(
         iter([output.getvalue()]),
@@ -233,7 +245,7 @@ def bulk_import_students(
     # Parse all rows first — collect errors before touching DB
     parsed: list[dict] = []
     failed: list[dict] = []
-    current_year = datetime.now().year
+    current_year = date.today().year
 
     for row_num, raw in enumerate(reader, start=1):
         row = {k.strip().lower(): (v or "").strip() for k, v in raw.items() if k}
@@ -245,27 +257,53 @@ def bulk_import_students(
         if not full_name:
             failed.append({"row": row_num, "error": "full_name is required"}); continue
 
+        email = None
+        if row.get("email"):
+            try:
+                email = validate_email(row["email"], check_deliverability=False).normalized.lower()
+            except EmailNotValidError:
+                failed.append({"row": row_num, "error": "email is invalid"}); continue
+
+        date_of_birth = None
+        if row.get("date_of_birth"):
+            try:
+                date_of_birth = date.fromisoformat(row["date_of_birth"])
+            except ValueError:
+                failed.append({"row": row_num, "error": "date_of_birth must be YYYY-MM-DD"}); continue
+            if date_of_birth > date.today():
+                failed.append({"row": row_num, "error": "date_of_birth cannot be in the future"}); continue
+
         enrollment_year = None
         if row.get("enrollment_year"):
             if not row["enrollment_year"].isdigit():
                 failed.append({"row": row_num, "error": "enrollment_year must be a number"}); continue
             enrollment_year = int(row["enrollment_year"])
+            if enrollment_year < 1900 or enrollment_year > current_year + 10:
+                failed.append({"row": row_num, "error": f"enrollment_year must be between 1900 and {current_year + 10}"}); continue
 
         graduation_year = None
         if row.get("graduation_year"):
             if not row["graduation_year"].isdigit():
                 failed.append({"row": row_num, "error": "graduation_year must be a number"}); continue
             graduation_year = int(row["graduation_year"])
+            if graduation_year < 1900 or graduation_year > current_year + 10:
+                failed.append({"row": row_num, "error": f"graduation_year must be between 1900 and {current_year + 10}"}); continue
+        if enrollment_year and graduation_year and graduation_year < enrollment_year:
+            failed.append({"row": row_num, "error": "graduation_year cannot be before enrollment_year"}); continue
 
         credits = None
         if row.get("credits"):
             try: credits = int(row["credits"])
             except ValueError: failed.append({"row": row_num, "error": "credits must be a whole number"}); continue
+            if credits < 0 or credits > 100:
+                failed.append({"row": row_num, "error": "credits must be between 0 and 100"}); continue
 
         score = None
         if row.get("score"):
             try: score = float(row["score"])
             except ValueError: failed.append({"row": row_num, "error": "score must be a number"}); continue
+            if score < 0 or score > 100:
+                failed.append({"row": row_num, "error": "score must be between 0 and 100"}); continue
 
         parsed.append({
             "row": row_num,
@@ -274,6 +312,9 @@ def bulk_import_students(
             "program": row.get("program") or None,
             "department": row.get("department") or None,
             "level": row.get("level") or None,
+            "email": email,
+            "phone": row.get("phone") or None,
+            "date_of_birth": date_of_birth,
             "enrollment_year": enrollment_year,
             "graduation_year": graduation_year,
             "course_code": row.get("course_code") or None,
@@ -287,11 +328,7 @@ def bulk_import_students(
 
     total_rows = len(parsed) + len(failed)
 
-    if failed:
-        return success_response(
-            data={"total": total_rows, "created_students": 0, "updated_students": 0, "records_added": 0, "failed": failed},
-            request_id=request_id,
-        )
+
 
     # Group rows by student_number — one student may span multiple rows (one per course)
     from collections import defaultdict as _dd
@@ -302,10 +339,12 @@ def bulk_import_students(
     created_students = 0
     updated_students = 0
     records_added = 0
+    db_failed: list[dict] = []
 
-    try:
-        for student_number, rows in student_rows.items():
-            first = rows[0]
+    for student_number, rows in student_rows.items():
+        first = rows[0]
+        db.begin_nested()
+        try:
             # Upsert student: create if not exists, update profile if exists
             existing = db.query(Student).filter(
                 Student.institution_id == actor.institution_id,
@@ -317,6 +356,9 @@ def bulk_import_students(
                     institution_id=actor.institution_id,
                     student_number=student_number,
                     full_name=sanitize_text(first["full_name"]),
+                    date_of_birth=first["date_of_birth"],
+                    email=first["email"],
+                    phone=first["phone"],
                     program=sanitize_text(first["program"]) if first["program"] else None,
                     department=sanitize_text(first["department"]) if first["department"] else None,
                     level=sanitize_text(first["level"]) if first["level"] else None,
@@ -335,6 +377,12 @@ def bulk_import_students(
                     existing.department = sanitize_text(first["department"])
                 if first["level"] and not existing.level:
                     existing.level = sanitize_text(first["level"])
+                if first["email"] and not existing.email:
+                    existing.email = first["email"]
+                if first["phone"] and not existing.phone:
+                    existing.phone = first["phone"]
+                if first["date_of_birth"] and not existing.date_of_birth:
+                    existing.date_of_birth = first["date_of_birth"]
                 if first["enrollment_year"] and not existing.enrollment_year:
                     existing.enrollment_year = first["enrollment_year"]
                 if first["graduation_year"] and not existing.graduation_year:
@@ -367,35 +415,43 @@ def bulk_import_students(
                 ))
                 records_added += 1
 
-        write_audit_log(
-            db,
-            action="student.bulk_import",
-            target_type="student",
-            target_id=None,
-            actor_user_id=actor.id,
-            actor_role=actor.role.value,
-            metadata={
-                "institution_id": str(actor.institution_id),
-                "created": created_students,
-                "updated": updated_students,
-                "records_added": records_added,
-            },
-        )
-        db.commit()
-    except Exception as exc:
-        db.rollback()
-        return success_response(
-            data={"total": total_rows, "created_students": 0, "updated_students": 0, "records_added": 0, "failed": [{"row": 0, "error": str(exc)}]},
-            request_id=request_id,
-        )
+        except Exception as exc:
+            db.rollback()
+            db_failed.append({"row": first["row"], "error": str(exc)})
+            continue
 
+    if created_students > 0 or updated_students > 0 or records_added > 0:
+        try:
+            write_audit_log(
+                db,
+                action="student.bulk_import",
+                target_type="student",
+                target_id=None,
+                actor_user_id=actor.id,
+                actor_role=actor.role.value,
+                metadata={
+                    "institution_id": str(actor.institution_id),
+                    "created": created_students,
+                    "updated": updated_students,
+                    "records_added": records_added,
+                },
+            )
+            db.commit()
+        except Exception as exc:
+            db.rollback()
+            return success_response(
+                data={"total": total_rows, "created_students": 0, "updated_students": 0, "records_added": 0, "failed": [{"row": 0, "error": str(exc)}]},
+                request_id=request_id,
+            )
+
+    all_failed = failed + sorted(db_failed, key=lambda x: x["row"])
     return success_response(
         data={
             "total": total_rows,
             "created_students": created_students,
             "updated_students": updated_students,
             "records_added": records_added,
-            "failed": [],
+            "failed": all_failed,
         },
         request_id=request_id,
     )

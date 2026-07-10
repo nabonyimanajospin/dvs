@@ -90,8 +90,16 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     if _login_limiter.is_blocked(limiter_key):
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
-    user = db.query(User).filter(User.email == normalized_email).first()
-    logger.debug("auth.login: db lookup took %.3fms", (time.monotonic() - start) * 1000)
+    db_start = time.monotonic()
+    user_inst = (
+        db.query(User, Institution)
+        .outerjoin(Institution, User.institution_id == Institution.id)
+        .filter(User.email == normalized_email)
+        .first()
+    )
+    logger.debug("auth.login: db lookup took %.3fms", (time.monotonic() - db_start) * 1000)
+
+    user, inst = (user_inst if user_inst else (None, None))
 
     if not user:
         institution = db.query(Institution).filter(Institution.official_email == normalized_email).first()
@@ -104,17 +112,19 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
                 ),
             )
 
-    if not user or not verify_password(payload.password, user.password_hash):
+    verify_start = time.monotonic()
+    password_matches = user and verify_password(payload.password, user.password_hash)
+    logger.debug("auth.login: password verify took %.3fms", (time.monotonic() - verify_start) * 1000)
+    if not user or not password_matches:
         _login_limiter.record_failure(limiter_key)
-        logger.debug("auth.login: password verify took %.3fms", (time.monotonic() - start) * 1000)
         raise HTTPException(status_code=401, detail="Invalid email or password")
     if not user.is_active:
         raise HTTPException(status_code=403, detail="User account is disabled")
 
-    inst = None
     institution_id = getattr(user, "institution_id", None)
     if institution_id:
-        inst = db.query(Institution).filter(Institution.id == institution_id).first()
+        if not inst:
+            inst = db.query(Institution).filter(Institution.id == institution_id).first()
         if inst and inst.status == InstitutionStatus.suspended:
             raise HTTPException(
                 status_code=403,
@@ -137,6 +147,9 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     if institution_id and inst:
         terms_agreed = bool(getattr(inst, "terms_agreed_at", None))
 
+    # Prompt password change if user never changed their initial/temporary password
+    must_change_password = user.password_changed_at is None and user.role != UserRole.super_admin
+
     data = {
         "access_token": access_token,
         "refresh_token": refresh_token,
@@ -151,6 +164,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
             "role": role_value,
             "institution_id": str(institution_id) if institution_id else None,
             "terms_agreed": terms_agreed,
+            "must_change_password": must_change_password,
         }
 
     content = success_response(
@@ -195,9 +209,9 @@ def logout(request: Request):
         request_id=getattr(request.state, "request_id", None),
     )
     resp = JSONResponse(content=content)
-    resp.delete_cookie("access_token", path="/")
-    resp.delete_cookie("refresh_token", path="/")
-    resp.delete_cookie("csrf_token", path="/")
+    resp.delete_cookie("access_token", path="/", httponly=True, samesite="lax", secure=secure)
+    resp.delete_cookie("refresh_token", path="/", httponly=True, samesite="lax", secure=secure)
+    resp.delete_cookie("csrf_token", path="/", httponly=False, samesite="lax", secure=secure)
     return resp
 
 
@@ -213,7 +227,9 @@ def change_password(
     if payload.current_password == payload.new_password:
         raise HTTPException(status_code=400, detail="New password must be different from current password")
 
+    from datetime import datetime, timezone
     user.password_hash = hash_password(payload.new_password)
+    user.password_changed_at = datetime.now(timezone.utc)
     db.commit()
     return success_response(
         data={"status": "password_changed"},
@@ -227,6 +243,7 @@ def me(request: Request, db: Session = Depends(get_db), user: User = Depends(get
     if user.institution_id:
         inst = db.query(Institution).filter(Institution.id == user.institution_id).first()
         terms_agreed = bool(inst and getattr(inst, "terms_agreed_at", None))
+    must_change_password = user.password_changed_at is None and user.role != UserRole.super_admin
     return success_response(
         data={
             "id": str(user.id),
@@ -234,6 +251,7 @@ def me(request: Request, db: Session = Depends(get_db), user: User = Depends(get
             "role": user.role.value,
             "institution_id": str(user.institution_id) if user.institution_id else None,
             "terms_agreed": terms_agreed,
+            "must_change_password": must_change_password,
         },
         request_id=getattr(request.state, "request_id", None),
     )

@@ -1,9 +1,11 @@
 import csv
+import hashlib
 import io
+from datetime import datetime, timezone
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
@@ -11,8 +13,11 @@ from sqlalchemy.orm import Session
 from app.api.deps import require_roles
 from app.core.database import get_db
 from app.core.responses import success_response
-from app.models.enums import UserRole
-from app.models.logs import AuditLog
+from app.models.document import Document
+from app.models.enums import DocumentStatus, InstitutionStatus, UserRole
+from app.models.institution import Institution as InstitutionModel
+from app.models.logs import AuditLog, VerificationLog
+from app.models.student import Student
 from app.models.user import User
 from app.schemas.common import ApiResponse, StatusResponse
 from app.schemas.institution import InstitutionOut, InstitutionUserOut
@@ -23,10 +28,13 @@ from app.services.admin_service import (
     list_approved_institutions as list_approved_institutions_service,
     list_pending_institutions as list_pending_institutions_service,
     list_suspended_institutions as list_suspended_institutions_service,
+    reject_institution as reject_institution_service,
     suspend_institution as suspend_institution_service,
     reactivate_institution as reactivate_institution_service,
 )
 from app.services.audit import write_audit_log
+from app.services.document_service import resolve_dispute_record
+from app.services.verification_service import OUTCOME_VERIFIED, OUTCOME_NOT_FOUND
 
 router = APIRouter()
 
@@ -46,7 +54,6 @@ def verify_audit_chain(
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.super_admin)),
 ):
-    import hashlib
     CHUNK = 500
     total_checked = 0
     broken_at = None
@@ -179,17 +186,10 @@ def get_stats(
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.super_admin)),
 ):
-    from app.models.document import Document
-    from app.models.logs import VerificationLog
-    from app.models.institution import Institution
-    from app.services.verification_service import (
-        OUTCOME_VERIFIED, OUTCOME_NOT_FOUND,
-    )
-
-    total_institutions = db.query(Institution).count()
-    pending_institutions = db.query(Institution).filter(Institution.status == "pending").count()
-    approved_institutions = db.query(Institution).filter(Institution.status == "approved").count()
-    suspended_institutions = db.query(Institution).filter(Institution.status == "suspended").count()
+    total_institutions = db.query(InstitutionModel).count()
+    pending_institutions = db.query(InstitutionModel).filter(InstitutionModel.status == "pending").count()
+    approved_institutions = db.query(InstitutionModel).filter(InstitutionModel.status == "approved").count()
+    suspended_institutions = db.query(InstitutionModel).filter(InstitutionModel.status == "suspended").count()
     total_documents = db.query(Document).count()
     active_documents = db.query(Document).filter(Document.status == "active").count()
     revoked_documents = db.query(Document).filter(Document.status == "revoked").count()
@@ -239,33 +239,39 @@ def get_stats(
 @router.get("/disputes")
 def list_disputes(
     request: Request,
+    limit: int = 50,
+    offset: int = 0,
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.super_admin)),
 ):
-    from app.models.document import Document
-    from app.models.institution import Institution as InstitutionModel
-    # Single JOIN query — no N+1
-    rows = (
+    safe_limit = max(1, min(limit, 200))
+    safe_offset = max(0, offset)
+    base = (
         db.query(Document, InstitutionModel.name.label("institution_name"))
         .outerjoin(InstitutionModel, Document.institution_id == InstitutionModel.id)
-        .filter(Document.status == "disputed")
-        .order_by(Document.last_modified_at.desc())
-        .all()
+        .filter(Document.status == DocumentStatus.disputed)
     )
+    total = db.query(Document).filter(Document.status == DocumentStatus.disputed).count()
+    rows = base.order_by(Document.last_modified_at.desc()).offset(safe_offset).limit(safe_limit).all()
     return success_response(
-        data=[
-            {
-                "public_document_id": doc.public_document_id,
-                "holder_name": doc.holder_name,
-                "document_type": doc.document_type,
-                "institution_name": inst_name or "Unknown",
-                "institution_id": str(doc.institution_id),
-                "revoke_reason": doc.revoke_reason,
-                "created_at": doc.created_at.isoformat(),
-                "last_modified_at": doc.last_modified_at.isoformat() if doc.last_modified_at else None,
-            }
-            for doc, inst_name in rows
-        ],
+        data={
+            "total": total,
+            "limit": safe_limit,
+            "offset": safe_offset,
+            "items": [
+                {
+                    "public_document_id": doc.public_document_id,
+                    "holder_name": doc.holder_name,
+                    "document_type": doc.document_type,
+                    "institution_name": inst_name or "Unknown",
+                    "institution_id": str(doc.institution_id),
+                    "revoke_reason": doc.revoke_reason,
+                    "created_at": doc.created_at.isoformat(),
+                    "last_modified_at": doc.last_modified_at.isoformat() if doc.last_modified_at else None,
+                }
+                for doc, inst_name in rows
+            ],
+        },
         request_id=getattr(request.state, "request_id", None),
     )
 
@@ -278,25 +284,12 @@ def resolve_dispute(
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.super_admin)),
 ):
-    from app.models.document import Document
-    from app.models.enums import DocumentStatus
-    from fastapi import HTTPException
-    doc = db.query(Document).filter(Document.public_document_id == public_document_id).first()
-    if not doc:
-        raise HTTPException(status_code=404, detail="Document not found")
-    if doc.status != DocumentStatus.disputed:
-        raise HTTPException(status_code=400, detail="Document is not disputed")
-    doc.status = DocumentStatus.active
-    write_audit_log(
-        db,
-        action="document.dispute_resolved",
-        target_type="document",
-        target_id=public_document_id,
-        actor_user_id=actor.id,
-        actor_role=actor.role.value,
-        metadata={"resolution_note": resolution_note.strip() or "Resolved by super admin"},
+    resolve_dispute_record(
+        db=db,
+        public_document_id=public_document_id,
+        actor=actor,
+        resolution_note=resolution_note,
     )
-    db.commit()
     return success_response(
         data={"status": "resolved", "public_document_id": public_document_id},
         request_id=getattr(request.state, "request_id", None),
@@ -311,10 +304,9 @@ def list_all_users(
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.super_admin)),
 ):
-    from app.models.institution import Institution
     rows = (
-        db.query(User, Institution.name.label("institution_name"))
-        .outerjoin(Institution, User.institution_id == Institution.id)
+        db.query(User, InstitutionModel.name.label("institution_name"))
+        .outerjoin(InstitutionModel, User.institution_id == InstitutionModel.id)
         .order_by(User.created_at.desc())
         .all()
     )
@@ -362,12 +354,11 @@ def toggle_user_active(
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.super_admin)),
 ):
-    from fastapi import HTTPException as _HTTPException
     target = db.query(User).filter(User.id == user_id).first()
     if not target:
-        raise _HTTPException(status_code=404, detail="User not found")
+        raise HTTPException(status_code=404, detail="User not found")
     if target.role == UserRole.super_admin:
-        raise _HTTPException(status_code=400, detail="Cannot disable a super admin account")
+        raise HTTPException(status_code=400, detail="Cannot disable a super admin account")
     target.is_active = not target.is_active
     write_audit_log(
         db,
@@ -392,7 +383,6 @@ def list_all_institutions(
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.super_admin)),
 ):
-    from app.models.institution import Institution as InstitutionModel
     rows = db.query(InstitutionModel).order_by(InstitutionModel.created_at.desc()).all()
     return success_response(
         data=[
@@ -482,18 +472,14 @@ def get_institution_detail(
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.super_admin)),
 ):
-    from app.models.institution import Institution as InstitutionModel
-    from app.models.document import Document
-    from app.models.student import Student
-    from fastapi import HTTPException
     inst = db.query(InstitutionModel).filter(InstitutionModel.id == institution_id).first()
     if not inst:
         raise HTTPException(status_code=404, detail="Institution not found")
     users = db.query(User).filter(User.institution_id == institution_id).all()
     doc_count = db.query(Document).filter(Document.institution_id == institution_id).count()
-    active_docs = db.query(Document).filter(Document.institution_id == institution_id, Document.status == "active").count()
-    revoked_docs = db.query(Document).filter(Document.institution_id == institution_id, Document.status == "revoked").count()
-    disputed_docs = db.query(Document).filter(Document.institution_id == institution_id, Document.status == "disputed").count()
+    active_docs = db.query(Document).filter(Document.institution_id == institution_id, Document.status == DocumentStatus.active).count()
+    revoked_docs = db.query(Document).filter(Document.institution_id == institution_id, Document.status == DocumentStatus.revoked).count()
+    disputed_docs = db.query(Document).filter(Document.institution_id == institution_id, Document.status == DocumentStatus.disputed).count()
     student_count = db.query(Student).filter(Student.institution_id == institution_id).count()
     return success_response(
         data={
@@ -527,6 +513,21 @@ def get_institution_detail(
                 for u in users
             ],
         },
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.post("/institutions/{institution_id}/reject", response_model=ApiResponse[StatusResponse])
+def reject_institution(
+    institution_id: UUID,
+    request: Request,
+    reason: str = "",
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    reject_institution_service(db=db, institution_id=institution_id, actor=actor, reason=reason)
+    return success_response(
+        data={"status": "rejected", "institution_id": str(institution_id)},
         request_id=getattr(request.state, "request_id", None),
     )
 

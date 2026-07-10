@@ -1,0 +1,306 @@
+import logging
+import re
+import secrets
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, EmailStr
+from sqlalchemy import or_
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_current_student_email
+from app.core.config import settings
+from app.core.database import get_db
+from app.core.responses import success_response
+from app.core.security import create_access_token
+from app.models.document import Document
+from app.models.enums import DocumentStatus
+from app.models.student import Student
+from app.schemas.common import ApiResponse
+from app.services.email_service import send_student_portal_login_otp
+from app.services.otp_service import generate_otp_code, store_otp_code, validate_otp_code
+from app.services.rate_limit import InMemoryRateLimiter
+from app.services.rate_limit_redis import RedisRateLimiter
+from app.services.document_service import dispute_document_record
+from app.services.storage import storage
+
+router = APIRouter()
+logger = logging.getLogger(__name__)
+
+_otp_request_limiter = (
+    RedisRateLimiter(max_requests=5, window_seconds=600)
+    if settings.REDIS_URL
+    else InMemoryRateLimiter(max_requests=5, window_seconds=600)
+)
+
+_otp_verify_limiter = (
+    RedisRateLimiter(max_requests=10, window_seconds=600)
+    if settings.REDIS_URL
+    else InMemoryRateLimiter(max_requests=10, window_seconds=600)
+)
+
+
+class StudentPortalLoginRequest(BaseModel):
+    email: EmailStr
+
+
+class StudentPortalVerifyRequest(BaseModel):
+    email: EmailStr
+    code: str
+
+
+def _secure_flag() -> bool:
+    return bool(settings.ENV and settings.ENV.lower() == "production")
+
+
+def _cookie_response(content: dict, student_token: str) -> JSONResponse:
+    resp = JSONResponse(content=content)
+    secure = _secure_flag()
+    resp.set_cookie(
+        "student_access_token",
+        student_token,
+        httponly=True,
+        samesite="lax",
+        secure=secure,
+        max_age=30 * 24 * 3600,  # 30 days session for students
+        path="/",
+    )
+    # Non-httpOnly CSRF token for double-submit cookie pattern
+    csrf = secrets.token_urlsafe(32)
+    resp.set_cookie("csrf_token", csrf, httponly=False, samesite="lax", secure=secure, path="/")
+    return resp
+
+
+@router.post("/otp/request", response_model=ApiResponse[dict])
+def request_student_login_otp(
+    payload: StudentPortalLoginRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    email = payload.email.strip().lower()
+    client_ip = request.client.host if request.client else "unknown"
+
+    if not _otp_request_limiter.allow_request(f"student_otp_req:{email}"):
+        raise HTTPException(status_code=429, detail="Too many OTP requests. Try again later.")
+
+    # Check if email is registered in student table or document table
+    student_exists = db.query(Student).filter(Student.email == email).first() is not None
+    doc_exists = db.query(Document).filter(Document.holder_email == email).first() is not None
+
+    if not student_exists and not doc_exists:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="This email address is not registered in the system. Contact your institution.",
+        )
+
+    otp_code = generate_otp_code()
+    store_otp_code(f"student_portal:{email}", otp_code)
+
+    def _send_email() -> None:
+        try:
+            send_student_portal_login_otp(email, otp_code)
+        except Exception as exc:
+            logger.error("Failed to send student portal OTP email to %s: %s", email, exc)
+
+    import threading
+    threading.Thread(target=_send_email, daemon=True).start()
+
+    return success_response(
+        data={"otp_requested": True},
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.post("/otp/verify")
+def verify_student_login_otp(
+    payload: StudentPortalVerifyRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    email = payload.email.strip().lower()
+    code = payload.code.strip()
+
+    if not _otp_verify_limiter.allow_request(f"student_otp_ver:{email}"):
+        raise HTTPException(status_code=429, detail="Too many verification attempts. Try again later.")
+
+    if not validate_otp_code(f"student_portal:{email}", code):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired verification code.")
+
+    # Return profiles
+    students = db.query(Student).filter(Student.email == email).all()
+
+    if not students:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No student profile found for this email. Contact your institution to link your profile.",
+        )
+
+    primary = students[0]
+    token = create_access_token(subject=f"student:{primary.id}", expires_minutes=30 * 24 * 60)
+    profiles = [
+        {
+            "id": str(s.id),
+            "student_number": s.student_number,
+            "full_name": s.full_name,
+            "institution_name": s.institution.name,
+            "program": s.program,
+        }
+        for s in students
+    ]
+
+    return _cookie_response(
+        content={
+            "status": "success",
+            "data": {
+                "email": email,
+                "role": "student",
+                "profiles": profiles,
+            }
+        },
+        student_token=token,
+    )
+
+
+@router.get("/me")
+def get_student_me(
+    email: str = Depends(get_current_student_email),
+    db: Session = Depends(get_db),
+):
+    students = db.query(Student).filter(Student.email == email).all()
+    profiles = [
+        {
+            "id": str(s.id),
+            "student_number": s.student_number,
+            "full_name": s.full_name,
+            "institution_name": s.institution.name,
+            "program": s.program,
+            "department": s.department,
+            "level": s.level,
+            "enrollment_year": s.enrollment_year,
+            "graduation_year": s.graduation_year,
+        }
+        for s in students
+    ]
+
+    return success_response(
+        data={
+            "email": email,
+            "role": "student",
+            "profiles": profiles,
+        }
+    )
+
+
+@router.get("/documents")
+def get_student_documents(
+    email: str = Depends(get_current_student_email),
+    db: Session = Depends(get_db),
+):
+    # Query documents where holder_email == email or linked student email == email
+    # Exclude pending_approval documents
+    docs = (
+        db.query(Document)
+        .outerjoin(Student, Document.student_id == Student.id)
+        .filter(
+            or_(
+                Document.holder_email == email,
+                Student.email == email,
+            ),
+            Document.status != DocumentStatus.pending_approval,
+        )
+        .order_by(Document.created_at.desc())
+        .all()
+    )
+
+    return success_response(
+        data=[
+            {
+                "public_document_id": d.public_document_id,
+                "holder_name": d.holder_name,
+                "document_type": d.document_type,
+                "department": d.department,
+                "issue_year": d.issue_year,
+                "grade_class": d.grade_class,
+                "status": d.status.value,
+                "institution_name": d.institution.name,
+                "evidence_type": d.evidence_type,
+                "expires_at": d.expires_at.isoformat() if d.expires_at else None,
+                "has_pdf": bool(d.stamped_pdf_key),
+            }
+            for d in docs
+        ]
+    )
+
+
+@router.get("/documents/{public_document_id}/pdf")
+def get_student_pdf(
+    public_document_id: str,
+    email: str = Depends(get_current_student_email),
+    db: Session = Depends(get_db),
+):
+    if not re.match(r"^[A-Za-z0-9\-_/]+$", public_document_id):
+        raise HTTPException(status_code=400, detail="Invalid document ID")
+
+    doc = db.query(Document).filter(Document.public_document_id == public_document_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    # Authorize: check if student email matches
+    is_owner = doc.holder_email == email or (doc.student and doc.student.email == email)
+    if not is_owner:
+        raise HTTPException(status_code=403, detail="Access denied. You do not own this document.")
+
+    if not doc.stamped_pdf_key or doc.status == DocumentStatus.pending_approval:
+        raise HTTPException(status_code=404, detail="PDF not available")
+
+    # Serve through storage abstraction — works for both local and MinIO/S3
+    try:
+        pdf_bytes = storage().read(f"stamped/{doc.stamped_pdf_key}")
+    except Exception:
+        raise HTTPException(status_code=404, detail="File not found")
+
+    from fastapi.responses import Response as _Response
+    return _Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="{public_document_id}_official.pdf"'},
+    )
+
+
+@router.post("/documents/{public_document_id}/dispute")
+def dispute_student_document(
+    public_document_id: str,
+    email: str = Depends(get_current_student_email),
+    db: Session = Depends(get_db),
+):
+    if not re.match(r"^[A-Za-z0-9\-_/]+$", public_document_id):
+        raise HTTPException(status_code=400, detail="Invalid document ID")
+
+    doc = db.query(Document).filter(Document.public_document_id == public_document_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    # Authorize
+    is_owner = doc.holder_email == email or (doc.student and doc.student.email == email)
+    if not is_owner:
+        raise HTTPException(status_code=403, detail="Access denied. You do not own this document.")
+
+    if doc.status != DocumentStatus.revoked:
+        raise HTTPException(status_code=400, detail="Only revoked documents can be disputed.")
+
+    dispute_document_record(
+        db=db,
+        public_document_id=public_document_id,
+        contact_email=email,
+        actor_role="student",
+    )
+
+    return success_response(data={"status": "disputed"})
+
+
+@router.post("/logout")
+def logout_student():
+    resp = JSONResponse(content={"status": "success", "message": "Logged out successfully"})
+    resp.delete_cookie("student_access_token", path="/")
+    resp.delete_cookie("csrf_token", path="/")
+    return resp

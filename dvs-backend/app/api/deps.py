@@ -54,3 +54,43 @@ def require_roles(*roles: UserRole):
         return user
 
     return role_checker
+
+
+def get_current_student_email(request: Request, db: Session = Depends(get_db)) -> str:
+    credentials_exception = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Could not validate student credentials",
+    )
+    token = None
+    auth = request.headers.get("Authorization")
+    if auth and auth.lower().startswith("bearer "):
+        token = auth.split(" ", 1)[1]
+    else:
+        token = request.cookies.get("student_access_token")
+
+    if not token:
+        raise credentials_exception
+
+    try:
+        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[ALGORITHM])
+        subject = payload.get("sub")
+        if not subject:
+            raise credentials_exception
+
+        # Only accept the secure format: "student:{uuid}"
+        if not subject.startswith("student:"):
+            raise credentials_exception
+
+        raw_id = subject.split("student:", 1)[1]
+        try:
+            student_id = UUID(raw_id)
+        except ValueError:
+            raise credentials_exception
+        from app.models.student import Student
+        student = db.query(Student).filter(Student.id == student_id).first()
+        if not student or not student.email:
+            raise credentials_exception
+        return student.email
+
+    except JWTError as exc:
+        raise credentials_exception from exc
