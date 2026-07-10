@@ -27,11 +27,14 @@ class FakeQuery:
     def __init__(self, user):
         self.user = user
 
+    def outerjoin(self, *_args, **_kwargs):
+        return self
+
     def filter(self, *_args, **_kwargs):
         return self
 
     def first(self):
-        return self.user
+        return (self.user, None)
 
 
 class FakeDB:
@@ -364,3 +367,45 @@ def test_documents_list_returns_envelope_for_authorized_user(client, monkeypatch
     assert body["data"]["total"] == 1
     assert body["data"]["items"][0]["grade_class"] == "First Class Honors"
     assert body["request_id"] == "documents-list"
+
+
+def test_otp_request_recipient_rate_limiting(client, monkeypatch):
+    from app.models.enums import DocumentStatus
+    mock_student = SimpleNamespace(email="student@example.com")
+    mock_document = SimpleNamespace(
+        id=uuid4(),
+        public_document_id="AUCA-DEG-2026-TEST12345678",
+        status=DocumentStatus.active,
+        holder_email="student@example.com",
+        student=mock_student,
+        institution=SimpleNamespace(code="AUCA"),
+    )
+
+    mock_query = MagicMock()
+    mock_query.filter.return_value = mock_query
+    mock_query.first.return_value = mock_document
+
+    mock_db = MagicMock()
+    mock_db.query.return_value = mock_query
+
+    app.dependency_overrides[verification_endpoints.get_db] = lambda: mock_db
+
+    # Mock allow_request for client IP to return True, but email:student@example.com to return False
+    original_allow = verification_endpoints._otp_request_limiter.allow_request
+
+    def mock_allow(key: str) -> bool:
+        if key == "email:student@example.com":
+            return False
+        return True
+
+    monkeypatch.setattr(verification_endpoints._otp_request_limiter, "allow_request", mock_allow)
+
+    response = client.post(
+        "/api/v1/verification/AUCA-DEG-2026-TEST12345678/otp/request"
+    )
+
+    body = response.json()
+    assert response.status_code == 429
+    assert body["success"] is False
+    assert "Too many verification codes requested" in body["error"]["message"]
+

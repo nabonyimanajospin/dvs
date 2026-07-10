@@ -1,6 +1,40 @@
+"""
+Shared pytest configuration.
+
+Session-scoped patches ensure that importing app modules doesn't require a
+live PostgreSQL connection. The existing API tests use FastAPI TestClient with
+dependency overrides, so this doesn't affect them.
+"""
 from pathlib import Path
 import sys
+from unittest.mock import MagicMock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+# ── Prevent real DB connection on import ──────────────────────────────────────
+# app.core.database calls create_engine() at module level.  Our service-layer
+# tests don't need a live DB, so we patch create_engine before any app import
+# so conftest itself can load cleanly.
+import sys as _sys
+_mock_psycopg = MagicMock()
+_sys.modules.setdefault("psycopg", _mock_psycopg)
+_sys.modules.setdefault("psycopg.rows", _mock_psycopg)
+
+import sqlalchemy  # noqa: E402 — must come after the mock injection
+_real_create_engine = sqlalchemy.create_engine
+
+def _patched_create_engine(url, **kwargs):
+    """Return a mock engine when called with the test/default Postgres URL."""
+    if "psycopg" in str(url) or "postgresql" in str(url):
+        return MagicMock()
+    return _real_create_engine(url, **kwargs)
+
+sqlalchemy.create_engine = _patched_create_engine
+# Also patch the symbol inside the module that has already been imported
+try:
+    import sqlalchemy.engine.create as _ec
+    _ec.create_engine = _patched_create_engine
+except Exception:
+    pass
