@@ -29,9 +29,9 @@ def embed_qr_in_pdf(pdf_bytes: bytes, qr_bytes: bytes, document_id: str) -> byte
     overlay_buffer = io.BytesIO()
     c = canvas.Canvas(overlay_buffer, pagesize=(page_width, page_height))
 
-    # Box top-right corner
+    # Box bottom-right corner
     box_x = page_width - box_w - margin
-    box_y = page_height - box_h - margin
+    box_y = margin
 
     # White background
     c.setFillColorRGB(1, 1, 1)

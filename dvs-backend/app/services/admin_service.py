@@ -1,4 +1,5 @@
 from uuid import UUID
+import logging
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
@@ -10,10 +11,14 @@ from app.models.user import User
 from app.services.audit import write_audit_log
 from app.services.email_service import (
     send_institution_approved,
+    send_institution_rejected,
     send_institution_suspended,
     send_institution_reactivated,
+    send_new_user_welcome,
 )
 from app.services.signing import ensure_institution_signing_keys
+
+logger = logging.getLogger(__name__)
 
 
 def list_pending_institutions(db: Session) -> list[Institution]:
@@ -26,6 +31,32 @@ def list_approved_institutions(db: Session) -> list[Institution]:
 
 def list_suspended_institutions(db: Session) -> list[Institution]:
     return db.query(Institution).filter(Institution.status == InstitutionStatus.suspended).all()
+
+
+def reject_institution(db: Session, institution_id: UUID, actor: User, reason: str = "") -> None:
+    row = db.query(Institution).filter(Institution.id == institution_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Institution not found")
+    if row.status != InstitutionStatus.pending:
+        raise HTTPException(status_code=400, detail="Only pending institutions can be rejected")
+
+    name = row.name
+    email = row.official_email
+    write_audit_log(
+        db,
+        action="institution.reject",
+        target_type="institution",
+        target_id=str(institution_id),
+        actor_user_id=actor.id,
+        actor_role=actor.role.value,
+        metadata={"reason": reason.strip() or "No reason given"},
+    )
+    db.delete(row)
+    db.commit()
+    try:
+        send_institution_rejected(name, email, reason.strip())
+    except Exception as exc:
+        logger.error("Failed to send institution rejected email to %s: %s", email, exc)
 
 
 def approve_institution(db: Session, institution_id: UUID, actor: User) -> Institution:
@@ -61,8 +92,8 @@ def approve_institution(db: Session, institution_id: UUID, actor: User) -> Insti
     db.commit()
     try:
         send_institution_approved(row.name, row.official_email)
-    except Exception:
-        pass  # email failure must not roll back a successful approval
+    except Exception as exc:
+        logger.error("Failed to send institution approved email to %s: %s", row.official_email, exc)
     return row
 
 
@@ -85,8 +116,8 @@ def suspend_institution(db: Session, institution_id: UUID, actor: User) -> Insti
     db.commit()
     try:
         send_institution_suspended(row.name, row.official_email)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.error("Failed to send institution suspended email to %s: %s", row.official_email, exc)
     return row
 
 
@@ -109,8 +140,8 @@ def reactivate_institution(db: Session, institution_id: UUID, actor: User) -> In
     db.commit()
     try:
         send_institution_reactivated(row.name, row.official_email)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.error("Failed to send institution reactivated email to %s: %s", row.official_email, exc)
     return row
 
 
@@ -180,4 +211,22 @@ def create_institution_user(
         metadata={"institution_id": str(institution_id), "role": role.value},
     )
     db.commit()
+
+    import threading
+    def _send_welcome(**kwargs):
+        try:
+            send_new_user_welcome(**kwargs)
+        except Exception as exc:
+            logger.error("Failed to send welcome email to %s: %s", kwargs.get('to_email'), exc)
+    threading.Thread(
+        target=_send_welcome,
+        kwargs={
+            "to_email": normalized_email,
+            "institution_name": inst.name,
+            "role": role.value,
+            "temp_password": password,
+        },
+        daemon=True,
+    ).start()
+
     return user

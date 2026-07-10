@@ -9,7 +9,7 @@ Each evidence type defines required keys, optional keys, and date keys.
 import hashlib
 import json
 import re
-from datetime import datetime
+from datetime import date, datetime, timezone
 
 from fastapi import HTTPException
 
@@ -96,12 +96,23 @@ def validate_metadata(evidence_type: str, metadata: dict) -> dict:
                 )
             # Also validate it is a real date
             try:
-                datetime.strptime(str(value), "%Y-%m-%d")
+                parsed_date = datetime.strptime(str(value), "%Y-%m-%d").date()
             except ValueError:
                 raise HTTPException(
                     status_code=422,
                     detail=f"Metadata field '{key}' is not a valid date: '{value}'",
                 )
+            if key in {"event_date", "issue_date", "valid_from"} and parsed_date > date.today():
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Metadata field '{key}' cannot be in the future",
+                )
+
+    if metadata.get("valid_from") and metadata.get("valid_until"):
+        valid_from = datetime.strptime(str(metadata["valid_from"]), "%Y-%m-%d").date()
+        valid_until = datetime.strptime(str(metadata["valid_until"]), "%Y-%m-%d").date()
+        if valid_until < valid_from:
+            raise HTTPException(status_code=422, detail="valid_until cannot be before valid_from")
 
     return metadata
 
@@ -118,9 +129,11 @@ def compute_membership_status(metadata: dict) -> str:
     if not valid_until:
         return "UNKNOWN"
     try:
-        expiry = datetime.strptime(str(valid_until), "%Y-%m-%d")
-        return "ACTIVE" if datetime.utcnow() <= expiry else "EXPIRED"
-    except ValueError:
+        expiry = datetime(
+            *[int(p) for p in str(valid_until).split("-")], tzinfo=timezone.utc
+        )
+        return "ACTIVE" if datetime.now(timezone.utc) <= expiry else "EXPIRED"
+    except (ValueError, TypeError):
         return "UNKNOWN"
 
 
@@ -130,7 +143,9 @@ def compute_clearance_status(metadata: dict) -> str:
     if not valid_until:
         return "VALID"
     try:
-        expiry = datetime.strptime(str(valid_until), "%Y-%m-%d")
-        return "VALID" if datetime.utcnow() <= expiry else "EXPIRED"
-    except ValueError:
+        expiry = datetime(
+            *[int(p) for p in str(valid_until).split("-")], tzinfo=timezone.utc
+        )
+        return "VALID" if datetime.now(timezone.utc) <= expiry else "EXPIRED"
+    except (ValueError, TypeError):
         return "VALID"

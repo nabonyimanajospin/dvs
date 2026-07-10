@@ -1,13 +1,14 @@
-import hashlib
-import random
-import string
+import logging
 import re
 from pathlib import Path
 from datetime import datetime, timezone
 from urllib.parse import quote
 
 from fastapi import HTTPException, UploadFile
+from sqlalchemy import func
 from sqlalchemy.orm import Session
+
+logger = logging.getLogger(__name__)
 
 from app.core.config import settings
 from app.models.document import Document
@@ -15,13 +16,18 @@ from app.models.enums import DocumentStatus, InstitutionStatus, UserRole
 from app.models.user import User
 from app.services.audit import write_audit_log
 from app.services.document_id import generate_public_document_id
+from app.services.email_service import (
+    send_document_disputed_institution_notice,
+    send_document_revoked_holder_notice,
+    send_document_registered_student_notice,
+)
 from app.services.evidence_metadata import metadata_canonical_hash, validate_metadata
 from app.services.file_integrity import sha256_bytes
 from app.services.pdf_embed import embed_qr_in_pdf
 from app.services.qr import generate_qr_image, generate_qr_bytes
 from app.services.signing import sign_document_for_institution
 from app.services.storage import storage
-from app.services.text_sanitizer import sanitize_text
+from app.services.text_sanitizer import normalize_for_matching, sanitize_text
 
 CUSTOM_DOCUMENT_ID_PATTERN = re.compile(r"^[A-Za-z0-9\-_/]+$")
 
@@ -78,6 +84,7 @@ def create_document_record(
     student_id=None,
     evidence_type: str = "full_transcript",
     document_metadata: dict | None = None,
+    holder_email: str | None = None,
 ) -> Document:
     if not actor.institution_id:
         raise HTTPException(status_code=403, detail="User must belong to an institution")
@@ -85,12 +92,29 @@ def create_document_record(
     if not actor.institution or actor.institution.status != InstitutionStatus.approved:
         raise HTTPException(status_code=403, detail="Institution is not approved")
 
+    # Validate issue_year
+    current_year = datetime.now(timezone.utc).year
+    if issue_year > current_year:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Issue year cannot be in the future. Current year is {current_year}"
+        )
+    if issue_year < 1900:
+        raise HTTPException(
+            status_code=400,
+            detail="Issue year cannot be before 1900"
+        )
+
     holder_name = sanitize_text(holder_name)
     document_type = sanitize_text(document_type).upper()
     department = sanitize_text(department)
     grade_class = sanitize_text(grade_class) if grade_class else None
+    normalized_holder_name = normalize_for_matching(holder_name)
+    normalized_department = normalize_for_matching(department)
 
-    # Check duplicate data — same holder, type, department, year at this institution
+    # Check duplicate data — same holder, type, department, year at this institution.
+    # Matching uses the same normalization as the sanitizer so minor formatting differences
+    # do not create duplicate records unexpectedly.
     existing = db.query(Document).filter(
         Document.institution_id == actor.institution_id,
         Document.holder_name.ilike(holder_name),
@@ -98,6 +122,14 @@ def create_document_record(
         Document.department.ilike(department),
         Document.issue_year == issue_year,
     ).first()
+    if not existing and (normalized_holder_name or normalized_department):
+        existing = db.query(Document).filter(
+            Document.institution_id == actor.institution_id,
+            func.lower(func.trim(Document.holder_name)) == normalized_holder_name,
+            Document.document_type == document_type,
+            func.lower(func.trim(Document.department)) == normalized_department,
+            Document.issue_year == issue_year,
+        ).first()
     if existing:
         raise HTTPException(
             status_code=409,
@@ -152,17 +184,12 @@ def create_document_record(
         object_key = f"{safe_file_id}_original_{source_filename}"
         storage_backend.save(object_key, content)
 
-    # PIN & signature logic if active immediately (institution_admin)
-    pin = None
-    pin_hash = None
+    # Signature logic if active immediately (institution_admin)
+    # PIN generation removed — OTP via email is used instead
     signature = None
     qr_path = "pending"
 
     if status == DocumentStatus.active:
-        # Generate 6-digit PIN
-        pin = "".join(random.choices(string.digits, k=6))
-        pin_hash = hashlib.sha256(pin.encode()).hexdigest()
-
         # Generate QR code dynamically in-memory and stamp PDF
         verify_url = f"{settings.VERIFY_BASE_URL}/{quote(public_id, safe='')}"
         qr_bytes = generate_qr_bytes(verify_url)
@@ -192,6 +219,7 @@ def create_document_record(
         public_document_id=public_id,
         institution_id=actor.institution_id,
         holder_name=holder_name,
+        holder_email=holder_email.strip().lower() if holder_email and holder_email.strip() else None,
         document_type=document_type,
         department=department,
         issue_year=issue_year,
@@ -209,11 +237,8 @@ def create_document_record(
         custom_id_agreed_at=custom_id_agreed_at if uses_custom_id else None,
         student_id=student_id,
         signature=signature,
-        verification_pin_hash=pin_hash,
         created_by=actor.id,
     )
-    # Dynamically attach plaintext PIN so callers can display it
-    row.plaintext_pin = pin
 
     db.add(row)
     write_audit_log(
@@ -228,12 +253,35 @@ def create_document_record(
     if commit:
         db.commit()
         db.refresh(row)
+        if status == DocumentStatus.active:
+            row_student = getattr(row, "student", None)
+            row_holder_email = getattr(row, "holder_email", None)
+            student_email = getattr(row_student, "email", None) if row_student else None
+            target_email = row_holder_email or student_email
+            if target_email:
+                import threading
+                def _send_registered_notice(**kwargs):
+                    try:
+                        send_document_registered_student_notice(**kwargs)
+                    except Exception as exc:
+                        logger.error("Failed to send document registered notice: %s", exc)
+                threading.Thread(
+                    target=_send_registered_notice,
+                    kwargs={
+                        "holder_name": row.holder_name,
+                        "to_email": target_email,
+                        "public_document_id": row.public_document_id,
+                        "institution_name": actor.institution.name,
+                        "document_type": row.document_type,
+                    },
+                    daemon=True,
+                ).start()
     else:
         db.flush()
     return row
 
 
-def approve_document_record(db: Session, actor: User, public_document_id: str) -> tuple[Document, str]:
+def approve_document_record(db: Session, actor: User, public_document_id: str) -> Document:
     if actor.role != UserRole.institution_admin:
         raise HTTPException(status_code=403, detail="Only institution admins can approve documents")
 
@@ -250,10 +298,6 @@ def approve_document_record(db: Session, actor: User, public_document_id: str) -
 
     # Set status to active
     row.status = DocumentStatus.active
-
-    # Generate Verification PIN
-    pin = "".join(random.choices(string.digits, k=6))
-    row.verification_pin_hash = hashlib.sha256(pin.encode()).hexdigest()
 
     # Generate QR bytes dynamically
     verify_url = f"{settings.VERIFY_BASE_URL}/{quote(row.public_document_id, safe='')}"
@@ -303,7 +347,31 @@ def approve_document_record(db: Session, actor: User, public_document_id: str) -
     )
 
     db.commit()
-    return row, pin
+
+    row_student = getattr(row, "student", None)
+    row_holder_email = getattr(row, "holder_email", None)
+    student_email = getattr(row_student, "email", None) if row_student else None
+    target_email = row_holder_email or student_email
+    if target_email:
+        import threading
+        def _send_approved_notice(**kwargs):
+            try:
+                send_document_registered_student_notice(**kwargs)
+            except Exception as exc:
+                logger.error("Failed to send document approved notice: %s", exc)
+        threading.Thread(
+            target=_send_approved_notice,
+            kwargs={
+                "holder_name": row.holder_name,
+                "to_email": target_email,
+                "public_document_id": row.public_document_id,
+                "institution_name": row.institution.name,
+                "document_type": row.document_type,
+            },
+            daemon=True,
+        ).start()
+
+    return row
 
 
 def revoke_document_record(db: Session, actor: User, public_document_id: str, reason: str) -> Document:
@@ -317,10 +385,11 @@ def revoke_document_record(db: Session, actor: User, public_document_id: str, re
     if not reason.strip():
         raise HTTPException(status_code=400, detail="Revocation reason is required")
 
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
     row.status = DocumentStatus.revoked
     row.revoke_reason = reason.strip()
-    row.revoked_at = datetime.now(timezone.utc)
-    row.last_modified_at = datetime.now(timezone.utc)
+    row.revoked_at = now
+    row.last_modified_at = now
     row.last_modified_by = actor.id
     write_audit_log(
         db,
@@ -332,13 +401,70 @@ def revoke_document_record(db: Session, actor: User, public_document_id: str, re
         metadata={"reason": reason.strip()},
     )
     db.commit()
+
+    # Notify the document holder if their email is registered
+    holder_email = row.holder_email or (row.student.email if row.student else None)
+    if holder_email:
+        import threading
+        def _send_revoked_notice(**kwargs):
+            try:
+                send_document_revoked_holder_notice(**kwargs)
+            except Exception as exc:
+                logger.error("Failed to send document revoked notice: %s", exc)
+        threading.Thread(
+            target=_send_revoked_notice,
+            kwargs={
+                "holder_name": row.holder_name,
+                "to_email": holder_email,
+                "public_document_id": public_document_id,
+                "institution_name": row.institution.name,
+                "reason": reason.strip(),
+            },
+            daemon=True,
+        ).start()
+
     return row
 
 
-def dispute_document_record(db: Session, public_document_id: str) -> Document:
+def resolve_dispute_record(
+    db: Session,
+    public_document_id: str,
+    actor: User,
+    resolution_note: str = "",
+) -> Document:
+    from app.models.enums import DocumentStatus
     row = db.query(Document).filter(Document.public_document_id == public_document_id).first()
     if not row:
         raise HTTPException(status_code=404, detail="Document not found")
+    if row.status != DocumentStatus.disputed:
+        raise HTTPException(status_code=400, detail="Document is not disputed")
+    row.status = DocumentStatus.active
+    row.last_modified_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    row.last_modified_by = actor.id
+    write_audit_log(
+        db,
+        action="document.dispute_resolved",
+        target_type="document",
+        target_id=public_document_id,
+        actor_user_id=actor.id,
+        actor_role=actor.role.value,
+        metadata={"resolution_note": resolution_note.strip() or "Resolved by super admin"},
+    )
+    db.commit()
+    return row
+
+
+def dispute_document_record(
+    db: Session,
+    public_document_id: str,
+    contact_email: str | None = None,
+    actor_role: str = "public",
+) -> Document:
+    row = db.query(Document).filter(Document.public_document_id == public_document_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Document not found")
+    if row.status == DocumentStatus.disputed:
+        raise HTTPException(status_code=400, detail="This document has already been disputed")
     if row.status != DocumentStatus.revoked:
         raise HTTPException(status_code=400, detail="Only revoked documents can be disputed")
 
@@ -349,8 +475,26 @@ def dispute_document_record(db: Session, public_document_id: str) -> Document:
         target_type="document",
         target_id=public_document_id,
         actor_user_id=None,
-        actor_role="public",
-        metadata={"public_document_id": public_document_id},
+        actor_role=actor_role,
+        metadata={"public_document_id": public_document_id, "contact_email": contact_email},
     )
     db.commit()
+
+    import threading
+    def _send_disputed_notice(**kwargs):
+        try:
+            send_document_disputed_institution_notice(**kwargs)
+        except Exception as exc:
+            logger.error("Failed to send document disputed notice: %s", exc)
+    threading.Thread(
+        target=_send_disputed_notice,
+        kwargs={
+            "institution_name": row.institution.name,
+            "to_email": row.institution.official_email,
+            "public_document_id": public_document_id,
+            "holder_name": row.holder_name,
+        },
+        daemon=True,
+    ).start()
+
     return row

@@ -64,15 +64,16 @@ def sign_document(
 ) -> str:
     """Sign the canonical document record. Returns base64-encoded signature."""
     private_key, _ = _ensure_keys()
-    payload = json.dumps({
-        "id": public_document_id,
-        "holder": holder_name.strip().lower(),
-        "type": document_type.strip().upper(),
-        "dept": department.strip().lower(),
-        "year": issue_year,
-        "inst": institution_code.strip().upper(),
-    }, sort_keys=True, separators=(",", ":"))
-    signature = private_key.sign(payload.encode())
+    signature = private_key.sign(
+        _canonical_document_payload(
+            public_document_id=public_document_id,
+            holder_name=holder_name,
+            document_type=document_type,
+            department=department,
+            issue_year=issue_year,
+            institution_code=institution_code,
+        )
+    )
     return base64.b64encode(signature).decode()
 
 
@@ -114,7 +115,7 @@ def ensure_institution_signing_keys(db: Session, institution: Institution) -> No
         Encoding.PEM,
         PublicFormat.SubjectPublicKeyInfo,
     ).decode()
-    institution.signing_key_created_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    institution.signing_key_created_at = datetime.now(timezone.utc)
     db.add(institution)
 
 

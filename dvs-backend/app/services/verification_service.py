@@ -1,6 +1,7 @@
 import hashlib
 import threading
 from datetime import datetime, timedelta, timezone
+from urllib.parse import quote
 
 from sqlalchemy.orm import Session
 
@@ -14,6 +15,7 @@ from app.services.evidence_metadata import (
     metadata_canonical_hash,
 )
 from app.services.file_integrity import sha256_bytes
+from app.services.otp_service import issue_proof_access_token
 from app.services.signing import verify_signature, verify_signature_for_institution
 from app.services.storage import storage
 
@@ -25,6 +27,7 @@ OUTCOME_DISPUTED = "DISPUTED"
 OUTCOME_EXPIRED = "EXPIRED"
 OUTCOME_TAMPERED = "TAMPERED"
 FILE_HASH_CHECK_TTL = timedelta(hours=24)
+DUPLICATE_VERIFICATION_WINDOW = timedelta(seconds=15)
 
 
 def _now_utc() -> datetime:
@@ -43,10 +46,7 @@ def _stored_file_hash_is_valid(row: Document, checked_at: datetime) -> bool:
     if not row.file_sha256 or not row.file_object_key:
         return True
 
-    last_failed_at = _as_aware_utc(row.file_hash_check_failed_at)
     last_checked_at = _as_aware_utc(row.file_hash_checked_at)
-    if last_failed_at:
-        return False
     if last_checked_at and checked_at - last_checked_at < FILE_HASH_CHECK_TTL:
         return True
 
@@ -77,6 +77,7 @@ def _student_data(row: Document) -> dict:
             "graduation_year": None,
             "academic_records": [],
         }
+
     s = row.student
     return {
         "student_id": str(s.id),
@@ -104,6 +105,48 @@ def _student_data(row: Document) -> dict:
     }
 
 
+def _stamped_pdf_available(row: Document) -> bool:
+    if not row.stamped_pdf_key or not getattr(row.institution, "allow_public_pdf", True):
+        return False
+    try:
+        return storage().exists(f"stamped/{row.stamped_pdf_key}")
+    except Exception:
+        return False
+
+
+def _document_has_email_unlock(row: Document) -> bool:
+    return bool(
+        getattr(row, "holder_email", None)
+        or (row.student and getattr(row.student, "email", None))
+    )
+
+
+def _find_recent_verification_log(
+    db: Session,
+    public_document_id: str,
+    requester_ip: str,
+    checked_at: datetime,
+) -> VerificationLog | None:
+    cutoff = checked_at - DUPLICATE_VERIFICATION_WINDOW
+    recent_log = (
+        db.query(VerificationLog)
+        .filter(
+            VerificationLog.public_document_id == public_document_id,
+            VerificationLog.requester_ip == requester_ip,
+            VerificationLog.checked_at >= cutoff,
+        )
+        .order_by(VerificationLog.checked_at.desc())
+        .first()
+    )
+    if recent_log is None or not isinstance(recent_log, VerificationLog):
+        return None
+    return recent_log
+
+
+def document_requires_proof_unlock(row: Document) -> bool:
+    return bool(row.verification_pin_hash or _document_has_email_unlock(row))
+
+
 def _institution_branding(row: Document) -> dict:
     """Return institution branding fields for the verification response."""
     inst = row.institution
@@ -115,6 +158,21 @@ def _institution_branding(row: Document) -> dict:
         "institution_email": inst.official_email,
         "holder_label": inst.holder_label,
     }
+
+
+def _mask_name(name: str | None) -> str | None:
+    if not name:
+        return None
+    words = name.strip().split()
+    masked_words = []
+    for word in words:
+        if len(word) <= 1:
+            masked_words.append(word)
+        elif len(word) == 2:
+            masked_words.append(word[0] + "*")
+        else:
+            masked_words.append(word[0] + "*" * (len(word) - 1))
+    return " ".join(masked_words)
 
 
 def _base_doc_data(row: Document, lock_details: bool = False) -> dict:
@@ -131,8 +189,10 @@ def _base_doc_data(row: Document, lock_details: bool = False) -> dict:
         clearance_status = compute_clearance_status(meta)
 
     # Confidence indicators
-    has_pdf = bool(row.stamped_pdf_key and row.institution.allow_public_pdf)
+    pdf_available = _stamped_pdf_available(row)
+    has_pdf = pdf_available
     has_academic_records = bool(row.student and row.student.academic_records)
+    otp_available = _document_has_email_unlock(row)
 
     if lock_details:
         student_data = {
@@ -150,15 +210,23 @@ def _base_doc_data(row: Document, lock_details: bool = False) -> dict:
     else:
         student_data = _student_data(row)
         stamped_pdf_url = (
-            f"/api/v1/verification/{row.public_document_id}/pdf"
-            if row.stamped_pdf_key and row.institution.allow_public_pdf
+            f"/api/v1/verification/{quote(row.public_document_id, safe='')}/pdf"
+            if pdf_available
             else None
         )
         evidence_meta = meta
 
+    department_mismatch = False
+    if not lock_details and row.student and row.department:
+        doc_dept = row.department.strip().lower()
+        stu_dept = (row.student.department or "").strip().lower()
+        stu_prog = (row.student.program or "").strip().lower()
+        if doc_dept and (doc_dept != stu_dept and doc_dept not in stu_prog and stu_prog not in doc_dept):
+            department_mismatch = True
+
     return {
         "public_document_id": row.public_document_id,
-        "holder_name": row.holder_name,
+        "holder_name": row.holder_name if not lock_details else _mask_name(row.holder_name),
         "document_type": row.document_type,
         "department": row.department if not lock_details else None,
         "issue_year": row.issue_year,
@@ -167,6 +235,7 @@ def _base_doc_data(row: Document, lock_details: bool = False) -> dict:
         "document_metadata": evidence_meta,
         "membership_status": membership_status,
         "clearance_status": clearance_status,
+        "department_mismatch": department_mismatch,
         # Branding
         **_institution_branding(row),
         # PDF — only expose URL if institution allows it
@@ -177,7 +246,9 @@ def _base_doc_data(row: Document, lock_details: bool = False) -> dict:
         # Confidence indicator booleans
         "has_pdf": has_pdf,
         "has_academic_records": has_academic_records,
+        "otp_available": otp_available,
         "details_locked": lock_details,
+        "proof_access_token": None,
         **student_data,
     }
 
@@ -188,6 +259,7 @@ def verify_document_and_log(
     requester_ip: str,
     user_agent: str | None,
     pin: str | None = None,
+    otp_unlocked: bool = False,
 ) -> dict:
     checked_at = _now_utc()
     row = db.query(Document).filter(Document.public_document_id == public_document_id).first()
@@ -227,21 +299,29 @@ def verify_document_and_log(
             "public_document_id": public_document_id,
         }
 
-    # Check Verification PIN matching if set on active document
-    lock_details = False
-    if row.verification_pin_hash:
-        if not pin:
-            lock_details = True
-        else:
-            hashed_input = hashlib.sha256(pin.strip().encode()).hexdigest()
-            if hashed_input != row.verification_pin_hash:
-                lock_details = True
+    # Public verification shows status. Proof details/PDF need OTP or legacy PIN when configured.
+    lock_details = document_requires_proof_unlock(row)
+    proof_access_token = None
+    if otp_unlocked:
+        lock_details = False
+        proof_access_token = issue_proof_access_token(public_document_id)
+    elif row.verification_pin_hash and pin:
+        hashed_input = hashlib.sha256(pin.strip().encode()).hexdigest()
+        if hashed_input == row.verification_pin_hash:
+            lock_details = False
+            proof_access_token = issue_proof_access_token(public_document_id)
+
+    otp_unlock_instruction = (
+        "Request a one-time access code to view the full proof details."
+        if _document_has_email_unlock(row)
+        else "Enter the 6-digit Verification PIN to view the full proof details."
+    )
 
     if row.expires_at and checked_at > row.expires_at.replace(tzinfo=timezone.utc):
         outcome = OUTCOME_EXPIRED
         result = {
             "status": OUTCOME_EXPIRED,
-            "reason": "This document was genuine but its validity period has ended. Detailed records are locked." if lock_details else "This document was genuine but its validity period has ended.",
+            "reason": "This document was genuine but its validity period has ended. " + otp_unlock_instruction if lock_details else "This document was genuine but its validity period has ended.",
             **_base_doc_data(row, lock_details),
             "expires_at": row.expires_at.isoformat(),
         }
@@ -288,25 +368,27 @@ def verify_document_and_log(
                 outcome = OUTCOME_VERIFIED
                 result = {
                     "status": OUTCOME_VERIFIED,
-                    "reason": "Detailed records are locked. Enter the 6-digit Verification PIN to view academic records." if lock_details else None,
+                    "reason": otp_unlock_instruction if lock_details else None,
                     **_base_doc_data(row, lock_details),
                     "expires_at": row.expires_at.isoformat() if row.expires_at else None,
                     "signature_verified": True,
                 }
+                result["proof_access_token"] = proof_access_token
         else:
             outcome = OUTCOME_VERIFIED
             result = {
                 "status": OUTCOME_VERIFIED,
-                "reason": "Detailed records are locked. Enter the 6-digit Verification PIN to view academic records." if lock_details else None,
+                "reason": otp_unlock_instruction if lock_details else None,
                 **_base_doc_data(row, lock_details),
                 "expires_at": row.expires_at.isoformat() if row.expires_at else None,
                 "signature_verified": False,
             }
+            result["proof_access_token"] = proof_access_token
     elif row.status == DocumentStatus.revoked:
         outcome = OUTCOME_REVOKED
         result = {
             "status": OUTCOME_REVOKED,
-            "reason": "This document was revoked by the issuing institution. Detailed records are locked." if lock_details else (row.revoke_reason or "This document has been revoked by the issuing institution."),
+            "reason": "This document was revoked by the issuing institution. " + otp_unlock_instruction if lock_details else (row.revoke_reason or "This document has been revoked by the issuing institution."),
             **_base_doc_data(row, lock_details),
             "revoked_at": row.revoked_at.isoformat() if row.revoked_at else None,
         }
@@ -328,6 +410,10 @@ def verify_document_and_log(
             "reason": "This document is no longer valid.",
             **_base_doc_data(row, lock_details),
         }
+
+    recent_log = _find_recent_verification_log(db, public_document_id, requester_ip, checked_at)
+    if recent_log is not None:
+        return result
 
     if outcome == OUTCOME_TAMPERED:
         threading.Thread(

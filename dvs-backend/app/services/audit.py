@@ -24,7 +24,7 @@ def write_audit_log(
 ) -> None:
     metadata_json = json.dumps(metadata or {})
 
-    # Get the last audit log entry to chain from
+    # Order by autoincrement id (integer) — safe for sequential chaining
     last = db.query(AuditLog).order_by(AuditLog.id.desc()).first()
     prev_hash = last.chain_hash if last else None
 

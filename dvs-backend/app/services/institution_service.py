@@ -7,6 +7,7 @@ from app.models.user import User
 from app.models.enums import InstitutionStatus, UserRole
 from app.schemas.institution import InstitutionCreate, InstitutionSettingsUpdate
 from app.services.audit import write_audit_log
+from app.services.email_service import send_institution_registration_received
 from app.services.text_sanitizer import sanitize_text
 
 
@@ -56,6 +57,14 @@ def create_institution_request(db: Session, payload: InstitutionCreate) -> Insti
     db.add(row)
     db.commit()
     db.refresh(row)
+
+    import threading
+    threading.Thread(
+        target=send_institution_registration_received,
+        kwargs={"institution_name": row.name, "to_email": row.official_email},
+        daemon=True,
+    ).start()
+
     return row
 
 

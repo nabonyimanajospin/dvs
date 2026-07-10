@@ -19,7 +19,10 @@ def _smtp_configured() -> bool:
 
 def _send_email(to: str, subject: str, body: str) -> None:
     if not _smtp_configured():
-        logger.warning(f"[EMAIL - not configured] SMTP not configured; would send to: {to} | Subject: {subject}")
+        logger.warning(
+            f"[EMAIL - disabled] SMTP not configured; no mail will be sent. "
+            f"To: {to} | Subject: {subject}"
+        )
         return
 
     msg = MIMEMultipart("alternative")
@@ -78,8 +81,182 @@ def send_institution_reactivated(institution_name: str, to_email: str) -> None:
     _send_email(to_email, subject, body)
 
 
+def send_institution_registration_received(institution_name: str, to_email: str) -> None:
+    subject = "We received your DDVS registration request"
+    body = f"""
+    <p>Dear {institution_name} team,</p>
+    <p>Thank you for submitting your registration request to the Digital Document Verification System (DDVS).</p>
+    <p>Our admin team will review your application and contact you once a decision has been made.</p>
+    <p>If you have any questions in the meantime, contact us at <a href="mailto:{settings.SUPPORT_EMAIL}">{settings.SUPPORT_EMAIL}</a>.</p>
+    <br>
+    <p>DDVS Team</p>
+    """
+    _send_email(to_email, subject, body)
+
+
+def send_institution_rejected(institution_name: str, to_email: str, reason: str = "") -> None:
+    subject = "Your DDVS registration request was not approved"
+    reason_line = f"<p><strong>Reason:</strong> {reason}</p>" if reason else ""
+    body = f"""
+    <p>Dear {institution_name} team,</p>
+    <p>After review, your registration request to the Digital Document Verification System (DDVS) could not be approved at this time.</p>
+    {reason_line}
+    <p>If you believe this is a mistake or would like to appeal, please contact us at <a href="mailto:{settings.SUPPORT_EMAIL}">{settings.SUPPORT_EMAIL}</a>.</p>
+    <br>
+    <p>DDVS Team</p>
+    """
+    _send_email(to_email, subject, body)
+
+
+def send_document_revoked_holder_notice(
+    holder_name: str,
+    to_email: str,
+    public_document_id: str,
+    institution_name: str,
+    reason: str = "",
+) -> None:
+    subject = f"Important: Your document {public_document_id} has been revoked"
+    reason_line = f"<p><strong>Reason given by institution:</strong> {reason}</p>" if reason else ""
+    body = f"""
+    <p>Dear {holder_name},</p>
+    <p>We are writing to inform you that the following document issued by <strong>{institution_name}</strong>
+    has been <strong>revoked</strong> on the Digital Document Verification System (DDVS).</p>
+    <p><strong>Document ID:</strong> {public_document_id}</p>
+    {reason_line}
+    <p>If you believe this revocation is incorrect, you can visit the DDVS verification page for your document
+    and use the <em>Flag as Disputed</em> option, or contact the issuing institution directly.</p>
+    <p>For further assistance, contact us at <a href="mailto:{settings.SUPPORT_EMAIL}">{settings.SUPPORT_EMAIL}</a>.</p>
+    <br>
+    <p>DDVS Team</p>
+    """
+    _send_email(to_email, subject, body)
+
+
+def send_document_disputed_institution_notice(
+    institution_name: str,
+    to_email: str,
+    public_document_id: str,
+    holder_name: str,
+) -> None:
+    subject = f"DDVS: Document {public_document_id} has been disputed"
+    body = f"""
+    <p>Dear {institution_name} team,</p>
+    <p>The following document issued by your institution has been <strong>flagged as disputed</strong>
+    by the document holder on the Digital Document Verification System (DDVS).</p>
+    <ul>
+      <li><strong>Document ID:</strong> {public_document_id}</li>
+      <li><strong>Holder Name:</strong> {holder_name}</li>
+    </ul>
+    <p>The holder believes the revocation of this document is incorrect.
+    Please review the case and take appropriate action in your DDVS dashboard.</p>
+    <p>If you need assistance, contact us at <a href="mailto:{settings.SUPPORT_EMAIL}">{settings.SUPPORT_EMAIL}</a>.</p>
+    <br>
+    <p>DDVS Team</p>
+    """
+    _send_email(to_email, subject, body)
+
+
+def send_new_user_welcome(
+    to_email: str,
+    institution_name: str,
+    role: str,
+    temp_password: str,
+) -> None:
+    role_label = role.replace("_", " ").title()
+    subject = f"Welcome to DDVS — your {role_label} account is ready"
+    body = f"""
+    <p>Hello,</p>
+    <p>A <strong>{role_label}</strong> account has been created for you on the
+    Digital Document Verification System (DDVS) for <strong>{institution_name}</strong>.</p>
+    <p><strong>Login email:</strong> {to_email}<br>
+    <strong>Temporary password:</strong> <span style="font-family:monospace;">{temp_password}</span></p>
+    <p>Please log in and change your password immediately.</p>
+    <p>Login at: <a href="{settings.VERIFY_BASE_URL.replace('/verify', '')}/login">
+    {settings.VERIFY_BASE_URL.replace('/verify', '')}/login</a></p>
+    <p>If you did not expect this email, contact us at
+    <a href="mailto:{settings.SUPPORT_EMAIL}">{settings.SUPPORT_EMAIL}</a>.</p>
+    <br>
+    <p>DDVS Team</p>
+    """
+    _send_email(to_email, subject, body)
+
+
 def send_admin_security_alert(subject: str, body: str) -> None:
     _send_email(settings.SUPER_ADMIN_EMAIL, subject, body)
+
+
+def send_document_otp_code(
+    to_email: str,
+    public_document_id: str,
+    otp_code: str,
+) -> None:
+    subject = f"Your DDVS verification code for {public_document_id}"
+    body = f"""
+    <p>Dear document holder,</p>
+    <p>A one-time verification code was requested for your document on the Digital Document Verification System (DDVS).</p>
+    <p><strong>Document ID:</strong> {public_document_id}</p>
+    <p><strong>Verification code:</strong> <span style=\"font-family:monospace; font-size:1.2em;\">{otp_code}</span></p>
+    <p>This code expires in {settings.OTP_CODE_TTL_SECONDS // 60} minutes.</p>
+    <p>If you did not request this code, please contact the issuing institution immediately.</p>
+    <br>
+    <p>DDVS Team</p>
+    """
+    _send_email(to_email, subject, body)
+
+
+def send_document_registered_student_notice(
+    holder_name: str,
+    to_email: str,
+    public_document_id: str,
+    institution_name: str,
+    document_type: str,
+) -> None:
+    from urllib.parse import quote
+    subject = f"Your credential {public_document_id} has been issued by {institution_name}"
+    verify_url = f"{settings.VERIFY_BASE_URL}/{quote(public_document_id, safe='')}"
+    portal_url = f"{settings.VERIFY_BASE_URL.replace('/verify', '')}/student/login"
+    body = f"""
+    <p>Dear {holder_name},</p>
+    <p>We are pleased to inform you that a new digital credential has been issued to you by <strong>{institution_name}</strong>
+    on the Digital Document Verification System (DDVS).</p>
+    <ul>
+      <li><strong>Document ID:</strong> {public_document_id}</li>
+      <li><strong>Document Type:</strong> {document_type}</li>
+    </ul>
+    <p>You can verify this document and access its details online at: <a href="{verify_url}">{verify_url}</a></p>
+    <p>You can also log in to your personal Student Portal using your email to view all your registered credentials: <a href="{portal_url}">{portal_url}</a></p>
+    <br>
+    <p>Best regards,</p>
+    <p>DDVS Team</p>
+    """
+    _send_email(to_email, subject, body)
+
+
+def send_student_portal_login_otp(
+    to_email: str,
+    otp_code: str,
+) -> None:
+    subject = "Your Student Portal verification code"
+    body = f"""
+    <p>Hello,</p>
+    <p>A verification code was requested to log into your Student Portal on the Digital Document Verification System (DDVS).</p>
+    <p><strong>Verification code:</strong> <span style="font-family:monospace; font-size:1.2em; font-weight:bold;">{otp_code}</span></p>
+    <p>This code expires in {settings.OTP_CODE_TTL_SECONDS // 60} minutes.</p>
+    <p>If you did not request this, you can safely ignore this email.</p>
+    <br>
+    <p>DDVS Team</p>
+    """
+    _send_email(to_email, subject, body)
+
+
+
+# Throttle verification notices: at most 1 email per document per hour.
+# Prevents inbox flooding when a document is verified many times in quick succession.
+# Dict is capped at 10,000 entries — oldest entries are evicted when the cap is hit
+# to prevent unbounded memory growth on busy servers.
+_verification_notice_sent: dict[str, float] = {}
+_VERIFICATION_NOTICE_COOLDOWN_SECONDS = 3600  # 1 hour
+_VERIFICATION_NOTICE_MAX_ENTRIES = 10_000
 
 
 def send_document_verification_notice(
@@ -90,6 +267,21 @@ def send_document_verification_notice(
     checked_at: str,
     outcome: str,
 ) -> None:
+    import time
+    now = time.monotonic()
+    last_sent = _verification_notice_sent.get(public_document_id, 0.0)
+    if now - last_sent < _VERIFICATION_NOTICE_COOLDOWN_SECONDS:
+        logger.debug(
+            "[EMAIL] Verification notice suppressed for %s (cooldown active)",
+            public_document_id,
+        )
+        return
+    # Evict oldest entries when the cap is reached
+    if len(_verification_notice_sent) >= _VERIFICATION_NOTICE_MAX_ENTRIES:
+        oldest_key = min(_verification_notice_sent, key=_verification_notice_sent.__getitem__)
+        del _verification_notice_sent[oldest_key]
+    _verification_notice_sent[public_document_id] = now
+
     subject = f"DDVS document verification notice: {public_document_id}"
     body = f"""
     <p>Dear {institution_name} team,</p>
