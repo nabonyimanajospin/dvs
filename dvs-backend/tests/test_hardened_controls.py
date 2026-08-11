@@ -2,7 +2,7 @@ import pytest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
-from datetime import datetime
+from datetime import datetime, timezone
 
 from fastapi.testclient import TestClient
 
@@ -28,7 +28,11 @@ def _make_institution():
         status=InstitutionStatus.approved,
         name="Test University",
         official_email="admin@test.ac.rw",
+        has_students=True,
+        has_courses=True,
+        has_grades=True,
         allow_public_pdf=True,
+        terms_agreed_at=datetime.now(timezone.utc),
     )
 
 
@@ -39,6 +43,7 @@ def _make_actor(role=UserRole.institution_admin):
         role=role,
         institution_id=inst.id,
         institution=inst,
+        password_changed_at=datetime.now(timezone.utc),
     )
 
 
@@ -146,6 +151,26 @@ def test_dispute_otp_locked_with_valid_token_succeeds(client):
     assert response.json()["success"] is True
 
 
+def test_dispute_wrong_contact_email_returns_403(client):
+    doc = _make_document(status=DocumentStatus.revoked, holder_email="holder@test.com")
+    db = MagicMock()
+    q = MagicMock()
+    q.filter.return_value = q
+    q.first.return_value = doc
+    db.query.return_value = q
+
+    app.dependency_overrides[document_endpoints.get_db] = _db_gen(db)
+
+    with patch("app.services.otp_service.validate_proof_access_token", return_value=True):
+        response = client.post(
+            f"/api/v1/documents/{doc.public_document_id}/dispute",
+            json={"contact_email": "attacker@evil.com", "token": "valid-token"},
+        )
+
+    assert response.status_code == 403
+    assert "does not match" in response.json()["error"]["message"].lower()
+
+
 # ─── Student Bulk Import Partial Success Test ─────────────────────────────────
 
 def test_student_bulk_import_partial_success(client):
@@ -196,39 +221,33 @@ def test_student_bulk_import_partial_success(client):
 
 # ─── File Hash Verification Endpoint (Phase E4) ─────────────────────────────────
 
-def test_verify_file_hash_match_returns_verified(client):
+def test_verify_file_hash_match_on_original_only_returns_tampered(client):
     import hashlib
     file_content = b"PDF-Mock-Content-For-Testing-Hash"
     file_hash = hashlib.sha256(file_content).hexdigest()
 
     doc = _make_document(status=DocumentStatus.active)
     doc.file_sha256 = file_hash
+    doc.stamped_file_sha256 = None
 
     db = MagicMock()
     q = MagicMock()
     q.filter.return_value = q
-    q.first.return_value = doc
+    q.first.side_effect = [None, doc]  # stamped miss, original hit
     db.query.return_value = q
 
     app.dependency_overrides[verification_endpoints.get_db] = _db_gen(db)
 
-    mock_result = {
-        "status": "VERIFIED",
-        "public_document_id": doc.public_document_id,
-        "details_locked": False,
-    }
-
-    with patch("app.api.v1.endpoints.verification.verify_document_and_log", return_value=mock_result):
-        response = client.post(
-            "/api/v1/verification/verify-file",
-            files={"file": ("certificate.pdf", file_content, "application/pdf")},
-        )
+    response = client.post(
+        "/api/v1/verification/verify-file",
+        files={"file": ("certificate.pdf", file_content, "application/pdf")},
+    )
 
     assert response.status_code == 200
     body = response.json()
     assert body["success"] is True
-    assert body["data"]["status"] == "VERIFIED"
-    assert body["data"]["public_document_id"] == doc.public_document_id
+    assert body["data"]["status"] == "TAMPERED"
+    assert "stamped" in body["data"]["reason"].lower()
 
 
 def test_verify_file_hash_mismatch_returns_not_found(client):

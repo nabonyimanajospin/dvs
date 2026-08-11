@@ -11,7 +11,7 @@ from pydantic import BaseModel, EmailStr
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, require_roles
+from app.api.deps import require_compliant_roles
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.responses import success_response
@@ -30,6 +30,7 @@ from app.services.document_service import (
 from app.services.email_service import send_document_registered_student_notice
 from app.services.rate_limit import InMemoryRateLimiter
 from app.services.rate_limit_redis import RedisRateLimiter
+from app.services.storage import stamped_asset_url
 
 router = APIRouter()
 _dispute_limiter = (
@@ -40,6 +41,7 @@ _dispute_limiter = (
 
 REQUIRED_COLUMNS = {"holder_name", "document_type", "department", "issue_year"}
 ALLOWED_DOCUMENT_TYPES = {"DEG", "TRN", "CRS", "LIC", "CRT"}
+MAX_BULK_ROWS = 5000
 
 
 def _bulk_result(total: int, registered: list[dict], failed: list[dict]) -> dict:
@@ -97,7 +99,7 @@ def _parse_custom_id_agreement(value: str | None) -> datetime:
 def get_institution_document_stats(
     request: Request,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
 ):
     from app.models.enums import DocumentStatus
     base = db.query(Document).filter(Document.institution_id == actor.institution_id)
@@ -120,7 +122,7 @@ def list_institution_verification_logs(
     limit: int = 50,
     offset: int = 0,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
 ):
     from app.models.logs import VerificationLog
     from sqlalchemy import func
@@ -168,7 +170,7 @@ def list_institution_verification_logs(
 def export_institution_audit_logs(
     request: Request,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(UserRole.institution_admin)),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin)),
 ):
     from app.models.logs import AuditLog
     from app.models.institution import Institution
@@ -216,7 +218,7 @@ def list_institution_audit_logs(
     limit: int = 50,
     offset: int = 0,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
 ):
     from app.models.logs import AuditLog
     from app.models.user import User as UserModel
@@ -260,14 +262,23 @@ def list_documents(
     request: Request,
     search: str | None = None,
     status: str | None = None,
+    student_id: str | None = None,
     limit: int = 50,
     offset: int = 0,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
 ):
     safe_limit = max(1, min(limit, 200))
     safe_offset = max(0, offset)
     query = db.query(Document).filter(Document.institution_id == actor.institution_id)
+
+    if student_id and student_id.strip():
+        from uuid import UUID
+        try:
+            student_uuid = UUID(student_id.strip())
+            query = query.filter(Document.student_id == student_uuid)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid student_id UUID format")
 
     if search and search.strip():
         term = f"%{search.strip()}%"
@@ -327,9 +338,16 @@ def create_document(
     document_metadata: str | None = Form(default=None),
     source_file: UploadFile | None = File(default=None),
     db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(UserRole.institution_admin, UserRole.registrar)),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
 ):
     import json as _json
+    normalized_document_type = document_type.strip().upper()
+    if normalized_document_type not in ALLOWED_DOCUMENT_TYPES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Invalid document type. Allowed values: {', '.join(sorted(ALLOWED_DOCUMENT_TYPES))}",
+        )
+
     current_year = date.today().year
     if issue_year > current_year:
         raise HTTPException(status_code=400, detail=f"Issue year cannot be in the future. Current year is {current_year}")
@@ -379,7 +397,7 @@ def create_document(
         db=db,
         actor=actor,
         holder_name=holder_name,
-        document_type=document_type,
+        document_type=normalized_document_type,
         department=department,
         issue_year=issue_year,
         grade_class=grade_class,
@@ -404,7 +422,7 @@ def create_document(
             "status": row.status.value,
             "qr_code_path": row.qr_code_path,
             "qr_public_url": f"/api/v1/verification/{quote(row.public_document_id, safe='')}/qr" if row.status.value == "active" else None,
-            "stamped_pdf_url": f"/assets/stamped/{row.stamped_pdf_key}" if getattr(row, "stamped_pdf_key", None) else None,
+            "stamped_pdf_url": stamped_asset_url(row.stamped_pdf_key) if getattr(row, "stamped_pdf_key", None) else None,
             "created_at": row.created_at.isoformat(),
         },
         request_id=getattr(request.state, "request_id", None),
@@ -432,207 +450,19 @@ def bulk_register_documents(
     request: Request,
     csv_file: UploadFile = File(...),
     terms_agreed: str = Form(default="false"),
+    dry_run: str = Form(default="false"),
     db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(UserRole.institution_admin, UserRole.registrar)),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
 ):
-    content = csv_file.file.read().decode("utf-8-sig")
-    reader = csv.DictReader(io.StringIO(content))
-    request_id = getattr(request.state, "request_id", None)
-
-    if not reader.fieldnames:
-        return success_response(
-            data=_bulk_result(0, [], [{"row": 0, "error": "CSV file is empty or has no headers"}]),
-            request_id=request_id,
-        )
-
-    missing = REQUIRED_COLUMNS - {f.strip().lower() for f in reader.fieldnames}
-    if missing:
-        return success_response(
-            data=_bulk_result(0, [], [{"row": 0, "error": f"Missing required columns: {', '.join(sorted(missing))}"}]),
-            request_id=request_id,
-        )
-
-    failed: list[dict] = []
-    parsed_rows: list[dict] = []
-    seen_in_file = set()
-    current_year = date.today().year
-
-    for row_number, raw_row in enumerate(reader, start=1):
-        row = {
-            key.strip().lower(): (value or "").strip()
-            for key, value in raw_row.items()
-            if key is not None
-        }
-        holder_name = row.get("holder_name", "")
-        document_type = row.get("document_type", "").upper()
-        department = row.get("department", "")
-        issue_year_text = row.get("issue_year", "")
-        grade_class = row.get("grade_class") or None
-        custom_id = row.get("custom_id") or None
-        evidence_type_csv = row.get("evidence_type", "").strip() or None
-        holder_email_csv = row.get("holder_email", "").strip() or None
-
-        if not holder_name:
-            failed.append({"row": row_number, "error": "holder_name is required"})
-            continue
-        if not document_type:
-            failed.append({"row": row_number, "error": "document_type is required"})
-            continue
-        if document_type not in ALLOWED_DOCUMENT_TYPES:
-            allowed = ", ".join(sorted(ALLOWED_DOCUMENT_TYPES))
-            failed.append({"row": row_number, "error": f"document_type must be one of: {allowed}"})
-            continue
-        if not department:
-            failed.append({"row": row_number, "error": "department is required"})
-            continue
-        if not issue_year_text.isdigit():
-            failed.append({"row": row_number, "error": f"issue_year must be a number, got '{issue_year_text}'"})
-            continue
-
-        issue_year = int(issue_year_text)
-        if issue_year < 1900:
-            failed.append({"row": row_number, "error": "issue_year cannot be before 1900"})
-            continue
-        if issue_year > current_year:
-            failed.append({"row": row_number, "error": f"Issue year cannot be in the future. Current year is {current_year}"})
-            continue
-        if grade_class and len(grade_class) > 80:
-            failed.append({"row": row_number, "error": "grade_class cannot be longer than 80 characters"})
-            continue
-        try:
-            holder_email_csv = _normalize_optional_email(holder_email_csv, "holder_email")
-        except HTTPException:
-            failed.append({"row": row_number, "error": "holder_email is invalid"})
-            continue
-        if custom_id and terms_agreed.lower() != "true":
-            failed.append({
-                "row": row_number,
-                "error": "You must agree to the custom ID terms before using custom IDs in bulk registration.",
-            })
-            continue
-
-        duplicate_key = (
-            holder_name.casefold(),
-            document_type,
-            department.casefold(),
-            issue_year,
-        )
-        if duplicate_key in seen_in_file:
-            failed.append({"row": row_number, "error": "Duplicate document in this CSV batch"})
-            continue
-        if custom_id and custom_id in {item["custom_document_id"] for item in parsed_rows if item["custom_document_id"]}:
-            failed.append({"row": row_number, "error": "Duplicate custom Document ID in this CSV batch"})
-            continue
-
-        seen_in_file.add(duplicate_key)
-        parsed_rows.append(
-            {
-                "row": row_number,
-                "holder_name": holder_name,
-                "document_type": document_type,
-                "department": department,
-                "issue_year": issue_year,
-                "grade_class": grade_class,
-                "custom_document_id": custom_id,
-                "evidence_type": evidence_type_csv,
-                "holder_email": holder_email_csv,
-                "student_number": row.get("student_number", "").strip() or None,
-            }
-        )
-
-    total_rows = len(parsed_rows) + len(failed)
-
-    registered: list[dict] = []
-    emails_to_send: list[dict] = []
-    for parsed in parsed_rows:
-        db.begin_nested()
-        try:
-            student_id = None
-            if parsed.get("student_number"):
-                from app.models.student import Student
-                student = db.query(Student).filter(
-                    Student.student_number == parsed["student_number"],
-                    Student.institution_id == actor.institution_id
-                ).first()
-                if not student:
-                    # Auto-create basic student profile if they do not exist yet
-                    student = Student(
-                        institution_id=actor.institution_id,
-                        student_number=parsed["student_number"],
-                        full_name=parsed["holder_name"],
-                        email=parsed.get("holder_email"),
-                        program=parsed["department"],
-                        department=parsed["department"],
-                        created_by=actor.id,
-                    )
-                    db.add(student)
-                    db.flush()  # Generate student.id
-                student_id = student.id
-
-            doc = create_document_record(
-                db=db,
-                actor=actor,
-                holder_name=parsed["holder_name"],
-                document_type=parsed["document_type"],
-                department=parsed["department"],
-                issue_year=parsed["issue_year"],
-                grade_class=parsed["grade_class"],
-                source_file=None,
-                commit=False,
-                custom_document_id=parsed["custom_document_id"],
-                custom_id_agreed_at=datetime.now(timezone.utc).replace(tzinfo=None)
-                if parsed["custom_document_id"]
-                else None,
-                evidence_type=parsed.get("evidence_type") or getattr(actor.institution, "default_evidence_type", "full_transcript") or "full_transcript",
-                holder_email=parsed.get("holder_email"),
-                student_id=student_id,
-            )
-            registered.append(
-                {
-                    "row": parsed["row"],
-                    "holder_name": doc.holder_name,
-                    "document_type": doc.document_type,
-                    "department": doc.department,
-                    "issue_year": doc.issue_year,
-                    "grade_class": doc.grade_class,
-                    "public_document_id": doc.public_document_id,
-                    "qr_public_url": f"/api/v1/verification/{quote(doc.public_document_id, safe='')}/qr" if doc.status.value == "active" else None,
-                    "status": doc.status.value,
-                }
-            )
-            if doc.status.value == "active":
-                doc_student = getattr(doc, "student", None)
-                doc_holder_email = getattr(doc, "holder_email", None)
-                student_email = getattr(doc_student, "email", None) if doc_student else None
-                target_email = doc_holder_email or student_email
-                if target_email:
-                    emails_to_send.append({
-                        "holder_name": doc.holder_name,
-                        "to_email": target_email,
-                        "public_document_id": doc.public_document_id,
-                        "institution_name": actor.institution.name,
-                        "document_type": doc.document_type,
-                    })
-        except HTTPException as exc:
-            db.rollback()
-            failed.append({"row": parsed["row"], "error": _friendly_bulk_error(exc.detail)})
-        except Exception as exc:
-            db.rollback()
-            failed.append({"row": parsed["row"], "error": str(exc)})
-
-    if registered:
-        db.commit()
-        for mail in emails_to_send:
-            import threading
-            threading.Thread(
-                target=send_document_registered_student_notice,
-                kwargs=mail,
-                daemon=True,
-            ).start()
-
-    return success_response(
-        data=_bulk_result(total_rows, registered, sorted(failed, key=lambda x: x["row"])),
-        request_id=request_id,
+    # CSV-only bulk cannot satisfy the PDF requirement for stamped credentials.
+    # Disabled until redesigned (e.g. CSV + ZIP of PDFs). Single-document upload remains available.
+    raise HTTPException(
+        status_code=501,
+        detail=(
+            "Bulk document registration is temporarily unavailable. "
+            "Every document must include a PDF for QR stamping and digital signing. "
+            "Register documents individually via the document upload flow."
+        ),
     )
 
 
@@ -641,7 +471,7 @@ def download_stamped_pdf(
     public_document_id: str,
     request: Request,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(UserRole.institution_admin, UserRole.registrar)),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
 ):
     if not re.match(r"^[A-Za-z0-9\-_/]+$", public_document_id):
         raise HTTPException(status_code=400, detail="Invalid document ID")
@@ -653,9 +483,9 @@ def download_stamped_pdf(
         raise HTTPException(status_code=404, detail="Document not found")
     if not row.stamped_pdf_key:
         raise HTTPException(status_code=404, detail="No stamped PDF available for this document")
-    from app.services.storage import storage as _storage
+    from app.services.storage import stamped_storage_key, storage as _storage
     try:
-        pdf_bytes = _storage().read(f"stamped/{row.stamped_pdf_key}")
+        pdf_bytes = _storage().read(stamped_storage_key(row.stamped_pdf_key))
     except Exception:
         raise HTTPException(status_code=404, detail="Stamped PDF file not found")
     from fastapi.responses import Response as _Response
@@ -672,7 +502,7 @@ def revoke_document(
     request: Request,
     reason: str = Form(default=""),
     db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(UserRole.institution_admin, UserRole.registrar)),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
 ):
     row = revoke_document_record(db=db, actor=actor, public_document_id=public_document_id, reason=reason)
     return success_response(
@@ -725,7 +555,7 @@ def approve_document(
     public_document_id: str,
     request: Request,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(UserRole.institution_admin)),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin)),
 ):
     from urllib.parse import quote
     row = approve_document_record(db=db, actor=actor, public_document_id=public_document_id)
@@ -741,7 +571,7 @@ def approve_document(
             "status": row.status.value,
             "qr_code_path": row.qr_code_path,
             "qr_public_url": f"/api/v1/verification/{quote(row.public_document_id, safe='')}/qr",
-            "stamped_pdf_url": f"/assets/stamped/{row.stamped_pdf_key}" if getattr(row, "stamped_pdf_key", None) else None,
+            "stamped_pdf_url": stamped_asset_url(row.stamped_pdf_key) if getattr(row, "stamped_pdf_key", None) else None,
             "created_at": row.created_at.isoformat(),
         },
         request_id=getattr(request.state, "request_id", None),

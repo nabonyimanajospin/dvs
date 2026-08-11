@@ -30,3 +30,16 @@ class EvidenceType(str, Enum):
     membership = "membership"
     clearance = "clearance"
     none = "none"
+
+
+class SubscriptionStatus(str, Enum):
+    active = "active"
+    cancelled = "cancelled"
+    past_due = "past_due"
+
+
+class BillingRecordStatus(str, Enum):
+    pending = "pending"
+    paid = "paid"
+    waived = "waived"
+    failed = "failed"

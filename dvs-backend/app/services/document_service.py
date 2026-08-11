@@ -20,6 +20,7 @@ from app.services.email_service import (
     send_document_disputed_institution_notice,
     send_document_revoked_holder_notice,
     send_document_registered_student_notice,
+    send_document_pending_approval_admin_notice,
 )
 from app.services.evidence_metadata import metadata_canonical_hash, validate_metadata
 from app.services.file_integrity import sha256_bytes
@@ -28,6 +29,9 @@ from app.services.qr import generate_qr_image, generate_qr_bytes
 from app.services.signing import sign_document_for_institution
 from app.services.storage import storage
 from app.services.text_sanitizer import normalize_for_matching, sanitize_text
+from app.services.institution_guards import require_operational_institution
+from app.services.upload_validation import read_upload_bytes, validate_pdf_content
+from app.services.verify_cache import invalidate_verify_cache
 
 CUSTOM_DOCUMENT_ID_PATTERN = re.compile(r"^[A-Za-z0-9\-_/]+$")
 
@@ -46,6 +50,31 @@ def list_documents_for_actor(db: Session, actor: User) -> list[Document]:
 
 def _safe_storage_id(document_id: str) -> str:
     return re.sub(r"[^A-Za-z0-9\-_]", "_", document_id)
+
+
+def _stamp_pdf_or_raise(
+    *,
+    content: bytes,
+    qr_bytes: bytes,
+    public_id: str,
+    storage_backend,
+    safe_file_id: str,
+) -> tuple[str, str]:
+    """Create the official stamped PDF or fail — never silently skip stamping."""
+    try:
+        stamped_bytes = embed_qr_in_pdf(content, qr_bytes, public_id)
+        stamped_pdf_key = f"{safe_file_id}_stamped.pdf"
+        storage_backend.save(f"stamped/{stamped_pdf_key}", stamped_bytes)
+        return stamped_pdf_key, sha256_bytes(stamped_bytes)
+    except Exception as exc:
+        logger.exception("Stamped PDF generation failed for %s", public_id)
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Failed to generate the official stamped PDF with QR code. "
+                "Please upload a valid, readable PDF file and try again."
+            ),
+        ) from exc
 
 
 def _resolve_public_document_id(db: Session, actor: User, document_type: str, issue_year: int, custom_document_id: str | None) -> str:
@@ -86,6 +115,8 @@ def create_document_record(
     document_metadata: dict | None = None,
     holder_email: str | None = None,
 ) -> Document:
+    require_operational_institution(actor)
+
     if not actor.institution_id:
         raise HTTPException(status_code=403, detail="User must belong to an institution")
 
@@ -163,26 +194,33 @@ def create_document_record(
     file_hash = None
     object_key = None
     stamped_pdf_key = None
+    stamped_hash = None
     storage_backend = storage()
 
-    if source_file:
-        content = source_file.file.read()
-        file_hash = sha256_bytes(content)
+    if not source_file:
+        raise HTTPException(
+            status_code=422,
+            detail="A PDF file is required. Upload the certificate PDF that will receive the DDVS QR stamp.",
+        )
 
-        # Check duplicate PDF — same file already registered by this institution
-        existing_pdf = db.query(Document).filter(
-            Document.institution_id == actor.institution_id,
-            Document.file_sha256 == file_hash,
-        ).first()
-        if existing_pdf:
-            raise HTTPException(
-                status_code=409,
-                detail=f"This exact PDF file has already been registered. Document ID: {existing_pdf.public_document_id}"
-            )
+    content = read_upload_bytes(source_file)
+    validate_pdf_content(content)
+    file_hash = sha256_bytes(content)
 
-        source_filename = Path(source_file.filename or "document.pdf").name
-        object_key = f"{safe_file_id}_original_{source_filename}"
-        storage_backend.save(object_key, content)
+    # Check duplicate PDF — same file already registered by this institution
+    existing_pdf = db.query(Document).filter(
+        Document.institution_id == actor.institution_id,
+        Document.file_sha256 == file_hash,
+    ).first()
+    if existing_pdf:
+        raise HTTPException(
+            status_code=409,
+            detail=f"This exact PDF file has already been registered. Document ID: {existing_pdf.public_document_id}"
+        )
+
+    source_filename = Path(source_file.filename or "document.pdf").name
+    object_key = f"{safe_file_id}_original_{source_filename}"
+    storage_backend.save(object_key, content)
 
     # Signature logic if active immediately (institution_admin)
     # PIN generation removed — OTP via email is used instead
@@ -195,14 +233,15 @@ def create_document_record(
         qr_bytes = generate_qr_bytes(verify_url)
         qr_path = f"{safe_file_id}_qr.png"
 
-        if source_file:
-            try:
-                stamped_bytes = embed_qr_in_pdf(content, qr_bytes, public_id)
-                stamped_pdf_key = f"{safe_file_id}_stamped.pdf"
-                storage_backend.save(f"stamped/{stamped_pdf_key}", stamped_bytes)
-            except Exception:
-                stamped_pdf_key = None
+        stamped_pdf_key, stamped_hash = _stamp_pdf_or_raise(
+            content=content,
+            qr_bytes=qr_bytes,
+            public_id=public_id,
+            storage_backend=storage_backend,
+            safe_file_id=safe_file_id,
+        )
 
+        # Sign the official stamped credential hash (not the pre-stamp upload).
         signature = sign_document_for_institution(
             db=db,
             institution=actor.institution,
@@ -211,7 +250,7 @@ def create_document_record(
             document_type=document_type,
             department=department,
             issue_year=issue_year,
-            file_sha256=file_hash,
+            file_sha256=stamped_hash,
             metadata_hash=meta_hash,
         )
 
@@ -234,11 +273,18 @@ def create_document_record(
         file_hash_checked_at=datetime.now(timezone.utc).replace(tzinfo=None) if file_hash else None,
         file_hash_check_failed_at=None,
         stamped_pdf_key=stamped_pdf_key,
+        stamped_file_sha256=stamped_hash,
         custom_id_agreed_at=custom_id_agreed_at if uses_custom_id else None,
         student_id=student_id,
         signature=signature,
         created_by=actor.id,
     )
+
+    if status == DocumentStatus.active and not stamped_hash:
+        raise HTTPException(
+            status_code=422,
+            detail="This document cannot be activated without an official stamped PDF.",
+        )
 
     db.add(row)
     write_audit_log(
@@ -276,12 +322,37 @@ def create_document_record(
                     },
                     daemon=True,
                 ).start()
+        elif status == DocumentStatus.pending_approval:
+            # Notify institution admin that a registrar submitted a document awaiting review
+            inst_email = getattr(actor.institution, "official_email", None)
+            if inst_email:
+                import threading
+                dashboard_url = f"{settings.VERIFY_BASE_URL.replace('/verify', '')}/dashboard/documents/pending"
+                def _send_pending_notice(**kwargs):
+                    try:
+                        send_document_pending_approval_admin_notice(**kwargs)
+                    except Exception as exc:
+                        logger.error("Failed to send pending approval notice to admin: %s", exc)
+                threading.Thread(
+                    target=_send_pending_notice,
+                    kwargs={
+                        "institution_name": actor.institution.name,
+                        "to_email": inst_email,
+                        "holder_name": row.holder_name,
+                        "document_type": row.document_type,
+                        "public_document_id": row.public_document_id,
+                        "submitted_by_email": getattr(actor, "email", "Unknown User"),
+                        "dashboard_url": dashboard_url,
+                    },
+                    daemon=True,
+                ).start()
     else:
         db.flush()
     return row
 
 
 def approve_document_record(db: Session, actor: User, public_document_id: str) -> Document:
+    require_operational_institution(actor)
     if actor.role != UserRole.institution_admin:
         raise HTTPException(status_code=403, detail="Only institution admins can approve documents")
 
@@ -296,31 +367,33 @@ def approve_document_record(db: Session, actor: User, public_document_id: str) -
     if row.status != DocumentStatus.pending_approval:
         raise HTTPException(status_code=400, detail="Document is not pending approval")
 
-    # Set status to active
-    row.status = DocumentStatus.active
+    if not row.file_object_key:
+        raise HTTPException(
+            status_code=422,
+            detail="Cannot approve: the original PDF file is missing from this document record.",
+        )
 
-    # Generate QR bytes dynamically
+    storage_backend = storage()
+    content = storage_backend.read(row.file_object_key)
+
     verify_url = f"{settings.VERIFY_BASE_URL}/{quote(row.public_document_id, safe='')}"
     qr_bytes = generate_qr_bytes(verify_url)
     row.qr_code_path = f"{_safe_storage_id(row.public_document_id)}_qr.png"
 
-    # Generate stamped PDF if original file exists in storage
-    if row.file_object_key:
-        storage_backend = storage()
-        try:
-            content = storage_backend.read(row.file_object_key)
-            safe_file_id = _safe_storage_id(row.public_document_id)
-            stamped_bytes = embed_qr_in_pdf(content, qr_bytes, row.public_document_id)
-            stamped_pdf_key = f"{safe_file_id}_stamped.pdf"
-            storage_backend.save(f"stamped/{stamped_pdf_key}", stamped_bytes)
-            row.stamped_pdf_key = stamped_pdf_key
-        except Exception:
-            row.stamped_pdf_key = None
+    safe_file_id = _safe_storage_id(row.public_document_id)
+    stamped_pdf_key, stamped_hash = _stamp_pdf_or_raise(
+        content=content,
+        qr_bytes=qr_bytes,
+        public_id=row.public_document_id,
+        storage_backend=storage_backend,
+        safe_file_id=safe_file_id,
+    )
+    row.stamped_pdf_key = stamped_pdf_key
+    row.stamped_file_sha256 = stamped_hash
 
-    # Calculate canonical metadata hash
     meta_hash = metadata_canonical_hash(row.document_metadata or {})
 
-    # Sign the document
+    # Sign the official stamped credential hash (not the pre-stamp upload).
     row.signature = sign_document_for_institution(
         db=db,
         institution=actor.institution,
@@ -329,9 +402,11 @@ def approve_document_record(db: Session, actor: User, public_document_id: str) -
         document_type=row.document_type,
         department=row.department,
         issue_year=row.issue_year,
-        file_sha256=row.file_sha256,
+        file_sha256=stamped_hash,
         metadata_hash=meta_hash,
     )
+
+    row.status = DocumentStatus.active
 
     row.last_modified_at = datetime.now(timezone.utc).replace(tzinfo=None)
     row.last_modified_by = actor.id
@@ -347,6 +422,7 @@ def approve_document_record(db: Session, actor: User, public_document_id: str) -
     )
 
     db.commit()
+    invalidate_verify_cache(row.public_document_id)
 
     row_student = getattr(row, "student", None)
     row_holder_email = getattr(row, "holder_email", None)
@@ -375,6 +451,7 @@ def approve_document_record(db: Session, actor: User, public_document_id: str) -
 
 
 def revoke_document_record(db: Session, actor: User, public_document_id: str, reason: str) -> Document:
+    require_operational_institution(actor)
     row = db.query(Document).filter(Document.public_document_id == public_document_id).first()
     if not row:
         raise HTTPException(status_code=404, detail="Document not found")
@@ -401,6 +478,7 @@ def revoke_document_record(db: Session, actor: User, public_document_id: str, re
         metadata={"reason": reason.strip()},
     )
     db.commit()
+    invalidate_verify_cache(public_document_id)
 
     # Notify the document holder if their email is registered
     holder_email = row.holder_email or (row.student.email if row.student else None)
@@ -439,6 +517,8 @@ def resolve_dispute_record(
     if row.status != DocumentStatus.disputed:
         raise HTTPException(status_code=400, detail="Document is not disputed")
     row.status = DocumentStatus.active
+    row.revoke_reason = None
+    row.revoked_at = None
     row.last_modified_at = datetime.now(timezone.utc).replace(tzinfo=None)
     row.last_modified_by = actor.id
     write_audit_log(
@@ -451,7 +531,37 @@ def resolve_dispute_record(
         metadata={"resolution_note": resolution_note.strip() or "Resolved by super admin"},
     )
     db.commit()
+    invalidate_verify_cache(public_document_id)
     return row
+
+
+def _holder_emails_for_document(row: Document) -> set[str]:
+    """Collect normalized holder contact emails linked to a document."""
+    emails: set[str] = set()
+    if row.holder_email and row.holder_email.strip():
+        emails.add(row.holder_email.strip().lower())
+    student = getattr(row, "student", None)
+    if student and getattr(student, "email", None) and student.email.strip():
+        emails.add(student.email.strip().lower())
+    return emails
+
+
+def _validate_dispute_contact_email(row: Document, contact_email: str | None) -> None:
+    if not contact_email or not str(contact_email).strip():
+        raise HTTPException(status_code=400, detail="Contact email is required to dispute a document")
+
+    normalized = str(contact_email).strip().lower()
+    holder_emails = _holder_emails_for_document(row)
+    if not holder_emails:
+        raise HTTPException(
+            status_code=403,
+            detail="This document has no holder email on record. Contact the issuing institution to dispute this revocation.",
+        )
+    if normalized not in holder_emails:
+        raise HTTPException(
+            status_code=403,
+            detail="Contact email does not match the document holder on record.",
+        )
 
 
 def dispute_document_record(
@@ -468,6 +578,8 @@ def dispute_document_record(
     if row.status != DocumentStatus.revoked:
         raise HTTPException(status_code=400, detail="Only revoked documents can be disputed")
 
+    _validate_dispute_contact_email(row, contact_email)
+
     row.status = DocumentStatus.disputed
     write_audit_log(
         db,
@@ -479,6 +591,7 @@ def dispute_document_record(
         metadata={"public_document_id": public_document_id, "contact_email": contact_email},
     )
     db.commit()
+    invalidate_verify_cache(public_document_id)
 
     import threading
     def _send_disputed_notice(**kwargs):

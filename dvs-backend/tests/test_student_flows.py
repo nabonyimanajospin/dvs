@@ -26,7 +26,7 @@ import pytest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
 from fastapi.testclient import TestClient
 
@@ -45,6 +45,10 @@ def _make_institution():
         status=InstitutionStatus.approved,
         name="Test University",
         official_email="admin@test.ac.rw",
+        has_students=True,
+        has_courses=True,
+        has_grades=True,
+        terms_agreed_at=datetime.now(timezone.utc),
     )
 
 
@@ -55,6 +59,7 @@ def _make_actor(role=UserRole.institution_admin):
         role=role,
         institution_id=inst.id,
         institution=inst,
+        password_changed_at=datetime.now(timezone.utc),
     )
 
 
@@ -476,3 +481,65 @@ def test_student_bulk_template_returns_csv(client):
     assert "text/csv" in response.headers["content-type"]
     assert b"student_number" in response.content
     assert b"full_name" in response.content
+
+
+def test_bulk_save_academic_records_success(client):
+    actor = _make_actor()
+    app.dependency_overrides[deps_module.get_current_user] = lambda: actor
+
+    student = _make_student(actor.institution_id)
+    student.id = uuid4()
+
+    q = MagicMock()
+    q.filter.return_value = q
+    q.first.return_value = student
+    q.order_by.return_value = q
+    db = MagicMock()
+    db.query.return_value = q
+    db.begin_nested = MagicMock()
+    db.commit = MagicMock()
+
+    records = [
+        SimpleNamespace(
+            id=uuid4(),
+            course_code="CS301",
+            course_name="Database Systems",
+            credits=3,
+            grade="A",
+            score=85.0,
+            semester="Semester 1",
+            academic_year="2025-2026",
+            created_at=datetime.now()
+        )
+    ]
+    q.all.return_value = records
+
+    def mock_db():
+        yield db
+
+    app.dependency_overrides[student_endpoints.get_db] = mock_db
+
+    payload = [
+        {
+            "course_code": "CS301",
+            "course_name": "Database Systems",
+            "credits": 3,
+            "grade": "A",
+            "score": 85,
+            "semester": "Semester 1",
+            "academic_year": "2025-2026"
+        }
+    ]
+
+    with patch("app.api.v1.endpoints.students.write_audit_log"):
+        response = client.post(
+            f"/api/v1/students/{student.id}/records/bulk",
+            json=payload,
+        )
+
+    body = response.json()
+    assert response.status_code == 200
+    assert body["success"] is True
+    assert len(body["data"]) == 1
+    assert body["data"][0]["course_name"] == "Database Systems"
+

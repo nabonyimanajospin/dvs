@@ -1,36 +1,124 @@
-# DVS Backend (FastAPI)
+# DDVS Backend (FastAPI)
 
-## Quick Start
+REST API for document registration, verification, institution management, and platform administration.
 
-1. Create and activate a virtual environment.
-2. Install dependencies:
+## Quick start
 
-   pip install -r requirements.txt
+```powershell
+py -3.12 -m venv venv
+.\venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+copy .env.example .env
+alembic upgrade head
+```
 
-3. Copy .env.example to .env and update values.
-4. Apply migrations:
+Run (prefer project script for clean console output):
 
-   alembic upgrade head
+```powershell
+..\scripts\start-backend.ps1
+```
 
-5. Run API:
+Or manually:
 
-   uvicorn app.main:app --reload
+```powershell
+$env:NO_COLOR = "1"
+uvicorn app.main:app --reload --port 8000 --no-use-colors
+```
 
-6. Open docs:
+- **OpenAPI:** http://localhost:8000/docs  
+- **Health:** http://localhost:8000/health  
+- **Detailed health:** http://localhost:8000/health/detailed  
 
-   http://127.0.0.1:8000/docs
+On first startup, the super-admin user is seeded from `SUPER_ADMIN_EMAIL` / `SUPER_ADMIN_PASSWORD` in `.env`.
 
-## Notes
-- This is a lean production baseline for Phase 1.
-- Replace local file storage with S3-compatible storage before internet-scale launch.
-- Alembic is scaffolded in this repository. Use it before every schema change.
+---
 
-## Alembic Quick Commands
-- Create migration: alembic revision --autogenerate -m "your message"
-- Apply migration: alembic upgrade head
-- Initial migration included: 20260422_0001_initial_schema.py
+## Environment (`.env`)
 
-## Architecture Guidance
-- API handlers keep transport concerns and delegate business orchestration to services.
-- API responses follow a shared envelope shape: success, data, error, request_id.
-- Request IDs are attached per request for traceability and future service integration.
+| Variable | Purpose |
+|----------|---------|
+| `DATABASE_URL` | PostgreSQL connection (`postgresql+psycopg://…`) |
+| `SECRET_KEY` | JWT signing |
+| `VERIFY_BASE_URL` | Base URL embedded in QR codes |
+| `UPLOAD_DIR` | Original PDFs |
+| `STAMPED_DIR` | Stamped PDFs (not publicly mounted) |
+| `QR_DIR` | QR PNG cache |
+| `LOGO_DIR` | Institution logos (served at `/assets/logos/`) |
+| `SIGNING_KEY_PASSWORD` | Encrypts per-institution signing keys |
+| `SMTP_*` | Email (OTP, notifications) |
+| `REDIS_URL` | Optional; rate limiting falls back to in-memory |
+| `MINIO_*` | Optional S3-compatible storage |
+
+See `.env.example` for the full list.
+
+---
+
+## API layout
+
+**Prefix:** `/api/v1`  
+**Response envelope:** `{ "success", "data", "error", "request_id" }`
+
+| Router | Highlights |
+|--------|------------|
+| `/auth` | login, refresh, logout, me, change-password |
+| `/institutions` | request, agree-terms, settings, **POST /settings/logo**, users |
+| `/documents` | create (multipart PDF), bulk, list, stats, approve, revoke, dispute, download |
+| `/students` | CRUD, bulk import, academic records |
+| `/verification` | public verify, OTP, verify-file, QR, PDF |
+| `/student-portal` | student OTP session, documents |
+| `/admin` | institutions lifecycle, audit, disputes, security alerts, users |
+
+**Static mounts (non-sensitive assets only):**
+- `/assets/qr` — QR images  
+- `/assets/logos` — institution branding  
+
+Stamped PDFs are served only via authenticated download endpoints.
+
+---
+
+## Architecture
+
+```
+app/
+├── api/v1/endpoints/    Route handlers (thin)
+├── services/            Business logic
+├── models/              SQLAlchemy models
+├── schemas/             Pydantic request/response
+├── core/                config, security, database, exceptions
+└── middleware/          request ID, CSRF, security headers
+```
+
+- Handlers delegate to **services**; no fat controllers  
+- **Alembic** for all schema changes: `alembic revision --autogenerate -m "…"` then `alembic upgrade head`  
+- **Audit logs** for sensitive actions; hash-chained integrity for admin verification  
+
+---
+
+## Document flow (summary)
+
+1. Registrar/admin uploads PDF + metadata → `create_document_record`
+2. PDF stamped with QR; Ed25519 signature over stamped bytes
+3. Registrar submissions → `pending_approval` until admin approves
+4. Public verify checks stamped hash, signature, status, expiry
+
+---
+
+## Tests
+
+```powershell
+pytest
+```
+
+Currently **179** tests covering verification, maker–checker, auth, and hardened controls.
+
+---
+
+## Migrations
+
+```powershell
+alembic heads          # must show one head
+alembic upgrade head
+alembic history
+```
+
+Initial migration chain lives in `alembic/versions/`. Never edit applied migrations in production — add a new revision.

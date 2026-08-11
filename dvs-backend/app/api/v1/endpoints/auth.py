@@ -21,15 +21,19 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
-from app.models.enums import InstitutionStatus
+from app.models.enums import InstitutionStatus, UserRole
 from app.models.institution import Institution
 from app.models.user import User
 from app.schemas.auth import CurrentUserOut, LoginRequest, TokenResponse
 from app.schemas.common import ApiResponse
+from app.services.audit import write_audit_log
+from app.services.user_profile import build_current_user_payload
 from app.services.login_limiter import LoginRateLimiter
 from app.services.login_limiter_redis import RedisLoginRateLimiter
 
 router = APIRouter()
+
+
 _login_limiter = (
     RedisLoginRateLimiter(max_attempts=5, block_minutes=10)
     if settings.REDIS_URL
@@ -88,6 +92,16 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     limiter_key = f"{client_ip}:{normalized_email}"
 
     if _login_limiter.is_blocked(limiter_key):
+        write_audit_log(
+            db,
+            action="auth.login.blocked",
+            target_type="user",
+            target_id=normalized_email,
+            actor_user_id=None,
+            actor_role="anonymous",
+            metadata={"ip": client_ip},
+        )
+        db.commit()
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
     db_start = time.monotonic()
@@ -117,6 +131,16 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     logger.debug("auth.login: password verify took %.3fms", (time.monotonic() - verify_start) * 1000)
     if not user or not password_matches:
         _login_limiter.record_failure(limiter_key)
+        write_audit_log(
+            db,
+            action="auth.login.failed",
+            target_type="user",
+            target_id=normalized_email,
+            actor_user_id=None,
+            actor_role="anonymous",
+            metadata={"ip": client_ip},
+        )
+        db.commit()
         raise HTTPException(status_code=401, detail="Invalid email or password")
     if not user.is_active:
         raise HTTPException(status_code=403, detail="User account is disabled")
@@ -193,6 +217,11 @@ def refresh_token(payload: RefreshRequest, request: Request, db: Session = Depen
     if not user or not user.is_active:
         raise credentials_exception
 
+    if user.institution_id:
+        inst = db.query(Institution).filter(Institution.id == user.institution_id).first()
+        if inst and inst.status == InstitutionStatus.suspended:
+            raise HTTPException(status_code=403, detail="Institution is suspended")
+
     access_token = create_access_token(str(user.id))
     content = success_response(
         data={"access_token": access_token, "token_type": "bearer"},
@@ -231,27 +260,19 @@ def change_password(
     user.password_hash = hash_password(payload.new_password)
     user.password_changed_at = datetime.now(timezone.utc)
     db.commit()
+    db.refresh(user)
     return success_response(
-        data={"status": "password_changed"},
+        data={
+            "status": "password_changed",
+            "user": build_current_user_payload(db, user),
+        },
         request_id=getattr(request.state, "request_id", None),
     )
 
 
 @router.get("/me", response_model=ApiResponse[CurrentUserOut])
 def me(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    terms_agreed = True
-    if user.institution_id:
-        inst = db.query(Institution).filter(Institution.id == user.institution_id).first()
-        terms_agreed = bool(inst and getattr(inst, "terms_agreed_at", None))
-    must_change_password = user.password_changed_at is None and user.role != UserRole.super_admin
     return success_response(
-        data={
-            "id": str(user.id),
-            "email": user.email,
-            "role": user.role.value,
-            "institution_id": str(user.institution_id) if user.institution_id else None,
-            "terms_agreed": terms_agreed,
-            "must_change_password": must_change_password,
-        },
+        data=build_current_user_payload(db, user),
         request_id=getattr(request.state, "request_id", None),
     )

@@ -33,27 +33,15 @@ from app.services.admin_service import (
     reactivate_institution as reactivate_institution_service,
 )
 from app.services.audit import write_audit_log
+from app.services.billing_service import admin_assign_plan, list_admin_billing
 from app.services.document_service import resolve_dispute_record
 from app.services.verification_service import OUTCOME_VERIFIED, OUTCOME_NOT_FOUND
 
 router = APIRouter()
 
 
-class CreateInstitutionUserRequest(BaseModel):
-    institution_id: UUID
-    email: EmailStr
-    password: str = Field(min_length=8, max_length=128)
-    role: Literal["institution_admin", "registrar", "auditor"]
-
-
-# ── Audit logs ────────────────────────────────────────────────────────────────
-
-@router.get("/audit-logs/verify-chain")
-def verify_audit_chain(
-    request: Request,
-    db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(UserRole.super_admin)),
-):
+def _audit_chain_summary(db: Session) -> dict:
+    """Return audit log chain integrity status without exposing broken entry details in alerts."""
     CHUNK = 500
     total_checked = 0
     broken_at = None
@@ -83,26 +71,44 @@ def verify_audit_chain(
         offset += CHUNK
 
     if total_checked == 0 and not broken_at:
-        return success_response(
-            data={"status": "ok", "checked": 0, "message": "No audit log entries found."},
-            request_id=getattr(request.state, "request_id", None),
-        )
+        return {"status": "ok", "checked": 0, "message": "No audit log entries found."}
     if broken_at:
-        return success_response(
-            data={
-                "status": "broken",
-                "checked": total_checked + 1,
-                "broken_at_id": broken_at,
-                "message": "Audit chain integrity check FAILED. A log entry has been tampered with or deleted.",
-            },
-            request_id=getattr(request.state, "request_id", None),
-        )
+        return {
+            "status": "broken",
+            "checked": total_checked + 1,
+            "broken_at_id": broken_at,
+            "message": "Audit chain integrity check FAILED.",
+        }
+    return {
+        "status": "ok",
+        "checked": total_checked,
+        "message": f"Audit chain verified. All {total_checked} entries are intact.",
+    }
+
+
+def _today_start_utc() -> datetime:
+    now = datetime.now(timezone.utc)
+    return now.replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+class CreateInstitutionUserRequest(BaseModel):
+    institution_id: UUID
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=128)
+    role: Literal["institution_admin", "registrar", "auditor"]
+
+
+# ── Audit logs ────────────────────────────────────────────────────────────────
+
+@router.get("/audit-logs/verify-chain")
+def verify_audit_chain(
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    summary = _audit_chain_summary(db)
     return success_response(
-        data={
-            "status": "ok",
-            "checked": total_checked,
-            "message": f"Audit chain verified. All {total_checked} entries are intact.",
-        },
+        data=summary,
         request_id=getattr(request.state, "request_id", None),
     )
 
@@ -229,6 +235,52 @@ def get_stats(
                 }
                 for v in recent_verifications
             ],
+        },
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.get("/security-alerts")
+def get_security_alerts(
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    """Today's security signals for the admin overview dashboard."""
+    day_start = _today_start_utc()
+
+    failed_logins_today = (
+        db.query(AuditLog)
+        .filter(AuditLog.action == "auth.login.failed", AuditLog.created_at >= day_start)
+        .count()
+    )
+    login_blocks_today = (
+        db.query(AuditLog)
+        .filter(AuditLog.action == "auth.login.blocked", AuditLog.created_at >= day_start)
+        .count()
+    )
+    tampered_today = (
+        db.query(VerificationLog)
+        .filter(VerificationLog.outcome == "TAMPERED", VerificationLog.checked_at >= day_start)
+        .count()
+    )
+    probing_today = (
+        db.query(VerificationLog)
+        .filter(VerificationLog.outcome == "NOT_FOUND", VerificationLog.checked_at >= day_start)
+        .count()
+    )
+    disputed_open = db.query(Document).filter(Document.status == DocumentStatus.disputed).count()
+    chain = _audit_chain_summary(db)
+
+    return success_response(
+        data={
+            "period_start": day_start.isoformat(),
+            "failed_logins_today": failed_logins_today,
+            "login_blocks_today": login_blocks_today,
+            "tampered_verifications_today": tampered_today,
+            "not_found_verifications_today": probing_today,
+            "open_disputes": disputed_open,
+            "audit_chain": chain,
         },
         request_id=getattr(request.state, "request_id", None),
     )
@@ -584,5 +636,45 @@ def delete_institution(
     delete_institution_service(db=db, institution_id=institution_id, actor=actor)
     return success_response(
         data={"status": "deleted", "institution_id": str(institution_id)},
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+class AdminAssignPlanPayload(BaseModel):
+    plan_slug: str = Field(..., min_length=2, max_length=40)
+    is_comped: bool | None = None
+    comp_reason: str | None = Field(None, max_length=255)
+
+
+@router.get("/billing")
+def admin_billing_overview(
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    return success_response(
+        data=list_admin_billing(db),
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.patch("/billing/institutions/{institution_id}/plan")
+def admin_assign_institution_plan(
+    institution_id: UUID,
+    payload: AdminAssignPlanPayload,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    data = admin_assign_plan(
+        db,
+        institution_id,
+        payload.plan_slug.strip().lower(),
+        is_comped=payload.is_comped,
+        comp_reason=payload.comp_reason,
+        actor=actor,
+    )
+    return success_response(
+        data=data,
         request_id=getattr(request.state, "request_id", None),
     )

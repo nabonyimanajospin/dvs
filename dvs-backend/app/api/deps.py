@@ -8,7 +8,8 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import ALGORITHM
-from app.models.enums import UserRole
+from app.models.enums import InstitutionStatus, UserRole
+from app.models.institution import Institution
 from app.models.user import User
 
 
@@ -56,6 +57,94 @@ def require_roles(*roles: UserRole):
     return role_checker
 
 
+def _load_user_institution(db: Session, user: User) -> Institution | None:
+    if not user.institution_id:
+        return None
+    return db.query(Institution).filter(Institution.id == user.institution_id).first()
+
+
+def require_active_institution_user(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> User:
+    """Block staff actions when the institution is suspended or not approved."""
+    if user.role == UserRole.super_admin:
+        return user
+
+    inst = getattr(user, "institution", None)
+    if inst is None and user.institution_id:
+        inst = _load_user_institution(db, user)
+
+    if not inst:
+        raise HTTPException(status_code=403, detail="Institution not found")
+    if inst.status == InstitutionStatus.suspended:
+        raise HTTPException(status_code=403, detail="Institution is suspended")
+    if inst.status != InstitutionStatus.approved:
+        raise HTTPException(status_code=403, detail="Institution is not active")
+    return user
+
+
+def require_active_roles(*roles: UserRole):
+    def role_checker(user: User = Depends(require_active_institution_user)) -> User:
+        if user.role not in roles:
+            raise HTTPException(status_code=403, detail="Insufficient permissions")
+        return user
+
+    return role_checker
+
+
+def require_password_changed_institution_user(
+    user: User = Depends(require_active_institution_user),
+) -> User:
+    """Require a password change before sensitive routes, but not terms acceptance."""
+    if user.role == UserRole.super_admin:
+        return user
+
+    if getattr(user, "password_changed_at", None) is None:
+        raise HTTPException(status_code=403, detail="Password change required before accessing this resource")
+
+    return user
+
+
+def require_password_changed_roles(*roles: UserRole):
+    def role_checker(user: User = Depends(require_password_changed_institution_user)) -> User:
+        if user.role not in roles:
+            raise HTTPException(status_code=403, detail="Insufficient permissions")
+        return user
+
+    return role_checker
+
+
+def require_compliant_institution_user(
+    user: User = Depends(require_active_institution_user),
+    db: Session = Depends(get_db),
+) -> User:
+    """Enforce password change and terms acceptance for sensitive institution routes."""
+    if user.role == UserRole.super_admin:
+        return user
+
+    if getattr(user, "password_changed_at", None) is None:
+        raise HTTPException(status_code=403, detail="Password change required before accessing this resource")
+
+    if user.role == UserRole.institution_admin:
+        inst = getattr(user, "institution", None)
+        if inst is None and user.institution_id:
+            inst = _load_user_institution(db, user)
+        if inst and not getattr(inst, "terms_agreed_at", None):
+            raise HTTPException(status_code=403, detail="Terms acceptance required")
+
+    return user
+
+
+def require_compliant_roles(*roles: UserRole):
+    def role_checker(user: User = Depends(require_compliant_institution_user)) -> User:
+        if user.role not in roles:
+            raise HTTPException(status_code=403, detail="Insufficient permissions")
+        return user
+
+    return role_checker
+
+
 def get_current_student_email(request: Request, db: Session = Depends(get_db)) -> str:
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
@@ -77,7 +166,12 @@ def get_current_student_email(request: Request, db: Session = Depends(get_db)) -
         if not subject:
             raise credentials_exception
 
-        # Only accept the secure format: "student:{uuid}"
+        if subject.startswith("holder:"):
+            email = subject.split("holder:", 1)[1].strip().lower()
+            if not email:
+                raise credentials_exception
+            return email
+
         if not subject.startswith("student:"):
             raise credentials_exception
 
@@ -90,7 +184,7 @@ def get_current_student_email(request: Request, db: Session = Depends(get_db)) -
         student = db.query(Student).filter(Student.id == student_id).first()
         if not student or not student.email:
             raise credentials_exception
-        return student.email
+        return student.email.lower()
 
     except JWTError as exc:
         raise credentials_exception from exc

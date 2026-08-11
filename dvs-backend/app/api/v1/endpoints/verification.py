@@ -23,6 +23,8 @@ from app.services.storage import storage
 from app.services.verification_service import document_requires_proof_unlock, verify_document_and_log
 
 router = APIRouter()
+_qr_cache: dict[str, bytes] = {}
+_QR_CACHE_MAX_ENTRIES = 2000
 _rate_limiter = (
     RedisRateLimiter(max_requests=45, window_seconds=60)
     if settings.REDIS_URL
@@ -41,6 +43,17 @@ _otp_verify_limiter = (
     else InMemoryRateLimiter(max_requests=5, window_seconds=300)
 )
 
+_verify_file_limiter = (
+    RedisRateLimiter(max_requests=10, window_seconds=60)
+    if settings.REDIS_URL
+    else InMemoryRateLimiter(max_requests=10, window_seconds=60)
+)
+
+# Simple in-memory cache for public stats (refreshed every 60 seconds)
+import time as _time
+_stats_cache: dict = {}
+_STATS_TTL = 60  # seconds
+
 
 @router.get("/public/stats")
 def public_stats(db: Session = Depends(get_db)):
@@ -48,6 +61,10 @@ def public_stats(db: Session = Depends(get_db)):
     from app.models.institution import Institution
     from app.models.enums import InstitutionStatus, DocumentStatus
     from app.models.logs import VerificationLog
+
+    now = _time.monotonic()
+    if _stats_cache.get("expires_at", 0) > now:
+        return success_response(data=_stats_cache["data"])
 
     institutions = db.query(Institution).filter(
         Institution.status == InstitutionStatus.approved
@@ -57,11 +74,10 @@ def public_stats(db: Session = Depends(get_db)):
     ).count()
     verifications = db.query(VerificationLog).count()
 
-    return success_response(data={
-        "institutions": institutions,
-        "documents": documents,
-        "verifications": verifications,
-    })
+    data = {"institutions": institutions, "documents": documents, "verifications": verifications}
+    _stats_cache["data"] = data
+    _stats_cache["expires_at"] = now + _STATS_TTL
+    return success_response(data=data)
 
 
 @router.get("/public/institutions")
@@ -104,12 +120,26 @@ def get_dynamic_qr(
     if not re.match(r"^[A-Za-z0-9\-_/]+$", public_document_id):
         raise HTTPException(status_code=400, detail="Invalid document ID")
 
+    # In-memory cache check
+    if public_document_id in _qr_cache:
+        return Response(content=_qr_cache[public_document_id], media_type="image/png")
+
     row = db.query(Document).filter(Document.public_document_id == public_document_id).first()
     if not row:
+        raise HTTPException(status_code=404, detail="Document not found")
+    if row.status != DocumentStatus.active:
         raise HTTPException(status_code=404, detail="Document not found")
 
     verify_url = f"{settings.VERIFY_BASE_URL}/{quote(public_document_id, safe='')}"
     qr_data = generate_qr_bytes(verify_url)
+
+    # Cache management
+    if len(_qr_cache) >= _QR_CACHE_MAX_ENTRIES:
+        # Simple FIFO eviction
+        first_key = next(iter(_qr_cache))
+        del _qr_cache[first_key]
+    _qr_cache[public_document_id] = qr_data
+
     return Response(content=qr_data, media_type="image/png")
 
 
@@ -138,7 +168,8 @@ def public_pdf(
 
     # Serve through storage abstraction — works for both local and MinIO/S3
     try:
-        pdf_bytes = storage().read(f"stamped/{row.stamped_pdf_key}")
+        from app.services.storage import stamped_storage_key
+        pdf_bytes = storage().read(stamped_storage_key(row.stamped_pdf_key))
     except Exception:
         raise HTTPException(status_code=404, detail="File not found")
 
@@ -282,30 +313,95 @@ async def verify_file(
     db: Session = Depends(get_db),
 ):
     import hashlib
-    contents = await file.read()
-    computed_hash = hashlib.sha256(contents).hexdigest()
+    import io
+
+    from app.models.logs import VerificationLog
+    from app.services.document_id import extract_document_ids_from_text
 
     client_ip = request.client.host if request.client else "unknown"
+    if not _verify_file_limiter.allow_request(client_ip):
+        raise HTTPException(status_code=429, detail="Too many file verification requests. Try again later.")
+
+    contents = await file.read()
+    if len(contents) > 25 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="File is too large. Maximum allowed size is 25 MB.")
+
+    computed_hash = hashlib.sha256(contents).hexdigest()
     user_agent = request.headers.get("user-agent")
 
-    row = db.query(Document).filter(Document.file_sha256 == computed_hash).first()
-    if not row:
+    def _log_tampered(public_document_id: str, reason: str):
+        db.add(VerificationLog(
+            public_document_id=public_document_id,
+            outcome="TAMPERED",
+            requester_ip=client_ip,
+            user_agent=user_agent,
+        ))
+        db.commit()
         return success_response(
             data={
-                "status": "NOT_FOUND",
-                "reason": "No matching registered document found for this file hash. The document may be altered or unregistered.",
+                "status": "TAMPERED",
+                "reason": reason,
+                "public_document_id": public_document_id,
             },
             request_id=getattr(request.state, "request_id", None),
         )
 
-    result = verify_document_and_log(
-        db=db,
-        public_document_id=row.public_document_id,
-        requester_ip=client_ip,
-        user_agent=user_agent,
-    )
+    # Only the official stamped PDF hash may produce a VERIFIED outcome.
+    stamped_row = db.query(Document).filter(Document.stamped_file_sha256 == computed_hash).first()
+    if stamped_row:
+        result = verify_document_and_log(
+            db=db,
+            public_document_id=stamped_row.public_document_id,
+            requester_ip=client_ip,
+            user_agent=user_agent,
+        )
+        return success_response(
+            data=result,
+            request_id=getattr(request.state, "request_id", None),
+        )
+
+    # Pre-stamp / unofficial copy: same bytes as registration upload but not the stamped credential.
+    original_row = db.query(Document).filter(Document.file_sha256 == computed_hash).first()
+    if original_row:
+        return _log_tampered(
+            original_row.public_document_id,
+            (
+                "This PDF matches an internal registration copy but not the official stamped "
+                "credential issued by DDVS. Use the stamped PDF with the embedded QR code, "
+                "or verify by Document ID."
+            ),
+        )
+
+    extracted_doc_id = None
+    try:
+        from pypdf import PdfReader
+        reader = PdfReader(io.BytesIO(contents))
+        full_text = " ".join(page.extract_text() or "" for page in reader.pages)
+        for candidate in extract_document_ids_from_text(full_text):
+            if db.query(Document.id).filter(Document.public_document_id == candidate).first():
+                extracted_doc_id = candidate
+                break
+    except Exception:
+        extracted_doc_id = None
+
+    if extracted_doc_id:
+        return _log_tampered(
+            extracted_doc_id,
+            (
+                f"WARNING: TAMPERED RECORD. The uploaded file references document ID "
+                f"'{extracted_doc_id}', but its contents do not match the official stamped "
+                "PDF registered on DDVS."
+            ),
+        )
+
     return success_response(
-        data=result,
+        data={
+            "status": "NOT_FOUND",
+            "reason": (
+                "No matching registered document found for this file. "
+                "This PDF is not the official stamped credential on DDVS, or it was never registered."
+            ),
+        },
         request_id=getattr(request.state, "request_id", None),
     )
 

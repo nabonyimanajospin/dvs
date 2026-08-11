@@ -10,6 +10,7 @@ pytest.importorskip("email_validator")
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 from uuid import uuid4
+from datetime import datetime, timezone
 
 from fastapi.testclient import TestClient
 
@@ -20,21 +21,22 @@ from app.api.v1.endpoints import documents as document_endpoints
 from app.api.v1.endpoints import institutions as institution_endpoints
 from app.api.v1.endpoints import verification as verification_endpoints
 from app.main import app
-from app.models.enums import UserRole
+from app.models.enums import UserRole, InstitutionStatus
 
 
 class FakeQuery:
-    def __init__(self, user):
+    def __init__(self, user, joined=False):
         self.user = user
+        self.joined = joined
 
     def outerjoin(self, *_args, **_kwargs):
-        return self
+        return FakeQuery(self.user, joined=True)
 
     def filter(self, *_args, **_kwargs):
         return self
 
     def first(self):
-        return (self.user, None)
+        return (self.user, None) if self.joined else None
 
 
 class FakeDB:
@@ -65,6 +67,9 @@ def test_auth_login_success_returns_token_envelope(client, monkeypatch):
         email="admin@dvs.rw",
         password_hash="hashed",
         is_active=True,
+        role=UserRole.institution_admin,
+        password_changed_at=None,
+        institution_id=None,
     )
     app.dependency_overrides[auth_endpoints.get_db] = override_get_db_with(user)
     monkeypatch.setattr(auth_endpoints, "verify_password", lambda plain, hashed: plain == "secret")
@@ -165,7 +170,12 @@ def test_document_create_success_returns_envelope(client, monkeypatch):
         role=UserRole.registrar,
         id=uuid4(),
         institution_id=uuid4(),
-        institution=SimpleNamespace(code="AUCA"),
+        institution=SimpleNamespace(
+            code="AUCA",
+            status=InstitutionStatus.approved,
+            terms_agreed_at=datetime.now(timezone.utc),
+        ),
+        password_changed_at=datetime.now(timezone.utc),
     )
     app.dependency_overrides[deps_module.get_current_user] = lambda: registrar_user
     app.dependency_overrides[document_endpoints.get_db] = lambda: iter([None])
@@ -210,7 +220,16 @@ def test_document_create_success_returns_envelope(client, monkeypatch):
 def test_document_revoke_forbidden_uses_error_envelope(client, monkeypatch):
     from fastapi import HTTPException
 
-    registrar_user = SimpleNamespace(role=UserRole.registrar, id=uuid4(), institution_id=uuid4())
+    registrar_user = SimpleNamespace(
+        role=UserRole.registrar,
+        id=uuid4(),
+        institution_id=uuid4(),
+        institution=SimpleNamespace(
+            status=InstitutionStatus.approved,
+            terms_agreed_at=datetime.now(timezone.utc),
+        ),
+        password_changed_at=datetime.now(timezone.utc),
+    )
     app.dependency_overrides[deps_module.get_current_user] = lambda: registrar_user
     app.dependency_overrides[document_endpoints.get_db] = lambda: iter([None])
 
@@ -329,7 +348,18 @@ def test_admin_create_user_rejects_super_admin_role_at_input_level(client):
 
 
 def test_documents_list_returns_envelope_for_authorized_user(client, monkeypatch):
-    registrar_user = SimpleNamespace(role=UserRole.registrar, id=uuid4(), institution_id=uuid4())
+    inst_id = uuid4()
+    registrar_user = SimpleNamespace(
+        role=UserRole.registrar,
+        id=uuid4(),
+        institution_id=inst_id,
+        institution=SimpleNamespace(
+            id=inst_id,
+            status=InstitutionStatus.approved,
+            terms_agreed_at=datetime.now(timezone.utc),
+        ),
+        password_changed_at=datetime.now(timezone.utc),
+    )
     app.dependency_overrides[deps_module.get_current_user] = lambda: registrar_user
 
     row = SimpleNamespace(

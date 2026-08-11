@@ -9,6 +9,7 @@ from app.schemas.institution import InstitutionCreate, InstitutionSettingsUpdate
 from app.services.audit import write_audit_log
 from app.services.email_service import send_institution_registration_received
 from app.services.text_sanitizer import sanitize_text
+from app.services.upload_validation import validate_logo_content
 
 
 def validate_institution_request(db: Session, payload: InstitutionCreate) -> None:
@@ -137,4 +138,33 @@ def update_institution_settings(db: Session, actor: User, payload: InstitutionSe
         db.commit()
         db.refresh(inst)
 
+    return inst
+
+
+def upload_institution_logo(db: Session, actor: User, content: bytes) -> Institution:
+    inst = db.query(Institution).filter(Institution.id == actor.institution_id).first()
+    if not inst:
+        raise HTTPException(status_code=404, detail="Institution not found")
+
+    ext = validate_logo_content(content)
+    from pathlib import Path
+    from app.core.config import settings
+
+    logo_dir = Path(settings.LOGO_DIR)
+    logo_dir.mkdir(parents=True, exist_ok=True)
+    logo_filename = f"{inst.id}{ext}"
+    (logo_dir / logo_filename).write_bytes(content)
+    inst.logo_url = f"/assets/logos/{logo_filename}"
+
+    write_audit_log(
+        db,
+        action="institution.logo_uploaded",
+        target_type="institution",
+        target_id=str(inst.id),
+        actor_user_id=actor.id,
+        actor_role=actor.role.value,
+        metadata={"logo_url": inst.logo_url},
+    )
+    db.commit()
+    db.refresh(inst)
     return inst

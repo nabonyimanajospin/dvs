@@ -63,7 +63,7 @@ def _make_document(
     status: DocumentStatus = DocumentStatus.active,
     expires_at: datetime | None = None,
     verification_pin_hash: str | None = None,
-    signature: str | None = None,
+    signature: str | None = "dGVzdC1zaWduYXR1cmU=",
     file_sha256: str | None = None,
     file_object_key: str | None = None,
     stamped_pdf_key: str | None = None,
@@ -95,6 +95,7 @@ def _make_document(
         last_modified_at=None,
         created_at=datetime.now(timezone.utc).replace(tzinfo=None),
         stamped_pdf_key=stamped_pdf_key,
+        stamped_file_sha256=None,
         student=None,
         institution=institution,
         holder_email=holder_email,
@@ -102,8 +103,9 @@ def _make_document(
 
 
 def _make_db(row) -> MagicMock:
-    """Fake DB that returns `row` for any query().filter().first() call."""
+    """Fake DB that returns `row` for any query().options().filter().first() call."""
     fake_query = MagicMock()
+    fake_query.options.return_value = fake_query
     fake_query.filter.return_value = fake_query
     fake_query.first.return_value = row
     db = MagicMock()
@@ -113,6 +115,15 @@ def _make_db(row) -> MagicMock:
 
 FAKE_IP = "127.0.0.1"
 FAKE_UA = "pytest/test"
+
+
+@pytest.fixture(autouse=True)
+def _mock_valid_signatures():
+    with (
+        patch("app.services.verification_service.verify_signature_for_institution", return_value=True),
+        patch("app.services.verification_service.verify_signature", return_value=False),
+    ):
+        yield
 
 
 # ─── NOT_FOUND ───────────────────────────────────────────────────────────────
@@ -136,30 +147,23 @@ def test_verify_pending_approval_returns_not_found():
 
 # ─── VERIFIED (no PIN, no signature) ─────────────────────────────────────────
 
-def test_verify_active_no_signature_returns_verified():
-    doc = _make_document(status=DocumentStatus.active)
+def test_verify_active_no_signature_returns_tampered():
+    doc = _make_document(status=DocumentStatus.active, signature=None)
     db = _make_db(doc)
-    # Patch email and storage so we don't actually send anything
-    with (
-        patch("app.services.verification_service.send_document_verification_notice"),
-        patch("app.services.verification_service._stored_file_hash_is_valid", return_value=True),
-    ):
+    with patch("app.services.verification_service.send_document_verification_notice"):
         result = verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA)
-    assert result["status"] == OUTCOME_VERIFIED
-    assert result["signature_verified"] is False
-    assert result["details_locked"] is False
-    assert result["holder_name"] == "Jean Pierre"
+    assert result["status"] == OUTCOME_TAMPERED
+    assert "signature" in result["reason"].lower()
 
 
 def test_verify_active_with_missing_stamped_pdf_does_not_expose_pdf():
-    doc = _make_document(status=DocumentStatus.active, stamped_pdf_key="nonexistent_stamped.pdf")
+    # stamped_pdf_key=None means no PDF available
+    doc = _make_document(status=DocumentStatus.active, stamped_pdf_key=None, signature="fake-sig-b64")
     db = _make_db(doc)
-    fake_storage = MagicMock()
-    fake_storage.exists.return_value = False
     with (
         patch("app.services.verification_service.send_document_verification_notice"),
-        patch("app.services.verification_service._stored_file_hash_is_valid", return_value=True),
-        patch("app.services.verification_service.storage", return_value=fake_storage),
+        patch("app.services.verification_service._stored_file_hash_is_valid", return_value=None),
+        patch("app.services.verification_service.verify_signature_for_institution", return_value=True),
     ):
         result = verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA)
     assert result["status"] == OUTCOME_VERIFIED
@@ -170,12 +174,9 @@ def test_verify_active_with_missing_stamped_pdf_does_not_expose_pdf():
 def test_verify_active_with_existing_stamped_pdf_exposes_pdf():
     doc = _make_document(status=DocumentStatus.active, stamped_pdf_key="exists_stamped.pdf")
     db = _make_db(doc)
-    fake_storage = MagicMock()
-    fake_storage.exists.return_value = True
     with (
         patch("app.services.verification_service.send_document_verification_notice"),
         patch("app.services.verification_service._stored_file_hash_is_valid", return_value=True),
-        patch("app.services.verification_service.storage", return_value=fake_storage),
     ):
         result = verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA)
     assert result["status"] == OUTCOME_VERIFIED
@@ -197,7 +198,6 @@ def test_verify_with_pin_set_no_pin_provided_locks_details():
         result = verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA, pin=None)
     assert result["status"] == OUTCOME_VERIFIED
     assert result["details_locked"] is True
-    # Sensitive fields must be hidden when locked
     assert result.get("holder_name") == "J*** P*****"
     assert result.get("grade_class") is None
     assert result.get("department") is None
@@ -315,6 +315,7 @@ def test_verify_expired_document_returns_expired():
     with patch("app.services.verification_service.send_document_verification_notice"):
         result = verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA)
     assert result["status"] == OUTCOME_EXPIRED
+    assert doc.status == DocumentStatus.expired
 
 
 def test_verify_not_yet_expired_document_is_verified():
@@ -392,6 +393,9 @@ def test_repeated_verification_requests_within_short_window_are_deduped():
             self.db_obj = db_obj
             self.result = result
 
+        def options(self, *args, **kwargs):
+            return self
+
         def filter(self, *args, **kwargs):
             return self
 
@@ -451,4 +455,57 @@ def test_verify_department_mismatch():
         result = verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA)
     assert result["status"] == OUTCOME_VERIFIED
     assert result["department_mismatch"] is True
+
+
+def test_backfill_stamped_pdf_hashes():
+    from app.services.verification_service import _backfill_stamped_pdf_hashes
+    import hashlib
+
+    doc = _make_document(status=DocumentStatus.active, stamped_pdf_key="test_stamped.pdf")
+    doc.stamped_file_sha256 = None
+
+    db = MagicMock()
+    q = MagicMock()
+    q.filter.return_value = q
+    q.all.return_value = [doc]
+    db.query.return_value = q
+
+    mock_storage = MagicMock()
+    mock_storage.exists.return_value = True
+    mock_storage.read.return_value = b"stamped-pdf-data"
+
+    with patch("app.services.verification_service.storage", return_value=mock_storage):
+        _backfill_stamped_pdf_hashes(db)
+
+    assert doc.stamped_file_sha256 is not None
+    assert doc.stamped_file_sha256 == hashlib.sha256(b"stamped-pdf-data").hexdigest()
+    mock_storage.exists.assert_called_once_with("stamped/test_stamped.pdf")
+    mock_storage.read.assert_called_once_with("stamped/test_stamped.pdf")
+    db.commit.assert_called_once()
+
+
+def test_backfill_stamped_pdf_hashes_legacy_prefixed_key():
+    from app.services.verification_service import _backfill_stamped_pdf_hashes
+    import hashlib
+
+    doc = _make_document(status=DocumentStatus.active, stamped_pdf_key="stamped/legacy.pdf")
+    doc.stamped_file_sha256 = None
+
+    db = MagicMock()
+    q = MagicMock()
+    q.filter.return_value = q
+    q.all.return_value = [doc]
+    db.query.return_value = q
+
+    mock_storage = MagicMock()
+    mock_storage.exists.return_value = True
+    mock_storage.read.return_value = b"legacy-stamped"
+
+    with patch("app.services.verification_service.storage", return_value=mock_storage):
+        _backfill_stamped_pdf_hashes(db)
+
+    assert doc.stamped_file_sha256 == hashlib.sha256(b"legacy-stamped").hexdigest()
+    mock_storage.exists.assert_called_once_with("stamped/legacy.pdf")
+    mock_storage.read.assert_called_once_with("stamped/legacy.pdf")
+
 

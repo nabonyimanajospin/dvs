@@ -4,6 +4,7 @@ import logging
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.security import hash_password
 from app.models.enums import InstitutionStatus, UserRole
 from app.models.institution import Institution
@@ -17,6 +18,7 @@ from app.services.email_service import (
     send_new_user_welcome,
 )
 from app.services.signing import ensure_institution_signing_keys
+from app.services.billing_service import ensure_institution_subscription
 
 logger = logging.getLogger(__name__)
 
@@ -63,9 +65,12 @@ def approve_institution(db: Session, institution_id: UUID, actor: User) -> Insti
     row = db.query(Institution).filter(Institution.id == institution_id).first()
     if not row:
         raise HTTPException(status_code=404, detail="Institution not found")
+    if row.status != InstitutionStatus.pending:
+        raise HTTPException(status_code=400, detail="Only pending institutions can be approved")
 
     row.status = InstitutionStatus.approved
     ensure_institution_signing_keys(db, row)
+    ensure_institution_subscription(db, row.id)
 
     # Auto-create institution_admin user using the password provided during registration
     if row.pending_password_hash:
@@ -230,3 +235,81 @@ def create_institution_user(
     ).start()
 
     return user
+
+
+def _ensure_admin_users_for_approved_institutions(db: Session) -> None:
+    """
+    Ensure all approved institutions have at least one user with the role of
+    institution_admin. If none exists but pending_password_hash is present on the
+    institution, create the admin user and clear the pending password hash.
+    Also covers the case where pending_password_hash was cleared or is missing
+    but status is approved.
+    """
+    import logging
+    logger = logging.getLogger(__name__)
+    try:
+        institutions = (
+            db.query(Institution)
+            .filter(Institution.status == InstitutionStatus.approved)
+            .all()
+        )
+        updated_count = 0
+
+        for inst in institutions:
+            admin_user = (
+                db.query(User)
+                .filter(
+                    User.institution_id == inst.id,
+                    User.role == UserRole.institution_admin,
+                )
+                .first()
+            )
+            if not admin_user:
+                email = inst.official_email
+                logger.info(
+                    "Institution %s (%s) is approved but has no admin user. Healing...",
+                    inst.name,
+                    inst.code,
+                )
+
+                existing = db.query(User).filter(User.email == email).first()
+                if existing:
+                    existing.institution_id = inst.id
+                    existing.role = UserRole.institution_admin
+                    existing.is_active = True
+                    logger.info("Promoted existing user %s to admin for institution %s", email, inst.name)
+                    updated_count += 1
+                else:
+                    pass_hash = inst.pending_password_hash
+                    if not pass_hash:
+                        if settings.ENV.lower() == "production":
+                            logger.error(
+                                "Institution %s is approved but has no admin user or pending password hash. "
+                                "Manual intervention required.",
+                                inst.name,
+                            )
+                            continue
+                        logger.warning(
+                            "Institution %s is approved but has no admin user or pending password hash. Skipping auto-create.",
+                            inst.name,
+                        )
+                        continue
+
+                    new_admin = User(
+                        institution_id=inst.id,
+                        email=email,
+                        password_hash=pass_hash,
+                        role=UserRole.institution_admin,
+                        is_active=True,
+                    )
+                    db.add(new_admin)
+                    inst.pending_password_hash = None
+                    logger.info("Created new admin user %s for institution %s", email, inst.name)
+                    updated_count += 1
+
+        if updated_count > 0:
+            db.commit()
+            logger.info("Database self-healing: resolved %d missing institution admin user accounts", updated_count)
+    except Exception as exc:
+        logger.error("Error during database admin user self-healing: %s", exc)
+

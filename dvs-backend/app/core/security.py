@@ -22,8 +22,8 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     finally:
         dur_ms = (time.monotonic() - start) * 1000
         # Only log slow password verifications to avoid noise and never log secrets
-        if dur_ms > 200:
-            logger.warning("security.verify_password: slow bcrypt verify %.1fms", dur_ms)
+        if dur_ms > 500:
+            logger.debug("security.verify_password: slow bcrypt verify %.1fms", dur_ms)
 
 
 def hash_password(password: str) -> str:

@@ -1,24 +1,45 @@
 from datetime import datetime, timezone
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, File, Request, UploadFile
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, require_roles
+from app.api.deps import get_current_user, require_compliant_roles, require_password_changed_roles
 from app.core.responses import success_response
 from app.core.database import get_db
+from app.core.config import settings
 from app.models.enums import UserRole
 from app.models.user import User
 from app.schemas.common import ApiResponse
 from app.schemas.institution import InstitutionCreate, InstitutionOut, InstitutionSettingsUpdate
 from app.services.audit import write_audit_log
-from app.services.institution_service import create_institution_request, update_institution_settings
+from app.services.user_profile import build_current_user_payload
+from app.services.institution_service import (
+    create_institution_request,
+    update_institution_settings,
+    upload_institution_logo,
+)
+from app.services.billing_service import get_institution_billing
+from app.services.upload_validation import MAX_LOGO_BYTES, read_upload_bytes
+from app.services.rate_limit import InMemoryRateLimiter
+from app.services.rate_limit_redis import RedisRateLimiter
 
 router = APIRouter()
+
+_registration_limiter = (
+    RedisRateLimiter(max_requests=5, window_seconds=3600)
+    if settings.REDIS_URL
+    else InMemoryRateLimiter(max_requests=5, window_seconds=3600)
+)
 
 
 @router.post("/request", response_model=ApiResponse[InstitutionOut])
 def request_institution(payload: InstitutionCreate, request: Request, db: Session = Depends(get_db)):
+    client_ip = request.client.host if request.client else "unknown"
+    if not _registration_limiter.allow_request(f"institution_register:{client_ip}"):
+        from fastapi import HTTPException
+        raise HTTPException(status_code=429, detail="Too many registration attempts. Try again later.")
+
     row = create_institution_request(db, payload)
     return success_response(
         data={
@@ -37,7 +58,7 @@ def request_institution(payload: InstitutionCreate, request: Request, db: Sessio
 def agree_terms(
     request: Request,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(UserRole.institution_admin)),
+    actor: User = Depends(require_password_changed_roles(UserRole.institution_admin)),
 ):
     from app.models.institution import Institution
     inst = db.query(Institution).filter(Institution.id == actor.institution_id).first()
@@ -47,7 +68,10 @@ def agree_terms(
 
     if inst.terms_agreed_at:
         return success_response(
-            data={"status": "already_agreed"},
+            data={
+                "status": "already_agreed",
+                "user": build_current_user_payload(db, actor),
+            },
             request_id=getattr(request.state, "request_id", None),
         )
 
@@ -65,7 +89,10 @@ def agree_terms(
     )
     db.commit()
     return success_response(
-        data={"status": "agreed"},
+        data={
+            "status": "agreed",
+            "user": build_current_user_payload(db, actor),
+        },
         request_id=getattr(request.state, "request_id", None),
     )
 
@@ -74,7 +101,7 @@ def agree_terms(
 def list_institution_users(
     request: Request,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(UserRole.institution_admin)),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin)),
 ):
     from app.models.user import User as UserModel
     rows = (
@@ -103,7 +130,7 @@ def toggle_institution_user(
     user_id: UUID,
     request: Request,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(UserRole.institution_admin)),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin)),
 ):
     from app.models.user import User as UserModel
     from fastapi import HTTPException
@@ -136,7 +163,7 @@ def reset_institution_user_password(
     user_id: UUID,
     request: Request,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(UserRole.institution_admin)),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin)),
 ):
     from app.models.user import User as UserModel
     from app.core.security import hash_password
@@ -153,6 +180,7 @@ def reset_institution_user_password(
     alphabet = string.ascii_letters + string.digits
     temp_password = "".join(secrets.choice(alphabet) for _ in range(12))
     target.password_hash = hash_password(temp_password)
+    target.password_changed_at = None
     write_audit_log(
         db,
         action="user.password_reset",
@@ -193,7 +221,7 @@ def reset_institution_user_password(
 def get_institution_settings(
     request: Request,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(UserRole.institution_admin)),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin)),
 ):
     from app.models.institution import Institution
     from fastapi import HTTPException
@@ -219,12 +247,52 @@ def get_institution_settings(
     )
 
 
+@router.post("/settings/logo")
+def post_institution_logo(
+    request: Request,
+    logo_file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin)),
+):
+    content = read_upload_bytes(logo_file, max_bytes=MAX_LOGO_BYTES)
+    inst = upload_institution_logo(db=db, actor=actor, content=content)
+    return success_response(
+        data={
+            "id": str(inst.id),
+            "name": inst.name,
+            "code": inst.code,
+            "has_students": inst.has_students,
+            "has_courses": inst.has_courses,
+            "has_grades": inst.has_grades,
+            "holder_label": inst.holder_label,
+            "default_evidence_type": inst.default_evidence_type,
+            "logo_url": inst.logo_url,
+            "website": inst.website,
+            "allow_public_pdf": inst.allow_public_pdf,
+        },
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.get("/billing")
+def get_billing_summary(
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin)),
+):
+    data = get_institution_billing(db, actor.institution_id)
+    return success_response(
+        data=data,
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
 @router.patch("/settings")
 def patch_institution_settings(
     payload: InstitutionSettingsUpdate,
     request: Request,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(UserRole.institution_admin)),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin)),
 ):
     inst = update_institution_settings(db=db, actor=actor, payload=payload)
     return success_response(

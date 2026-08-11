@@ -14,17 +14,18 @@ from app.middleware.csrf import validate_csrf
 
 
 class FakeQuery:
-    def __init__(self, user):
+    def __init__(self, user, joined=False):
         self.user = user
+        self.joined = joined
 
     def outerjoin(self, *_args, **_kwargs):
-        return self
+        return FakeQuery(self.user, joined=True)
 
     def filter(self, *_args, **_kwargs):
         return self
 
     def first(self):
-        return (self.user, None)
+        return (self.user, None) if self.joined else None
 
 
 def override_get_db_with(user):
@@ -34,7 +35,8 @@ def override_get_db_with(user):
 
 
 def test_login_sets_cookies_and_csrf(monkeypatch):
-    user = SimpleNamespace(id=uuid4(), email="admin@dvs.rw", password_hash="hashed", is_active=True)
+    from app.models.enums import UserRole
+    user = SimpleNamespace(id=uuid4(), email="admin@dvs.rw", password_hash="hashed", is_active=True, role=UserRole.institution_admin, password_changed_at=None, institution_id=None)
     app.dependency_overrides[auth_endpoints.get_db] = override_get_db_with(user)
     monkeypatch.setattr(auth_endpoints, "verify_password", lambda plain, hashed: plain == "secret")
     monkeypatch.setattr(auth_endpoints, "create_access_token", lambda subject: f"token-for-{subject}")

@@ -17,11 +17,19 @@ class Settings(BaseSettings):
     VERIFY_BASE_URL: str = "http://localhost:3000/verify"
     UPLOAD_DIR: str = "./storage"
     QR_DIR: str = "./storage/qr"
+    LOGO_DIR: str = "./storage/logos"
     STAMPED_DIR: str = "./storage/stamped"
     API_PREFIX: str = "/api/v1"
     SUPER_ADMIN_EMAIL: str = "admin@dvs.rw"
     SUPER_ADMIN_PASSWORD: str = "ChangeThisNow123!"
-    CORS_ORIGINS: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
+    CORS_ORIGINS: list[str] = [
+        "http://localhost:3000", "http://127.0.0.1:3000",
+        "http://localhost:3001", "http://127.0.0.1:3001",
+        "http://localhost:3002", "http://127.0.0.1:3002",
+        "http://localhost:3003", "http://127.0.0.1:3003",
+        "http://localhost:3004", "http://127.0.0.1:3004",
+        "http://localhost:3005", "http://127.0.0.1:3005",
+    ]
     SIGNING_KEY_PASSWORD: str = "change-signing-key-password"
     SMTP_HOST: str = ""
     SMTP_PORT: int = 587
@@ -38,6 +46,7 @@ class Settings(BaseSettings):
     MINIO_BUCKET: str = "dvs-storage"
     MINIO_SECURE: bool = False
     SENTRY_DSN: str = ""
+    BILLING_CHARGES_ENABLED: bool = False
 
 
 settings = Settings()

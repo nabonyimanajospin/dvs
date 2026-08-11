@@ -9,7 +9,7 @@ import pytest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
-from datetime import datetime
+from datetime import datetime, timezone
 
 from fastapi.testclient import TestClient
 
@@ -34,8 +34,18 @@ def _make_actor(role=UserRole.institution_admin):
         status=InstitutionStatus.approved,
         name="Test University",
         official_email="admin@test.ac.rw",
+        has_students=True,
+        has_courses=True,
+        has_grades=True,
+        terms_agreed_at=datetime.now(timezone.utc),
     )
-    return SimpleNamespace(id=uuid4(), role=role, institution_id=inst.id, institution=inst)
+    return SimpleNamespace(
+        id=uuid4(),
+        role=role,
+        institution_id=inst.id,
+        institution=inst,
+        password_changed_at=datetime.now(timezone.utc),
+    )
 
 
 def _make_student(institution_id):
@@ -291,3 +301,71 @@ def test_admin_disputes_pagination(client):
     assert "items" in body["data"]
     assert body["data"]["limit"] == 10
     assert body["data"]["offset"] == 0
+
+
+def test_dynamic_qr_caching(client):
+    from app.models.enums import DocumentStatus
+    from app.api.v1.endpoints.verification import _qr_cache
+    _qr_cache.clear()
+
+    doc = SimpleNamespace(
+        public_document_id="AUCA-DEG-2026-CACHEDQR",
+        status=DocumentStatus.active,
+    )
+
+    q = MagicMock()
+    q.filter.return_value = q
+    q.first.return_value = doc
+    db = MagicMock()
+    db.query.return_value = q
+
+    app.dependency_overrides[verification_endpoints.get_db] = _db_gen(db)
+
+    with patch("app.services.qr.generate_qr_bytes", return_value=b"fake-qr-bytes") as mock_gen:
+        r1 = client.get("/api/v1/verification/AUCA-DEG-2026-CACHEDQR/qr")
+        assert r1.status_code == 200
+        assert r1.content == b"fake-qr-bytes"
+        mock_gen.assert_called_once()
+
+        r2 = client.get("/api/v1/verification/AUCA-DEG-2026-CACHEDQR/qr")
+        assert r2.status_code == 200
+        assert r2.content == b"fake-qr-bytes"
+        assert mock_gen.call_count == 1
+
+
+def test_verify_file_by_stamped_hash(client):
+    import hashlib
+    contents = b"test-stamped-pdf-data"
+    computed_hash = hashlib.sha256(contents).hexdigest()
+
+    doc = SimpleNamespace(
+        public_document_id="AUCA-DEG-2026-STAMPEDMATCH",
+        file_sha256="some-other-hash",
+        stamped_file_sha256=computed_hash,
+    )
+
+    q = MagicMock()
+    q.filter.return_value = q
+    q.first.return_value = doc
+    db = MagicMock()
+    db.query.return_value = q
+
+    app.dependency_overrides[verification_endpoints.get_db] = _db_gen(db)
+
+    mock_result = {
+        "status": "VERIFIED",
+        "public_document_id": doc.public_document_id,
+    }
+
+    with patch("app.api.v1.endpoints.verification.verify_document_and_log", return_value=mock_result):
+        response = client.post(
+            "/api/v1/verification/verify-file",
+            files={"file": ("certificate_stamped.pdf", contents, "application/pdf")},
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["success"] is True
+    assert body["data"]["status"] == "VERIFIED"
+    assert body["data"]["public_document_id"] == doc.public_document_id
+

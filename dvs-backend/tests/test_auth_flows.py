@@ -143,6 +143,7 @@ def test_change_password_success(client):
     body = response.json()
     assert body["success"] is True
     assert body["data"]["status"] == "password_changed"
+    assert body["data"]["user"]["must_change_password"] is False
 
 
 # ── Suspended institution always blocked on login ─────────────────────────────

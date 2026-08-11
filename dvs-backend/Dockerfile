@@ -25,6 +25,8 @@ COPY --from=builder /install /usr/local
 
 # Copy application files
 COPY app ./app
+COPY alembic ./alembic
+COPY alembic.ini .
 COPY .env.example ./.env.example
 COPY entrypoint.sh ./entrypoint.sh
 RUN chmod +x ./entrypoint.sh

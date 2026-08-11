@@ -1,4 +1,5 @@
 import hashlib
+import json
 import threading
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
@@ -17,7 +18,8 @@ from app.services.evidence_metadata import (
 from app.services.file_integrity import sha256_bytes
 from app.services.otp_service import issue_proof_access_token
 from app.services.signing import verify_signature, verify_signature_for_institution
-from app.services.storage import storage
+from app.services.storage import stamped_storage_key, storage
+from app.services.verify_cache import get_cached_verification, set_cached_verification, invalidate_verify_cache
 
 # Outcome constants — use these everywhere instead of raw strings
 OUTCOME_VERIFIED = "VERIFIED"
@@ -28,7 +30,6 @@ OUTCOME_EXPIRED = "EXPIRED"
 OUTCOME_TAMPERED = "TAMPERED"
 FILE_HASH_CHECK_TTL = timedelta(hours=24)
 DUPLICATE_VERIFICATION_WINDOW = timedelta(seconds=15)
-
 
 def _now_utc() -> datetime:
     return datetime.now(timezone.utc)
@@ -42,18 +43,40 @@ def _as_aware_utc(value: datetime | None) -> datetime | None:
     return value.astimezone(timezone.utc)
 
 
-def _stored_file_hash_is_valid(row: Document, checked_at: datetime) -> bool:
-    if not row.file_sha256 or not row.file_object_key:
-        return True
+def _official_file_hash(row: Document) -> str | None:
+    """Hash of the official verifiable artifact (stamped PDF when present)."""
+    return getattr(row, "stamped_file_sha256", None) or getattr(row, "file_sha256", None)
+
+
+def _stamped_storage_key(stamped_pdf_key: str) -> str:
+    """Compatibility wrapper — prefer ``storage.stamped_storage_key`` for new code."""
+    return stamped_storage_key(stamped_pdf_key)
+
+def _stored_file_hash_is_valid(row: Document, checked_at: datetime) -> bool | None:
+    """Return True/False for official file integrity, or None when no file is registered.
+
+    Prefers the stamped PDF (the public credential). Falls back to the original
+    upload only when no stamped artifact exists yet.
+    """
+    stamped_key = getattr(row, "stamped_pdf_key", None)
+    stamped_hash = getattr(row, "stamped_file_sha256", None)
+    if stamped_key and stamped_hash:
+        object_key = _stamped_storage_key(stamped_key)
+        expected_hash = stamped_hash
+    elif getattr(row, "file_object_key", None) and getattr(row, "file_sha256", None):
+        object_key = row.file_object_key
+        expected_hash = row.file_sha256
+    else:
+        return None
 
     last_checked_at = _as_aware_utc(row.file_hash_checked_at)
     if last_checked_at and checked_at - last_checked_at < FILE_HASH_CHECK_TTL:
-        return True
+        return row.file_hash_check_failed_at is None
 
     try:
-        actual_bytes = storage().read(row.file_object_key)
+        actual_bytes = storage().read(object_key)
         actual_hash = sha256_bytes(actual_bytes)
-        if actual_hash != row.file_sha256:
+        if actual_hash != expected_hash:
             row.file_hash_check_failed_at = checked_at.replace(tzinfo=None)
             return False
         row.file_hash_checked_at = checked_at.replace(tzinfo=None)
@@ -106,12 +129,10 @@ def _student_data(row: Document) -> dict:
 
 
 def _stamped_pdf_available(row: Document) -> bool:
-    if not row.stamped_pdf_key or not getattr(row.institution, "allow_public_pdf", True):
-        return False
-    try:
-        return storage().exists(f"stamped/{row.stamped_pdf_key}")
-    except Exception:
-        return False
+    return bool(
+        row.stamped_pdf_key
+        and getattr(row.institution, "allow_public_pdf", True)
+    )
 
 
 def _document_has_email_unlock(row: Document) -> bool:
@@ -226,8 +247,8 @@ def _base_doc_data(row: Document, lock_details: bool = False) -> dict:
 
     return {
         "public_document_id": row.public_document_id,
-        "holder_name": row.holder_name if not lock_details else _mask_name(row.holder_name),
-        "document_type": row.document_type,
+        "holder_name": _mask_name(row.holder_name) if lock_details else row.holder_name,
+        "document_type": row.document_type.title() if row.document_type else None,
         "department": row.department if not lock_details else None,
         "issue_year": row.issue_year,
         "grade_class": row.grade_class if not lock_details else None,
@@ -240,7 +261,8 @@ def _base_doc_data(row: Document, lock_details: bool = False) -> dict:
         **_institution_branding(row),
         # PDF — only expose URL if institution allows it
         "stamped_pdf_url": stamped_pdf_url,
-        "file_sha256": row.file_sha256 if not lock_details else None,
+        # Public hash is the official stamped credential when available.
+        "file_sha256": (_official_file_hash(row) if not lock_details else None),
         "created_at": row.created_at.isoformat(),
         "last_modified_at": row.last_modified_at.isoformat() if row.last_modified_at else None,
         # Confidence indicator booleans
@@ -261,8 +283,23 @@ def verify_document_and_log(
     pin: str | None = None,
     otp_unlocked: bool = False,
 ) -> dict:
+    # Fast path: return cached result for non-OTP, non-PIN public lookups
+    if not pin and not otp_unlocked:
+        cached = get_cached_verification(public_document_id)
+        if cached is not None:
+            return cached
+
     checked_at = _now_utc()
-    row = db.query(Document).filter(Document.public_document_id == public_document_id).first()
+    from sqlalchemy.orm import joinedload
+    row = (
+        db.query(Document)
+        .options(
+            joinedload(Document.institution),
+            joinedload(Document.student),
+        )
+        .filter(Document.public_document_id == public_document_id)
+        .first()
+    )
 
     if not row:
         db.add(VerificationLog(
@@ -318,6 +355,8 @@ def verify_document_and_log(
     )
 
     if row.expires_at and checked_at > row.expires_at.replace(tzinfo=timezone.utc):
+        if row.status == DocumentStatus.active:
+            row.status = DocumentStatus.expired
         outcome = OUTCOME_EXPIRED
         result = {
             "status": OUTCOME_EXPIRED,
@@ -329,15 +368,27 @@ def verify_document_and_log(
         sig_valid = True
         file_hash_valid = _stored_file_hash_is_valid(row, checked_at)
 
-        if not file_hash_valid:
+        if file_hash_valid is False:
             outcome = OUTCOME_TAMPERED
             result = {
                 "status": OUTCOME_TAMPERED,
                 "reason": "The PDF file for this document does not match its registered hash. The file may have been replaced. Do not trust this document.",
                 "public_document_id": row.public_document_id,
             }
+        elif not row.signature:
+            outcome = OUTCOME_TAMPERED
+            result = {
+                "status": OUTCOME_TAMPERED,
+                "reason": (
+                    "This document record is missing a digital signature and cannot be "
+                    "cryptographically verified. Do not trust this document."
+                ),
+                "public_document_id": row.public_document_id,
+            }
         elif row.signature:
             meta_hash = metadata_canonical_hash(row.document_metadata or {})
+            official_hash = _official_file_hash(row)
+            # Prefer stamped-hash signatures; fall back to legacy original-hash signatures.
             sig_valid = verify_signature_for_institution(
                 institution=row.institution,
                 public_document_id=row.public_document_id,
@@ -346,17 +397,36 @@ def verify_document_and_log(
                 department=row.department,
                 issue_year=row.issue_year,
                 signature_b64=row.signature,
-                file_sha256=row.file_sha256,
+                file_sha256=official_hash,
                 metadata_hash=meta_hash,
-            ) or verify_signature(
-                public_document_id=row.public_document_id,
-                holder_name=row.holder_name,
-                document_type=row.document_type,
-                department=row.department,
-                issue_year=row.issue_year,
-                institution_code=row.institution.code,
-                signature_b64=row.signature,
             )
+            if (
+                not sig_valid
+                and getattr(row, "stamped_file_sha256", None)
+                and getattr(row, "file_sha256", None)
+                and row.file_sha256 != row.stamped_file_sha256
+            ):
+                sig_valid = verify_signature_for_institution(
+                    institution=row.institution,
+                    public_document_id=row.public_document_id,
+                    holder_name=row.holder_name,
+                    document_type=row.document_type,
+                    department=row.department,
+                    issue_year=row.issue_year,
+                    signature_b64=row.signature,
+                    file_sha256=row.file_sha256,
+                    metadata_hash=meta_hash,
+                )
+            if not sig_valid:
+                sig_valid = verify_signature(
+                    public_document_id=row.public_document_id,
+                    holder_name=row.holder_name,
+                    document_type=row.document_type,
+                    department=row.department,
+                    issue_year=row.issue_year,
+                    institution_code=row.institution.code,
+                    signature_b64=row.signature,
+                )
             if not sig_valid:
                 outcome = OUTCOME_TAMPERED
                 result = {
@@ -374,16 +444,6 @@ def verify_document_and_log(
                     "signature_verified": True,
                 }
                 result["proof_access_token"] = proof_access_token
-        else:
-            outcome = OUTCOME_VERIFIED
-            result = {
-                "status": OUTCOME_VERIFIED,
-                "reason": otp_unlock_instruction if lock_details else None,
-                **_base_doc_data(row, lock_details),
-                "expires_at": row.expires_at.isoformat() if row.expires_at else None,
-                "signature_verified": False,
-            }
-            result["proof_access_token"] = proof_access_token
     elif row.status == DocumentStatus.revoked:
         outcome = OUTCOME_REVOKED
         result = {
@@ -454,4 +514,60 @@ def verify_document_and_log(
         daemon=True,
     ).start()
 
+    # Cache the result for subsequent public lookups (30s TTL)
+    # Only cache if this was a public lookup (no PIN/OTP unlock involved)
+    if not pin and not otp_unlocked:
+        set_cached_verification(public_document_id, result)
+
     return result
+
+
+def _backfill_stamped_pdf_hashes(db: Session) -> None:
+    """
+    Backfill stamped_file_sha256 for active/revoked/disputed documents that
+    have stamped_pdf_key but stamped_file_sha256 is NULL.
+    Reads the stamped PDF from storage, computes its SHA-256 hash, and saves it.
+    """
+    import logging
+    logger = logging.getLogger(__name__)
+    try:
+        rows = (
+            db.query(Document)
+            .filter(
+                Document.stamped_pdf_key != None,
+                Document.stamped_file_sha256 == None,
+            )
+            .all()
+        )
+        if not rows:
+            return
+
+        logger.debug("Checking %d documents for stamped PDF hash backfill", len(rows))
+        storage_backend = storage()
+        updated_count = 0
+
+        for row in rows:
+            try:
+                file_key = stamped_storage_key(row.stamped_pdf_key)
+                if storage_backend.exists(file_key):
+                    data = storage_backend.read(file_key)
+                    row.stamped_file_sha256 = sha256_bytes(data)
+                    updated_count += 1
+                else:
+                    logger.debug(
+                        "Stamped file not found in storage for document %s: %s",
+                        row.public_document_id,
+                        file_key,
+                    )
+            except Exception as exc:
+                logger.error(
+                    "Failed to backfill stamped PDF hash for document %s: %s",
+                    row.public_document_id,
+                    exc,
+                )
+
+        if updated_count > 0:
+            db.commit()
+            logger.info("Successfully backfilled %d stamped PDF hashes", updated_count)
+    except Exception as exc:
+        logger.error("Error during stamped PDF hash backfill run: %s", exc)

@@ -130,9 +130,24 @@ def verify_student_login_otp(
     students = db.query(Student).filter(Student.email == email).all()
 
     if not students:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="No student profile found for this email. Contact your institution to link your profile.",
+        doc = db.query(Document).filter(Document.holder_email == email).first()
+        if not doc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="No student profile found for this email. Contact your institution to link your profile.",
+            )
+        token = create_access_token(subject=f"holder:{email}", expires_minutes=30 * 24 * 60)
+        return _cookie_response(
+            content={
+                "status": "success",
+                "data": {
+                    "email": email,
+                    "role": "student",
+                    "profiles": [],
+                    "holder_only": True,
+                },
+            },
+            student_token=token,
         )
 
     primary = students[0]
@@ -255,7 +270,8 @@ def get_student_pdf(
 
     # Serve through storage abstraction — works for both local and MinIO/S3
     try:
-        pdf_bytes = storage().read(f"stamped/{doc.stamped_pdf_key}")
+        from app.services.storage import stamped_storage_key
+        pdf_bytes = storage().read(stamped_storage_key(doc.stamped_pdf_key))
     except Exception:
         raise HTTPException(status_code=404, detail="File not found")
 

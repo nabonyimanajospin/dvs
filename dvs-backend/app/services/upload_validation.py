@@ -1,0 +1,43 @@
+from fastapi import HTTPException, UploadFile
+
+MAX_PDF_BYTES = 20 * 1024 * 1024
+MAX_LOGO_BYTES = 2 * 1024 * 1024
+
+
+def read_upload_bytes(source_file: UploadFile, *, max_bytes: int = MAX_PDF_BYTES) -> bytes:
+    """Read an upload with a hard byte cap (UploadFile.size may be None)."""
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = source_file.file.read(1024 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise HTTPException(
+                status_code=413,
+                detail="PDF file is too large. Maximum allowed size is 20 MB.",
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def validate_pdf_content(content: bytes) -> None:
+    if not content.startswith(b"%PDF"):
+        raise HTTPException(status_code=400, detail="Uploaded file must be a valid PDF document.")
+
+
+def validate_logo_content(content: bytes) -> str:
+    """Return file extension for a supported logo image (PNG, JPEG, WebP)."""
+    if len(content) < 12:
+        raise HTTPException(status_code=400, detail="Logo file is too small or invalid.")
+    if content.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if content.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if content[:4] == b"RIFF" and content[8:12] == b"WEBP":
+        return ".webp"
+    raise HTTPException(
+        status_code=400,
+        detail="Logo must be PNG, JPEG, or WebP (max 2 MB).",
+    )

@@ -2,9 +2,22 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 
 
+# Paths that must be exempt from CSRF — these are called before a session exists
+_CSRF_EXEMPT_PATHS = {
+    "/api/v1/auth/login",
+    "/api/v1/auth/refresh",
+    "/api/v1/student/auth/login",
+    "/api/v1/student/auth/request-otp",
+}
+
+
 async def validate_csrf(request: Request, call_next):
     # Skip CSRF for safe methods
     if request.method in ("GET", "HEAD", "OPTIONS"):
+        return await call_next(request)
+
+    # Skip CSRF for login/refresh — no session cookie exists yet
+    if request.url.path in _CSRF_EXEMPT_PATHS:
         return await call_next(request)
 
     # If Authorization header present, assume API client and skip CSRF

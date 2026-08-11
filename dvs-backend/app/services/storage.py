@@ -5,6 +5,25 @@ from typing import Protocol
 from app.core.config import settings
 
 
+def stamped_storage_key(stamped_pdf_key: str) -> str:
+    """Normalize DB stamped_pdf_key values to the storage object key.
+
+    Normal issuance stores a bare filename (e.g. ``doc_stamped.pdf``) while the
+    object is saved under ``stamped/``. Some legacy/demo rows may already include
+    the ``stamped/`` prefix — do not double-prefix those.
+    """
+    normalized = stamped_pdf_key.replace("\\", "/").lstrip("/")
+    if normalized.startswith("stamped/"):
+        return normalized
+    return f"stamped/{normalized}"
+
+
+def stamped_asset_url(stamped_pdf_key: str) -> str:
+    """Public asset path for a stamped PDF (always ``/assets/stamped/<filename>``)."""
+    filename = Path(stamped_pdf_key.replace("\\", "/")).name
+    return f"/assets/stamped/{filename}"
+
+
 class StorageBackend(Protocol):
     def save(self, key: str, data: bytes) -> None:
         ...
@@ -46,8 +65,9 @@ class LocalStorageBackend:
             path.unlink()
 
     def public_url(self, key: str) -> str:
-        if key.startswith("stamped/"):
-            return f"/assets/stamped/{Path(key).name}"
+        normalized = key.replace("\\", "/").lstrip("/")
+        if normalized.startswith("stamped/"):
+            return stamped_asset_url(normalized)
         return key
 
     def _resolve(self, key: str) -> Path:
@@ -111,8 +131,16 @@ def get_storage() -> StorageBackend:
     if settings.MINIO_ENDPOINT:
         try:
             return MinIOStorageBackend()
-        except Exception:
+        except Exception as exc:
+            if settings.ENV.lower() == "production":
+                raise RuntimeError(
+                    "MinIO/S3 storage initialization failed. Refusing local-disk fallback in production."
+                ) from exc
             return LocalStorageBackend()
+    if settings.ENV.lower() == "production":
+        raise RuntimeError(
+            "MINIO_ENDPOINT is required in production. Local filesystem storage is not allowed."
+        )
     return LocalStorageBackend()
 
 

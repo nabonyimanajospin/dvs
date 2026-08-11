@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from datetime import date, datetime
 from email_validator import EmailNotValidError, validate_email
 
-from app.api.deps import require_roles
+from app.api.deps import require_compliant_roles
 from app.core.database import get_db
 from app.core.responses import success_response
 from app.models.academic_record import AcademicRecord
@@ -21,9 +21,11 @@ from app.schemas.student import (
     StudentOut,
 )
 from app.services.audit import write_audit_log
+from app.services.institution_guards import require_institution_feature
 from app.services.text_sanitizer import sanitize_text
 
 router = APIRouter()
+MAX_BULK_ROWS = 5000
 
 
 def _get_student_or_404(db: Session, student_id: UUID, institution_id: UUID) -> Student:
@@ -43,7 +45,7 @@ def list_students(
     limit: int = 50,
     offset: int = 0,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(
+    actor: User = Depends(require_compliant_roles(
         UserRole.institution_admin, UserRole.registrar, UserRole.auditor
     )),
 ):
@@ -73,8 +75,9 @@ def register_student(
     payload: StudentCreate,
     request: Request,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(UserRole.institution_admin, UserRole.registrar)),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
 ):
+    require_institution_feature(actor, has_students=True)
     # Check duplicate student number within institution
     existing = db.query(Student).filter(
         Student.institution_id == actor.institution_id,
@@ -124,7 +127,7 @@ def get_student(
     student_id: UUID,
     request: Request,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(
+    actor: User = Depends(require_compliant_roles(
         UserRole.institution_admin, UserRole.registrar, UserRole.auditor
     )),
 ):
@@ -141,8 +144,9 @@ def update_student(
     payload: StudentCreate,
     request: Request,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(UserRole.institution_admin, UserRole.registrar)),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
 ):
+    require_institution_feature(actor, has_students=True)
     student = _get_student_or_404(db, student_id, actor.institution_id)
 
     # If student number changed, check it's not taken
@@ -218,8 +222,9 @@ def bulk_import_students(
     request: Request,
     csv_file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(UserRole.institution_admin, UserRole.registrar)),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
 ):
+    require_institution_feature(actor, has_students=True)
     import csv as _csv
     import io as _io
 
@@ -242,12 +247,19 @@ def bulk_import_students(
             request_id=request_id,
         )
 
+    rows = list(reader)
+    if len(rows) > MAX_BULK_ROWS:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Bulk import exceeds the maximum of {MAX_BULK_ROWS} rows per file.",
+        )
+
     # Parse all rows first — collect errors before touching DB
     parsed: list[dict] = []
     failed: list[dict] = []
     current_year = date.today().year
 
-    for row_num, raw in enumerate(reader, start=1):
+    for row_num, raw in enumerate(rows, start=1):
         row = {k.strip().lower(): (v or "").strip() for k, v in raw.items() if k}
         student_number = row.get("student_number", "")
         full_name = row.get("full_name", "")
@@ -464,7 +476,7 @@ def list_academic_records(
     student_id: UUID,
     request: Request,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(
+    actor: User = Depends(require_compliant_roles(
         UserRole.institution_admin, UserRole.registrar, UserRole.auditor
     )),
 ):
@@ -487,8 +499,9 @@ def add_academic_record(
     payload: AcademicRecordCreate,
     request: Request,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(UserRole.institution_admin, UserRole.registrar)),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
 ):
+    require_institution_feature(actor, has_students=True, has_courses=True)
     student = _get_student_or_404(db, student_id, actor.institution_id)
 
     record = AcademicRecord(
@@ -527,8 +540,9 @@ def delete_academic_record(
     record_id: UUID,
     request: Request,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(UserRole.institution_admin, UserRole.registrar)),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
 ):
+    require_institution_feature(actor, has_students=True, has_courses=True)
     _get_student_or_404(db, student_id, actor.institution_id)
     record = db.query(AcademicRecord).filter(
         AcademicRecord.id == record_id,
@@ -551,3 +565,69 @@ def delete_academic_record(
         data={"status": "deleted"},
         request_id=getattr(request.state, "request_id", None),
     )
+
+
+@router.post("/{student_id}/records/bulk", response_model=ApiResponse[list[AcademicRecordOut]])
+def bulk_save_academic_records(
+    student_id: UUID,
+    payload: list[AcademicRecordCreate],
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
+):
+    require_institution_feature(actor, has_students=True, has_courses=True)
+    student = _get_student_or_404(db, student_id, actor.institution_id)
+
+    db.begin_nested()
+    try:
+        # Delete existing academic records
+        db.query(AcademicRecord).filter(AcademicRecord.student_id == student_id).delete()
+
+        # Insert new records
+        inserted_records = []
+        for r in payload:
+            if not r.course_name.strip():
+                continue
+            record = AcademicRecord(
+                student_id=student.id,
+                institution_id=actor.institution_id,
+                course_code=r.course_code.strip() if r.course_code else None,
+                course_name=sanitize_text(r.course_name),
+                credits=r.credits,
+                grade=r.grade.strip().upper() if r.grade else None,
+                score=r.score,
+                semester=r.semester.strip() if r.semester else None,
+                academic_year=r.academic_year.strip() if r.academic_year else None,
+                created_by=actor.id,
+            )
+            db.add(record)
+            inserted_records.append(record)
+
+        db.flush()
+
+        write_audit_log(
+            db,
+            action="academic_record.bulk_save",
+            target_type="student",
+            target_id=str(student_id),
+            actor_user_id=actor.id,
+            actor_role=actor.role.value,
+            metadata={"count": len(inserted_records)},
+        )
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=f"Failed to save academic records: {exc}")
+
+    # Reload records sorted
+    records = (
+        db.query(AcademicRecord)
+        .filter(AcademicRecord.student_id == student_id)
+        .order_by(AcademicRecord.academic_year, AcademicRecord.course_name)
+        .all()
+    )
+    return success_response(
+        data=[AcademicRecordOut.model_validate(r) for r in records],
+        request_id=getattr(request.state, "request_id", None),
+    )
+

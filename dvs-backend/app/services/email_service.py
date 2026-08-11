@@ -23,6 +23,14 @@ def _send_email(to: str, subject: str, body: str) -> None:
             f"[EMAIL - disabled] SMTP not configured; no mail will be sent. "
             f"To: {to} | Subject: {subject}"
         )
+        import sys, re
+        plain_text = re.sub(r"<[^>]+>", "", body).strip()
+        print(f"\n============================================================", file=sys.stdout)
+        print(f"MOCK EMAIL SENT TO: {to}", file=sys.stdout)
+        print(f"Subject: {subject}", file=sys.stdout)
+        print(f"Content:\n{plain_text}", file=sys.stdout)
+        print(f"============================================================\n", file=sys.stdout)
+        sys.stdout.flush()
         return
 
     msg = MIMEMultipart("alternative")
@@ -269,8 +277,8 @@ def send_document_verification_notice(
 ) -> None:
     import time
     now = time.monotonic()
-    last_sent = _verification_notice_sent.get(public_document_id, 0.0)
-    if now - last_sent < _VERIFICATION_NOTICE_COOLDOWN_SECONDS:
+    last_sent = _verification_notice_sent.get(public_document_id)
+    if last_sent is not None and now - last_sent < _VERIFICATION_NOTICE_COOLDOWN_SECONDS:
         logger.debug(
             "[EMAIL] Verification notice suppressed for %s (cooldown active)",
             public_document_id,
@@ -293,6 +301,35 @@ def send_document_verification_notice(
       <li><strong>Timestamp:</strong> {checked_at}</li>
     </ul>
     <p>If this activity looks unusual, review the document and audit logs in your DDVS dashboard.</p>
+    <br>
+    <p>DDVS Team</p>
+    """
+    _send_email(to_email, subject, body)
+
+
+def send_document_pending_approval_admin_notice(
+    institution_name: str,
+    to_email: str,
+    holder_name: str,
+    document_type: str,
+    public_document_id: str,
+    submitted_by_email: str,
+    dashboard_url: str,
+) -> None:
+    """Notify institution admin that a registrar has submitted a document for approval."""
+    subject = f"Action required: New document pending your approval — {public_document_id}"
+    body = f"""
+    <p>Dear {institution_name} Admin,</p>
+    <p>A registrar has submitted a new document that requires your review and approval before it becomes active on DDVS.</p>
+    <ul>
+      <li><strong>Document ID:</strong> {public_document_id}</li>
+      <li><strong>Holder Name:</strong> {holder_name}</li>
+      <li><strong>Document Type:</strong> {document_type}</li>
+      <li><strong>Submitted by:</strong> {submitted_by_email}</li>
+    </ul>
+    <p>Please log in to your dashboard to review and approve or reject this document:</p>
+    <p><a href="{dashboard_url}" style="display:inline-block;padding:10px 20px;background:#2563eb;color:#fff;text-decoration:none;border-radius:8px;font-weight:bold;">Review Pending Documents</a></p>
+    <p>Until approved, this document will not be publicly visible or verifiable.</p>
     <br>
     <p>DDVS Team</p>
     """
