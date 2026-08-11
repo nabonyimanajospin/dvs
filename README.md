@@ -1,167 +1,173 @@
-# DVS Project (Production Codebase)
+# DDVS — Digital Document Verification System
 
-This folder contains the production implementation track for DVS.
+Production codebase for **DDVS**: institutions register tamper-evident documents (PDF + QR + digital signature); the public verifies authenticity online.
 
-## Structure
-- dvs-frontend: Next.js frontend
-- dvs-backend: FastAPI backend
-- TechStack.md: architecture and engineering standards
-- docker-compose.yml: local multi-service runtime (PostgreSQL + backend + frontend)
+| Layer | Stack |
+|-------|--------|
+| Frontend | Next.js 14, React 18, TypeScript, Tailwind, Zod |
+| Backend | FastAPI, Python 3.12, SQLAlchemy 2, Alembic, Pydantic v2 |
+| Database | PostgreSQL (local dev or Docker) |
+| Storage | Local filesystem (dev) or MinIO/S3 (production) |
 
-## Quick Start (Local)
-1. Copy environment templates.
+---
 
-   Backend:
-   - copy dvs-backend/.env.example to dvs-backend/.env
+## Repository layout
 
-   Frontend:
-   - copy dvs-frontend/.env.local.example to dvs-frontend/.env.local
+```
+dvs-project/
+├── dvs-frontend/     Next.js app (public verify + institution portal + admin)
+├── dvs-backend/      FastAPI API + Alembic migrations
+├── scripts/          PowerShell helpers (Windows local dev)
+├── DATABASE.md       PostgreSQL setup & migrations
+├── DEPLOYMENT.md     Production Docker / Nginx guide
+├── TechStack.md      Architecture & engineering standards
+└── Future-Improvements.md   Roadmap (living document)
+```
 
-2. Start with Docker compose:
+---
 
-   docker compose up --build
+## Quick start (Windows, local PostgreSQL)
 
-3. Open services:
-- Frontend: http://localhost:3000
-- Backend docs: http://localhost:8000/docs
-- Health check: http://localhost:8000/health
+### 1. Environment
 
-## Current Scope
-This initial code slice includes:
-- Auth login endpoint and JWT issuance
-- Institution onboarding request endpoint
-- Super-admin approval/suspension endpoints
-- Institution user creation endpoint
-- Document registration with grade/class and optional PDF hashing
-- Public verification endpoint with rate limiting and logs
-- Audit log writing for sensitive actions
-- Alembic migration scaffolding and starter backend tests
-- Explicit API response contracts and lightweight API-envelope tests
+```powershell
+copy dvs-backend\.env.example dvs-backend\.env
+copy dvs-frontend\.env.local.example dvs-frontend\.env.local
+```
 
-## Important
-- Replace default secrets before any internet deployment.
-- Move file storage to S3-compatible storage before scale.
-- Use Alembic for every schema change and avoid direct table mutation.
+Edit `dvs-backend\.env` — set `DATABASE_URL`, `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_PASSWORD`.
 
-WHEN THIS PROJECT GETS MOVED TO THE OTHER PC, BCZ VENV IS NOT PORTABLE, THIS MUST BE RAN:
---------------------------------------------------------------
+### 2. Database
 
-cd "C:\Users\FH Technology Ltd\Desktop\DVS\dvs-project\dvs-backend"
+See **[DATABASE.md](./DATABASE.md)** for creating the `dvs` database and running migrations.
 
-deactivate
-Remove-Item -Recurse -Force .\venv
+```powershell
+.\scripts\setup-db.ps1
+```
 
+### 3. Run both services
+
+```powershell
+.\scripts\start-all.ps1
+```
+
+Or separately:
+
+| Script | URL |
+|--------|-----|
+| `.\scripts\start-backend.ps1` | http://localhost:8000 (API docs: `/docs`) |
+| `.\scripts\start-frontend.ps1` | http://localhost:3000 |
+
+If the browser shows **Internal Server Error**, run:
+
+```powershell
+.\scripts\restart-frontend.ps1
+```
+
+(Only one frontend dev server should run at a time.)
+
+### 4. Docker alternative
+
+```powershell
+docker compose up --build
+```
+
+Same URLs: frontend **3000**, backend **8000**.
+
+---
+
+## Portals & URLs
+
+| Who | Login | After login |
+|-----|--------|-------------|
+| **Public** | — | `/` · `/verify` · `/institutions` |
+| **Institution staff** | `/login` | `/dashboard` (sidebar by role) |
+| **Super admin** | `/dvs-admin` | `/admin` (tabbed console) |
+| **Student holder** | `/student/login` | `/student/dashboard` |
+
+**Roles:** `super_admin` · `institution_admin` · `registrar` · `auditor` (read-only audit)
+
+---
+
+## What the system does today
+
+### Trust & verification
+- Document registration **requires a PDF**; backend stamps QR + signs; verification trusts **stamped file hash** only
+- Public verify by document ID or QR; outcomes: VERIFIED, TAMPERED, REVOKED, EXPIRED, DISPUTED, NOT FOUND
+- Verification PIN (hashed) for detailed evidence unlock
+- Maker–checker: registrar submits → `pending_approval` → admin approves → active
+
+### Institution portal (`/dashboard`)
+- Role-based **sidebar** navigation (`lib/permissions.ts`)
+- **3-step document wizard:** holder → details → PDF & confirm
+- Students/participants, bulk import, pending approvals, audit logs, verification analytics
+- **Settings:** capability flags, evidence types, **logo upload** (PNG/JPEG/WebP) or URL
+- **Onboarding checklist** for new institution admins (logo → participant → first document)
+- Terms agreement + forced password change gates
+
+### Super admin (`/admin`)
+- Institution lifecycle (pending / approved / suspended)
+- Platform users, disputes, audit logs + chain verify + CSV export
+- Security alerts dashboard
+- Auth via `AdminAuthProvider` in `app/admin/layout.tsx`; tabs sync to `?tab=`
+
+### API
+- Base: `/api/v1` · envelope: `{ success, data, error, request_id }`
+- Groups: `/auth` · `/institutions` · `/documents` · `/students` · `/verification` · `/student-portal` · `/admin`
+- Logo upload: `POST /institutions/settings/logo` · served at `/assets/logos/`
+
+### Branding
+- Platform mark: drop `ddvs-logo.png` in `dvs-frontend/public/brand/` (see that folder’s README)
+- Institution logos: upload in Settings or URL; shown on verification results
+
+---
+
+## Backend venv (new machine)
+
+Python venvs are not portable. On a new PC:
+
+```powershell
+cd dvs-backend
+Remove-Item -Recurse -Force .\venv -ErrorAction SilentlyContinue
 py -3.12 -m venv venv
 .\venv\Scripts\Activate.ps1
-
 python -m pip install --upgrade pip
 pip install -r requirements.txt
-
-python -m uvicorn app.main:app --reload --port 8000
-
-ON THE BROWSER, THE ADMIN
---------------------------
-
-http://localhost:3000/dvs-admin
-
-
-EASY RUN
---------
-cd "C:\Users\FH Technology Ltd\Desktop\DVS\dvs-project\dvs-backend"
-.\venv\Scripts\Activate.ps1
 alembic upgrade head
-python -m uvicorn app.main:app --reload --port 8000
+```
 
-For frontend:
+Use `.\scripts\start-backend.ps1` instead of raw uvicorn (clean PowerShell output).
 
-cd "C:\Users\FH Technology Ltd\Desktop\DVS\dvs-project\dvs-frontend"
-npm run dev
+---
 
-For any css issue;
+## Tests
 
-cd "C:\Users\FH Technology Ltd\Desktop\DVS\dvs-project\dvs-frontend"
-rmdir /s /q .next && npm run dev
+```powershell
+cd dvs-backend
+pytest
 
+cd dvs-frontend
+npm run build
+```
 
+---
 
+## Security before production
 
+- Replace all default secrets in `.env`
+- Set real SMTP for OTP and notifications
+- Use HTTPS, Redis, and MinIO/S3 per **[DEPLOYMENT.md](./DEPLOYMENT.md)**
+- Run Alembic for every schema change — never alter tables by hand
 
+---
 
+## Further reading
 
-
-
-Now here is the full ordered list of everything to build, from most important to least, for the other AI to do one group at a time. Give them one group at a time, not all at once:
-
-GROUP 1 — Security hardening (most critical)
-
-Move JWT tokens from localStorage to httpOnly cookies
-
-Add security headers middleware to FastAPI (X-Content-Type-Options, X-Frame-Options, Strict-Transport-Security, Content-Security-Policy)
-
-Add per-institution signing keys — each institution gets its own key pair stored encrypted in the database, used for signing their documents instead of the global key
-
-Add input sanitization on all text fields backend-side (strip HTML/script tags)
-
-GROUP 2 — Storage & reliability
-
-Replace local file storage with MinIO (self-hosted S3-compatible) — add a storage service abstraction so switching to AWS S3 later is one config change
-
-Add database automated backup script
-
-Add Redis for rate limiting (replace InMemoryRateLimiter and LoginRateLimiter with Redis-backed versions) — keep the in-memory ones as fallback if Redis is not configured
-
-GROUP 3 — Observability & monitoring
-
-Add Sentry error tracking (backend and frontend) — pure addition, just needs a DSN config
-
-Add structured logging with request IDs already in place (upgrade print/logger calls to structured JSON logs)
-
-Add a /health/detailed endpoint that checks database connectivity, storage, and Redis
-
-Add admin email alerts when: login brute force is triggered, a TAMPERED document is detected, verification rate limit is hit repeatedly from same IP
-
-GROUP 4 — Frontend UX improvements
-
-Replace all inline error/success messages with toast notifications (non-blocking, appear top-right, auto-dismiss)
-
-Add skeleton loading screens instead of plain "Loading..." text
-
-Make all tables mobile-responsive (horizontal scroll on small screens is already there but needs improvement)
-
-Add a confirmation dialog component (replace all window.confirm() calls which look unprofessional)
-
-GROUP 5 — Auditability & institutional trust
-
-Add audit log export as CSV for super admin
-
-Add per-institution audit log view for institution admins (they see only their own actions)
-
-Add admin alert dashboard section showing: failed logins today, tampered documents detected, rate limit hits
-
-Add institution onboarding agreement — when an institution is approved, they must accept a legal terms document before their account is activated
-
-GROUP 6 — API & future expansion
-
-Add public verification API with API key authentication — third parties (employers, government) can verify documents programmatically without using the UI
-
-Add webhook support — institutions can register a webhook URL and receive a POST when one of their documents is verified
-
-Add OpenAPI documentation improvements — descriptions, examples, and tags already exist but need completion
-
-Add document search API for institutions with filters (by year, type, status, grade)
-
-GROUP 7 — CI/CD & deployment hardening
-
-Add GitHub Actions workflow for: run tests on every push, build Docker images, check for secrets accidentally committed
-
-Add automated database migration on container startup
-
-Harden Nginx config (rate limiting at proxy level, gzip, cache headers for static assets)
-
-Add docker-compose health checks so containers wait for database to be ready before starting
-
-My assurance to you:
-
-Every single item above is a pure addition or improvement. Not one of them requires changing the existing working logic. The database schema additions will all use nullable columns or new tables — existing data is never touched. The storage change uses an abstraction layer so the current local storage keeps working until MinIO is ready. The Redis change keeps in-memory as fallback.
-
-Bring the results of each group back to me and I will inspect every file before you commit. That is the right way to do this — one group at a time, reviewed properly.
+| Document | Purpose |
+|----------|---------|
+| [DATABASE.md](./DATABASE.md) | Local PostgreSQL, migrations, backups |
+| [DEPLOYMENT.md](./DEPLOYMENT.md) | Production compose, Nginx, hardening |
+| [TechStack.md](./TechStack.md) | Architecture blueprint |
+| [Future-Improvements.md](./Future-Improvements.md) | Roadmap & backlog |
+| [dvs-backend/README.md](./dvs-backend/README.md) | API developer notes |
+| [dvs-frontend/README.md](./dvs-frontend/README.md) | Frontend routes & conventions |

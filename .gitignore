@@ -37,3 +37,9 @@ Running.txt
 *secrets*
 *.txt
 !requirements.txt
+
+# SQLite databases
+*.db
+*.sqlite
+*.sqlite3
+

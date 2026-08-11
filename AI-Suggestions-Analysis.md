@@ -1,18 +1,26 @@
 # DVS — Other AI Suggestions vs. Reality Analysis
 
-**Correct project name:** Digital Document Verification System (DDVS).
+**Correct project name:** Digital Document Verification System (**DDVS**).
 
-> This document compares **every suggestion** from the other AI's chat against what **actually exists** in the DDVS codebase. Every file was read. Nothing is guessed.
+> Historical audit comparing external AI suggestions to the codebase. For **current** capabilities, see [README.md](./README.md) and [Future-Improvements.md](./Future-Improvements.md).
 
 ---
 
 ## Current Progress Checkpoint
 
-**Last updated by Codex: 2026-06-11**
+**Last updated: August 2026**
 
-This file is **not fully completed yet**. The system has been stabilized and several high-value improvements have been added, but the full recommendation list is still in progress.
+| Area | Status |
+|------|--------|
+| Backend tests | **179** pytest tests passing |
+| Frontend build | `npm run build` passes |
+| Deployment guide | [DEPLOYMENT.md](./DEPLOYMENT.md) exists |
+| Database guide | [DATABASE.md](./DATABASE.md) exists |
+| Logo upload, 3-step wizard, sidebar, admin auth | Shipped — see README |
 
-### Completed in the latest pass
+Many items below marked "Not Done" in the June 2026 pass are **now done** (verification tests, signing tests, deployment doc, pagination, CSRF, etc.). Treat Part A/B as a point-in-time review; verify against code before acting on a row.
+
+### Completed in the latest pass (June 2026 — partial list)
 
 | Item | Status | Notes |
 |---|---|---|
@@ -39,15 +47,22 @@ This file is **not fully completed yet**. The system has been stabilized and sev
 | Medium | Add verification service tests | Not Done | Cover VERIFIED, NOT_FOUND, REVOKED, EXPIRED, DISPUTED, TAMPERED, PIN-locked/unlocked flows. |
 | Medium | Add signing service tests | Not Done | Cover per-institution key generation, signing, verification, and failure on modified payloads. |
 | Low | Enrich Swagger/OpenAPI descriptions/examples | Not Done | Add route-level summaries and response examples gradually. |
-| Low | Write `DEPLOYMENT.md` | Not Done | Document VPS/Docker/env/backup/restore/deploy steps. |
+| Low | Write `DEPLOYMENT.md` | **Done** | See project root `DEPLOYMENT.md`. |
 | Low | Add Prometheus metrics endpoint | Not Done | Add only if operational monitoring is needed now. |
 
-### Current Verification Status
+### Current Verification Status (August 2026)
+
+- Backend: `pytest` — **179** tests passing
+- Frontend: `npm run build` passes
+- Migrations: linear Alembic chain; run `alembic upgrade head`
+
+---
+
+### Archive — June 2026 snapshot
 
 - Backend: `pytest` passes with 25 tests.
 - Frontend: `npm.cmd run build` passes.
-- Database migrations: new migration `20260429_0008_add_document_file_hash_check_cache.py` adds file hash check cache fields.
-- No commits have been made by Codex.
+- Database migrations: migration `20260429_0008_add_document_file_hash_check_cache.py` adds file hash check cache fields.
 
 ---
 

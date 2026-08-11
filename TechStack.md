@@ -1,5 +1,7 @@
 # DVS Production System - Tech Stack and Engineering Blueprint
 
+> **Living blueprint.** For day-to-day setup and feature list, see [README.md](./README.md). Last aligned with codebase: **August 2026**.
+
 ## 1. Purpose of This Document
 This file defines the production architecture for DVS so any developer can join and continue implementation without confusion.
 
@@ -24,10 +26,11 @@ Security and fraud detection run behind the scenes:
 ## 3. Architecture Overview
 
 ### 3.1 Frontend (Web)
-- Framework: Next.js (TypeScript, App Router)
+- Framework: Next.js 14 (TypeScript, App Router)
 - UI: Tailwind CSS
-- Validation: Zod
-- API State: TanStack Query (React Query)
+- Validation: Zod (forms; expanding coverage)
+- API calls: `fetch` via `lib/services/*` with httpOnly cookie auth
+- Planned: TanStack Query when client cache complexity warrants it
 
 Why:
 - Fast development with strong typing
@@ -81,14 +84,13 @@ Why:
 - Never expose sequential numeric IDs in verification endpoints
 
 ### 4.3 Document Integrity
-- Registration requires core metadata and grade/class
-- Optional in pilot, required in production policy: original PDF upload
-- Store SHA-256 hash of uploaded file
+- Registration requires core metadata and **original PDF upload** (stamped before issue)
+- System stores SHA-256 of original and **stamped** PDF; public verify trusts stamped hash
 - Verification checks:
-  - record existence
-  - status (active/revoked)
+  - record existence and status (active, revoked, expired, disputed, pending_approval)
   - metadata consistency
-  - file hash integrity (if file available)
+  - digital signature on stamped file
+  - file hash integrity (upload verify uses stamped bytes)
 
 ### 4.4 Fraud Tracking Baseline
 - Immutable audit logs for all sensitive actions
@@ -112,15 +114,11 @@ Why:
 - Approved institution receives activation path
 
 ### 5.2 Document Registration Module
-- Registrar enters required metadata:
-  - holder name
-  - document type
-  - department/program
-  - year
-  - grade/class
-- System generates secure document ID
-- System generates QR for verification URL
-- Optional/required by policy: PDF upload and hash generation
+- **3-step UI wizard:** holder → document details → PDF upload & confirm
+- Registrar enters metadata: holder, type, department, year, grade/class, evidence type
+- **PDF required**; backend stamps QR and signs before activation (or pending approval)
+- Maker–checker: registrar → `pending_approval` → institution_admin approves
+- System generates secure public document ID and verification PIN (hashed)
 
 ### 5.3 Public Verification Module
 - Input: scan QR or enter document ID
@@ -185,7 +183,7 @@ Why:
 - department
 - issue_year
 - grade_class
-- status (active, revoked)
+- status (active, revoked, expired, disputed, pending_approval)
 - qr_url
 - file_object_key (optional)
 - file_sha256 (optional)
@@ -212,20 +210,23 @@ Why:
 
 ## 8. Frontend UX Rules
 - Keep pages clean and task-focused
-- Minimize form complexity
+- **Institution portal:** role-based sidebar + mobile nav; onboarding checklist for admins
+- **Super admin:** tabbed console at `/admin?tab=…`, login at `/dvs-admin`
 - Use clear action labels and status chips
-- Always show next step after each action
-- Verification page must be mobile-first
+- Always show next step after each action (dashboard “recommended next step”, wizard steps)
+- Verification page must be mobile-first; institution logo prominent on results
 
 Core screens:
-- Login
-- Institution onboarding status
-- Registrar dashboard
-- Register document form
-- Document detail + QR download
-- Public verify page
-- Admin approval panel
-- Audit/risk summary
+- Login / dvs-admin login
+- Institution onboarding request
+- Institution dashboard (sidebar)
+- 3-step register document wizard
+- Pending approvals (admin)
+- Public verify page (+ PDF upload verify)
+- Super-admin console (tabs)
+- Institution settings (logo upload, capabilities)
+- Student portal
+- Audit logs & verification analytics
 
 ## 9. Engineering Standards
 
@@ -250,18 +251,17 @@ Core screens:
 ## 10. Phase Plan
 
 ## Phase 1 (Now) - Lean Production Launch
-Implement immediately:
-- Next.js frontend
-- FastAPI backend
-- PostgreSQL
-- S3-compatible storage
-- RBAC
-- Unguessable IDs
-- Grade/class field
-- Optional PDF with hash
-- Audit logs
-- Rate limiting
-- Docker + Nginx + HTTPS + Sentry
+Implemented in current codebase:
+- Next.js frontend + FastAPI backend + PostgreSQL
+- RBAC (four roles) + httpOnly cookie auth + CSRF
+- PDF stamping, QR, per-institution Ed25519 signing
+- Maker–checker approval flow
+- Student model, bulk import, academic records
+- Institution settings, logo upload, evidence types
+- Public + file upload verification
+- Audit logs with hash chain; super-admin security panel
+- Rate limiting (Redis optional, in-memory fallback)
+- Docker Compose (dev + prod), Nginx guide, Sentry hooks
 
 Success criteria:
 - One institution can run complete registration and verification flow

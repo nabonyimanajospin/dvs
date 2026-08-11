@@ -65,15 +65,19 @@ SUPPORT_EMAIL=support@verify.rw
 # Redis Caching (highly recommended for production rate-limiting)
 REDIS_URL=redis://redis:6379/0
 
-# Object Storage (Local / S3 Options)
-STORAGE_PROVIDER=local
-LOCAL_STORAGE_DIR=/app/storage
-# If using MinIO / AWS S3:
-# STORAGE_PROVIDER=s3
-# S3_ENDPOINT=s3.us-east-1.amazonaws.com
-# S3_ACCESS_KEY=your-s3-access-key
-# S3_SECRET_KEY=your-s3-secret-key
-# S3_BUCKET_NAME=dvs-production-storage
+# Object Storage
+UPLOAD_DIR=/app/storage
+QR_DIR=/app/storage/qr
+STAMPED_DIR=/app/storage/stamped
+LOGO_DIR=/app/storage/logos
+# Optional MinIO (set MINIO_ENDPOINT in backend .env — see dvs-backend/.env.example):
+# MINIO_ENDPOINT=minio:9000
+# MINIO_ACCESS_KEY=...
+# MINIO_SECRET_KEY=...
+# MINIO_BUCKET=dvs-storage
+
+# Frontend (build-time / runtime)
+NEXT_PUBLIC_API_BASE_URL=https://api.verify.rw/api/v1
 ```
 
 ---
@@ -99,11 +103,11 @@ Run the following to check if all containers are healthy:
 docker compose -f docker-compose.prod.yml ps
 ```
 
-Verify backend health by querying the public health check endpoint:
+Verify backend health by querying the health check endpoint:
 ```bash
-curl -I https://api.verify.rw/api/v1/health
+curl -I https://api.verify.rw/health
 ```
-Ensure it returns `HTTP/1.1 200 OK`.
+Ensure it returns `HTTP/1.1 200 OK`. (API routes are under `/api/v1`; health is at root `/health`.)
 
 ---
 

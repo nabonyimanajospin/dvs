@@ -29,59 +29,59 @@ That is the direction of all improvements below.
 
 ---
 
-## Current Status Update (July 2026)
+## Current Status Update (August 2026)
 
-The following items are now considered implemented and have been removed from the active backlog below:
+### Shipped since July 2026
+
+- Institution **logo file upload** (`POST /institutions/settings/logo`, `/assets/logos/`)
+- **3-step document registration wizard** (holder → details → PDF & confirm)
+- **Role-based dashboard sidebar** + mobile nav (`lib/permissions.ts`)
+- **Onboarding checklist** for new institution admins
+- **Super-admin layout** (`AdminAuthProvider`) + URL-synced admin tabs (`?tab=`)
+- **BrandLogo** component — platform mark via `public/brand/ddvs-logo.png`
+- Verification hardening: stamped PDF hash only for VERIFIED; required PDF on issue
+- Frontend: permissions matrix, Zod on key forms, admin overview split, service wrappers
+- **179** backend pytest tests; `npm run build` passing
+- Windows scripts: `start-all`, `restart-frontend`, `setup-db`, `DATABASE.md`
+
+### Previously implemented (July 2026 and earlier)
 
 - Student profile and document linking for institutions
 - Academic records management for students and transcripts
 - Document modification tracking and audit visibility
-- Supporting documents and richer verification results
 - Institution capability settings and evidence-type flexibility
-- Email notifications for registration, rejection, revocation, disputes, and welcome messages
-- Student portal access flow and cookie-based student authentication
+- Email notifications (registration, rejection, revocation, disputes, welcome)
+- Student portal (OTP + cookie session)
 - Maker-checker approval flow for registrar/admin documents
 - Docker health checks and auto-migration on startup
-- Migration hardening for repeated database upgrades
+- httpOnly cookies, CSRF, security headers, audit chain verify, CSV export
+- Dynamic in-memory QR generation; verification PINs
 
-### Immediate priorities for the next sprint
+### Immediate priorities (next)
 
-These are the next items to focus on now that the core workflow is in place:
+1. **Production email** — real SMTP in `.env`; test all notification flows
+2. **CI/CD** — GitHub Actions with Postgres for migration tests
+3. **Employer API** — programmatic verify with API keys (not started)
+4. **Monetization MVP** — subscription/billing placeholder exists in admin UI only
+5. **CAPTCHA** on public OTP requests
 
-1. Production email configuration and SMTP validation
-   - Set real SMTP credentials in the backend environment
-   - Test all notification flows end to end
-
-2. Monetization MVP
-   - Add institution subscription plans and billing basics
-   - Introduce simple usage limits and a payment entry point
-
-3. Trust and growth features
-   - Landing page trust signals and a public institution directory
-   - Featured institutions and clearer public verification messaging
-
-4. Anti-abuse and safety
-   - CAPTCHA on OTP requests for the public verification flow
-   - Admin alert dashboard for suspicious activity and failed logins
-
-5. DevOps and deployment hardening
-   - CI/CD pipeline for automated tests and container builds
-   - Better deployment secrets management and environment validation
-
-These remaining items are still important and should stay in the backlog below.
+See phased backlog below for detail. Items marked ✅ in tables below may still describe future polish — check the codebase or README for ground truth.
 
 ---
 
-## PHASE A — Structural Foundation (Most Important, Do First)
+---
 
-These are architectural changes. They do not break anything existing.
-Existing documents keep working. New features build on top.
+## PHASE A — Structural Foundation
+
+> Most Phase A items below are **already implemented**. Sections marked ✅ DONE are kept for context. For the live backlog, use **Immediate priorities (next)** above and later phases.
 
 ---
 
-### A1. Student Model — Separate Entity
+### A1. Student Model — Separate Entity ✅ **DONE**
 
-**Current problem:**
+> **Status (2026):** Implemented. See `students` table, `/dashboard/students`, linking on document registration.
+
+**Original problem (resolved):**
 A document currently has `holder_name` as a plain text field. There is no Student model.
 This means:
 - Multiple documents cannot be linked to the same person
@@ -333,6 +333,16 @@ Existing document registration without a student link continues to work as befor
 
 ---
 
+### C4. Bulk Import Failed Rows CSV Export
+
+**What it is:**
+When bulk student or document registration via CSV contains rows that fail validation (e.g. invalid emails, duplicate student numbers, formatting errors), allow registrars to download a "Failed Rows CSV". This CSV includes only the failed records along with an added column detailing the exact validation error per row, making it easy to fix and re-upload.
+
+**Priority:** Medium
+**Complexity:** Low
+
+---
+
 ## PHASE D — Landing Page and Public Trust
 
 ---
@@ -511,6 +521,16 @@ Skippable, re-accessible from Settings.
 **Breaking changes:** None — all existing data defaults to university behavior
 
 **Status:** ⬜ Pending — NEXT TO BUILD
+
+---
+
+### E8. Airtight Date/Year Validations on Input Fields
+
+**What it is:**
+Ensure that date and year inputs across all pages and forms (such as document issue year, student birth date, student enrollment year, event dates, etc.) are strictly bounded. E.g., birth dates and document issue years cannot be set in the future. Prevent inconsistent dates from slipping through the UI/forms.
+
+**Priority:** High
+**Complexity:** Low
 
 ---
 
@@ -816,6 +836,7 @@ Required before national rollout.
 | C1 | Student registration by institution | C | High | Medium | ✅ Done |
 | C2 | Academic records management | C | High | Medium | ✅ Done |
 | C3 | Document registration linked to student | C | High | Low | ✅ Done |
+| C4 | Bulk import failed rows CSV export | C | Medium | Low | ⬜ Pending |
 | D1 | Landing page trust signals + marquee | D | High | Low | ⬜ Pending |
 | D2 | Public institution directory | D | High | Very Low | ⬜ Pending |
 | E1 | PDF diagonal watermark | E | High | Very Low | ✅ Done |
@@ -825,6 +846,7 @@ Required before national rollout.
 | E5 | Institution type system (flexibility for all institution types) | E | High | Medium | ✅ Done |
 | E6 | Institution branding (logo, website, allow_public_pdf) | E | High | Low | ✅ Done |
 | E7 | Verification confidence indicators | E | High | Low | ✅ Done |
+| E8 | Airtight date/year input validation across all pages | E | High | Low | ⬜ Pending |
 | F1 | Email: registration received | F | High | Very Low | ✅ Done |
 | F2 | Email: registration rejected | F | High | Low | ✅ Done |
 | F3 | Email: document revoked to holder | F | High | Low | ✅ Done |
@@ -850,6 +872,8 @@ Required before national rollout.
 | J7 | GitHub Actions CI/CD pipeline | J | Medium | Medium | ⬜ Pending |
 | J8 | Docker health checks and auto-migration on startup | J | Medium | Low | ✅ Done |
 | J9 | Nginx rate limiting and gzip at proxy level | J | Medium | Low | ✅ Done |
+| J10 | SMTP connection diagnostics UI | J | Medium | Low | ⬜ Pending |
+| J11 | Audit chain integrity verification badge on dashboard | J | High | Low | ⬜ Pending |
 
 ---
 
@@ -985,6 +1009,26 @@ A reusable modal confirmation dialog component used for all destructive actions.
 - Cache headers for QR code images
 
 **Priority:** Medium
+**Complexity:** Low
+
+---
+
+### J10. SMTP Connection Diagnostics UI
+
+**What it is:**
+Add a "Test SMTP Settings" button in the institution setting page and the super admin panel. This lets administrators send a test email to verify that their configured SMTP server settings are fully working, preventing silent OTP email delivery failures.
+
+**Priority:** Medium
+**Complexity:** Low
+
+---
+
+### J11. Audit Chain Integrity Verification Badge on Dashboard
+
+**What it is:**
+Add a simple status badge or button on the Admin and Institution dashboard labeled "Verify Audit Log Integrity" or "System Log Status". When loaded or clicked, it calls the backend `/audit-logs/verify` endpoint to run a check of the cryptographic chain hash. It displays a reassuring green badge if logs are verified and untampered, and alerts the admin in red if any tamper was detected.
+
+**Priority:** High
 **Complexity:** Low
 
 ---
