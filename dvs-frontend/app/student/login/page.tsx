@@ -129,7 +129,7 @@ export default function StudentLoginPage() {
 
         <div className="text-center mb-6">
           <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-600 text-white text-xl font-bold mb-3 shadow-md">
-            🎓
+            
           </div>
           <h1 className="text-2xl font-bold text-slate-800">Student Portal</h1>
           <p className="mt-1 text-sm text-slate-500">

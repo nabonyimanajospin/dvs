@@ -29,20 +29,24 @@ export type DocumentListPage = {
   items: DocumentListItem[];
 };
 
+export type BulkRegisteredItem = {
+  row: number;
+  holder_name: string;
+  document_type: string;
+  department: string;
+  issue_year: number;
+  grade_class: string | null;
+  public_document_id: string;
+  pdf_filename?: string;
+  qr_public_url: string | null;
+  status: string;
+};
+
 export type BulkResult = {
   total: number;
   registered_count: number;
   failed_count: number;
-  registered: {
-    row: number;
-    holder_name: string;
-    document_type: string;
-    department: string;
-    issue_year: number;
-    grade_class: string | null;
-    public_document_id: string;
-    qr_public_url: string;
-  }[];
+  registered: BulkRegisteredItem[];
   failed: { row: number; error: string }[];
 };
 
@@ -81,9 +85,15 @@ export async function listDocuments(search?: string): Promise<DocumentListItem[]
   return page.items;
 }
 
-export async function bulkRegisterDocuments(csvFile: File, termsAgreed = false, dryRun = false): Promise<BulkResult> {
+export async function bulkRegisterDocuments(
+  csvFile: File,
+  pdfZip: File,
+  termsAgreed = false,
+  dryRun = false,
+): Promise<BulkResult> {
   const form = new FormData();
   form.append("csv_file", csvFile);
+  form.append("pdf_zip", pdfZip);
   form.append("terms_agreed", termsAgreed ? "true" : "false");
   form.append("dry_run", dryRun ? "true" : "false");
   const res = await apiFetchWithAuth<ApiEnvelope<BulkResult>>("/documents/bulk", {

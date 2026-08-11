@@ -120,16 +120,15 @@ function InstitutionDetailPageContent({ params }: { params: { institutionId: str
             <p className="text-[10px] font-semibold uppercase tracking-widest text-slate-400">Institution</p>
           </div>
           {([
-            { icon: "⚙️", label: "Settings" },
-            { icon: "💳", label: "Payments" },
-          ] as const).map(({ icon, label }) => (
+            { label: "Settings" },
+            { label: "Payments" },
+          ] as const).map(({ label }) => (
             <button
               key={label}
               type="button"
               onMouseDown={() => handleMenuAction(label)}
               className="flex w-full items-center gap-3 px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50 transition-colors"
             >
-              <span>{icon}</span>
               <span>{label}</span>
             </button>
           ))}
@@ -160,7 +159,7 @@ function InstitutionDetailPageContent({ params }: { params: { institutionId: str
       {HamburgerMenu}
       {menuNotice && (
         <div className="fixed bottom-6 left-1/2 z-40 -translate-x-1/2 rounded-xl border border-slate-200 bg-white px-5 py-3 shadow-lg text-sm text-slate-700 flex items-center gap-3">
-          <span>🔒</span>
+          
           <span>{menuNotice}</span>
           <button type="button" onClick={() => setMenuNotice(null)} className="ml-2 text-slate-400 hover:text-slate-700 text-base leading-none">✕</button>
         </div>
@@ -200,7 +199,7 @@ function InstitutionDetailPageContent({ params }: { params: { institutionId: str
             </div>
             <div>
               <span className="font-medium text-slate-700">Signing Key:</span>{" "}
-              {detail.signing_key_created_at ? "✅ Generated" : <span className="text-red-500">Not set</span>}
+              {detail.signing_key_created_at ? "Generated" : <span className="text-red-500">Not set</span>}
             </div>
           </div>
         </div>

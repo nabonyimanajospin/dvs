@@ -50,10 +50,10 @@ function TermsPageContent() {
     <div className="flex min-h-[calc(100vh-120px)] items-center justify-center px-4">
       <div className="card w-full max-w-2xl">
         <div className="text-center mb-6">
-          <div className="text-4xl mb-3">📋</div>
+          
           <h1 className="text-2xl font-bold text-slate-900">DVS Institution Terms of Use</h1>
           {alreadyAgreed ? (
-            <p className="mt-2 text-sm text-green-600 font-medium">✅ Your institution has already agreed to these terms.</p>
+            <p className="mt-2 text-sm text-green-700 font-medium">Your institution has already agreed to these terms.</p>
           ) : (
             <p className="mt-2 text-sm text-slate-500">
               Please read and accept these terms before accessing your institution dashboard.

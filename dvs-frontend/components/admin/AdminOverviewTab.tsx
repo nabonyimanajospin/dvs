@@ -61,7 +61,7 @@ export function AdminSecurityPanel({ alerts, verifyingChain, onVerifyChain }: Ad
           <p className={`mt-1 text-sm ${
             alerts.audit_chain.status === "ok" ? "text-green-800" : "text-red-800"
           }`}>
-            {alerts.audit_chain.status === "ok" ? "✅" : "❌"} {alerts.audit_chain.message}
+            {alerts.audit_chain.status === "ok" ? "OK —" : "Failed —"} {alerts.audit_chain.message}
             {alerts.audit_chain.checked > 0 && ` (${alerts.audit_chain.checked} entries)`}
           </p>
         </div>

@@ -85,7 +85,7 @@ export default function BulkImportStudentsPage() {
             htmlFor="student-csv-input"
             className="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-brand-300 rounded-xl bg-brand-50 cursor-pointer hover:bg-brand-100 transition-colors"
           >
-            <span className="text-3xl mb-1">📂</span>
+            
             <span className="text-sm font-medium text-brand-700">
               {selectedFileName || "Click to select a CSV file"}
             </span>
@@ -135,14 +135,14 @@ export default function BulkImportStudentsPage() {
 
             {result.failed.length === 0 && (
               <div className="rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-800 font-medium">
-                ✅ Import completed successfully with no errors.
+                Import completed successfully with no errors.
               </div>
             )}
 
             {result.failed.length > 0 && (
               <div>
                 <h3 className="text-sm font-semibold text-red-800 mb-2">
-                  ❌ {result.failed.length} Row(s) Failed
+                  {result.failed.length} row(s) failed
                 </h3>
                 <div className="overflow-x-auto rounded-lg border border-red-200">
                   <table className="min-w-full text-sm">

@@ -9,7 +9,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api import deps as deps_module
-from app.api.v1.endpoints import documents as document_endpoints
 from app.main import app
 from app.models.enums import InstitutionStatus, UserRole
 from app.services.storage import stamped_asset_url, stamped_storage_key
@@ -96,25 +95,6 @@ def test_stored_hash_check_accepts_legacy_prefixed_stamped_object():
         with patch("app.services.verification_service.sha256_bytes", return_value="abc"):
             assert _stored_file_hash_is_valid(row, checked_at) is True
         backend.read.assert_called_once_with("stamped/doc.pdf")
-
-
-def test_bulk_endpoint_returns_501(client):
-    actor = _admin_actor()
-    app.dependency_overrides[deps_module.get_current_user] = lambda: actor
-    app.dependency_overrides[document_endpoints.get_db] = lambda: iter([MagicMock()])
-
-    response = client.post(
-        "/api/v1/documents/bulk",
-        files={
-            "csv_file": (
-                "test.csv",
-                b"holder_name,document_type,department,issue_year\nJean,DEG,CS,2026\n",
-                "text/csv",
-            )
-        },
-        data={"terms_agreed": "true"},
-    )
-    assert response.status_code == 501
 
 
 def test_storage_refuses_local_fallback_in_production():

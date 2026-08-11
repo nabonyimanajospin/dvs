@@ -122,6 +122,7 @@ export default function DocumentsPage() {
             <div className="flex items-center gap-2">
               <Link href="/dashboard" className="btn btn-outline text-sm">← Dashboard</Link>
               <Link href="/dashboard/documents/new" className="btn btn-primary">+ Issue New</Link>
+              <Link href="/dashboard/documents/bulk" className="btn btn-outline">Bulk Register</Link>
             </div>
           }
         />
@@ -157,7 +158,6 @@ export default function DocumentsPage() {
 
         {!loading && !error && documents.length === 0 && (
           <EmptyState
-            icon="📄"
             title="No documents registered yet"
             message="Register a document to generate its secure Document ID, QR code, and verification record."
             actionLabel="Register Document"

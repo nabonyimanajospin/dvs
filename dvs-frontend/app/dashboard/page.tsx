@@ -124,9 +124,6 @@ export default function DashboardPage() {
           {/* Tip */}
           {!loading && (
             <div className="mt-5 flex items-start gap-3 rounded-xl border border-brand-100 bg-brand-50/60 p-4">
-              <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-100 text-brand-700 text-sm font-bold">
-                💡
-              </span>
               <div className="text-sm">
                 <p className="font-semibold text-brand-800">Next step</p>
                 <p className="mt-0.5 text-brand-700">
@@ -144,28 +141,32 @@ export default function DashboardPage() {
               <p className="mb-3 text-xs font-bold uppercase tracking-widest text-slate-400">Quick actions</p>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 <Link href="/dashboard/documents" className="group flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-medium text-slate-700 hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700 transition-all">
-                  <span className="text-lg">📄</span><span>All Documents</span>
+                  All Documents
                 </Link>
                 {canRegisterDocuments(currentUser.role) && (
                   <Link href="/dashboard/documents/new" className="group flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-medium text-slate-700 hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700 transition-all">
-                    <span className="text-lg">✏️</span><span>Register Document</span>
+                    Register Document
+                  </Link>
+                )}
+                {canRegisterDocuments(currentUser.role) && (
+                  <Link href="/dashboard/documents/bulk" className="group flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-medium text-slate-700 hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700 transition-all">
+                    Bulk Register
                   </Link>
                 )}
                 {isAdmin && (
                   <Link href="/dashboard/documents/pending" className="group flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-medium text-slate-700 hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700 transition-all">
-                    <span className="text-lg">⏳</span>
                     <span>Pending Approvals{stats && stats.pending_approval > 0 && <span className="ml-1.5 rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-bold text-white">{stats.pending_approval}</span>}</span>
                   </Link>
                 )}
                 <Link href="/dashboard/students" className="group flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-medium text-slate-700 hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700 transition-all">
-                  <span className="text-lg">🎓</span><span>Students</span>
+                  Students
                 </Link>
                 <Link href="/dashboard/audit-logs" className="group flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-medium text-slate-700 hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700 transition-all">
-                  <span className="text-lg">📋</span><span>Audit Logs</span>
+                  Audit Logs
                 </Link>
                 {isAdmin && (
                   <Link href="/dashboard/settings" className="group flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-medium text-slate-700 hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700 transition-all">
-                    <span className="text-lg">⚙️</span><span>Settings</span>
+                    Settings
                   </Link>
                 )}
               </div>
@@ -191,7 +192,6 @@ export default function DashboardPage() {
             <PageHeader title="Recent Documents" subtitle="Latest records registered by your institution." />
             {recentDocuments.length === 0 ? (
               <EmptyState
-                icon="📄"
                 title="No documents registered yet"
                 message="Start by registering the first trusted document record for your institution."
                 actionLabel={canRegisterDocuments(currentUser.role) ? "Register Document" : "View Documents"}

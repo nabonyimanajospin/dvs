@@ -18,8 +18,7 @@ What is tested here:
     - HTML tags are stripped from inputs
 
   INTEGRATION — bulk CSV endpoint (via TestClient, no real DB):
-    - Bulk document registration returns 501 (disabled until PDF+CSV redesign)
-    - CSV template endpoint still returns a downloadable template
+    - CSV template includes pdf_filename for ZIP matching
 """
 
 import pytest
@@ -607,23 +606,6 @@ def _mock_db():
     return db
 
 
-def test_bulk_document_registration_disabled(client):
-    """CSV-only bulk is disabled until PDF packaging is redesigned."""
-    actor = _admin_actor()
-    app.dependency_overrides[deps_module.get_current_user] = lambda: actor
-    app.dependency_overrides[document_endpoints.get_db] = lambda: iter([_mock_db()])
-
-    response = client.post(
-        "/api/v1/documents/bulk",
-        files={"csv_file": ("test.csv", b"holder_name,document_type,department,issue_year\nJean,DEG,CS,2026\n", "text/csv")},
-        data={"terms_agreed": "true"},
-    )
-    assert response.status_code == 501
-    body = response.json()
-    detail = body.get("detail") or body.get("error", {}).get("message") or ""
-    assert "temporarily unavailable" in str(detail).lower() or "unavailable" in str(detail).lower()
-
-
 def test_bulk_csv_template_endpoint_returns_csv(client):
     actor = _admin_actor()
     app.dependency_overrides[deps_module.get_current_user] = lambda: actor
@@ -632,5 +614,5 @@ def test_bulk_csv_template_endpoint_returns_csv(client):
     assert response.status_code == 200
     assert "text/csv" in response.headers["content-type"]
     assert b"holder_name" in response.content
-    assert b"document_type" in response.content
+    assert b"pdf_filename" in response.content
 

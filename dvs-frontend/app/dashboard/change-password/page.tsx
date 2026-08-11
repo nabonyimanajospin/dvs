@@ -78,7 +78,7 @@ export default function ChangePasswordPage() {
 
         {success ? (
           <div className="mt-5 text-center">
-            <div className="text-4xl mb-3">✅</div>
+            
             <p className="text-green-700 font-medium">Password changed successfully.</p>
             <p className="mt-2 text-sm text-slate-500">You can now use your new password to log in.</p>
             <button

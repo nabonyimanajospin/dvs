@@ -117,7 +117,7 @@ export default function GradeSpreadsheet({
               className="btn btn-outline py-1 px-3 text-xs"
               onClick={() => setShowPasteBox((v) => !v)}
             >
-              {showPasteBox ? "Hide Paste Tool" : "📋 Paste from Excel / CSV"}
+              {showPasteBox ? "Hide Paste Tool" : "Paste from Excel / CSV"}
             </button>
             <button
               type="button"

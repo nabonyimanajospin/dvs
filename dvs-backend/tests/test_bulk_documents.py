@@ -1,0 +1,173 @@
+"""Tests for CSV + ZIP bulk document registration."""
+
+import io
+import zipfile
+from datetime import datetime, timezone
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.api import deps as deps_module
+from app.api.v1.endpoints import documents as document_endpoints
+from app.main import app
+from app.models.enums import InstitutionStatus, UserRole
+from app.services.bulk_document_service import load_pdfs_from_zip, parse_bulk_csv
+
+
+@pytest.fixture
+def client():
+    with TestClient(app) as c:
+        yield c
+    app.dependency_overrides.clear()
+
+
+def _admin_actor():
+    inst = SimpleNamespace(
+        id=uuid4(),
+        code="AUCA",
+        status=InstitutionStatus.approved,
+        name="Test University",
+        has_students=True,
+        default_evidence_type="full_transcript",
+        allow_public_pdf=True,
+        terms_agreed_at=datetime.now(timezone.utc),
+        official_email="admin@test.ac.rw",
+    )
+    return SimpleNamespace(
+        id=uuid4(),
+        role=UserRole.institution_admin,
+        institution_id=inst.id,
+        institution=inst,
+        must_change_password=False,
+        password_changed_at=datetime.now(timezone.utc),
+    )
+
+
+def _pdf_bytes(label: bytes = b"one") -> bytes:
+    return b"%PDF-1.4\n" + label + b"\n%%EOF\n"
+
+
+def _zip_bytes(files: dict[str, bytes]) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for name, data in files.items():
+            zf.writestr(name, data)
+    return buf.getvalue()
+
+
+def test_load_pdfs_from_zip_uses_basename():
+    raw = _zip_bytes({"folder/DocA.pdf": _pdf_bytes(b"a"), "DocB.pdf": _pdf_bytes(b"b")})
+    pdfs = load_pdfs_from_zip(raw)
+    assert set(pdfs) == {"doca.pdf", "docb.pdf"}
+
+
+def test_parse_bulk_csv_requires_pdf_filename():
+    csv = "holder_name,document_type,department,issue_year\nJean,DEG,CS,2026\n"
+    parsed, failed = parse_bulk_csv(csv, terms_agreed=True)
+    assert parsed == []
+    assert "pdf_filename" in failed[0]["error"]
+
+
+def test_parse_bulk_csv_ok():
+    csv = (
+        "holder_name,document_type,department,issue_year,pdf_filename\n"
+        "Jean Pierre,DEG,Computer Science,2026,jean.pdf\n"
+    )
+    parsed, failed = parse_bulk_csv(csv, terms_agreed=True)
+    assert failed == []
+    assert len(parsed) == 1
+    assert parsed[0]["pdf_key"] == "jean.pdf"
+
+
+def test_bulk_endpoint_registers_with_zip(client):
+    actor = _admin_actor()
+    app.dependency_overrides[deps_module.get_current_user] = lambda: actor
+
+    db = MagicMock()
+    db.begin_nested.return_value = MagicMock()
+
+    def _db_gen():
+        yield db
+
+    app.dependency_overrides[document_endpoints.get_db] = _db_gen
+
+    registered_doc = SimpleNamespace(
+        public_document_id="AUCA-DEG-2026-ROW001",
+        holder_name="Jean Pierre",
+        document_type="DEG",
+        department="Computer Science",
+        issue_year=2026,
+        grade_class=None,
+        status=SimpleNamespace(value="active"),
+        holder_email=None,
+        student=None,
+    )
+
+    csv = (
+        b"holder_name,document_type,department,issue_year,pdf_filename\n"
+        b"Jean Pierre,DEG,Computer Science,2026,jean.pdf\n"
+    )
+    zbytes = _zip_bytes({"jean.pdf": _pdf_bytes()})
+
+    with patch(
+        "app.services.bulk_document_service.create_document_record",
+        return_value=registered_doc,
+    ) as create:
+        response = client.post(
+            "/api/v1/documents/bulk",
+            files={
+                "csv_file": ("bulk.csv", csv, "text/csv"),
+                "pdf_zip": ("docs.zip", zbytes, "application/zip"),
+            },
+            data={"terms_agreed": "true", "dry_run": "false"},
+        )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["success"] is True
+    assert body["data"]["registered_count"] == 1
+    assert body["data"]["failed_count"] == 0
+    assert create.call_args.kwargs["source_file"] is not None
+
+
+def test_bulk_endpoint_missing_pdf_in_zip(client):
+    actor = _admin_actor()
+    app.dependency_overrides[deps_module.get_current_user] = lambda: actor
+    db = MagicMock()
+    db.begin_nested.return_value = MagicMock()
+
+    def _db_gen():
+        yield db
+
+    app.dependency_overrides[document_endpoints.get_db] = _db_gen
+
+    csv = (
+        b"holder_name,document_type,department,issue_year,pdf_filename\n"
+        b"Jean Pierre,DEG,Computer Science,2026,missing.pdf\n"
+    )
+    zbytes = _zip_bytes({"other.pdf": _pdf_bytes()})
+
+    response = client.post(
+        "/api/v1/documents/bulk",
+        files={
+            "csv_file": ("bulk.csv", csv, "text/csv"),
+            "pdf_zip": ("docs.zip", zbytes, "application/zip"),
+        },
+        data={"terms_agreed": "true"},
+    )
+    assert response.status_code == 200
+    body = response.json()["data"]
+    assert body["registered_count"] == 0
+    assert body["failed_count"] == 1
+    assert "not found in ZIP" in body["failed"][0]["error"]
+
+
+def test_bulk_template_includes_pdf_filename(client):
+    actor = _admin_actor()
+    app.dependency_overrides[deps_module.get_current_user] = lambda: actor
+    response = client.get("/api/v1/documents/bulk/template")
+    assert response.status_code == 200
+    assert b"pdf_filename" in response.content

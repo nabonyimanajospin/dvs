@@ -73,7 +73,7 @@ function AdminOverflowMenu({ onSelectBilling }: { onSelectBilling: () => void })
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => { setOpen(false); onSelectBilling(); }}
           >
-            💳 Billing & Subscriptions
+            Billing & Subscriptions
           </button>
         </div>
       )}
@@ -593,7 +593,7 @@ function AdminPageContent() {
                     onClick={() => void handleVerifyChain()}
                     disabled={verifyingChain}
                   >
-                    {verifyingChain ? "Verifying..." : "🔗 Verify Audit Chain"}
+                    {verifyingChain ? "Verifying..." : "Verify Audit Chain"}
                   </button>
                   <button
                     type="button"
@@ -610,7 +610,7 @@ function AdminPageContent() {
                       ? "border-green-200 bg-green-50 text-green-800"
                       : "border-red-200 bg-red-50 text-red-800"
                   }`}>
-                    {chainStatus.status === "ok" ? "✅" : "❌"} {chainStatus.message} ({chainStatus.checked} entries checked)
+                    {chainStatus.status === "ok" ? "OK —" : "Failed —"} {chainStatus.message} ({chainStatus.checked} entries checked)
                   </div>
                 )}
                 {auditLogs.length === 0 ? (

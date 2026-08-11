@@ -77,7 +77,6 @@ export default function AuditLogsPage() {
           <div className="mt-6"><TableSkeleton rows={6} /></div>
         ) : logs.length === 0 ? (
           <EmptyState
-            icon="📋"
             title="No audit logs yet"
             message="Actions such as document registration and user changes will appear here."
           />

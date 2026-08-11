@@ -17,7 +17,7 @@ export default function GlobalError({
   return (
     <div className="container-page">
       <div className="card mx-auto max-w-xl text-center space-y-4">
-        <p className="text-4xl">⚠️</p>
+        <p className="text-sm font-semibold uppercase tracking-wide text-amber-800">Error</p>
         <h1 className="text-xl font-bold text-slate-700">Something went wrong</h1>
         <p className="text-sm text-slate-500">
           An unexpected error occurred. You can try again or return to the home page.

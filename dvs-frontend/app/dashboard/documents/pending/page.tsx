@@ -111,7 +111,6 @@ export default function PendingDocumentsPage() {
 
         {!loading && docs.length === 0 && (
           <EmptyState
-            icon="✅"
             title="No pending documents"
             message={
               canApprove

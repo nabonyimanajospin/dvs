@@ -44,7 +44,6 @@ export default function DashboardSidebar() {
                     : "border-l-[3px] border-transparent text-slate-600 hover:bg-slate-50 hover:text-slate-900 pl-[9px]"
                 }`}
               >
-                <span aria-hidden className="text-base">{item.icon}</span>
                 <span>{item.label}</span>
               </Link>
             );

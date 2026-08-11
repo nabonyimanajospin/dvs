@@ -77,7 +77,6 @@ export default function StudentsPage() {
 
         {!loading && students.length === 0 && (
           <EmptyState
-            icon="🎓"
             title="No students registered yet"
             message="Register your first student to link them to documents and add academic records."
             actionLabel={canWrite ? "Register Student" : undefined}

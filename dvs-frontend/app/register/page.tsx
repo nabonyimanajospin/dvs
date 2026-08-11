@@ -76,7 +76,7 @@ export default function RegisterInstitutionPage() {
     return (
       <div className="container-page">
         <div className="card mx-auto max-w-md text-center">
-          <div className="text-4xl">⏳</div>
+          
           <h1 className="mt-3 text-2xl font-semibold text-brand-900">Request Submitted</h1>
           <p className="mt-3 text-slate-600">
             Your institution has been registered and is now <strong>pending approval</strong>.
@@ -100,7 +100,7 @@ export default function RegisterInstitutionPage() {
     return (
       <div className="container-page">
         <div className="card mx-auto max-w-md text-center">
-          <div className="text-4xl">{isSuspended ? "⛔" : "🚫"}</div>
+          
           <h1 className="mt-3 text-2xl font-semibold text-red-800">
             {isSuspended ? "Institution Suspended" : "Institution Already Registered"}
           </h1>

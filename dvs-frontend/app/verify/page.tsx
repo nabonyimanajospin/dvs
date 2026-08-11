@@ -124,7 +124,7 @@ export default function VerifyIndexPage() {
         </div>
         
         <div className="text-center">
-          <p className="text-4xl">🔍</p>
+          
           <h1 className="mt-3 text-2xl font-bold text-brand-900">Verify a Document</h1>
           <p className="mt-2 text-sm text-slate-600">
             Verify the authenticity of any credential issued on the DDVS platform.
@@ -223,8 +223,8 @@ export default function VerifyIndexPage() {
                 </div>
               ) : (
                 <label htmlFor="file-upload" className="cursor-pointer space-y-3 block w-full">
-                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-600 text-2xl group-hover:scale-110 transition-transform">
-                    📄
+                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-600 text-xs font-semibold group-hover:scale-110 transition-transform">
+                    PDF
                   </div>
                   <div>
                     <span className="text-sm font-semibold text-brand-700 hover:underline">
@@ -268,7 +268,7 @@ export default function VerifyIndexPage() {
         <p className="text-center text-sm text-slate-400">
           Are you an institution and want to join?{" "}
           <Link href="/register" className="font-medium text-brand-700 underline">
-            Click here 👉
+            Click here:
           </Link>
         </p>
       </div>

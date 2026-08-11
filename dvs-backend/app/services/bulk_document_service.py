@@ -1,0 +1,395 @@
+"""Bulk document registration: CSV metadata + ZIP of PDFs matched by pdf_filename."""
+
+from __future__ import annotations
+
+import csv
+import io
+import zipfile
+from datetime import date, datetime, timezone
+from pathlib import Path
+from urllib.parse import quote
+
+from email_validator import EmailNotValidError, validate_email
+from fastapi import HTTPException, UploadFile
+from sqlalchemy.orm import Session
+from starlette.datastructures import Headers
+
+from app.models.student import Student
+from app.models.user import User
+from app.services.document_service import create_document_record
+from app.services.email_service import send_document_registered_student_notice
+from app.services.upload_validation import MAX_PDF_BYTES, validate_pdf_content
+
+REQUIRED_COLUMNS = {
+    "holder_name",
+    "document_type",
+    "department",
+    "issue_year",
+    "pdf_filename",
+}
+ALLOWED_DOCUMENT_TYPES = {"DEG", "TRN", "CRS", "LIC", "CRT"}
+MAX_BULK_ROWS = 200
+MAX_ZIP_BYTES = 100 * 1024 * 1024  # 100 MB
+
+
+def bulk_result(total: int, registered: list[dict], failed: list[dict]) -> dict:
+    return {
+        "total": total,
+        "registered_count": len(registered),
+        "failed_count": len(failed),
+        "registered": registered,
+        "failed": failed,
+    }
+
+
+def friendly_bulk_error(detail: object) -> str:
+    message = str(detail)
+    if "already exists" not in message:
+        return message
+    parts = message.split("Document ID:")
+    existing_id = parts[1].strip() if len(parts) > 1 else ""
+    if not existing_id:
+        return "Already registered"
+    return f"Already registered - existing ID: {existing_id}"
+
+
+def _normalize_optional_email(value: str | None) -> str | None:
+    if not value or not value.strip():
+        return None
+    try:
+        return validate_email(value.strip(), check_deliverability=False).normalized.lower()
+    except EmailNotValidError as exc:
+        raise ValueError("holder_email is invalid") from exc
+
+
+def _safe_zip_member_name(name: str) -> str | None:
+    """Return basename for a ZIP member, or None if the path is unsafe / not a PDF."""
+    normalized = name.replace("\\", "/").lstrip("/")
+    if not normalized or normalized.endswith("/"):
+        return None
+    parts = Path(normalized).parts
+    if any(part == ".." for part in parts):
+        return None
+    basename = Path(normalized).name
+    if not basename.lower().endswith(".pdf"):
+        return None
+    return basename
+
+
+def load_pdfs_from_zip(zip_bytes: bytes) -> dict[str, bytes]:
+    """Map lowercase basename -> PDF bytes. Rejects zip-slip and non-PDF entries quietly."""
+    if len(zip_bytes) > MAX_ZIP_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"ZIP file exceeds the maximum size of {MAX_ZIP_BYTES // (1024 * 1024)} MB.",
+        )
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(zip_bytes))
+    except zipfile.BadZipFile as exc:
+        raise HTTPException(status_code=400, detail="Invalid ZIP file.") from exc
+
+    pdfs: dict[str, bytes] = {}
+    with zf:
+        for info in zf.infolist():
+            basename = _safe_zip_member_name(info.filename)
+            if not basename:
+                continue
+            if info.file_size > MAX_PDF_BYTES:
+                raise HTTPException(
+                    status_code=413,
+                    detail=f"PDF '{basename}' exceeds the maximum size of {MAX_PDF_BYTES // (1024 * 1024)} MB.",
+                )
+            key = basename.casefold()
+            if key in pdfs:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Duplicate PDF filename in ZIP: {basename}",
+                )
+            data = zf.read(info)
+            try:
+                validate_pdf_content(data)
+            except HTTPException as exc:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"ZIP entry '{basename}' is not a valid PDF: {exc.detail}",
+                ) from exc
+            pdfs[key] = data
+
+    if not pdfs:
+        raise HTTPException(
+            status_code=400,
+            detail="ZIP contains no PDF files. Add one PDF per CSV row and name them to match pdf_filename.",
+        )
+    return pdfs
+
+
+def upload_from_bytes(filename: str, content: bytes) -> UploadFile:
+    return UploadFile(
+        file=io.BytesIO(content),
+        filename=filename,
+        headers=Headers({"content-type": "application/pdf"}),
+    )
+
+
+def parse_bulk_csv(csv_text: str, terms_agreed: bool) -> tuple[list[dict], list[dict]]:
+    reader = csv.DictReader(io.StringIO(csv_text))
+    if not reader.fieldnames:
+        return [], [{"row": 0, "error": "CSV file is empty or has no headers"}]
+
+    headers = {f.strip().lower() for f in reader.fieldnames if f}
+    missing = REQUIRED_COLUMNS - headers
+    if missing:
+        return [], [{
+            "row": 0,
+            "error": f"Missing required columns: {', '.join(sorted(missing))}",
+        }]
+
+    failed: list[dict] = []
+    parsed_rows: list[dict] = []
+    seen_in_file: set[tuple] = set()
+    seen_pdfs: set[str] = set()
+    seen_custom_ids: set[str] = set()
+    current_year = date.today().year
+
+    for row_number, raw_row in enumerate(reader, start=1):
+        row = {
+            (key.strip().lower() if key else ""): (value or "").strip()
+            for key, value in raw_row.items()
+            if key is not None
+        }
+        holder_name = row.get("holder_name", "")
+        document_type = row.get("document_type", "").upper()
+        department = row.get("department", "")
+        issue_year_text = row.get("issue_year", "")
+        grade_class = row.get("grade_class") or None
+        custom_id = row.get("custom_id") or None
+        evidence_type_csv = row.get("evidence_type", "").strip() or None
+        holder_email_csv = row.get("holder_email", "").strip() or None
+        pdf_filename = row.get("pdf_filename", "").strip()
+        student_number = row.get("student_number", "").strip() or None
+
+        if not holder_name:
+            failed.append({"row": row_number, "error": "holder_name is required"})
+            continue
+        if not document_type:
+            failed.append({"row": row_number, "error": "document_type is required"})
+            continue
+        if document_type not in ALLOWED_DOCUMENT_TYPES:
+            allowed = ", ".join(sorted(ALLOWED_DOCUMENT_TYPES))
+            failed.append({"row": row_number, "error": f"document_type must be one of: {allowed}"})
+            continue
+        if not department:
+            failed.append({"row": row_number, "error": "department is required"})
+            continue
+        if not issue_year_text.isdigit():
+            failed.append({"row": row_number, "error": f"issue_year must be a number, got '{issue_year_text}'"})
+            continue
+
+        issue_year = int(issue_year_text)
+        if issue_year < 1900:
+            failed.append({"row": row_number, "error": "issue_year cannot be before 1900"})
+            continue
+        if issue_year > current_year:
+            failed.append({
+                "row": row_number,
+                "error": f"Issue year cannot be in the future. Current year is {current_year}",
+            })
+            continue
+        if grade_class and len(grade_class) > 80:
+            failed.append({"row": row_number, "error": "grade_class cannot be longer than 80 characters"})
+            continue
+        if not pdf_filename:
+            failed.append({"row": row_number, "error": "pdf_filename is required"})
+            continue
+        if not pdf_filename.lower().endswith(".pdf"):
+            failed.append({"row": row_number, "error": "pdf_filename must end with .pdf"})
+            continue
+        pdf_key = Path(pdf_filename.replace("\\", "/")).name.casefold()
+        if pdf_key in seen_pdfs:
+            failed.append({"row": row_number, "error": f"Duplicate pdf_filename in this CSV: {pdf_filename}"})
+            continue
+
+        try:
+            holder_email_csv = _normalize_optional_email(holder_email_csv)
+        except ValueError:
+            failed.append({"row": row_number, "error": "holder_email is invalid"})
+            continue
+
+        if custom_id and not terms_agreed:
+            failed.append({
+                "row": row_number,
+                "error": "You must agree to the custom ID terms before using custom IDs in bulk registration.",
+            })
+            continue
+
+        duplicate_key = (
+            holder_name.casefold(),
+            document_type,
+            department.casefold(),
+            issue_year,
+        )
+        if duplicate_key in seen_in_file:
+            failed.append({"row": row_number, "error": "Duplicate document in this CSV batch"})
+            continue
+        if custom_id and custom_id in seen_custom_ids:
+            failed.append({"row": row_number, "error": "Duplicate custom Document ID in this CSV batch"})
+            continue
+
+        seen_in_file.add(duplicate_key)
+        seen_pdfs.add(pdf_key)
+        if custom_id:
+            seen_custom_ids.add(custom_id)
+
+        parsed_rows.append(
+            {
+                "row": row_number,
+                "holder_name": holder_name,
+                "document_type": document_type,
+                "department": department,
+                "issue_year": issue_year,
+                "grade_class": grade_class,
+                "custom_document_id": custom_id,
+                "evidence_type": evidence_type_csv,
+                "holder_email": holder_email_csv,
+                "student_number": student_number,
+                "pdf_filename": Path(pdf_filename.replace("\\", "/")).name,
+                "pdf_key": pdf_key,
+            }
+        )
+
+    if len(parsed_rows) > MAX_BULK_ROWS:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Bulk import exceeds the maximum of {MAX_BULK_ROWS} rows per file.",
+        )
+
+    return parsed_rows, failed
+
+
+def register_bulk_documents(
+    db: Session,
+    actor: User,
+    parsed_rows: list[dict],
+    failed: list[dict],
+    pdfs: dict[str, bytes],
+    *,
+    dry_run: bool,
+) -> dict:
+    registered: list[dict] = []
+    emails_to_send: list[dict] = []
+
+    for parsed in parsed_rows:
+        pdf_bytes = pdfs.get(parsed["pdf_key"])
+        if pdf_bytes is None:
+            failed.append({
+                "row": parsed["row"],
+                "error": (
+                    f"PDF not found in ZIP for pdf_filename '{parsed['pdf_filename']}'. "
+                    "Filenames must match exactly (case-insensitive)."
+                ),
+            })
+            continue
+
+        db.begin_nested()
+        try:
+            student_id = None
+            if parsed.get("student_number"):
+                student = db.query(Student).filter(
+                    Student.student_number == parsed["student_number"],
+                    Student.institution_id == actor.institution_id,
+                ).first()
+                if not student:
+                    student = Student(
+                        institution_id=actor.institution_id,
+                        student_number=parsed["student_number"],
+                        full_name=parsed["holder_name"],
+                        email=parsed.get("holder_email"),
+                        program=parsed["department"],
+                        department=parsed["department"],
+                        created_by=actor.id,
+                    )
+                    db.add(student)
+                    db.flush()
+                student_id = student.id
+
+            source = upload_from_bytes(parsed["pdf_filename"], pdf_bytes)
+            doc = create_document_record(
+                db=db,
+                actor=actor,
+                holder_name=parsed["holder_name"],
+                document_type=parsed["document_type"],
+                department=parsed["department"],
+                issue_year=parsed["issue_year"],
+                grade_class=parsed["grade_class"],
+                source_file=source,
+                commit=False,
+                custom_document_id=parsed["custom_document_id"],
+                custom_id_agreed_at=(
+                    datetime.now(timezone.utc).replace(tzinfo=None)
+                    if parsed["custom_document_id"]
+                    else None
+                ),
+                evidence_type=(
+                    parsed.get("evidence_type")
+                    or getattr(actor.institution, "default_evidence_type", "full_transcript")
+                    or "full_transcript"
+                ),
+                holder_email=parsed.get("holder_email"),
+                student_id=student_id,
+            )
+            registered.append(
+                {
+                    "row": parsed["row"],
+                    "holder_name": doc.holder_name,
+                    "document_type": doc.document_type,
+                    "department": doc.department,
+                    "issue_year": doc.issue_year,
+                    "grade_class": doc.grade_class,
+                    "public_document_id": doc.public_document_id,
+                    "pdf_filename": parsed["pdf_filename"],
+                    "qr_public_url": (
+                        f"/api/v1/verification/{quote(doc.public_document_id, safe='')}/qr"
+                        if doc.status.value == "active"
+                        else None
+                    ),
+                    "status": doc.status.value,
+                }
+            )
+            if doc.status.value == "active":
+                doc_student = getattr(doc, "student", None)
+                doc_holder_email = getattr(doc, "holder_email", None)
+                student_email = getattr(doc_student, "email", None) if doc_student else None
+                target_email = doc_holder_email or student_email
+                if target_email:
+                    emails_to_send.append({
+                        "holder_name": doc.holder_name,
+                        "to_email": target_email,
+                        "public_document_id": doc.public_document_id,
+                        "institution_name": actor.institution.name,
+                        "document_type": doc.document_type,
+                    })
+        except HTTPException as exc:
+            db.rollback()
+            failed.append({"row": parsed["row"], "error": friendly_bulk_error(exc.detail)})
+        except Exception as exc:
+            db.rollback()
+            failed.append({"row": parsed["row"], "error": str(exc)})
+
+    total_rows = len(registered) + len(failed)
+
+    if registered:
+        if dry_run:
+            db.rollback()
+        else:
+            db.commit()
+            import threading
+            for mail in emails_to_send:
+                threading.Thread(
+                    target=send_document_registered_student_notice,
+                    kwargs=mail,
+                    daemon=True,
+                ).start()
+    elif dry_run:
+        db.rollback()
+
+    return bulk_result(total_rows, registered, sorted(failed, key=lambda x: x["row"]))

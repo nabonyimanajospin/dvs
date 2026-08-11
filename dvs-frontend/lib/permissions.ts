@@ -12,22 +12,22 @@ export type DashboardPermission =
 export type DashboardNavItem = {
   href: string;
   label: string;
-  icon: string;
   roles: UserRole[];
 };
 
 /** Sidebar and mobile nav — only links the role may use. */
 export const DASHBOARD_NAV_ITEMS: DashboardNavItem[] = [
-  { href: "/dashboard", label: "Overview", icon: "🏠", roles: ["institution_admin", "registrar", "auditor"] },
-  { href: "/dashboard/documents", label: "Documents", icon: "📄", roles: ["institution_admin", "registrar", "auditor"] },
-  { href: "/dashboard/documents/new", label: "Register Document", icon: "➕", roles: ["institution_admin", "registrar"] },
-  { href: "/dashboard/documents/pending", label: "Pending Approvals", icon: "⏳", roles: ["institution_admin"] },
-  { href: "/dashboard/students", label: "Participants", icon: "🎓", roles: ["institution_admin", "registrar"] },
-  { href: "/dashboard/verifications", label: "Verifications", icon: "📊", roles: ["institution_admin", "registrar"] },
-  { href: "/dashboard/audit-logs", label: "Audit Logs", icon: "📋", roles: ["institution_admin", "registrar", "auditor"] },
-  { href: "/dashboard/users", label: "Team Users", icon: "👥", roles: ["institution_admin"] },
-  { href: "/dashboard/settings", label: "Settings & Logo", icon: "⚙️", roles: ["institution_admin"] },
-  { href: "/dashboard/change-password", label: "Change Password", icon: "🔑", roles: ["institution_admin", "registrar", "auditor"] },
+  { href: "/dashboard", label: "Overview", roles: ["institution_admin", "registrar", "auditor"] },
+  { href: "/dashboard/documents", label: "Documents", roles: ["institution_admin", "registrar", "auditor"] },
+  { href: "/dashboard/documents/new", label: "Register Document", roles: ["institution_admin", "registrar"] },
+  { href: "/dashboard/documents/bulk", label: "Bulk Register", roles: ["institution_admin", "registrar"] },
+  { href: "/dashboard/documents/pending", label: "Pending Approvals", roles: ["institution_admin"] },
+  { href: "/dashboard/students", label: "Participants", roles: ["institution_admin", "registrar"] },
+  { href: "/dashboard/verifications", label: "Verifications", roles: ["institution_admin", "registrar"] },
+  { href: "/dashboard/audit-logs", label: "Audit Logs", roles: ["institution_admin", "registrar", "auditor"] },
+  { href: "/dashboard/users", label: "Team Users", roles: ["institution_admin"] },
+  { href: "/dashboard/settings", label: "Settings & Logo", roles: ["institution_admin"] },
+  { href: "/dashboard/change-password", label: "Change Password", roles: ["institution_admin", "registrar", "auditor"] },
 ];
 
 const ROLE_PERMISSIONS: Record<UserRole, ReadonlySet<DashboardPermission>> = {

@@ -129,7 +129,7 @@ export default function StudentDashboardPage() {
           <div className="grid gap-4 md:grid-cols-2">
             {session.profiles.map((profile) => (
               <div key={profile.id} className="card relative overflow-hidden border border-indigo-50 bg-indigo-50/30 p-5 rounded-2xl">
-                <div className="absolute top-0 right-0 p-3 text-2xl font-bold opacity-10">🎓</div>
+                
                 <h3 className="text-md font-bold text-indigo-900">{profile.institution_name}</h3>
                 <div className="mt-3 grid grid-cols-2 gap-y-2 gap-x-4 text-sm text-slate-600">
                   <div>
@@ -183,10 +183,10 @@ export default function StudentDashboardPage() {
 
         {documents.length === 0 ? (
           <div className="card text-center py-10 bg-slate-50/50 border border-slate-200 border-dashed rounded-2xl">
-            <span className="text-4xl block mb-2">📄</span>
+            
             <h3 className="font-bold text-slate-700 text-md">No credentials found</h3>
             <p className="text-slate-400 text-sm mt-1 max-w-md mx-auto">
-              We couldn't find any credentials associated with your email. Make sure your institution registered your exact email (<strong>{session.email}</strong>) on your certificate.
+              We couldn&apos;t find any credentials associated with your email. Make sure your institution registered your exact email (<strong>{session.email}</strong>) on your certificate.
             </p>
           </div>
         ) : (

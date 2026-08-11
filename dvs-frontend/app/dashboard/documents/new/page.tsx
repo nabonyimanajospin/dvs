@@ -546,7 +546,7 @@ function RegisterDocumentWizardPage() {
                   onClick={() => setShowAdvanced((v) => !v)}
                   className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-medium text-slate-600 hover:bg-slate-100 transition-colors"
                 >
-                  <span>⚙️ Advanced options</span>
+                  <span>Advanced options</span>
                   <span className="text-slate-400 text-xs">{showAdvanced ? "Hide ▲" : "Show ▼"} — grade, expiry, evidence, custom ID</span>
                 </button>
 
@@ -697,7 +697,6 @@ function RegisterDocumentWizardPage() {
             <div className="flex items-start justify-between gap-4">
               <div className="flex-1">
                 <div className="flex items-center gap-2 mb-3">
-                  <span className="text-2xl">{registeredDoc.status === "pending_approval" ? "📝" : "✅"}</span>
                   <h2 className="text-xl font-bold text-slate-800">
                     {registeredDoc.status === "pending_approval" ? "Submitted for Approval" : "Document Issued Successfully"}
                   </h2>
@@ -712,12 +711,12 @@ function RegisterDocumentWizardPage() {
 
                 {registeredDoc.status === "pending_approval" ? (
                   <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50 p-4 text-sm text-blue-700 space-y-2">
-                    <p className="font-semibold">⏳ Awaiting Institution Admin Approval</p>
+                    <p className="font-semibold">Awaiting Institution Admin Approval</p>
                     <p>The admin has been notified by email. Once they approve, the document becomes active and gets cryptographically signed.</p>
                   </div>
                 ) : (
                   <div className="mt-4 rounded-xl border border-green-100 bg-green-50 p-3 text-xs text-green-700">
-                    ✅ Active — print or attach the QR code to the certificate. Anyone can scan it to verify instantly.
+                    Active — print or attach the QR code to the certificate. Anyone can scan it to verify instantly.
                   </div>
                 )}
 

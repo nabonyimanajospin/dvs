@@ -20,6 +20,13 @@ from app.models.enums import UserRole
 from app.models.user import User
 from app.schemas.common import ApiResponse, StatusResponse
 from app.schemas.document import DocumentListPage, DocumentOut
+from app.services.bulk_document_service import (
+    ALLOWED_DOCUMENT_TYPES,
+    MAX_BULK_ROWS,
+    load_pdfs_from_zip,
+    parse_bulk_csv,
+    register_bulk_documents,
+)
 from app.services.document_service import (
     create_document_record,
     dispute_document_record,
@@ -39,37 +46,6 @@ _dispute_limiter = (
     else InMemoryRateLimiter(max_requests=3, window_seconds=3600)
 )
 
-REQUIRED_COLUMNS = {"holder_name", "document_type", "department", "issue_year"}
-ALLOWED_DOCUMENT_TYPES = {"DEG", "TRN", "CRS", "LIC", "CRT"}
-MAX_BULK_ROWS = 5000
-
-
-def _bulk_result(total: int, registered: list[dict], failed: list[dict]) -> dict:
-    return {
-        "total": total,
-        "registered_count": len(registered),
-        "failed_count": len(failed),
-        "registered": registered,
-        "failed": failed,
-    }
-
-
-def _friendly_bulk_error(detail: object) -> str:
-    message = str(detail)
-    if "already exists" not in message:
-        return message
-
-    parts = message.split("Document ID:")
-    existing_id = parts[1].strip() if len(parts) > 1 else ""
-    if not existing_id:
-        return "Already registered"
-    return f"Already registered - existing ID: {existing_id}"
-
-
-def _has_custom_id(value: str | None) -> bool:
-    return bool(value and value.strip())
-
-
 def _normalize_optional_email(value: str | None, field_name: str = "email") -> str | None:
     if not value or not value.strip():
         return None
@@ -77,6 +53,10 @@ def _normalize_optional_email(value: str | None, field_name: str = "email") -> s
         return validate_email(value.strip(), check_deliverability=False).normalized.lower()
     except EmailNotValidError as exc:
         raise HTTPException(status_code=400, detail=f"{field_name} is invalid") from exc
+
+
+def _has_custom_id(value: str | None) -> bool:
+    return bool(value and value.strip())
 
 
 def _parse_custom_id_agreement(value: str | None) -> datetime:
@@ -433,10 +413,42 @@ def create_document(
 def download_csv_template():
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(["holder_name", "document_type", "department", "issue_year", "grade_class", "evidence_type", "custom_id", "holder_email", "student_number"])
-    writer.writerow(["Jean Pierre Habimana", "DEG", "Computer Science", "2026", "First Class Honors", "full_transcript", "", "jean@example.com", "22001234"])
-    writer.writerow(["Marie Claire Uwase", "TRN", "Data Science", "2026", "", "training_record", "", "", "22001235"])
-    writer.writerow(["Eric Nshimiyimana", "CRT", "Cybersecurity", "2025", "Distinction", "completion", "AUCA/2025/CYB/001", "eric@example.com", ""])
+    writer.writerow([
+        "holder_name",
+        "document_type",
+        "department",
+        "issue_year",
+        "grade_class",
+        "evidence_type",
+        "custom_id",
+        "holder_email",
+        "student_number",
+        "pdf_filename",
+    ])
+    writer.writerow([
+        "Jean Pierre Habimana",
+        "DEG",
+        "Computer Science",
+        "2026",
+        "First Class Honors",
+        "full_transcript",
+        "",
+        "jean@example.com",
+        "22001234",
+        "jean_degree.pdf",
+    ])
+    writer.writerow([
+        "Marie Claire Uwase",
+        "TRN",
+        "Data Science",
+        "2026",
+        "",
+        "training_record",
+        "",
+        "",
+        "22001235",
+        "marie_training.pdf",
+    ])
     output.seek(0)
     return StreamingResponse(
         iter([output.getvalue()]),
@@ -446,24 +458,50 @@ def download_csv_template():
 
 
 @router.post("/bulk")
-def bulk_register_documents(
+async def bulk_register_documents(
     request: Request,
     csv_file: UploadFile = File(...),
+    pdf_zip: UploadFile = File(..., description="ZIP archive of PDFs named to match csv pdf_filename"),
     terms_agreed: str = Form(default="false"),
     dry_run: str = Form(default="false"),
     db: Session = Depends(get_db),
     actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
 ):
-    # CSV-only bulk cannot satisfy the PDF requirement for stamped credentials.
-    # Disabled until redesigned (e.g. CSV + ZIP of PDFs). Single-document upload remains available.
-    raise HTTPException(
-        status_code=501,
-        detail=(
-            "Bulk document registration is temporarily unavailable. "
-            "Every document must include a PDF for QR stamping and digital signing. "
-            "Register documents individually via the document upload flow."
-        ),
+    request_id = getattr(request.state, "request_id", None)
+    csv_text = (await csv_file.read()).decode("utf-8-sig")
+    zip_bytes = await pdf_zip.read()
+
+    if not zip_bytes:
+        raise HTTPException(
+            status_code=400,
+            detail="A ZIP file of PDFs is required. Each CSV row must reference a pdf_filename inside the ZIP.",
+        )
+
+    pdfs = load_pdfs_from_zip(zip_bytes)
+    parsed_rows, failed = parse_bulk_csv(csv_text, terms_agreed=terms_agreed.lower() == "true")
+    if parsed_rows and len(parsed_rows) > MAX_BULK_ROWS:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Bulk import exceeds the maximum of {MAX_BULK_ROWS} rows per file.",
+        )
+
+    # Early exit when CSV itself is invalid
+    if not parsed_rows and failed and failed[0].get("row") == 0:
+        from app.services.bulk_document_service import bulk_result
+        return success_response(
+            data=bulk_result(0, [], failed),
+            request_id=request_id,
+        )
+
+    data = register_bulk_documents(
+        db=db,
+        actor=actor,
+        parsed_rows=parsed_rows,
+        failed=failed,
+        pdfs=pdfs,
+        dry_run=dry_run.lower() == "true",
     )
+    return success_response(data=data, request_id=request_id)
 
 
 @router.get("/{public_document_id:path}/download")

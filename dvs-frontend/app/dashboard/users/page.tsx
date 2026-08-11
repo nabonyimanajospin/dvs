@@ -101,7 +101,7 @@ export default function InstitutionUsersPage() {
           To create a new user for your institution, contact the DVS Super Admin. They will provision the account and share the temporary password with you.
         </div>
         <div className="mt-2 rounded-xl border border-amber-100 bg-amber-50 p-3 text-xs text-amber-700">
-          ⚠️ When you reset a password, the temporary password is displayed once on screen. It is never stored in plaintext. Share it with the user through a secure channel (in person, encrypted message) — never by email or public chat.
+          When you reset a password, the temporary password is displayed once on screen. It is never stored in plaintext. Share it with the user through a secure channel (in person, encrypted message) — never by email or public chat.
         </div>
 
         {loading && <div className="mt-6"><TableSkeleton rows={4} /></div>}
@@ -200,7 +200,7 @@ export default function InstitutionUsersPage() {
       {tempPassword && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
           <div className="card w-full max-w-sm space-y-4 shadow-2xl text-center">
-            <div className="text-3xl">🔑</div>
+            
             <h3 className="text-lg font-bold text-slate-900">Password Reset</h3>
             <p className="text-sm text-slate-600">
               Temporary password for <span className="font-semibold">{tempPassword.email}</span>:

@@ -82,7 +82,7 @@ Middleware + `DashboardAuthProvider` + `DashboardRoleGuard`.
 | `/dashboard` | All institution roles — stats, onboarding checklist |
 | `/dashboard/documents` | List / filter / paginate |
 | `/dashboard/documents/new` | **3-step wizard** (holder → details → PDF) |
-| `/dashboard/documents/bulk` | Bulk register (temporarily disabled — use single PDF upload) |
+| `/dashboard/documents/bulk` | Bulk register (CSV metadata + ZIP of PDFs) |
 | `/dashboard/documents/pending` | Admin — approve/reject |
 | `/dashboard/students` | Participants registry |
 | `/dashboard/students/new`, `/bulk` | Add / import |

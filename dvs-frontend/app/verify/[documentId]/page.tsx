@@ -12,10 +12,10 @@ const STATUS_CONFIG: Record<string, { color: string; bg: string; border: string;
   VERIFIED:  { color: "text-green-800",  bg: "bg-green-50",  border: "border-green-300",  label: "✓ VERIFIED", icon: "✓", title: "Document is Valid & Authentic", subtitle: "This document has been cryptographically verified and is officially recognized by the issuing institution." },
   NOT_FOUND: { color: "text-slate-700",  bg: "bg-slate-50",  border: "border-slate-200",  label: "NOT FOUND", icon: "•", title: "Record Not Found", subtitle: "This document ID does not exist in the registry." },
   REVOKED:   { color: "text-red-800",    bg: "bg-red-50",    border: "border-red-300",    label: "REVOKED", icon: "✕", title: "Document Revoked", subtitle: "This document has been officially revoked by the issuing institution and is no longer valid." },
-  EXPIRED:   { color: "text-amber-800",  bg: "bg-amber-50",  border: "border-amber-300",  label: "EXPIRED", icon: "⏳", title: "Document Expired", subtitle: "This document's validity period has expired." },
+  EXPIRED:   { color: "text-amber-800",  bg: "bg-amber-50",  border: "border-amber-300",  label: "EXPIRED", icon: "—", title: "Document Expired", subtitle: "This document's validity period has expired." },
   DISPUTED:  { color: "text-orange-800", bg: "bg-orange-50", border: "border-orange-300", label: "DISPUTED", icon: "!", title: "Under Dispute", subtitle: "This document is currently under investigation by the issuing institution." },
-  TAMPERED:  { color: "text-red-900",    bg: "bg-red-100",   border: "border-red-500",    label: "⚠ TAMPERED", icon: "⚠", title: "WARNING: TAMPERED RECORD", subtitle: "This document fails cryptographic integrity checks. It has been altered or forged. DO NOT TRUST." },
-  RATE_LIMITED: { color: "text-amber-800", bg: "bg-amber-50", border: "border-amber-300", label: "RATE LIMITED", icon: "⏱", title: "Too Many Requests", subtitle: "Please wait a moment before verifying this document again." },
+  TAMPERED:  { color: "text-red-900",    bg: "bg-red-100",   border: "border-red-500",    label: "TAMPERED", icon: "!", title: "WARNING: TAMPERED RECORD", subtitle: "This document fails cryptographic integrity checks. It has been altered or forged. DO NOT TRUST." },
+  RATE_LIMITED: { color: "text-amber-800", bg: "bg-amber-50", border: "border-amber-300", label: "RATE LIMITED", icon: "!", title: "Too Many Requests", subtitle: "Please wait a moment before verifying this document again." },
 };
 
 const DOCUMENT_TYPE_LABELS: Record<string, string> = {
@@ -508,7 +508,6 @@ function VerifyDetailPageContent() {
         {/* Cryptographic signature badge */}
         {data.status === "VERIFIED" && data.signature_verified && (
           <div className="flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 px-4 py-2 text-xs text-green-700">
-            <span>🔐</span>
             <span className="font-semibold">
               Cryptographic signature verified — this record has not been tampered with
             </span>
@@ -518,7 +517,6 @@ function VerifyDetailPageContent() {
         {/* Department mismatch warning */}
         {data.status === "VERIFIED" && !data.details_locked && data.department_mismatch && (
           <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-700">
-            <span>⚠</span>
             <span className="font-semibold">
               Note: The document&apos;s department ({data.department}) differs from the student&apos;s program/department.
             </span>
@@ -537,7 +535,7 @@ function VerifyDetailPageContent() {
                 <div className="space-y-4">
                   <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-center shadow-sm">
                     <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 text-amber-600 text-xl font-bold">
-                      🔒
+                      
                     </div>
                     <h3 className="mt-3 text-sm font-semibold text-amber-900">Protected document details</h3>
                     <p className="mt-1 text-xs text-amber-700">

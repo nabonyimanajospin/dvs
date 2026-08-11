@@ -171,7 +171,7 @@ export default function DisputePage({
     return (
       <div className="container-page">
         <div className="card mx-auto max-w-md text-center">
-          <div className="text-4xl">⚖️</div>
+          
           <h1 className="mt-3 text-xl font-bold text-slate-700">Cannot Dispute Document</h1>
           <p className="mt-2 text-sm text-slate-500">
             Only revoked documents can be disputed. Current document status is: <strong className="text-blue-700">{data.status}</strong>.
@@ -190,7 +190,7 @@ export default function DisputePage({
     return (
       <div className="container-page">
         <div className="card mx-auto max-w-md text-center">
-          <div className="text-4xl">⚖️</div>
+          
           <h1 className="mt-3 text-2xl font-bold text-orange-800">Dispute Submitted</h1>
           <p className="mt-3 text-slate-600">
             Your dispute has been recorded. Anyone verifying this document will now see
@@ -213,7 +213,7 @@ export default function DisputePage({
     <div className="container-page">
       <div className="card mx-auto max-w-md space-y-6">
         <div className="text-center">
-          <div className="text-4xl">⚖️</div>
+          
           <h1 className="mt-3 text-2xl font-bold text-orange-800">Dispute This Revocation</h1>
           <p className="mt-3 text-slate-600">
             Document ID: <span className="font-mono text-sm">{documentId}</span>
@@ -228,7 +228,7 @@ export default function DisputePage({
           <div className="space-y-4">
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-center space-y-4">
               <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 text-amber-600 text-xl font-bold">
-                🔒
+                
               </div>
               <div>
                 <h3 className="text-sm font-semibold text-amber-900">Verification Required</h3>

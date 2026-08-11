@@ -119,7 +119,6 @@ export default function VerificationAnalyticsPage() {
 
           {!loading && data && data.items.length === 0 && (
             <EmptyState
-              icon="🔍"
               title="No verifications yet"
               message="Nobody has verified your institution's documents yet. This page will update automatically."
             />

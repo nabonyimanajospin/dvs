@@ -72,7 +72,7 @@ const config: Record<
   REVOKED:          { className: "bg-red-50 text-red-700 ring-1 ring-red-200",               label: "Revoked",           Icon: XIcon },
   EXPIRED:          { className: "bg-amber-50 text-amber-700 ring-1 ring-amber-200",          label: "Expired",           Icon: ClockIcon },
   DISPUTED:         { className: "bg-orange-50 text-orange-700 ring-1 ring-orange-200",       label: "Disputed",          Icon: AlertIcon },
-  TAMPERED:         { className: "bg-red-100 text-red-800 ring-2 ring-red-300 font-bold",     label: "⚠ Tampered",        Icon: AlertIcon },
+  TAMPERED:         { className: "bg-red-100 text-red-800 ring-2 ring-red-300 font-bold",     label: "Tampered",        Icon: AlertIcon },
   RATE_LIMITED:     { className: "bg-slate-100 text-slate-600 ring-1 ring-slate-200",         label: "Rate Limited",      Icon: ClockIcon },
   PENDING_APPROVAL: { className: "bg-blue-50 text-blue-700 ring-1 ring-blue-200",             label: "Pending Approval",  Icon: EditIcon },
 };
