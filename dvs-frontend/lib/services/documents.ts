@@ -1,11 +1,5 @@
 import { apiFetchWithAuth, API_BASE } from "@/lib/api";
-
-type ApiEnvelope<T> = {
-  success: boolean;
-  data: T;
-  error?: { message: string; code: string } | null;
-  request_id?: string | null;
-};
+import type { ApiEnvelope, Paginated } from "@/lib/api-types";
 
 type RegisterDocumentResult = {
   public_document_id: string;
@@ -64,6 +58,7 @@ export async function registerDocument(form: FormData): Promise<RegisterDocument
 type DocumentListOptions = {
   search?: string;
   status?: DocumentListItem["status"];
+  student_id?: string;
   limit?: number;
   offset?: number;
 };
@@ -72,6 +67,7 @@ export async function listDocumentPage(options: DocumentListOptions = {}): Promi
   const params = new URLSearchParams();
   if (options.search?.trim()) params.set("search", options.search.trim());
   if (options.status) params.set("status", options.status);
+  if (options.student_id) params.set("student_id", options.student_id);
   params.set("limit", String(options.limit ?? 50));
   params.set("offset", String(options.offset ?? 0));
 
@@ -85,10 +81,11 @@ export async function listDocuments(search?: string): Promise<DocumentListItem[]
   return page.items;
 }
 
-export async function bulkRegisterDocuments(csvFile: File, termsAgreed = false): Promise<BulkResult> {
+export async function bulkRegisterDocuments(csvFile: File, termsAgreed = false, dryRun = false): Promise<BulkResult> {
   const form = new FormData();
   form.append("csv_file", csvFile);
   form.append("terms_agreed", termsAgreed ? "true" : "false");
+  form.append("dry_run", dryRun ? "true" : "false");
   const res = await apiFetchWithAuth<ApiEnvelope<BulkResult>>("/documents/bulk", {
     method: "POST",
     body: form,
@@ -124,6 +121,26 @@ export async function listInstitutionAuditLogs(limit = 50, offset = 0): Promise<
     `/documents/audit-logs?limit=${limit}&offset=${offset}`
   );
   if (!res.success) throw new Error(res.error?.message || "Failed to load audit logs");
+  return res.data;
+}
+
+export async function approveDocument(publicDocumentId: string): Promise<{ status: string }> {
+  const res = await apiFetchWithAuth<ApiEnvelope<{ status: string }>>(
+    `/documents/${encodeURIComponent(publicDocumentId)}/approve`,
+    { method: "POST" },
+  );
+  if (!res.success) throw new Error(res.error?.message || "Approval failed");
+  return res.data;
+}
+
+export async function revokeDocument(publicDocumentId: string, reason: string): Promise<{ status: string }> {
+  const form = new FormData();
+  form.append("reason", reason.trim());
+  const res = await apiFetchWithAuth<ApiEnvelope<{ status: string }>>(
+    `/documents/${encodeURIComponent(publicDocumentId)}/revoke`,
+    { method: "POST", body: form },
+  );
+  if (!res.success) throw new Error(res.error?.message || "Revoke failed");
   return res.data;
 }
 

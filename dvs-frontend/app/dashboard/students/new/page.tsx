@@ -7,6 +7,7 @@ import PageHeader from "@/components/PageHeader";
 import SubmitButton from "@/components/form/SubmitButton";
 import TextField from "@/components/form/TextField";
 import { registerStudent } from "@/lib/services/students";
+import { studentCreateSchema } from "@/lib/schemas/student";
 import { showToast } from "@/lib/toast";
 
 const LEVELS = ["Undergraduate", "Postgraduate", "Doctoral", "Diploma", "Certificate", "Short Course"];
@@ -35,42 +36,27 @@ export default function RegisterStudentPage() {
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!form.student_number.trim()) { showToast("Student number is required.", "error"); return; }
-    if (!form.full_name.trim()) { showToast("Full name is required.", "error"); return; }
-    const currentYear = new Date().getFullYear();
-    const enrollmentYear = form.enrollment_year ? parseInt(form.enrollment_year) : undefined;
-    const graduationYear = form.graduation_year ? parseInt(form.graduation_year) : undefined;
-    if (form.date_of_birth && new Date(form.date_of_birth) > new Date()) {
-      showToast("Date of birth cannot be in the future.", "error");
+    const parsed = studentCreateSchema.safeParse(form);
+    if (!parsed.success) {
+      showToast(parsed.error.errors[0]?.message ?? "Please check the form.", "error");
       return;
     }
-    if (enrollmentYear !== undefined && (Number.isNaN(enrollmentYear) || enrollmentYear < 1900 || enrollmentYear > currentYear + 10)) {
-      showToast(`Enrollment year must be between 1900 and ${currentYear + 10}.`, "error");
-      return;
-    }
-    if (graduationYear !== undefined && (Number.isNaN(graduationYear) || graduationYear < 1900 || graduationYear > currentYear + 10)) {
-      showToast(`Graduation year must be between 1900 and ${currentYear + 10}.`, "error");
-      return;
-    }
-    if (enrollmentYear !== undefined && graduationYear !== undefined && graduationYear < enrollmentYear) {
-      showToast("Graduation year cannot be before enrollment year.", "error");
-      return;
-    }
+    const data = parsed.data;
 
     setLoading(true);
     try {
       const student = await registerStudent({
-        student_number: form.student_number.trim(),
-        full_name: form.full_name.trim(),
-        national_id: form.national_id.trim() || undefined,
-        date_of_birth: form.date_of_birth || undefined,
-        email: form.email.trim() || undefined,
-        phone: form.phone.trim() || undefined,
-        program: form.program.trim() || undefined,
-        department: form.department.trim() || undefined,
-        level: form.level || undefined,
-        enrollment_year: enrollmentYear,
-        graduation_year: graduationYear,
+        student_number: data.student_number,
+        full_name: data.full_name,
+        national_id: data.national_id || undefined,
+        date_of_birth: data.date_of_birth || undefined,
+        email: data.email || undefined,
+        phone: data.phone || undefined,
+        program: data.program || undefined,
+        department: data.department || undefined,
+        level: data.level || undefined,
+        enrollment_year: data.enrollment_year,
+        graduation_year: data.graduation_year,
       });
       showToast(`Student "${student.full_name}" registered successfully.`, "success");
       router.push(`/dashboard/students/${student.id}`);

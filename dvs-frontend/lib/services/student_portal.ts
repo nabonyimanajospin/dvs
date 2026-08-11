@@ -45,6 +45,16 @@ export function clearStudentCache() {
   studentCache = null;
 }
 
+export async function fetchStudentSessionFresh(): Promise<StudentMeResponse | null> {
+  clearStudentCache();
+  try {
+    return await getStudentMe();
+  } catch {
+    clearStudentCache();
+    return null;
+  }
+}
+
 export async function requestStudentOtp(email: string): Promise<boolean> {
   const res = await apiFetch<ApiEnvelope<{ otp_requested: boolean }>>("/student-portal/otp/request", {
     method: "POST",
@@ -66,6 +76,7 @@ export async function verifyStudentOtp(email: string, code: string): Promise<Stu
   }
 
   studentCache = { email: res.data.email, profiles: res.data.profiles };
+  window.dispatchEvent(new Event("student-auth-changed"));
   return res.data;
 }
 

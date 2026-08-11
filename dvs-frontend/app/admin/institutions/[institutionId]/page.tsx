@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
@@ -47,7 +47,7 @@ const STATUS_BADGE: Record<string, "VALID" | "REVOKED" | "DISPUTED"> = {
   pending: "DISPUTED",
 };
 
-export default function InstitutionDetailPage({ params }: { params: { institutionId: string } }) {
+function InstitutionDetailPageContent({ params }: { params: { institutionId: string } }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const fromTab = searchParams.get("from") ?? "approved";
@@ -283,5 +283,21 @@ export default function InstitutionDetailPage({ params }: { params: { institutio
 
       </div>
     </div>
+  );
+}
+
+function InstitutionDetailFallback() {
+  return (
+    <div className="container-page py-8">
+      <CardSkeleton />
+    </div>
+  );
+}
+
+export default function InstitutionDetailPage({ params }: { params: { institutionId: string } }) {
+  return (
+    <Suspense fallback={<InstitutionDetailFallback />}>
+      <InstitutionDetailPageContent params={params} />
+    </Suspense>
   );
 }

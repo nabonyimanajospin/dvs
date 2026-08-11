@@ -13,7 +13,7 @@ import {
   resolveCurrentUser,
   type CurrentUser,
 } from "@/lib/services/auth";
-import { resolveStudentSession, logoutStudent } from "@/lib/services/student_portal";
+import { resolveStudentSession, logoutStudent, fetchStudentSessionFresh, clearStudentCache } from "@/lib/services/student_portal";
 
 export default function NavLinks() {
   const router = useRouter();
@@ -24,12 +24,22 @@ export default function NavLinks() {
   const menuRef = useRef<HTMLDivElement>(null);
 
   const isLandingPage = pathname === "/";
-  const isPublicPage = pathname === "/" || pathname === "/verify" || pathname.startsWith("/verify/") || pathname === "/register" || pathname.startsWith("/student/");
+  const isDashboard = pathname.startsWith("/dashboard");
+  const isAdminConsole = pathname.startsWith("/admin");
+  const isPublicPage =
+    pathname === "/" ||
+    pathname === "/verify" ||
+    pathname.startsWith("/verify/") ||
+    pathname === "/register" ||
+    pathname === "/institutions" ||
+    pathname === "/trust" ||
+    pathname.startsWith("/student/");
 
   useEffect(() => {
     const syncAuthState = async () => {
       try {
-        const currentUser = await resolveCurrentUser();
+        clearAuthCache();
+        const currentUser = await resolveCurrentUser({ force: true });
         setUser(currentUser);
       } catch {
         setUser(null);
@@ -37,12 +47,17 @@ export default function NavLinks() {
     };
     void syncAuthState();
     return subscribeToAuthState(syncAuthState);
-  }, []);
+  }, [pathname]);
 
   useEffect(() => {
+    if (isPublicPage) {
+      setStudentEmail(null);
+      return;
+    }
     const syncStudentState = async () => {
       try {
-        const student = await resolveStudentSession();
+        clearStudentCache();
+        const student = await fetchStudentSessionFresh();
         setStudentEmail(student ? student.email : null);
       } catch {
         setStudentEmail(null);
@@ -53,7 +68,7 @@ export default function NavLinks() {
     return () => {
       window.removeEventListener("student-auth-changed", syncStudentState);
     };
-  }, []);
+  }, [isPublicPage]);
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -95,20 +110,53 @@ export default function NavLinks() {
     })();
   }
 
-  const pulse = (
+  const status = (
     <span className="hidden items-center gap-1.5 sm:inline-flex">
-      <span className="flex h-2 w-2 rounded-full bg-green-400 shadow-[0_0_6px_1px_rgba(74,222,128,0.7)] animate-pulse" />
-      <span className="text-xs font-medium text-slate-500">24/7</span>
+      <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" aria-hidden />
+      <span className="text-xs font-medium tracking-wide text-slate-500">Operational</span>
     </span>
   );
+
+  // ── Dashboard: sidebar handles navigation ───────────────────────────────
+  if (isDashboard && user && !isSuperAdmin(user.role)) {
+    return (
+      <nav className="flex items-center gap-3 text-sm">
+        {status}
+        <Link href="/verify" className="text-slate-700 hover:text-brand-700">Verify</Link>
+        <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium uppercase tracking-wide text-slate-600">
+          {user.role.replace("_", " ")}
+        </span>
+        <button className="text-slate-700 hover:text-brand-700" onClick={handleLogout} type="button">
+          Logout
+        </button>
+      </nav>
+    );
+  }
+
+  // ── Admin console: tabs in page ─────────────────────────────────────────
+  if (isAdminConsole && user && isSuperAdmin(user.role)) {
+    return (
+      <nav className="flex items-center gap-3 text-sm">
+        {status}
+        <Link href="/verify" className="text-slate-700 hover:text-brand-700">Verify</Link>
+        <span className="rounded-full bg-slate-800 px-3 py-1 text-xs font-medium uppercase tracking-wide text-white">
+          Super Admin
+        </span>
+        <button className="text-slate-700 hover:text-brand-700" onClick={handleLogout} type="button">
+          Logout
+        </button>
+      </nav>
+    );
+  }
 
   // ── Landing page and public pages: minimal nav ──────────────────────────
   if (isPublicPage) {
     return (
       <nav className="flex items-center gap-4 text-sm">
-        {pulse}
+        {status}
         <Link href="/verify" className="text-slate-700 hover:text-brand-700">Verify</Link>
         <Link href="/institutions" className="text-slate-700 hover:text-brand-700">Institutions</Link>
+        <Link href="/trust" className="text-slate-700 hover:text-brand-700">Trust</Link>
         {studentEmail ? (
           <>
             <Link href="/student/dashboard" className="text-slate-700 hover:text-brand-700 font-semibold">Student Portal</Link>
@@ -131,7 +179,7 @@ export default function NavLinks() {
         ) : (
           <>
             <Link href="/student/login" className="text-slate-700 hover:text-brand-700">Student Portal</Link>
-            <Link href="/register" className="btn btn-primary py-1.5 px-4 text-xs">Join DVS</Link>
+            <Link href="/register" className="btn btn-primary py-1.5 px-4 text-xs">Register institution</Link>
           </>
         )}
       </nav>
@@ -141,12 +189,12 @@ export default function NavLinks() {
   // ── Inner pages ──────────────────────────────────────────────────────────
   return (
     <nav className="flex items-center gap-3 text-sm flex-wrap">
-      {pulse}
+      {status}
 
       <Link href="/verify" className="text-slate-700 hover:text-brand-700">Verify</Link>
 
       {!user && (
-        <Link href="/register" className="btn btn-primary py-1.5 px-4 text-xs">Join DVS</Link>
+        <Link href="/register" className="btn btn-primary py-1.5 px-4 text-xs">Register institution</Link>
       )}
 
       {user && isSuperAdmin(user.role) && (
@@ -172,28 +220,28 @@ export default function NavLinks() {
               </svg>
             </button>
             {adminMenuOpen && (
-              <div className="absolute right-0 top-7 z-50 w-52 rounded-xl border border-slate-200 bg-white py-1 shadow-lg">
+              <div className="absolute right-0 top-7 z-50 w-52 rounded-md border border-slate-200 bg-white py-1 shadow-lg">
                 <Link href="/admin?tab=overview" onClick={() => setAdminMenuOpen(false)} className="block px-4 py-2 text-sm text-slate-700 hover:bg-slate-50">
-                  📊 Dashboard Overview
+                  Dashboard overview
                 </Link>
                 <Link href="/admin?tab=approved" onClick={() => setAdminMenuOpen(false)} className="block px-4 py-2 text-sm text-slate-700 hover:bg-slate-50">
-                  🏛 Institutions
+                  Institutions
                 </Link>
                 <Link href="/admin?tab=pending" onClick={() => setAdminMenuOpen(false)} className="block px-4 py-2 text-sm text-slate-700 hover:bg-slate-50">
-                  ⏳ Pending Approvals
+                  Pending approvals
                 </Link>
                 <Link href="/admin?tab=manage_users" onClick={() => setAdminMenuOpen(false)} className="block px-4 py-2 text-sm text-slate-700 hover:bg-slate-50">
-                  👥 All Users
+                  All users
                 </Link>
                 <Link href="/admin?tab=disputes" onClick={() => setAdminMenuOpen(false)} className="block px-4 py-2 text-sm text-slate-700 hover:bg-slate-50">
-                  ⚖️ Disputes
+                  Disputes
                 </Link>
                 <Link href="/admin?tab=audit" onClick={() => setAdminMenuOpen(false)} className="block px-4 py-2 text-sm text-slate-700 hover:bg-slate-50">
-                  📋 Audit Logs
+                  Audit logs
                 </Link>
                 <div className="my-1 border-t border-slate-100" />
                 <Link href="/verify" onClick={() => setAdminMenuOpen(false)} className="block px-4 py-2 text-sm text-slate-700 hover:bg-slate-50">
-                  🔍 Public Verify
+                  Public verify
                 </Link>
               </div>
             )}

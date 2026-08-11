@@ -5,17 +5,22 @@ import Link from "next/link";
 import PageHeader from "@/components/PageHeader";
 import SubmitButton from "@/components/form/SubmitButton";
 import TextField from "@/components/form/TextField";
+import StatusBadge from "@/components/StatusBadge";
 import {
   getStudent,
   updateStudent,
   addAcademicRecord,
   deleteAcademicRecord,
+  bulkSaveAcademicRecords,
   type Student,
   type AcademicRecordCreate,
 } from "@/lib/services/students";
-import { resolveCurrentUser, type CurrentUser } from "@/lib/services/auth";
+import { useDashboardAuth } from "@/lib/dashboard-auth";
 import { CardSkeleton } from "@/components/Skeleton";
 import { showToast } from "@/lib/toast";
+import GradeSpreadsheet from "@/components/GradeSpreadsheet";
+import { listDocumentPage, type DocumentListItem } from "@/lib/services/documents";
+import { BACKEND_ORIGIN, API_BASE } from "@/lib/api";
 
 const LEVELS = ["Undergraduate", "Postgraduate", "Doctoral", "Diploma", "Certificate", "Short Course"];
 
@@ -31,8 +36,9 @@ const EMPTY_RECORD: AcademicRecordCreate = {
 
 export default function StudentDetailPage({ params }: { params: { studentId: string } }) {
   const { studentId } = params;
+  const { user: currentUser } = useDashboardAuth();
   const [student, setStudent] = useState<Student | null>(null);
-  const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
+  const [documents, setDocuments] = useState<DocumentListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [addingRecord, setAddingRecord] = useState(false);
@@ -60,11 +66,13 @@ export default function StudentDetailPage({ params }: { params: { studentId: str
 
   async function load() {
     setLoading(true);
-    const user = await resolveCurrentUser();
-    if (user) setCurrentUser(user);
     try {
-      const s = await getStudent(studentId);
+      const [s, docsPage] = await Promise.all([
+        getStudent(studentId),
+        listDocumentPage({ student_id: studentId, limit: 100 }).catch(() => ({ items: [] })),
+      ]);
       setStudent(s);
+      setDocuments(docsPage.items);
       setForm({
         student_number: s.student_number,
         full_name: s.full_name,
@@ -87,7 +95,7 @@ export default function StudentDetailPage({ params }: { params: { studentId: str
 
   useEffect(() => { void load(); }, [studentId]);
 
-  const canWrite = currentUser?.role === "institution_admin" || currentUser?.role === "registrar";
+  const canWrite = currentUser.role === "institution_admin" || currentUser.role === "registrar";
 
   async function handleSave(e: FormEvent) {
     e.preventDefault();
@@ -178,6 +186,19 @@ export default function StudentDetailPage({ params }: { params: { studentId: str
     }
   }
 
+  async function handleSaveTranscript(records: AcademicRecordCreate[]) {
+    setAddingRecord(true);
+    try {
+      await bulkSaveAcademicRecords(studentId, records);
+      showToast("Transcript saved successfully.", "success");
+      await load();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to save transcript", "error");
+    } finally {
+      setAddingRecord(false);
+    }
+  }
+
   if (loading) {
     return (
       <div className="container-page">
@@ -206,10 +227,17 @@ export default function StudentDetailPage({ params }: { params: { studentId: str
           <PageHeader
             title={student.full_name}
             subtitle={`Student No: ${student.student_number}${student.program ? ` · ${student.program}` : ""}`}
+            action={
+              canWrite ? (
+                <div className="flex items-center gap-2">
+                  <Link href="/dashboard/students" className="btn btn-outline text-sm">← Students</Link>
+                  <Link href={`/dashboard/documents/new?studentId=${studentId}`} className="btn btn-primary text-sm">+ Issue Credential</Link>
+                </div>
+              ) : (
+                <Link href="/dashboard/students" className="btn btn-outline text-sm">← Students</Link>
+              )
+            }
           />
-          <div className="mt-4">
-            <Link href="/dashboard/students" className="btn btn-outline">Back to Students</Link>
-          </div>
 
           {canWrite ? (
             <form className="mt-6 grid gap-4" onSubmit={handleSave}>
@@ -271,85 +299,79 @@ export default function StudentDetailPage({ params }: { params: { studentId: str
 
         {/* Academic Records */}
         <div className="card">
-          <div className="flex items-center justify-between">
+          <GradeSpreadsheet
+            initialRecords={student.academic_records.map((r) => ({
+              course_code: r.course_code ?? undefined,
+              course_name: r.course_name,
+              credits: r.credits ?? undefined,
+              grade: r.grade ?? undefined,
+              score: r.score ?? undefined,
+              semester: r.semester ?? undefined,
+              academic_year: r.academic_year ?? undefined,
+            }))}
+            onSave={handleSaveTranscript}
+            saving={addingRecord}
+            readOnly={!canWrite}
+          />
+        </div>
+
+        {/* Issued Credentials */}
+        <div className="card">
+          <div className="flex items-start justify-between flex-wrap gap-3">
             <div>
-              <h2 className="text-base font-semibold text-slate-900">Academic Records</h2>
-              <p className="text-sm text-slate-500">Courses, grades, and scores for this student.</p>
+              <h2 className="text-base font-semibold text-slate-900">Issued Credentials</h2>
+              <p className="text-sm text-slate-500">Official certificates, clearances, or licenses issued to this student.</p>
             </div>
-            {canWrite && (
-              <button
-                type="button"
-                className="btn btn-primary text-sm"
-                onClick={() => setShowRecordForm((v) => !v)}
-              >
-                {showRecordForm ? "Cancel" : "+ Add Record"}
-              </button>
-            )}
           </div>
 
-          {/* Add Record Form */}
-          {showRecordForm && canWrite && (
-            <form className="mt-4 rounded-xl border border-brand-100 bg-brand-50 p-4 grid gap-3" onSubmit={handleAddRecord}>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <TextField label="Course Name *" value={newRecord.course_name} onChange={(v) => setNewRecord((r) => ({ ...r, course_name: v }))} placeholder="e.g. Database Systems" required />
-                <TextField label="Course Code" value={newRecord.course_code ?? ""} onChange={(v) => setNewRecord((r) => ({ ...r, course_code: v }))} placeholder="e.g. CS301" />
-              </div>
-              <div className="grid gap-3 sm:grid-cols-3">
-                <TextField label="Grade" value={newRecord.grade ?? ""} onChange={(v) => setNewRecord((r) => ({ ...r, grade: v }))} placeholder="e.g. A" />
-                <TextField label="Score" value={newRecord.score?.toString() ?? ""} onChange={(v) => setNewRecord((r) => ({ ...r, score: v ? parseFloat(v) : undefined }))} type="number" placeholder="e.g. 85" />
-                <TextField label="Credits" value={newRecord.credits?.toString() ?? ""} onChange={(v) => setNewRecord((r) => ({ ...r, credits: v ? parseInt(v) : undefined }))} type="number" placeholder="e.g. 3" />
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <TextField label="Semester" value={newRecord.semester ?? ""} onChange={(v) => setNewRecord((r) => ({ ...r, semester: v }))} placeholder="e.g. Semester 1" />
-                <TextField label="Academic Year" value={newRecord.academic_year ?? ""} onChange={(v) => setNewRecord((r) => ({ ...r, academic_year: v }))} placeholder="e.g. 2025-2026" />
-              </div>
-              <SubmitButton label="Add Record" loadingLabel="Adding..." isLoading={addingRecord} />
-            </form>
-          )}
-
-          {student.academic_records.length === 0 ? (
-            <p className="mt-4 text-sm text-slate-400">No academic records yet.</p>
+          {documents.length === 0 ? (
+            <p className="mt-4 text-sm text-slate-400">No credentials issued yet.</p>
           ) : (
             <div className="mt-4 overflow-x-auto">
               <table className="min-w-full text-left text-sm">
                 <thead className="border-b border-slate-200 text-slate-500">
                   <tr>
-                    <th className="py-2 pr-4 font-medium">Course</th>
-                    <th className="py-2 pr-4 font-medium">Code</th>
-                    <th className="py-2 pr-4 font-medium">Year</th>
-                    <th className="py-2 pr-4 font-medium">Semester</th>
-                    <th className="py-2 pr-4 font-medium">Grade</th>
-                    <th className="py-2 pr-4 font-medium">Score</th>
-                    <th className="py-2 pr-4 font-medium">Credits</th>
-                    {canWrite && <th className="py-2 font-medium"></th>}
+                    <th className="py-2 pr-4 font-medium">Document ID</th>
+                    <th className="py-2 pr-4 font-medium">Type</th>
+                    <th className="py-2 pr-4 font-medium">Issue Year</th>
+                    <th className="py-2 pr-4 font-medium">Status</th>
+                    <th className="py-2 font-medium">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {student.academic_records.map((r) => (
-                    <tr key={r.id} className="border-b border-slate-100 last:border-b-0">
-                      <td className="py-2 pr-4 font-medium text-slate-800">{r.course_name}</td>
-                      <td className="py-2 pr-4 font-mono text-xs text-slate-500">{r.course_code ?? "—"}</td>
-                      <td className="py-2 pr-4 text-slate-600">{r.academic_year ?? "—"}</td>
-                      <td className="py-2 pr-4 text-slate-600">{r.semester ?? "—"}</td>
+                  {documents.map((doc) => (
+                    <tr key={doc.id} className="border-b border-slate-100 last:border-b-0">
+                      <td className="py-2 pr-4 font-mono text-xs text-slate-700">{doc.public_document_id}</td>
+                      <td className="py-2 pr-4 text-slate-800">{doc.document_type}</td>
+                      <td className="py-2 pr-4 text-slate-600">{doc.issue_year}</td>
                       <td className="py-2 pr-4">
-                        {r.grade ? (
-                          <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-bold text-green-800">{r.grade}</span>
-                        ) : "—"}
+                        <StatusBadge status={
+                          doc.status === "active" ? "VERIFIED" :
+                          doc.status === "revoked" ? "REVOKED" :
+                          doc.status === "disputed" ? "DISPUTED" :
+                          doc.status === "pending_approval" ? "PENDING_APPROVAL" :
+                          doc.status === "expired" ? "EXPIRED" : "NOT_FOUND"
+                        } />
                       </td>
-                      <td className="py-2 pr-4 text-slate-600">{r.score ?? "—"}</td>
-                      <td className="py-2 pr-4 text-slate-600">{r.credits ?? "—"}</td>
-                      {canWrite && (
-                        <td className="py-2">
-                          <button
-                            type="button"
-                            className="text-xs text-red-500 hover:text-red-700"
-                            disabled={deletingId === r.id}
-                            onClick={() => void handleDeleteRecord(r.id)}
+                      <td className="py-2 flex gap-3">
+                        <Link
+                          href={`/verify?id=${doc.public_document_id}`}
+                          className="text-xs font-semibold text-brand-700 underline"
+                          target="_blank"
+                        >
+                          Verify Link
+                        </Link>
+                        {doc.stamped_pdf_key && (
+                          <a
+                            href={`${API_BASE}/documents/${encodeURIComponent(doc.public_document_id)}/download`}
+                            className="text-xs font-semibold text-slate-500 underline"
+                            target="_blank"
+                            rel="noreferrer"
                           >
-                            {deletingId === r.id ? "..." : "Remove"}
-                          </button>
-                        </td>
-                      )}
+                            Download PDF
+                          </a>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

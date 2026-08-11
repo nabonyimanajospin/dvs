@@ -2,34 +2,31 @@
 
 import { FormEvent, useEffect, useState, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-// auth: use resolveCurrentUser() for cookie-based sessions
-import { resolveCurrentUser } from "@/lib/services/auth";
 import { CardSkeleton } from "@/components/Skeleton";
+import { useDashboardAuth } from "@/lib/dashboard-auth";
 import { agreeToTerms } from "@/lib/services/institutions";
 import { showToast } from "@/lib/toast";
 
 function TermsPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { user, refreshUser } = useDashboardAuth();
   const viewOnly = searchParams.get("view") === "1";
 
   const [checked, setChecked] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [authReady, setAuthReady] = useState(false);
-  const [alreadyAgreed, setAlreadyAgreed] = useState(false);
 
   useEffect(() => {
-    async function check() {
-      const user = await resolveCurrentUser();
-      if (!user) { router.replace("/login"); return; }
-      if (user.role !== "institution_admin") { router.replace("/dashboard"); return; }
-      if (user.terms_agreed) {
-        setAlreadyAgreed(true);
-      }
-      setAuthReady(true);
+    if (user.role !== "institution_admin") {
+      router.replace("/dashboard");
     }
-    void check();
-  }, [router]);
+  }, [user.role, router]);
+
+  if (user.role !== "institution_admin") {
+    return null;
+  }
+
+  const alreadyAgreed = user.terms_agreed;
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -37,19 +34,17 @@ function TermsPageContent() {
     setLoading(true);
     try {
       await agreeToTerms();
+      const updated = await refreshUser();
       showToast("Terms accepted. Welcome to DVS.", "success");
-      window.location.href = "/dashboard";
+      if (updated?.terms_agreed) {
+        router.replace("/dashboard");
+        return;
+      }
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to record agreement", "error");
       setLoading(false);
     }
   }
-
-  if (!authReady) return (
-    <div className="container-page">
-      <div className="mx-auto max-w-2xl"><CardSkeleton /></div>
-    </div>
-  );
 
   return (
     <div className="flex min-h-[calc(100vh-120px)] items-center justify-center px-4">
@@ -94,7 +89,7 @@ function TermsPageContent() {
             <button
               type="button"
               className="btn btn-outline"
-              onClick={() => router.push("/dashboard")}
+              onClick={() => router.replace("/dashboard")}
             >
               Back to Dashboard
             </button>

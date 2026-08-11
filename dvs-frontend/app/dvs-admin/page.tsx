@@ -2,9 +2,11 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import BrandLogo from "@/components/BrandLogo";
 import SubmitButton from "@/components/form/SubmitButton";
 import TextField from "@/components/form/TextField";
 // auth: cookie-based sessions handled via resolveCurrentUser()
+import { notifyAuthStateChanged } from "@/lib/auth";
 import { loginUser, resolveCurrentUser } from "@/lib/services/auth";
 import { showToast } from "@/lib/toast";
 
@@ -37,6 +39,7 @@ export default function AdminLoginPage() {
         setLoading(false);
         return;
       }
+      notifyAuthStateChanged();
       router.replace("/admin");
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Login failed", "error");
@@ -49,7 +52,9 @@ export default function AdminLoginPage() {
     <div className="flex min-h-[calc(100vh-120px)] items-center justify-center px-4">
       <div className="card w-full max-w-md">
         <div className="text-center mb-6">
-          <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-800 text-white text-xl font-bold mb-3">⚙</div>
+          <div className="flex justify-center mb-4">
+            <BrandLogo href={undefined} size="lg" />
+          </div>
           <h1 className="text-2xl font-bold text-slate-900">System Administration</h1>
           <p className="mt-1 text-sm text-slate-500">Restricted access. Authorized personnel only.</p>
         </div>

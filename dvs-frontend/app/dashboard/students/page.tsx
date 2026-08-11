@@ -1,42 +1,47 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import EmptyState from "@/components/EmptyState";
 import PageHeader from "@/components/PageHeader";
 import { TableSkeleton } from "@/components/Skeleton";
-import { resolveCurrentUser, type CurrentUser } from "@/lib/services/auth";
-import { listStudents, type StudentListItem } from "@/lib/services/students";
+import { useDashboardAuth } from "@/lib/dashboard-auth";
+import { hasPermission } from "@/lib/permissions";
+import { listStudentPage, type StudentListItem } from "@/lib/services/students";
 import { showToast } from "@/lib/toast";
 
+const PAGE_SIZE = 50;
+
 export default function StudentsPage() {
-  const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
+  const { user: currentUser } = useDashboardAuth();
   const [students, setStudents] = useState<StudentListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  const [total, setTotal] = useState(0);
+  const [offset, setOffset] = useState(0);
 
-  async function load(q?: string) {
+  const load = useCallback(async (q?: string, newOffset = 0) => {
     setLoading(true);
-    const user = await resolveCurrentUser();
-    if (!user) { showToast("Please login.", "error"); setLoading(false); return; }
-    setCurrentUser(user);
     try {
-      setStudents(await listStudents(q));
+      const page = await listStudentPage({ search: q, limit: PAGE_SIZE, offset: newOffset });
+      setStudents(page.items);
+      setTotal(page.total);
+      setOffset(page.offset);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to load students.", "error");
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { void load(); }, [load]);
 
   useEffect(() => {
-    const t = setTimeout(() => void load(search), 300);
+    const t = setTimeout(() => void load(search, 0), 300);
     return () => clearTimeout(t);
-  }, [search]);
+  }, [search, load]);
 
-  const canWrite = currentUser?.role === "institution_admin" || currentUser?.role === "registrar";
+  const canWrite = hasPermission(currentUser.role, "manage_students");
 
   return (
     <div className="container-page">
@@ -44,19 +49,17 @@ export default function StudentsPage() {
         <PageHeader
           title="Students"
           subtitle="Register and manage students linked to your institution's documents."
+          action={
+            canWrite ? (
+              <div className="flex items-center gap-2">
+                <Link href="/dashboard/students/bulk" className="btn btn-outline text-sm">↑ Bulk Import</Link>
+                <Link href="/dashboard/students/new" className="btn btn-primary">+ New Student</Link>
+              </div>
+            ) : undefined
+          }
         />
 
-        <div className="mt-4 flex flex-wrap gap-3">
-          <Link href="/dashboard" className="btn btn-outline">Back to Dashboard</Link>
-          {canWrite && (
-            <Link href="/dashboard/students/new" className="btn btn-primary">Register New Student</Link>
-          )}
-          {canWrite && (
-            <Link href="/dashboard/students/bulk" className="btn btn-outline">⬆ Bulk Import</Link>
-          )}
-        </div>
-
-        <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+        <div className="flex flex-col gap-2 sm:flex-row">
           <input
             className="input sm:max-w-sm"
             placeholder="Search by name or student number..."
@@ -64,7 +67,7 @@ export default function StudentsPage() {
             onChange={(e) => setSearch(e.target.value)}
           />
           {search && (
-            <button className="btn btn-outline" type="button" onClick={() => { setSearch(""); void load(""); }}>
+            <button className="btn btn-outline" type="button" onClick={() => { setSearch(""); void load("", 0); }}>
               Clear
             </button>
           )}
@@ -115,6 +118,32 @@ export default function StudentsPage() {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {!loading && total > 0 && (
+          <div className="mt-4 flex flex-col gap-3 border-t border-slate-100 pt-4 text-sm text-slate-500 sm:flex-row sm:items-center sm:justify-between">
+            <span>
+              Showing {offset + 1}-{Math.min(offset + students.length, total)} of {total} students
+            </span>
+            <div className="flex gap-2">
+              <button
+                className="btn btn-outline text-xs"
+                type="button"
+                disabled={offset === 0}
+                onClick={() => void load(search, Math.max(0, offset - PAGE_SIZE))}
+              >
+                Previous
+              </button>
+              <button
+                className="btn btn-outline text-xs"
+                type="button"
+                disabled={offset + PAGE_SIZE >= total}
+                onClick={() => void load(search, offset + PAGE_SIZE)}
+              >
+                Next
+              </button>
+            </div>
           </div>
         )}
       </div>

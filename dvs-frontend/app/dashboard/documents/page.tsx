@@ -7,16 +7,29 @@ import PageHeader from "@/components/PageHeader";
 import { TableSkeleton } from "@/components/Skeleton";
 import StatusBadge from "@/components/StatusBadge";
 import ConfirmDialog from "@/components/ConfirmDialog";
-import { resolveCurrentUser, type CurrentUser } from "@/lib/services/auth";
-import { listDocumentPage, type DocumentListItem } from "@/lib/services/documents";
-import { apiFetchWithAuth, API_BASE } from "@/lib/api";
+import { useDashboardAuth } from "@/lib/dashboard-auth";
+import {
+  approveDocument,
+  listDocumentPage,
+  revokeDocument,
+  type DocumentListItem,
+} from "@/lib/services/documents";
+import { API_BASE } from "@/lib/api";
 import { showToast } from "@/lib/toast";
 
-type ApiEnvelope<T> = { success: boolean; data: T; error?: { message: string } | null };
 const PAGE_SIZE = 50;
 
+const STATUS_FILTERS: { value: "" | DocumentListItem["status"]; label: string }[] = [
+  { value: "", label: "All statuses" },
+  { value: "active", label: "Active" },
+  { value: "pending_approval", label: "Pending approval" },
+  { value: "revoked", label: "Revoked" },
+  { value: "disputed", label: "Disputed" },
+  { value: "expired", label: "Expired" },
+];
+
 export default function DocumentsPage() {
-  const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
+  const { user: currentUser } = useDashboardAuth();
   const [documents, setDocuments] = useState<DocumentListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -24,22 +37,21 @@ export default function DocumentsPage() {
   const [revokeReason, setRevokeReason] = useState("");
   const [revokeTarget, setRevokeTarget] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"" | DocumentListItem["status"]>("");
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
   const [approving, setApproving] = useState<string | null>(null);
 
-  const loadDocuments = useCallback(async (q?: string, newOffset = 0) => {
+  const loadDocuments = useCallback(async (q?: string, newOffset = 0, status?: "" | DocumentListItem["status"]) => {
     setLoading(true);
     setError(null);
-    const user = await resolveCurrentUser();
-    if (!user) {
-      showToast("Please login.", "error");
-      setLoading(false);
-      return;
-    }
-    setCurrentUser(user);
     try {
-      const page = await listDocumentPage({ search: q, limit: PAGE_SIZE, offset: newOffset });
+      const page = await listDocumentPage({
+        search: q,
+        status: status || undefined,
+        limit: PAGE_SIZE,
+        offset: newOffset,
+      });
       setDocuments(page.items);
       setTotal(page.total);
       setOffset(page.offset);
@@ -55,20 +67,16 @@ export default function DocumentsPage() {
   useEffect(() => { void loadDocuments(); }, [loadDocuments]);
 
   useEffect(() => {
-    const timeout = setTimeout(() => { void loadDocuments(search, 0); }, 300);
+    const timeout = setTimeout(() => { void loadDocuments(search, 0, statusFilter); }, 300);
     return () => clearTimeout(timeout);
-  }, [search, loadDocuments]);
+  }, [search, statusFilter, loadDocuments]);
 
   async function handleApprove(publicDocumentId: string) {
     setApproving(publicDocumentId);
     try {
-      const res = await apiFetchWithAuth<ApiEnvelope<{ status: string }>>(
-        `/documents/${encodeURIComponent(publicDocumentId)}/approve`,
-        { method: "POST" }
-      );
-      if (!res.success) throw new Error(res.error?.message || "Approval failed");
+      await approveDocument(publicDocumentId);
       showToast("Document approved. The holder will receive access via their registered email.", "success");
-      await loadDocuments(search, offset);
+      await loadDocuments(search, offset, statusFilter);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to approve.", "error");
     } finally {
@@ -84,17 +92,11 @@ export default function DocumentsPage() {
     }
     setRevoking(true);
     try {
-      const form = new FormData();
-      form.append("reason", revokeReason.trim());
-      const res = await apiFetchWithAuth<ApiEnvelope<{ status: string }>>(
-        `/documents/${encodeURIComponent(revokeTarget)}/revoke`,
-        { method: "POST", body: form }
-      );
-      if (!res.success) throw new Error(res.error?.message || "Revoke failed");
+      await revokeDocument(revokeTarget, revokeReason);
       showToast("Document revoked successfully.", "success");
       setRevokeTarget(null);
       setRevokeReason("");
-      await loadDocuments(search, offset);
+      await loadDocuments(search, offset, statusFilter);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to revoke.", "error");
     } finally {
@@ -116,26 +118,36 @@ export default function DocumentsPage() {
         <PageHeader
           title="Registered Documents"
           subtitle="All documents your institution has registered in DDVS."
+          action={
+            <div className="flex items-center gap-2">
+              <Link href="/dashboard" className="btn btn-outline text-sm">← Dashboard</Link>
+              <Link href="/dashboard/documents/new" className="btn btn-primary">+ Issue New</Link>
+            </div>
+          }
         />
 
-        <div className="mt-4 flex flex-wrap gap-3">
-          <Link href="/dashboard" className="btn btn-outline">Back to Dashboard</Link>
-          <Link href="/dashboard/documents/new" className="btn btn-primary">Register Another</Link>
-        </div>
-
-        <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+        <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
           <input
             className="input sm:max-w-sm"
             placeholder="Search by name, department, type or document ID..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") void loadDocuments(search); }}
+            onKeyDown={(e) => { if (e.key === "Enter") void loadDocuments(search, 0, statusFilter); }}
           />
-          <button className="btn btn-primary" type="button" onClick={() => void loadDocuments(search, 0)}>
+          <select
+            className="input sm:max-w-[200px]"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as "" | DocumentListItem["status"])}
+          >
+            {STATUS_FILTERS.map((opt) => (
+              <option key={opt.value || "all"} value={opt.value}>{opt.label}</option>
+            ))}
+          </select>
+          <button className="btn btn-primary" type="button" onClick={() => void loadDocuments(search, 0, statusFilter)}>
             Search
           </button>
-          {search && (
-            <button className="btn btn-outline" type="button" onClick={() => { setSearch(""); void loadDocuments("", 0); }}>
+          {(search || statusFilter) && (
+            <button className="btn btn-outline" type="button" onClick={() => { setSearch(""); setStatusFilter(""); void loadDocuments("", 0, ""); }}>
               Clear
             </button>
           )}
@@ -222,7 +234,7 @@ export default function DocumentsPage() {
                       {(canRevoke || canApprove) && (
                         <td className="py-3 pr-4">
                           {item.status === "active" && canRevoke && (
-                            <button className="btn btn-outline border-red-300 text-xs text-red-600 hover:bg-red-50" type="button" onClick={() => setRevokeTarget(item.public_document_id)}>
+                            <button className="btn btn-danger text-xs" type="button" onClick={() => setRevokeTarget(item.public_document_id)}>
                               Revoke
                             </button>
                           )}
@@ -251,7 +263,7 @@ export default function DocumentsPage() {
                 className="btn btn-outline text-xs"
                 type="button"
                 disabled={offset === 0}
-                onClick={() => void loadDocuments(search, Math.max(0, offset - PAGE_SIZE))}
+                onClick={() => void loadDocuments(search, Math.max(0, offset - PAGE_SIZE), statusFilter)}
               >
                 Previous
               </button>
@@ -259,7 +271,7 @@ export default function DocumentsPage() {
                 className="btn btn-outline text-xs"
                 type="button"
                 disabled={offset + PAGE_SIZE >= total}
-                onClick={() => void loadDocuments(search, offset + PAGE_SIZE)}
+                onClick={() => void loadDocuments(search, offset + PAGE_SIZE, statusFilter)}
               >
                 Next
               </button>
@@ -270,19 +282,24 @@ export default function DocumentsPage() {
 
       {/* ── Revoke modal ── */}
       {revokeTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4" onClick={() => { setRevokeTarget(null); setRevokeReason(""); }}>
-          <div className="card w-full max-w-md space-y-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-lg font-bold text-red-800">Revoke Document</h3>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 backdrop-blur-sm" onClick={() => { setRevokeTarget(null); setRevokeReason(""); }}>
+          <div className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-2xl ring-1 ring-slate-200" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-red-100">
+                <svg className="h-5 w-5 text-red-600" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495zM10 5a.75.75 0 01.75.75v3.5a.75.75 0 01-1.5 0v-3.5A.75.75 0 0110 5zm0 9a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd"/></svg>
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Revoke Document</h3>
+                <p className="text-xs text-slate-500">This action is permanent</p>
+              </div>
+            </div>
             <p className="text-sm text-slate-700">
-              You are about to revoke <span className="font-mono font-semibold">{revokeTarget}</span>.
-            </p>
-            <p className="text-xs text-slate-500">
-              The reason will be permanently stored and shown publicly to anyone who verifies this document.
+              Revoking <span className="font-mono font-semibold text-slate-900">{revokeTarget}</span>. The reason will be permanently stored and shown publicly.
             </p>
             <textarea
               className="input text-sm"
               rows={3}
-              placeholder="Enter mandatory reason for revocation..."
+              placeholder="Mandatory reason for revocation..."
               value={revokeReason}
               onChange={(e) => setRevokeReason(e.target.value)}
               autoFocus
@@ -291,7 +308,7 @@ export default function DocumentsPage() {
               <button className="btn btn-outline" type="button" onClick={() => { setRevokeTarget(null); setRevokeReason(""); }}>
                 Cancel
               </button>
-              <button className="btn bg-red-600 text-white hover:bg-red-700 border-red-600" type="button" disabled={revoking || !revokeReason.trim()} onClick={() => void handleRevoke()}>
+              <button className="btn btn-danger" type="button" disabled={revoking || !revokeReason.trim()} onClick={() => void handleRevoke()}>
                 {revoking ? "Revoking..." : "Confirm Revoke"}
               </button>
             </div>

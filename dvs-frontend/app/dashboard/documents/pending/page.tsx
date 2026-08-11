@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
 import { TableSkeleton } from "@/components/Skeleton";
 import EmptyState from "@/components/EmptyState";
-import { resolveCurrentUser, type CurrentUser } from "@/lib/services/auth";
+import { useDashboardAuth } from "@/lib/dashboard-auth";
 import { apiFetchWithAuth } from "@/lib/api";
 import { listDocumentPage, type DocumentListItem } from "@/lib/services/documents";
 import { showToast } from "@/lib/toast";
@@ -15,22 +15,21 @@ type ApiEnvelope<T> = { success: boolean; data: T; error?: { message: string } |
 
 export default function PendingDocumentsPage() {
   const router = useRouter();
-  const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
+  const { user: currentUser } = useDashboardAuth();
   const [docs, setDocs] = useState<DocumentListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [approvingId, setApprovingId] = useState<string | null>(null);
 
   async function loadPending() {
     setLoading(true);
-    const user = await resolveCurrentUser();
-    if (!user || (user.role !== "institution_admin" && user.role !== "registrar" && user.role !== "auditor")) {
+    if (currentUser.role !== "institution_admin" && currentUser.role !== "registrar" && currentUser.role !== "auditor") {
       router.replace("/dashboard");
       return;
     }
-    setCurrentUser(user);
     try {
       const page = await listDocumentPage({ status: "pending_approval", limit: 100, offset: 0 });
-      setDocs(page.items);
+      const sorted = [...page.items].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+      setDocs(sorted);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to load pending documents.", "error");
     } finally {
@@ -58,6 +57,8 @@ export default function PendingDocumentsPage() {
   }
 
   const canApprove = currentUser?.role === "institution_admin";
+  const pendingCount = docs.length;
+  const newestDoc = docs[0];
 
   return (
     <div className="container-page">
@@ -67,7 +68,7 @@ export default function PendingDocumentsPage() {
           subtitle={
             canApprove
               ? "Documents submitted by registrars waiting for your approval."
-              : "Documents you have submitted that are waiting for institution admin approval."
+              : "Documents you have submitted that are waiting for Institution Admin approval."
           }
         />
 
@@ -82,9 +83,27 @@ export default function PendingDocumentsPage() {
           </div>
         )}
 
+        <div className="mt-4 grid gap-3 md:grid-cols-3">
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400">Queue</p>
+            <p className="mt-2 text-lg font-semibold text-slate-900">{pendingCount}</p>
+            <p className="text-xs text-slate-500">documents waiting to be reviewed</p>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400">Newest</p>
+            <p className="mt-2 text-sm font-semibold text-slate-900">{newestDoc ? newestDoc.public_document_id : "—"}</p>
+            <p className="text-xs text-slate-500">most recent submission in the queue</p>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400">Review flow</p>
+            <p className="mt-2 text-sm font-semibold text-slate-900">Approve once</p>
+            <p className="text-xs text-slate-500">the document becomes active and public verification works</p>
+          </div>
+        </div>
+
         {!canApprove && (
           <div className="mt-4 rounded-xl border border-amber-100 bg-amber-50 p-3 text-xs text-amber-700">
-            These documents are waiting for your institution admin to review and approve them. You will be notified once approved.
+            These documents are waiting for your Institution Admin to review and approve them. You will be notified once approved.
           </div>
         )}
 

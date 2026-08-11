@@ -4,9 +4,11 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import { TableSkeleton } from "@/components/Skeleton";
-import { resolveCurrentUser } from "@/lib/services/auth";
+import { useDashboardAuth } from "@/lib/dashboard-auth";
 import { apiFetchWithAuth } from "@/lib/api";
+import type { ApiEnvelope } from "@/lib/api-types";
 import { showToast } from "@/lib/toast";
 
 type InstitutionUser = {
@@ -17,20 +19,20 @@ type InstitutionUser = {
   created_at: string;
 };
 
-type ApiEnvelope<T> = { success: boolean; data: T; error?: { message: string } | null };
-
 export default function InstitutionUsersPage() {
   const router = useRouter();
+  const { user: currentUser } = useDashboardAuth();
   const [users, setUsers] = useState<InstitutionUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [resettingId, setResettingId] = useState<string | null>(null);
   const [tempPassword, setTempPassword] = useState<{ email: string; password: string } | null>(null);
+  const [toggleTarget, setToggleTarget] = useState<{ id: string; email: string; active: boolean } | null>(null);
+  const [resetTarget, setResetTarget] = useState<{ id: string; email: string } | null>(null);
 
   async function loadUsers() {
     setLoading(true);
-    const user = await resolveCurrentUser();
-    if (!user || user.role !== "institution_admin") {
+    if (currentUser.role !== "institution_admin") {
       router.replace("/dashboard");
       return;
     }
@@ -44,7 +46,9 @@ export default function InstitutionUsersPage() {
     }
   }
 
-  useEffect(() => { void loadUsers(); }, []);
+  useEffect(() => {
+    void loadUsers();
+  }, [currentUser.role, router]);
 
   async function handleToggle(userId: string, email: string, currentlyActive: boolean) {
     setTogglingId(userId);
@@ -139,7 +143,7 @@ export default function InstitutionUsersPage() {
                           type="button"
                           className={`btn text-xs ${u.is_active ? "btn-outline border-red-300 text-red-600 hover:bg-red-50" : "btn-outline border-green-300 text-green-600 hover:bg-green-50"}`}
                           disabled={togglingId === u.id}
-                          onClick={() => void handleToggle(u.id, u.email, u.is_active)}
+                          onClick={() => setToggleTarget({ id: u.id, email: u.email, active: u.is_active })}
                         >
                           {togglingId === u.id ? "..." : u.is_active ? "Disable" : "Enable"}
                         </button>
@@ -147,7 +151,7 @@ export default function InstitutionUsersPage() {
                           type="button"
                           className="btn btn-outline text-xs"
                           disabled={resettingId === u.id}
-                          onClick={() => void handleResetPassword(u.id, u.email)}
+                          onClick={() => setResetTarget({ id: u.id, email: u.email })}
                         >
                           {resettingId === u.id ? "Resetting..." : "Reset Password"}
                         </button>
@@ -160,6 +164,37 @@ export default function InstitutionUsersPage() {
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={toggleTarget !== null}
+        title={toggleTarget?.active ? "Disable User" : "Enable User"}
+        message={
+          toggleTarget?.active
+            ? `Disable ${toggleTarget.email}? They will not be able to log in until re-enabled.`
+            : `Re-enable ${toggleTarget?.email}? They will be able to log in again.`
+        }
+        confirmLabel={toggleTarget?.active ? "Disable" : "Enable"}
+        danger={toggleTarget?.active ?? false}
+        onCancel={() => setToggleTarget(null)}
+        onConfirm={() => {
+          if (!toggleTarget) return;
+          void handleToggle(toggleTarget.id, toggleTarget.email, toggleTarget.active);
+          setToggleTarget(null);
+        }}
+      />
+
+      <ConfirmDialog
+        open={resetTarget !== null}
+        title="Reset Password"
+        message={`Generate a new temporary password for ${resetTarget?.email}? The current password will stop working immediately.`}
+        confirmLabel="Reset Password"
+        onCancel={() => setResetTarget(null)}
+        onConfirm={() => {
+          if (!resetTarget) return;
+          void handleResetPassword(resetTarget.id, resetTarget.email);
+          setResetTarget(null);
+        }}
+      />
 
       {/* Temp password modal */}
       {tempPassword && (

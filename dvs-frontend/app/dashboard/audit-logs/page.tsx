@@ -5,8 +5,7 @@ import Link from "next/link";
 import PageHeader from "@/components/PageHeader";
 import { TableSkeleton } from "@/components/Skeleton";
 import EmptyState from "@/components/EmptyState";
-// auth: use resolveCurrentUser() for cookie-based sessions
-import { resolveCurrentUser, type CurrentUser } from "@/lib/services/auth";
+import { useDashboardAuth } from "@/lib/dashboard-auth";
 import {
   listInstitutionAuditLogs,
   getInstitutionAuditLogExportUrl,
@@ -17,12 +16,11 @@ import { showToast } from "@/lib/toast";
 const LIMIT = 50;
 
 export default function AuditLogsPage() {
-  const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
+  useDashboardAuth();
   const [logs, setLogs] = useState<InstitutionAuditLogRecord[]>([]);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [authReady, setAuthReady] = useState(false);
 
   async function loadLogs(newOffset = 0) {
     setLoading(true);
@@ -39,14 +37,7 @@ export default function AuditLogsPage() {
   }
 
   useEffect(() => {
-    async function init() {
-      const user = await resolveCurrentUser();
-      if (!user) return;
-      setCurrentUser(user);
-      setAuthReady(true);
-      await loadLogs(0);
-    }
-    void init();
+    void loadLogs(0);
   }, []);
 
   async function handleExport() {
@@ -67,12 +58,6 @@ export default function AuditLogsPage() {
     }
   }
 
-  if (!authReady) return (
-    <div className="container-page">
-      <div className="mx-auto max-w-5xl"><TableSkeleton rows={6} /></div>
-    </div>
-  );
-
   return (
     <div className="container-page">
       <div className="card mx-auto max-w-5xl">
@@ -83,82 +68,64 @@ export default function AuditLogsPage() {
 
         <div className="mt-4 flex flex-wrap gap-3">
           <Link href="/dashboard" className="btn btn-outline">Back to Dashboard</Link>
-          {currentUser?.role === "institution_admin" && (
-            <button type="button" className="btn btn-outline" onClick={handleExport}>
-              Export CSV
-            </button>
-          )}
+          <button type="button" className="btn btn-primary" onClick={() => void handleExport()}>
+            Export CSV
+          </button>
         </div>
 
-        {loading && (
-          <div className="mt-6">
-            <TableSkeleton rows={6} />
-          </div>
-        )}
-
-        {!loading && logs.length === 0 && (
+        {loading ? (
+          <div className="mt-6"><TableSkeleton rows={6} /></div>
+        ) : logs.length === 0 ? (
           <EmptyState
             icon="📋"
-            title="No audit log entries yet"
-            message="Actions performed by your institution will appear here."
+            title="No audit logs yet"
+            message="Actions such as document registration and user changes will appear here."
           />
-        )}
-
-        {!loading && logs.length > 0 && (
+        ) : (
           <>
             <div className="mt-6 overflow-x-auto">
               <table className="min-w-full text-left text-sm">
                 <thead className="border-b border-slate-200 text-slate-500">
                   <tr>
-                    <th className="py-3 pr-4 font-medium">Time</th>
+                    <th className="py-3 pr-4 font-medium">Timestamp</th>
                     <th className="py-3 pr-4 font-medium">Action</th>
-                    <th className="py-3 pr-4 font-medium">Actor</th>
                     <th className="py-3 pr-4 font-medium">Target</th>
-                    <th className="py-3 pr-4 font-medium">Hash</th>
+                    <th className="py-3 pr-4 font-medium">Actor</th>
                   </tr>
                 </thead>
                 <tbody>
                   {logs.map((log) => (
                     <tr key={log.id} className="border-b border-slate-100 last:border-b-0">
-                      <td className="py-3 pr-4 text-slate-600 whitespace-nowrap">
-                        {new Date(log.created_at).toLocaleString()}
-                      </td>
-                      <td className="py-3 pr-4">
-                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
-                          {log.action}
-                        </span>
-                      </td>
-                      <td className="py-3 pr-4 text-slate-700">{log.actor_role || "system"}</td>
-                      <td className="py-3 pr-4 text-slate-700">
-                        <div>{log.target_type}</div>
-                        {log.target_id && (
-                          <div className="font-mono text-xs text-slate-400">{log.target_id}</div>
-                        )}
-                      </td>
-                      <td className="py-3 pr-4 font-mono text-xs text-slate-400">
-                        {log.chain_hash ? `${log.chain_hash.slice(0, 12)}...` : "—"}
-                      </td>
+                      <td className="py-3 pr-4 text-slate-600">{new Date(log.created_at).toLocaleString()}</td>
+                      <td className="py-3 pr-4 font-mono text-xs text-slate-800">{log.action}</td>
+                      <td className="py-3 pr-4 text-slate-800">{log.target_id ?? log.target_type}</td>
+                      <td className="py-3 pr-4 text-slate-600">{log.actor_role}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            <div className="mt-3 flex items-center justify-between text-sm text-slate-500">
-              <span>{total} total entries</span>
+
+            <div className="mt-4 flex items-center justify-between text-sm text-slate-600">
+              <span>
+                Showing {offset + 1}–{Math.min(offset + LIMIT, total)} of {total}
+              </span>
               <div className="flex gap-2">
                 <button
+                  type="button"
                   className="btn btn-outline text-xs"
                   disabled={offset === 0}
                   onClick={() => void loadLogs(Math.max(0, offset - LIMIT))}
                 >
-                  ← Previous
+                  Previous
                 </button>
                 <button
+                  type="button"
                   className="btn btn-outline text-xs"
                   disabled={offset + LIMIT >= total}
                   onClick={() => void loadLogs(offset + LIMIT)}
                 >
-                  Next →
+                  Next
                 </button>
               </div>
             </div>

@@ -1,16 +1,16 @@
 "use client";
 
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
 import SubmitButton from "@/components/form/SubmitButton";
 import TextField from "@/components/form/TextField";
-// auth: use resolveCurrentUser() for cookie-based sessions
-import { BACKEND_ORIGIN } from "@/lib/api";
-import { canRegisterDocuments, resolveCurrentUser, type CurrentUser } from "@/lib/services/auth";
+import { BACKEND_ORIGIN, API_BASE } from "@/lib/api";
+import { canRegisterDocuments } from "@/lib/services/auth";
+import { useDashboardAuth } from "@/lib/dashboard-auth";
 import { registerDocument } from "@/lib/services/documents";
-import { listStudents, type StudentListItem } from "@/lib/services/students";
+import { listStudents, registerStudent, type StudentListItem } from "@/lib/services/students";
 import { getInstitutionSettings, type InstitutionSettings } from "@/lib/services/institutions";
 import { showToast } from "@/lib/toast";
 
@@ -73,37 +73,64 @@ type RegisteredDoc = {
   status?: string;
 };
 
-export default function RegisterDocumentPage() {
+function RegisterDocumentWizardPage() {
   const router = useRouter();
-  const formRef = useRef<HTMLFormElement>(null);
+  const searchParams = useSearchParams();
+  const { user: currentUser } = useDashboardAuth();
+  const queryStudentId = searchParams.get("studentId");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [authResolved, setAuthResolved] = useState(false);
-  const [accessDenied, setAccessDenied] = useState(false);
-  const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
+  const accessDenied = !canRegisterDocuments(currentUser.role);
   const [instSettings, setInstSettings] = useState<InstitutionSettings | null>(null);
   const [registeredDoc, setRegisteredDoc] = useState<RegisteredDoc | null>(null);
+  const [students, setStudents] = useState<StudentListItem[]>([]);
+
+  // Wizard State
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+
+  // Step 1: Student/Holder Details
+  const [holderMode, setHolderMode] = useState<"existing" | "new" | "unlinked">("existing");
+  const [selectedStudentId, setSelectedStudentId] = useState("");
+  const [studentSearch, setStudentSearch] = useState("");
+
+  const [newStudent, setNewStudent] = useState({
+    student_number: "",
+    full_name: "",
+    email: "",
+    department: "",
+  });
+
+  const [unlinkedHolder, setUnlinkedHolder] = useState({
+    full_name: "",
+    email: "",
+  });
+
+  // Step 2: Document Details
+  const [docDetails, setDocDetails] = useState({
+    document_type: "",
+    department: "",
+    issue_year: String(new Date().getFullYear()),
+    grade_class: "",
+  });
+
+  // Advanced Document Options
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [evidenceType, setEvidenceType] = useState("full_transcript");
+  const [metadataValues, setMetadataValues] = useState<Record<string, string>>({});
   const [expiryMode, setExpiryMode] = useState<"never" | "date" | "duration">("never");
   const [expiryDate, setExpiryDate] = useState("");
   const [expiryDuration, setExpiryDuration] = useState("1");
+  const [sourceFile, setSourceFile] = useState<File | null>(null);
+
+  // Custom ID State
   const [customIdPanelOpen, setCustomIdPanelOpen] = useState(false);
   const [customIdTermsChecked, setCustomIdTermsChecked] = useState(false);
   const [customIdAgreed, setCustomIdAgreed] = useState(false);
   const [customDocumentId, setCustomDocumentId] = useState("");
   const [customIdAgreedAt, setCustomIdAgreedAt] = useState<string | null>(null);
-  const [students, setStudents] = useState<StudentListItem[]>([]);
-  const [linkedStudentId, setLinkedStudentId] = useState("");
-  const [studentSearch, setStudentSearch] = useState("");
-  const [evidenceType, setEvidenceType] = useState("full_transcript");
-  const [metadataValues, setMetadataValues] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    async function checkAccess() {
-      const user = await resolveCurrentUser();
-      if (!user) { router.replace("/login"); return; }
-      setCurrentUser(user);
-      setAccessDenied(!canRegisterDocuments(user.role));
-      setAuthResolved(true);
+    async function loadWizardData() {
       try {
         const [list, s] = await Promise.all([
           listStudents(),
@@ -118,118 +145,203 @@ export default function RegisterDocumentPage() {
         // Non-critical
       }
     }
-    void checkAccess();
-  }, [router]);
+    void loadWizardData();
+  }, []);
+
+  useEffect(() => {
+    if (queryStudentId && students.length > 0) {
+      const s = students.find((st) => st.id === queryStudentId);
+      if (s) {
+        setSelectedStudentId(queryStudentId);
+        setHolderMode("existing");
+        setDocDetails((prev) => ({
+          ...prev,
+          department: s.department || prev.department,
+        }));
+        setStep(2);
+      }
+    }
+  }, [queryStudentId, students]);
 
   useEffect(() => {
     if (error) showToast(error, "error");
   }, [error]);
 
-  function handleEvidenceTypeChange(val: string) {
-    setEvidenceType(val);
-    setMetadataValues({});
-  }
-
   function handleMetaChange(key: string, value: string) {
     setMetadataValues((prev) => ({ ...prev, [key]: value }));
   }
 
-  async function onSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+  function handleNextToStep2() {
     setError(null);
-    setRegisteredDoc(null);
+    if (holderMode === "existing") {
+      if (!selectedStudentId) {
+        setError("Please select a student.");
+        return;
+      }
+      const s = students.find((st) => st.id === selectedStudentId);
+      if (s) {
+        setDocDetails((prev) => ({ ...prev, department: s.department || prev.department }));
+      }
+    } else if (holderMode === "new") {
+      if (!newStudent.full_name.trim()) { setError("Student full name is required."); return; }
+      if (!newStudent.student_number.trim()) { setError("Student number is required."); return; }
+      if (newStudent.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newStudent.email)) { setError("Invalid email format."); return; }
+      setDocDetails((prev) => ({ ...prev, department: newStudent.department || prev.department }));
+    } else {
+      if (!unlinkedHolder.full_name.trim()) { setError("Holder name is required."); return; }
+      if (unlinkedHolder.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(unlinkedHolder.email)) { setError("Invalid email format."); return; }
+    }
+    setStep(2);
+  }
 
-    const form = new FormData(e.currentTarget);
-    const holderName   = (form.get("holder_name") as string).trim();
-    const holderEmail  = ((form.get("holder_email") as string | null) || "").trim();
-    const documentType = (form.get("document_type") as string).trim();
-    const department   = (form.get("department") as string).trim();
-    const issueYear    = form.get("issue_year") as string;
-    const gradeClass   = form.get("grade_class") as string;
-
-    if (!documentType) { setError("Please select a document type."); return; }
-    if (!issueYear || issueYear.trim() === "") { setError("Issue year is required."); return; }
-    const yearNum = parseInt(issueYear);
-    if (isNaN(yearNum)) { setError("Issue year must be a valid number."); return; }
-    if (yearNum < 1980) { setError("Issue year cannot be before 1980."); return; }
-    const currentYear = new Date().getFullYear();
-    if (yearNum > currentYear) { setError(`Issue year cannot be in the future. Current year is ${currentYear}.`); return; }
-    if (!holderName) { setError("Holder full name is required."); return; }
-    if (holderEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(holderEmail)) { setError("Holder email is not valid."); return; }
-    if (!department) { setError("Department or program is required."); return; }
-
+  function validateDocumentDetails(): boolean {
+    setError(null);
+    if (!docDetails.document_type) {
+      setError("Please select a document type.");
+      return false;
+    }
+    if (!docDetails.department.trim()) {
+      setError("Department or program is required.");
+      return false;
+    }
+    const yearNum = parseInt(docDetails.issue_year);
+    if (isNaN(yearNum) || yearNum < 1980 || yearNum > new Date().getFullYear()) {
+      setError("Invalid issue year.");
+      return false;
+    }
     const fields = METADATA_FIELDS[evidenceType] || [];
     for (const f of fields) {
       if (f.required && !metadataValues[f.key]?.trim()) {
         setError(`"${f.label}" is required for evidence type "${evidenceType}".`);
-        return;
+        return false;
       }
     }
-
     if (customIdAgreed) {
       const customId = customDocumentId.trim();
-      if (!customId) { setError("Custom Document ID is required after choosing custom ID mode."); return; }
-      if (customId.length < 3 || customId.length > 80) { setError("Custom Document ID must be between 3 and 80 characters."); return; }
-      if (!/^[A-Za-z0-9\-_/]+$/.test(customId)) { setError("Custom Document ID may contain only letters, numbers, hyphens, underscores, or slashes."); return; }
-      form.set("custom_document_id", customId);
-      form.set("custom_id_agreed_at", customIdAgreedAt || new Date().toISOString());
-    }
-
-    if (expiryMode === "date" && expiryDate) {
-      form.set("expires_at", new Date(expiryDate).toISOString());
-    } else if (expiryMode === "duration") {
-      const years = parseInt(expiryDuration);
-      if (!isNaN(years) && years > 0) {
-        const d = new Date();
-        d.setFullYear(d.getFullYear() + years);
-        form.set("expires_at", d.toISOString());
+      if (!customId) {
+        setError("Custom Document ID is required after choosing custom ID mode.");
+        return false;
+      }
+      if (customId.length < 3 || customId.length > 80) {
+        setError("Custom Document ID must be between 3 and 80 characters.");
+        return false;
+      }
+      if (!/^[A-Za-z0-9\-_/]+$/.test(customId)) {
+        setError("Custom Document ID may contain only letters, numbers, hyphens, underscores, or slashes.");
+        return false;
       }
     }
+    return true;
+  }
 
-    if (linkedStudentId) form.set("student_id", linkedStudentId);
-    form.set("evidence_type", evidenceType);
+  function handleNextToStep3() {
+    if (validateDocumentDetails()) setStep(3);
+  }
 
-    const meta: Record<string, string> = {};
-    for (const f of fields) {
-      const v = metadataValues[f.key]?.trim();
-      if (v) meta[f.key] = v;
-    }
-    if (Object.keys(meta).length > 0) {
-      form.set("document_metadata", JSON.stringify(meta));
-    }
-
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
     setLoading(true);
+
     try {
+      if (!validateDocumentDetails()) {
+        setLoading(false);
+        return;
+      }
+
+      if (!sourceFile) {
+        throw new Error("Please upload the certificate PDF. DDVS will stamp it with a QR code before issuing.");
+      }
+
+      // Resolve Student / Holder
+      let finalStudentId = "";
+      let finalHolderName = "";
+      let finalHolderEmail = "";
+
+      if (holderMode === "existing") {
+        finalStudentId = selectedStudentId;
+        const s = students.find((st) => st.id === selectedStudentId);
+        finalHolderName = s?.full_name || "";
+      } else if (holderMode === "new") {
+        // Create the student inline via API
+        const created = await registerStudent({
+          student_number: newStudent.student_number.trim(),
+          full_name: newStudent.full_name.trim(),
+          email: newStudent.email.trim() || undefined,
+          department: newStudent.department.trim() || undefined,
+          program: newStudent.department.trim() || undefined,
+        });
+        finalStudentId = created.id;
+        finalHolderName = created.full_name;
+        finalHolderEmail = created.email || "";
+      } else {
+        finalHolderName = unlinkedHolder.full_name.trim();
+        finalHolderEmail = unlinkedHolder.email.trim();
+      }
+
+      // 3. Build Payload
+      const form = new FormData();
+      form.append("holder_name", finalHolderName);
+      if (finalHolderEmail) form.append("holder_email", finalHolderEmail);
+      form.append("document_type", docDetails.document_type);
+      form.append("department", docDetails.department.trim());
+      form.append("issue_year", docDetails.issue_year);
+      if (docDetails.grade_class.trim()) form.append("grade_class", docDetails.grade_class.trim());
+      if (finalStudentId) form.append("student_id", finalStudentId);
+      
+      form.append("evidence_type", evidenceType);
+      
+      const meta: Record<string, string> = {};
+      for (const f of metaFields) {
+        const v = metadataValues[f.key]?.trim();
+        if (v) meta[f.key] = v;
+      }
+      if (Object.keys(meta).length > 0) {
+        form.append("document_metadata", JSON.stringify(meta));
+      }
+
+      if (customIdAgreed) {
+        form.append("custom_document_id", customDocumentId.trim());
+        form.append("custom_id_agreed_at", customIdAgreedAt || new Date().toISOString());
+      }
+
+      if (expiryMode === "date" && expiryDate) {
+        form.append("expires_at", new Date(expiryDate).toISOString());
+      } else if (expiryMode === "duration") {
+        const years = parseInt(expiryDuration);
+        if (!isNaN(years) && years > 0) {
+          const d = new Date();
+          d.setFullYear(d.getFullYear() + years);
+          form.append("expires_at", d.toISOString());
+        }
+      }
+
+      if (!sourceFile) {
+        throw new Error("Please upload the certificate PDF. DDVS will stamp it with a QR code before issuing.");
+      }
+
+      form.append("source_file", sourceFile);
+
+      // Submit
       const payload = await registerDocument(form);
       setRegisteredDoc({
         publicId: payload.public_document_id,
         qrUrl: payload.qr_public_url || "",
         stampedPdfUrl: payload.stamped_pdf_url,
-        holderName,
-        documentType,
-        department,
-        issueYear,
-        gradeClass,
+        holderName: finalHolderName,
+        documentType: docDetails.document_type,
+        department: docDetails.department,
+        issueYear: docDetails.issue_year,
+        gradeClass: docDetails.grade_class,
         status: payload.status,
       });
       showToast("Document registered successfully.", "success");
-      formRef.current?.reset();
-      resetCustomIdChoice();
-      setLinkedStudentId("");
-      setStudentSearch("");
-      setMetadataValues({});
-      if (instSettings) setEvidenceType(instSettings.default_evidence_type || "full_transcript");
+
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unexpected error");
     } finally {
       setLoading(false);
     }
-  }
-
-  function confirmCustomIdTerms() {
-    setCustomIdAgreed(true);
-    setCustomIdPanelOpen(false);
-    setCustomIdAgreedAt(new Date().toISOString());
   }
 
   function resetCustomIdChoice() {
@@ -240,22 +352,48 @@ export default function RegisterDocumentPage() {
     setCustomIdAgreedAt(null);
   }
 
+  function confirmCustomIdTerms() {
+    setCustomIdAgreed(true);
+    setCustomIdPanelOpen(false);
+    setCustomIdAgreedAt(new Date().toISOString());
+  }
+
+  function handleReset() {
+    setRegisteredDoc(null);
+    setStep(1);
+    setHolderMode("existing");
+    setSelectedStudentId("");
+    setNewStudent({ student_number: "", full_name: "", email: "", department: "" });
+    setUnlinkedHolder({ full_name: "", email: "" });
+    setDocDetails({ document_type: "", department: "", issue_year: String(new Date().getFullYear()), grade_class: "" });
+    setShowAdvanced(false);
+    setEvidenceType(instSettings?.default_evidence_type || "full_transcript");
+    setMetadataValues({});
+    setSourceFile(null);
+    resetCustomIdChoice();
+  }
+
   const holderLabel = instSettings?.holder_label || "Holder";
   const metaFields = METADATA_FIELDS[evidenceType] || [];
 
-  if (!authResolved) return (
-    <div className="container-page">
-      <p className="text-sm text-slate-400">Checking access...</p>
-    </div>
-  );
+  function holderSummary(): string {
+    if (holderMode === "existing") {
+      const s = students.find((st) => st.id === selectedStudentId);
+      return s ? `${s.full_name} (${s.student_number})` : "—";
+    }
+    if (holderMode === "new") {
+      return `${newStudent.full_name} (${newStudent.student_number}) — new profile`;
+    }
+    return unlinkedHolder.full_name || "—";
+  }
+
+  const docTypeLabel = DOCUMENT_TYPES.find((t) => t.value === docDetails.document_type)?.label ?? docDetails.document_type;
 
   if (accessDenied) return (
     <div className="container-page">
       <div className="card mx-auto max-w-md text-center">
-        <p className="text-red-700 text-sm">
-          Your role <strong>{currentUser?.role.replace("_", " ")}</strong> cannot register documents.
-        </p>
-        <Link href="/dashboard" className="btn btn-outline mt-4">Back to Dashboard</Link>
+        <p className="text-red-700 text-sm">Your role cannot register documents.</p>
+        <Link href="/dashboard" className="btn btn-outline mt-4">Back</Link>
       </div>
     </div>
   );
@@ -263,189 +401,306 @@ export default function RegisterDocumentPage() {
   return (
     <div className="container-page">
       <div className="mx-auto max-w-2xl space-y-6">
-
+        
+        {/* Progress Header */}
         {!registeredDoc && (
-          <div className="card">
+          <div className="mb-8">
+            <div className="flex items-center gap-3 mb-4">
+              <Link href="/dashboard" className="text-sm text-slate-400 hover:text-brand-700 transition-colors">← Dashboard</Link>
+            </div>
             <PageHeader
-              title="Register Document"
-              subtitle="Fill the form — DVS will generate a secure Document ID and QR code instantly."
+              title="Issue New Document"
+              subtitle="Step-by-step document registration and issuance wizard."
             />
-            <form ref={formRef} className="mt-5 grid gap-4" onSubmit={onSubmit}>
-              <TextField label={`${holderLabel} Full Name`} name="holder_name" placeholder="e.g. Jean Pierre Habimana" required />
-              <TextField label={`${holderLabel} Email for Proof Access (Optional)`} name="holder_email" type="email" placeholder="e.g. jean@example.com" />
-
-              <div>
-                <label className="mb-1 block text-sm font-medium">Document Type</label>
-                <select className="input" name="document_type" required defaultValue="">
-                  <option value="" disabled>Select document type</option>
-                  {DOCUMENT_TYPES.map((item) => (
-                    <option key={item.value} value={item.value}>{item.label}</option>
-                  ))}
-                </select>
+            
+            <div className="mt-6 flex items-center justify-center gap-3 flex-wrap">
+              <div className={`flex items-center gap-2 ${step >= 1 ? "text-brand-700 font-bold" : "text-slate-400 font-medium"}`}>
+                <div className={`flex h-8 w-8 items-center justify-center rounded-full border-2 ${step >= 1 ? "border-brand-600 bg-brand-50" : "border-slate-300"}`}>1</div>
+                <span className="text-sm">{holderLabel}</span>
               </div>
-
-              <TextField label="Department or Program" name="department" placeholder="e.g. Computer Science" required />
-              <TextField label="Issue Year" name="issue_year" type="number" placeholder="e.g. 2026" min={1980} max={new Date().getFullYear()} required />
-
-              {/* Evidence Type */}
-              <div>
-                <label className="mb-1 block text-sm font-medium">Evidence Type</label>
-                <select
-                  className="input"
-                  value={evidenceType}
-                  onChange={(e) => handleEvidenceTypeChange(e.target.value)}
-                >
-                  {EVIDENCE_TYPES.map((et) => (
-                    <option key={et.value} value={et.value}>{et.label}</option>
-                  ))}
-                </select>
-                <p className="mt-1 text-xs text-slate-400">
-                  Controls what evidence appears on the public verification page.
-                </p>
+              <div className="h-0.5 w-8 bg-slate-200 hidden sm:block"></div>
+              <div className={`flex items-center gap-2 ${step >= 2 ? "text-brand-700 font-bold" : "text-slate-400 font-medium"}`}>
+                <div className={`flex h-8 w-8 items-center justify-center rounded-full border-2 ${step >= 2 ? "border-brand-600 bg-brand-50" : "border-slate-300"}`}>2</div>
+                <span className="text-sm">Details</span>
               </div>
-
-              {/* Dynamic Metadata Fields */}
-              {metaFields.length > 0 && (
-                <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-3">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    Evidence Details
-                  </p>
-                  {metaFields.map((f) => (
-                    <div key={f.key}>
-                      <label className="mb-1 block text-sm font-medium">
-                        {f.label}
-                        {f.required && <span className="ml-1 text-red-500">*</span>}
-                      </label>
-                      <input
-                        className="input"
-                        value={metadataValues[f.key] || ""}
-                        onChange={(e) => handleMetaChange(f.key, e.target.value)}
-                        placeholder={f.key.includes("date") ? "YYYY-MM-DD" : ""}
-                      />
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {/* Expiry */}
-              <div>
-                <label className="mb-1 block text-sm font-medium">Document Validity</label>
-                <div className="flex flex-wrap gap-2 mb-2">
-                  {(["never", "date", "duration"] as const).map((mode) => (
-                    <button
-                      key={mode}
-                      type="button"
-                      onClick={() => setExpiryMode(mode)}
-                      className={`px-3 py-1.5 rounded-lg text-sm border transition-colors ${
-                        expiryMode === mode
-                          ? "bg-brand-600 text-white border-brand-600"
-                          : "bg-white text-slate-600 border-slate-300 hover:border-brand-400"
-                      }`}
-                    >
-                      {mode === "never" ? "Never expires" : mode === "date" ? "Specific date" : "After a duration"}
-                    </button>
-                  ))}
-                </div>
-                {expiryMode === "date" && (
-                  <input type="date" className="input" value={expiryDate} min={new Date().toISOString().split("T")[0]} onChange={(e) => setExpiryDate(e.target.value)} />
-                )}
-                {expiryMode === "duration" && (
-                  <select className="input w-auto" value={expiryDuration} onChange={(e) => setExpiryDuration(e.target.value)}>
-                    {[1, 2, 3, 5, 10].map((y) => (
-                      <option key={y} value={y}>{y} year{y > 1 ? "s" : ""} from today</option>
-                    ))}
-                  </select>
-                )}
-                {expiryMode === "never" && (
-                  <p className="text-xs text-slate-400">This document will remain valid indefinitely.</p>
-                )}
+              <div className="h-0.5 w-8 bg-slate-200 hidden sm:block"></div>
+              <div className={`flex items-center gap-2 ${step >= 3 ? "text-brand-700 font-bold" : "text-slate-400 font-medium"}`}>
+                <div className={`flex h-8 w-8 items-center justify-center rounded-full border-2 ${step >= 3 ? "border-brand-600 bg-brand-50" : "border-slate-300"}`}>3</div>
+                <span className="text-sm">PDF &amp; Issue</span>
               </div>
+            </div>
+          </div>
+        )}
 
-              {/* Custom Document ID */}
-              <div className="rounded-xl border border-blue-100 bg-blue-50 p-4 text-sm text-blue-800">
-                {!customIdPanelOpen && !customIdAgreed && (
-                  <>
-                    <p className="font-semibold">DVS will automatically generate a secure Document ID for this record.</p>
-                    <p className="mt-1 text-blue-700">This is the recommended option for most institutions.</p>
-                    <button type="button" className="mt-3 text-sm font-semibold text-brand-700 underline" onClick={() => setCustomIdPanelOpen(true)}>
-                      Need your own Document ID? Click here
-                    </button>
-                  </>
-                )}
-                {customIdPanelOpen && !customIdAgreed && (
-                  <div className="space-y-3">
-                    <h3 className="font-semibold text-slate-900">Custom Document ID - Please Read Before Continuing</h3>
-                    <ul className="mt-2 list-disc space-y-1 pl-5 text-slate-700">
-                      <li>Your custom ID will be permanent and cannot be changed after registration.</li>
-                      <li>It must be unique across the entire DVS platform.</li>
-                      <li>Allowed characters: letters, numbers, hyphens (-), underscores (_), slashes (/).</li>
-                      <li>Minimum 3 characters, maximum 80 characters.</li>
-                      <li>Your agreement is recorded with a timestamp for audit purposes.</li>
-                    </ul>
-                    <label className="flex items-start gap-2 text-sm text-slate-700">
-                      <input type="checkbox" className="mt-1" checked={customIdTermsChecked} onChange={(e) => setCustomIdTermsChecked(e.target.checked)} />
-                      <span>I have read and understand these terms.</span>
-                    </label>
-                    <div className="flex flex-wrap gap-2">
-                      <button type="button" className="btn btn-primary text-sm" disabled={!customIdTermsChecked} onClick={confirmCustomIdTerms}>
-                        Continue with Custom ID
-                      </button>
-                      <button type="button" className="btn btn-outline text-sm" onClick={resetCustomIdChoice}>
-                        Keep DVS auto-generated ID
-                      </button>
-                    </div>
-                  </div>
-                )}
-                {customIdAgreed && (
-                  <div>
-                    <TextField label="Your Custom Document ID" value={customDocumentId} onChange={setCustomDocumentId} placeholder="e.g. AUCA/2026/CS/001" required />
-                    <p className="mt-1 text-xs text-blue-700">This ID is permanent and publicly visible on the verification page.</p>
-                    <button type="button" className="mt-3 text-xs font-semibold text-brand-700 underline" onClick={resetCustomIdChoice}>
-                      Cancel, use DVS auto-generated ID instead
-                    </button>
-                  </div>
-                )}
-              </div>
+        {/* STEP 1: HOLDER */}
+        {!registeredDoc && step === 1 && (
+          <div className="card animate-in fade-in slide-in-from-bottom-4 duration-300">
+            <h2 className="text-lg font-bold text-slate-800 mb-4">Select or Create {holderLabel}</h2>
+            
+            <div className="flex gap-2 p-1 bg-slate-100 rounded-xl mb-6">
+              <button
+                type="button"
+                className={`flex-1 py-2 text-sm font-medium rounded-lg transition-colors ${holderMode === "existing" ? "bg-white shadow-sm text-brand-700" : "text-slate-500 hover:text-slate-700"}`}
+                onClick={() => setHolderMode("existing")}
+              >
+                Existing Student
+              </button>
+              <button
+                type="button"
+                className={`flex-1 py-2 text-sm font-medium rounded-lg transition-colors ${holderMode === "new" ? "bg-white shadow-sm text-brand-700" : "text-slate-500 hover:text-slate-700"}`}
+                onClick={() => setHolderMode("new")}
+              >
+                + New Student
+              </button>
+              <button
+                type="button"
+                className={`flex-1 py-2 text-sm font-medium rounded-lg transition-colors ${holderMode === "unlinked" ? "bg-white shadow-sm text-brand-700" : "text-slate-500 hover:text-slate-700"}`}
+                onClick={() => setHolderMode("unlinked")}
+              >
+                Unlinked (Guest)
+              </button>
+            </div>
 
-              {/* Link to student */}
-              <div>
-                <label className="mb-1 block text-sm font-medium">Link to Registered {holderLabel} (Optional)</label>
-                <input className="input mb-2" placeholder={`Search by name or ${holderLabel.toLowerCase()} number...`} value={studentSearch} onChange={(e) => setStudentSearch(e.target.value)} />
-                <select className="input" value={linkedStudentId} onChange={(e) => setLinkedStudentId(e.target.value)}>
-                  <option value="">— No link (standalone document) —</option>
+            {holderMode === "existing" && (
+              <div className="space-y-4">
+                <input 
+                  className="input" 
+                  placeholder={`Search registered ${holderLabel.toLowerCase()}s...`} 
+                  value={studentSearch} 
+                  onChange={(e) => setStudentSearch(e.target.value)} 
+                />
+                <div className="max-h-60 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100">
                   {students
                     .filter((s) => !studentSearch.trim() || s.full_name.toLowerCase().includes(studentSearch.toLowerCase()) || s.student_number.toLowerCase().includes(studentSearch.toLowerCase()))
                     .map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.full_name} — {s.student_number}{s.program ? ` (${s.program})` : ""}
-                      </option>
+                      <button
+                        key={s.id}
+                        type="button"
+                        className={`w-full text-left px-4 py-3 hover:bg-brand-50 transition-colors ${selectedStudentId === s.id ? "bg-brand-50 border-l-4 border-brand-500" : ""}`}
+                        onClick={() => setSelectedStudentId(s.id)}
+                      >
+                        <div className="font-semibold text-slate-800">{s.full_name}</div>
+                        <div className="text-xs text-slate-500">{s.student_number} • {s.department || "No department"}</div>
+                      </button>
                     ))}
-                </select>
-                <p className="mt-1 text-xs text-slate-400">
-                  Linking enables full participant info and academic records on the verification page.
-                </p>
+                  {students.length === 0 && (
+                    <div className="p-4 text-center text-sm text-slate-500">No students found. Try creating a new one.</div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {holderMode === "new" && (
+              <div className="space-y-4">
+                <p className="text-sm text-slate-500 mb-2">This will create a new student profile and link it to the document.</p>
+                <TextField label="Full Name *" value={newStudent.full_name} onChange={(v) => setNewStudent(p => ({...p, full_name: v}))} placeholder="e.g. Jean Pierre Habimana" />
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <TextField label="Student Number *" value={newStudent.student_number} onChange={(v) => setNewStudent(p => ({...p, student_number: v}))} placeholder="e.g. 2300123" />
+                  <TextField label="Email (Optional)" type="email" value={newStudent.email} onChange={(v) => setNewStudent(p => ({...p, email: v}))} placeholder="For OTP verification" />
+                </div>
+                <TextField label="Department (Optional)" value={newStudent.department} onChange={(v) => setNewStudent(p => ({...p, department: v}))} placeholder="e.g. Computer Science" />
+              </div>
+            )}
+
+            {holderMode === "unlinked" && (
+              <div className="space-y-4">
+                <p className="text-sm text-slate-500 mb-2">This creates a standalone document not linked to any student profile. Good for guests or temporary staff.</p>
+                <TextField label="Full Name *" value={unlinkedHolder.full_name} onChange={(v) => setUnlinkedHolder(p => ({...p, full_name: v}))} placeholder="e.g. Guest Speaker Name" />
+                <TextField label="Email (Optional)" type="email" value={unlinkedHolder.email} onChange={(v) => setUnlinkedHolder(p => ({...p, email: v}))} placeholder="For OTP verification" />
+              </div>
+            )}
+
+            <div className="mt-8 flex justify-end">
+              <button type="button" onClick={handleNextToStep2} className="btn btn-primary">
+                Next: Document Details →
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* STEP 2: DOCUMENT DETAILS */}
+        {!registeredDoc && step === 2 && (
+          <div className="card animate-in fade-in slide-in-from-right-8 duration-300">
+            <h2 className="text-lg font-bold text-slate-800 mb-4">Document Information</h2>
+            <div className="space-y-4">
+              
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-sm font-medium">Document Type *</label>
+                  <select className="input" value={docDetails.document_type} onChange={(e) => setDocDetails(p => ({...p, document_type: e.target.value}))} required>
+                    <option value="" disabled>Select type</option>
+                    {DOCUMENT_TYPES.map((item) => (
+                      <option key={item.value} value={item.value}>{item.label}</option>
+                    ))}
+                  </select>
+                </div>
+                <TextField label="Issue Year *" type="number" value={docDetails.issue_year} onChange={(v) => setDocDetails(p => ({...p, issue_year: v}))} min={1980} max={new Date().getFullYear()} required />
               </div>
 
-              <TextField label="Grade or Class (Optional)" name="grade_class" placeholder="e.g. First Class Honors — leave blank if not applicable" />
+              <TextField label="Department or Program *" value={docDetails.department} onChange={(v) => setDocDetails(p => ({...p, department: v}))} placeholder="e.g. Computer Science" required />
 
+              {/* Advanced Toggle */}
+              <div className="border-t border-slate-100 pt-4 mt-6">
+                <button
+                  type="button"
+                  onClick={() => setShowAdvanced((v) => !v)}
+                  className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-medium text-slate-600 hover:bg-slate-100 transition-colors"
+                >
+                  <span>⚙️ Advanced options</span>
+                  <span className="text-slate-400 text-xs">{showAdvanced ? "Hide ▲" : "Show ▼"} — grade, expiry, evidence, custom ID</span>
+                </button>
+
+                {showAdvanced && (
+                  <div className="mt-4 space-y-5 rounded-xl border border-slate-200 bg-slate-50/60 p-5">
+                    
+                    <TextField label="Grade or Class" value={docDetails.grade_class} onChange={(v) => setDocDetails(p => ({...p, grade_class: v}))} placeholder="e.g. First Class Honours — leave blank if not applicable" />
+
+                    {/* Evidence Type */}
+                    <div>
+                      <label className="mb-1 block text-sm font-medium">Evidence Type</label>
+                      <select className="input" value={evidenceType} onChange={(e) => { setEvidenceType(e.target.value); setMetadataValues({}); }}>
+                        {EVIDENCE_TYPES.map((et) => <option key={et.value} value={et.value}>{et.label}</option>)}
+                      </select>
+                    </div>
+
+                    {/* Dynamic Metadata Fields */}
+                    {metaFields.length > 0 && (
+                      <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Evidence Details</p>
+                        {metaFields.map((f) => (
+                          <div key={f.key}>
+                            <label className="mb-1 block text-sm font-medium">{f.label}{f.required && <span className="ml-1 text-red-500">*</span>}</label>
+                            <input className="input" value={metadataValues[f.key] || ""} onChange={(e) => handleMetaChange(f.key, e.target.value)} placeholder={f.key.includes("date") ? "YYYY-MM-DD" : ""} />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Expiry */}
+                    <div>
+                      <label className="mb-1 block text-sm font-medium">Document Validity</label>
+                      <div className="flex flex-wrap gap-2 mb-2">
+                        {(["never", "date", "duration"] as const).map((mode) => (
+                          <button
+                            key={mode}
+                            type="button"
+                            onClick={() => setExpiryMode(mode)}
+                            className={`px-3 py-1.5 rounded-lg text-sm border transition-colors ${
+                              expiryMode === mode ? "bg-brand-600 text-white border-brand-600" : "bg-white text-slate-600 border-slate-300 hover:border-brand-400"
+                            }`}
+                          >
+                            {mode === "never" ? "Never expires" : mode === "date" ? "Specific date" : "After a duration"}
+                          </button>
+                        ))}
+                      </div>
+                      {expiryMode === "date" && <input type="date" className="input" value={expiryDate} min={new Date().toISOString().split("T")[0]} onChange={(e) => setExpiryDate(e.target.value)} />}
+                      {expiryMode === "duration" && (
+                        <select className="input w-auto" value={expiryDuration} onChange={(e) => setExpiryDuration(e.target.value)}>
+                          {[1, 2, 3, 5, 10].map((y) => <option key={y} value={y}>{y} year{y > 1 ? "s" : ""} from today</option>)}
+                        </select>
+                      )}
+                    </div>
+
+                    {/* Custom Document ID */}
+                    <div className="rounded-xl border border-blue-100 bg-blue-50 p-4 text-sm text-blue-800">
+                      {!customIdPanelOpen && !customIdAgreed && (
+                        <>
+                          <p className="font-semibold">DVS will automatically generate a secure Document ID.</p>
+                          <button type="button" className="mt-2 text-xs font-semibold text-brand-700 underline" onClick={() => setCustomIdPanelOpen(true)}>Need your own Document ID?</button>
+                        </>
+                      )}
+                      {customIdPanelOpen && !customIdAgreed && (
+                        <div className="space-y-3">
+                          <h3 className="font-semibold text-slate-900">Custom Document ID — Please Read</h3>
+                          <ul className="mt-2 list-disc space-y-1 pl-5 text-slate-700 text-xs">
+                            <li>Permanent — cannot be changed after registration.</li>
+                            <li>Must be unique across the entire DVS platform.</li>
+                          </ul>
+                          <label className="flex items-start gap-2 text-sm text-slate-700">
+                            <input type="checkbox" className="mt-1" checked={customIdTermsChecked} onChange={(e) => setCustomIdTermsChecked(e.target.checked)} />
+                            <span>I agree to these terms.</span>
+                          </label>
+                          <div className="flex flex-wrap gap-2">
+                            <button type="button" className="btn btn-primary text-sm" disabled={!customIdTermsChecked} onClick={confirmCustomIdTerms}>Continue with Custom ID</button>
+                            <button type="button" className="btn btn-outline text-sm" onClick={resetCustomIdChoice}>Cancel</button>
+                          </div>
+                        </div>
+                      )}
+                      {customIdAgreed && (
+                        <div>
+                          <TextField label="Your Custom Document ID" value={customDocumentId} onChange={setCustomDocumentId} placeholder="e.g. AUCA/2026/CS/001" required />
+                          <button type="button" className="mt-2 text-xs font-semibold text-brand-700 underline" onClick={resetCustomIdChoice}>Cancel, use auto-generated ID</button>
+                        </div>
+                      )}
+                    </div>
+
+                  </div>
+                )}
+              </div>
+
+              <div className="mt-8 flex gap-3">
+                <button type="button" onClick={() => setStep(1)} className="btn btn-outline flex-1">
+                  ← Back
+                </button>
+                <button type="button" onClick={handleNextToStep3} className="btn btn-primary flex-1">
+                  Next: Upload PDF →
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* STEP 3: PDF + REVIEW */}
+        {!registeredDoc && step === 3 && (
+          <div className="card animate-in fade-in slide-in-from-right-8 duration-300">
+            <h2 className="text-lg font-bold text-slate-800 mb-2">Upload PDF &amp; Confirm</h2>
+            <p className="text-sm text-slate-500 mb-4">Review the summary, then upload the certificate PDF. DDVS will stamp it with a QR code.</p>
+
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm space-y-2 mb-6">
+              <p><span className="font-medium text-slate-600">{holderLabel}:</span> {holderSummary()}</p>
+              <p><span className="font-medium text-slate-600">Type:</span> {docTypeLabel || "—"}</p>
+              <p><span className="font-medium text-slate-600">Department:</span> {docDetails.department || "—"}</p>
+              <p><span className="font-medium text-slate-600">Issue year:</span> {docDetails.issue_year}</p>
+              {docDetails.grade_class && (
+                <p><span className="font-medium text-slate-600">Grade:</span> {docDetails.grade_class}</p>
+              )}
+            </div>
+
+            <form onSubmit={handleSubmit} className="space-y-4">
               <div>
-                <label className="mb-1 block text-sm font-medium">Source PDF (Optional)</label>
-                <input type="file" name="source_file" accept="application/pdf" className="block w-full text-sm text-slate-700 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-sm file:font-semibold file:bg-brand-50 file:text-brand-700 hover:file:bg-brand-100 cursor-pointer" />
-                <p className="mt-1 text-xs text-slate-400">Uploading the PDF enables file integrity hashing for stronger verification.</p>
+                <label className="mb-1 block text-sm font-medium">Certificate PDF *</label>
+                <input
+                  type="file"
+                  accept="application/pdf"
+                  required
+                  onChange={(e) => setSourceFile(e.target.files?.[0] || null)}
+                  className="block w-full text-sm text-slate-700 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-sm file:font-semibold file:bg-brand-50 file:text-brand-700 hover:file:bg-brand-100 cursor-pointer"
+                />
+                {sourceFile && (
+                  <p className="mt-1 text-xs text-emerald-700">Selected: {sourceFile.name}</p>
+                )}
               </div>
 
-              <SubmitButton label="Register and Generate ID" loadingLabel="Registering..." isLoading={loading} />
+              <div className="mt-6 flex gap-3">
+                <button type="button" onClick={() => setStep(2)} className="btn btn-outline flex-1" disabled={loading}>
+                  ← Back
+                </button>
+                <SubmitButton label="Register &amp; Issue Document" loadingLabel="Issuing..." isLoading={loading} className="flex-1 w-full" />
+              </div>
             </form>
           </div>
         )}
 
-        {/* Result card */}
+        {/* STEP 3: RESULT CARD */}
         {registeredDoc && (
-          <div className="card">
+          <div className="card animate-in zoom-in-95 duration-300">
             <div className="flex items-start justify-between gap-4">
               <div className="flex-1">
                 <div className="flex items-center gap-2 mb-3">
-                  <h2 className="text-xl font-bold text-green-800">Document Registered</h2>
+                  <span className="text-2xl">{registeredDoc.status === "pending_approval" ? "📝" : "✅"}</span>
+                  <h2 className="text-xl font-bold text-slate-800">
+                    {registeredDoc.status === "pending_approval" ? "Submitted for Approval" : "Document Issued Successfully"}
+                  </h2>
                 </div>
                 <div className="space-y-1 text-sm">
                   <div className="flex gap-2"><span className="w-32 font-medium text-slate-500">Document ID</span><span className="font-mono font-bold text-slate-800">{registeredDoc.publicId}</span></div>
@@ -453,40 +708,38 @@ export default function RegisterDocumentPage() {
                   <div className="flex gap-2"><span className="w-32 font-medium text-slate-500">Type</span><span className="text-slate-800">{registeredDoc.documentType}</span></div>
                   <div className="flex gap-2"><span className="w-32 font-medium text-slate-500">Department</span><span className="text-slate-800">{registeredDoc.department}</span></div>
                   <div className="flex gap-2"><span className="w-32 font-medium text-slate-500">Year</span><span className="text-slate-800">{registeredDoc.issueYear}</span></div>
-                  {registeredDoc.gradeClass && (
-                    <div className="flex gap-2"><span className="w-32 font-medium text-slate-500">Grade</span><span className="text-slate-800">{registeredDoc.gradeClass}</span></div>
-                  )}
                 </div>
+
                 {registeredDoc.status === "pending_approval" ? (
-                  <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50 p-4 text-xs text-blue-700 space-y-2">
-                    <p className="font-semibold flex items-center gap-1">📝 Draft Document Pending Approval</p>
-                    <p>
-                      This document has been registered as a draft. An Institution Admin must review and approve it on the dashboard before it becomes active, gets cryptographically signed/stamped, and can be verified.
-                    </p>
+                  <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50 p-4 text-sm text-blue-700 space-y-2">
+                    <p className="font-semibold">⏳ Awaiting Institution Admin Approval</p>
+                    <p>The admin has been notified by email. Once they approve, the document becomes active and gets cryptographically signed.</p>
                   </div>
                 ) : (
-                  <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50 p-3 text-xs text-blue-700">
-                    Print or attach the QR code to the certificate. Anyone can scan it to verify instantly.
+                  <div className="mt-4 rounded-xl border border-green-100 bg-green-50 p-3 text-xs text-green-700">
+                    ✅ Active — print or attach the QR code to the certificate. Anyone can scan it to verify instantly.
                   </div>
                 )}
-                <div className="mt-4 flex flex-wrap gap-3">
-                  <button type="button" className="btn btn-primary text-sm" onClick={() => setRegisteredDoc(null)}>Register Another</button>
+
+                <div className="mt-6 flex flex-wrap gap-3">
+                  <button type="button" className="btn btn-primary text-sm" onClick={handleReset}>Issue Another Document</button>
                   <Link href="/dashboard/documents" className="btn btn-outline text-sm">View All Documents</Link>
                   {registeredDoc.status !== "pending_approval" && (
                     <>
-                      <Link href={`/verify/${encodeURIComponent(registeredDoc.publicId)}`} target="_blank" className="btn btn-outline text-sm">Test Verification</Link>
+                      <Link href={`/verify/${encodeURIComponent(registeredDoc.publicId)}`} target="_blank" className="btn btn-outline text-sm">Test Verification Page</Link>
                       {registeredDoc.stampedPdfUrl && (
-                        <a href={`${BACKEND_ORIGIN}${registeredDoc.stampedPdfUrl}`} target="_blank" rel="noreferrer" className="btn btn-primary text-sm" download>Download Stamped PDF</a>
+                        <a href={`${API_BASE}/documents/${encodeURIComponent(registeredDoc.publicId)}/download`} target="_blank" rel="noreferrer" className="btn btn-primary text-sm" download>Download Stamped PDF</a>
                       )}
                     </>
                   )}
                 </div>
               </div>
+              
               {registeredDoc.status !== "pending_approval" && registeredDoc.qrUrl && (
-                <div className="shrink-0 text-center">
-                  <p className="text-xs font-medium text-slate-500 mb-2">QR Code</p>
-                  <img src={`${BACKEND_ORIGIN}${registeredDoc.qrUrl}`} alt="QR Code" className="h-36 w-36 rounded-xl border border-slate-200 bg-white p-2 shadow-sm" />
-                  <a href={`${BACKEND_ORIGIN}${registeredDoc.qrUrl}`} download={`${registeredDoc.publicId}-qr.png`} className="mt-2 inline-block text-xs text-brand-700 underline">Download QR</a>
+                <div className="shrink-0 text-center bg-slate-50 p-3 rounded-2xl border border-slate-100">
+                  <p className="text-xs font-semibold text-slate-500 mb-2 uppercase tracking-wide">Verification QR</p>
+                  <img src={`${BACKEND_ORIGIN}${registeredDoc.qrUrl}`} alt="QR Code" className="h-40 w-40 rounded-xl bg-white p-2 shadow-sm border border-slate-200" />
+                  <a href={`${BACKEND_ORIGIN}${registeredDoc.qrUrl}`} download={`${registeredDoc.publicId}-qr.png`} className="mt-3 inline-block text-xs font-medium text-brand-700 hover:text-brand-800">↓ Download Image</a>
                 </div>
               )}
             </div>
@@ -494,5 +747,21 @@ export default function RegisterDocumentPage() {
         )}
       </div>
     </div>
+  );
+}
+
+function RegisterDocumentWizardFallback() {
+  return (
+    <div className="container-page py-8">
+      <div className="animate-pulse text-slate-500">Loading registration form...</div>
+    </div>
+  );
+}
+
+export default function RegisterDocumentPage() {
+  return (
+    <Suspense fallback={<RegisterDocumentWizardFallback />}>
+      <RegisterDocumentWizardPage />
+    </Suspense>
   );
 }

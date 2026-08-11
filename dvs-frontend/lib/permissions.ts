@@ -1,0 +1,82 @@
+import type { UserRole } from "@/lib/services/auth";
+
+export type DashboardPermission =
+  | "register_documents"
+  | "manage_students"
+  | "manage_settings"
+  | "manage_users"
+  | "view_verifications"
+  | "view_audit_logs"
+  | "approve_documents";
+
+export type DashboardNavItem = {
+  href: string;
+  label: string;
+  icon: string;
+  roles: UserRole[];
+};
+
+/** Sidebar and mobile nav — only links the role may use. */
+export const DASHBOARD_NAV_ITEMS: DashboardNavItem[] = [
+  { href: "/dashboard", label: "Overview", icon: "🏠", roles: ["institution_admin", "registrar", "auditor"] },
+  { href: "/dashboard/documents", label: "Documents", icon: "📄", roles: ["institution_admin", "registrar", "auditor"] },
+  { href: "/dashboard/documents/new", label: "Register Document", icon: "➕", roles: ["institution_admin", "registrar"] },
+  { href: "/dashboard/documents/pending", label: "Pending Approvals", icon: "⏳", roles: ["institution_admin"] },
+  { href: "/dashboard/students", label: "Participants", icon: "🎓", roles: ["institution_admin", "registrar"] },
+  { href: "/dashboard/verifications", label: "Verifications", icon: "📊", roles: ["institution_admin", "registrar"] },
+  { href: "/dashboard/audit-logs", label: "Audit Logs", icon: "📋", roles: ["institution_admin", "registrar", "auditor"] },
+  { href: "/dashboard/users", label: "Team Users", icon: "👥", roles: ["institution_admin"] },
+  { href: "/dashboard/settings", label: "Settings & Logo", icon: "⚙️", roles: ["institution_admin"] },
+  { href: "/dashboard/change-password", label: "Change Password", icon: "🔑", roles: ["institution_admin", "registrar", "auditor"] },
+];
+
+const ROLE_PERMISSIONS: Record<UserRole, ReadonlySet<DashboardPermission>> = {
+  institution_admin: new Set([
+    "register_documents",
+    "manage_students",
+    "manage_settings",
+    "manage_users",
+    "view_verifications",
+    "view_audit_logs",
+    "approve_documents",
+  ]),
+  registrar: new Set([
+    "register_documents",
+    "manage_students",
+    "view_verifications",
+    "view_audit_logs",
+  ]),
+  auditor: new Set(["view_audit_logs"]),
+  super_admin: new Set(),
+};
+
+/** Route prefixes that require specific permissions (longest match wins). */
+export const DASHBOARD_ROUTE_RULES: { prefix: string; permission: DashboardPermission }[] = [
+  { prefix: "/dashboard/settings", permission: "manage_settings" },
+  { prefix: "/dashboard/billing", permission: "manage_settings" },
+  { prefix: "/dashboard/users", permission: "manage_users" },
+  { prefix: "/dashboard/verifications", permission: "view_verifications" },
+  { prefix: "/dashboard/audit-logs", permission: "view_audit_logs" },
+  { prefix: "/dashboard/documents/new", permission: "register_documents" },
+  { prefix: "/dashboard/documents/bulk", permission: "register_documents" },
+  { prefix: "/dashboard/documents/pending", permission: "approve_documents" },
+  { prefix: "/dashboard/students/new", permission: "manage_students" },
+  { prefix: "/dashboard/students/bulk", permission: "manage_students" },
+];
+
+export function hasPermission(role: UserRole, permission: DashboardPermission): boolean {
+  return ROLE_PERMISSIONS[role]?.has(permission) ?? false;
+}
+
+export function requiredPermissionForPath(pathname: string): DashboardPermission | null {
+  const match = [...DASHBOARD_ROUTE_RULES]
+    .sort((a, b) => b.prefix.length - a.prefix.length)
+    .find((rule) => pathname === rule.prefix || pathname.startsWith(`${rule.prefix}/`));
+  return match?.permission ?? null;
+}
+
+export function canAccessDashboardPath(role: UserRole, pathname: string): boolean {
+  const required = requiredPermissionForPath(pathname);
+  if (!required) return true;
+  return hasPermission(role, required);
+}

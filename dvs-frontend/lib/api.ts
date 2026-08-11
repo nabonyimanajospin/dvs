@@ -30,12 +30,17 @@ function _buildHeaders(init: RequestInit | undefined, method: string): Record<st
 // httpOnly access_token and refresh_token automatically.
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const method = (init?.method || "GET").toUpperCase();
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers: _buildHeaders(init, method),
-    cache: "no-store",
-    credentials: "include",
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      ...init,
+      headers: _buildHeaders(init, method),
+      cache: "no-store",
+      credentials: "include",
+    });
+  } catch (err) {
+    throw new Error("Unable to connect to backend server. Please make sure run-dev.bat is running.");
+  }
 
   if (!res.ok) {
     throw new Error(await _parseErrorMessage(res, `Request failed: ${res.status}`));
@@ -69,12 +74,17 @@ async function tryRefreshViaCookie(): Promise<boolean> {
 export async function apiFetchWithAuth<T>(path: string, init?: RequestInit): Promise<T> {
   const method = (init?.method || "GET").toUpperCase();
 
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers: _buildHeaders(init, method),
-    cache: "no-store",
-    credentials: "include",
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      ...init,
+      headers: _buildHeaders(init, method),
+      cache: "no-store",
+      credentials: "include",
+    });
+  } catch {
+    throw new Error("Unable to connect to backend server. Please make sure run-dev.bat is running.");
+  }
 
   if (res.status === 401) {
     const refreshed = await tryRefreshViaCookie();
@@ -82,12 +92,17 @@ export async function apiFetchWithAuth<T>(path: string, init?: RequestInit): Pro
       clearAccessToken();
       throw new Error("Session expired. Please login again.");
     }
-    const retryRes = await fetch(`${API_BASE}${path}`, {
-      ...init,
-      headers: _buildHeaders(init, method),
-      cache: "no-store",
-      credentials: "include",
-    });
+    let retryRes: Response;
+    try {
+      retryRes = await fetch(`${API_BASE}${path}`, {
+        ...init,
+        headers: _buildHeaders(init, method),
+        cache: "no-store",
+        credentials: "include",
+      });
+    } catch {
+      throw new Error("Unable to connect to backend server. Please make sure run-dev.bat is running.");
+    }
     if (!retryRes.ok) {
       throw new Error(await _parseErrorMessage(retryRes, `Request failed: ${retryRes.status}`));
     }

@@ -1,0 +1,180 @@
+"use client";
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+import { usePathname, useRouter } from "next/navigation";
+
+import { CardSkeleton } from "@/components/Skeleton";
+import { subscribeToAuthState } from "@/lib/auth";
+import {
+  fetchCurrentUserFresh,
+  getDefaultRouteForRole,
+  refreshCurrentUser,
+  resolveCurrentUser,
+  type CurrentUser,
+} from "@/lib/services/auth";
+
+const INSTITUTION_ROLES = new Set<CurrentUser["role"]>([
+  "institution_admin",
+  "registrar",
+  "auditor",
+]);
+
+type DashboardAuthContextValue = {
+  user: CurrentUser;
+  refreshUser: () => Promise<CurrentUser | null>;
+};
+
+const DashboardAuthContext = createContext<DashboardAuthContextValue | null>(null);
+
+function isPasswordChangeExemptPath(pathname: string): boolean {
+  return pathname.startsWith("/dashboard/change-password");
+}
+
+function isTermsExemptPath(pathname: string): boolean {
+  return (
+    pathname.startsWith("/dashboard/terms") ||
+    pathname.startsWith("/dashboard/change-password")
+  );
+}
+
+function applyGateRedirects(
+  current: CurrentUser,
+  pathname: string,
+  router: ReturnType<typeof useRouter>,
+): boolean {
+  if (current.role === "super_admin") {
+    router.replace("/admin");
+    return false;
+  }
+
+  if (!INSTITUTION_ROLES.has(current.role)) {
+    router.replace(getDefaultRouteForRole(current.role));
+    return false;
+  }
+
+  if (current.must_change_password && !isPasswordChangeExemptPath(pathname)) {
+    router.replace("/dashboard/change-password");
+    return false;
+  }
+
+  if (
+    current.role === "institution_admin" &&
+    !current.terms_agreed &&
+    !isTermsExemptPath(pathname)
+  ) {
+    router.replace("/dashboard/terms");
+    return false;
+  }
+
+  return true;
+}
+
+function DashboardAuthShell({ children }: { children: ReactNode }) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const [user, setUser] = useState<CurrentUser | null>(null);
+  const [bootstrapping, setBootstrapping] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function bootstrap() {
+      setBootstrapping(true);
+      const current = await resolveCurrentUser();
+
+      if (cancelled) return;
+
+      if (!current) {
+        const next = encodeURIComponent(pathname);
+        router.replace(`/login?next=${next}`);
+        return;
+      }
+
+      setUser(current);
+      setBootstrapping(false);
+    }
+
+    void bootstrap();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [pathname, router]);
+
+  useEffect(() => {
+    if (!user || bootstrapping) return;
+    applyGateRedirects(user, pathname, router);
+  }, [user, pathname, router, bootstrapping]);
+
+  useEffect(() => {
+    if (bootstrapping) return;
+
+    const syncFromAuthEvent = async () => {
+      const current = await fetchCurrentUserFresh();
+      if (!current) {
+        const next = encodeURIComponent(pathname);
+        router.replace(`/login?next=${next}`);
+        return;
+      }
+      setUser(current);
+    };
+
+    return subscribeToAuthState(() => {
+      void syncFromAuthEvent();
+    });
+  }, [bootstrapping, pathname, router]);
+
+  const refreshUser = useCallback(async (): Promise<CurrentUser | null> => {
+    const current = await refreshCurrentUser();
+    if (!current) {
+      const next = encodeURIComponent(pathname);
+      router.replace(`/login?next=${next}`);
+      return null;
+    }
+    setUser(current);
+    setBootstrapping(false);
+    return current;
+  }, [pathname, router]);
+
+  const value = useMemo(
+    () => (user ? { user, refreshUser } : null),
+    [user, refreshUser],
+  );
+
+  if (bootstrapping || !value) {
+    return (
+      <div className="container-page py-10">
+        <div className="mx-auto max-w-2xl space-y-4">
+          <CardSkeleton />
+          <CardSkeleton />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <DashboardAuthContext.Provider value={value}>
+      {children}
+    </DashboardAuthContext.Provider>
+  );
+}
+
+export function DashboardAuthProvider({ children }: { children: ReactNode }) {
+  return <DashboardAuthShell>{children}</DashboardAuthShell>;
+}
+
+export function useDashboardAuth(): DashboardAuthContextValue {
+  const ctx = useContext(DashboardAuthContext);
+  if (!ctx) {
+    throw new Error("useDashboardAuth must be used within the dashboard layout.");
+  }
+  return ctx;
+}

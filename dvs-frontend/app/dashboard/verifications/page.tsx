@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
 import { CardSkeleton, TableSkeleton } from "@/components/Skeleton";
 import EmptyState from "@/components/EmptyState";
-import { resolveCurrentUser } from "@/lib/services/auth";
+import { useDashboardAuth } from "@/lib/dashboard-auth";
 import { apiFetchWithAuth } from "@/lib/api";
 import { showToast } from "@/lib/toast";
 
@@ -38,14 +39,18 @@ const OUTCOME_STYLE: Record<string, string> = {
 };
 
 export default function VerificationAnalyticsPage() {
+  const router = useRouter();
+  const { user: currentUser } = useDashboardAuth();
   const [data, setData] = useState<VerificationPage | null>(null);
   const [loading, setLoading] = useState(true);
   const [offset, setOffset] = useState(0);
 
   async function load(newOffset = 0) {
     setLoading(true);
-    const user = await resolveCurrentUser();
-    if (!user) return;
+    if (currentUser.role === "auditor") {
+      setLoading(false);
+      return;
+    }
     try {
       const res = await apiFetchWithAuth<ApiEnvelope<VerificationPage>>(
         `/documents/verifications?limit=${LIMIT}&offset=${newOffset}`
@@ -61,7 +66,13 @@ export default function VerificationAnalyticsPage() {
     }
   }
 
-  useEffect(() => { void load(0); }, []);
+  useEffect(() => {
+    if (currentUser.role === "auditor") {
+      router.replace("/dashboard");
+      return;
+    }
+    void load(0);
+  }, [currentUser.role, router]);
 
   return (
     <div className="container-page">

@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
-// auth: use resolveCurrentUser() for cookie-based sessions
-import { canRegisterDocuments, resolveCurrentUser } from "@/lib/services/auth";
+import { canRegisterDocuments } from "@/lib/services/auth";
+import { useDashboardAuth } from "@/lib/dashboard-auth";
 import {
   bulkImportStudents,
   getStudentBulkTemplateUrl,
@@ -14,23 +14,12 @@ import {
 import { showToast } from "@/lib/toast";
 
 export default function BulkImportStudentsPage() {
-  const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
-  const [authReady, setAuthReady] = useState(false);
-  const [accessDenied, setAccessDenied] = useState(false);
+  const { user: currentUser } = useDashboardAuth();
+  const accessDenied = !canRegisterDocuments(currentUser.role);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<BulkStudentResult | null>(null);
   const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
-
-  useEffect(() => {
-    async function check() {
-      const user = await resolveCurrentUser();
-      if (!user) { router.replace("/login"); return; }
-      if (!canRegisterDocuments(user.role)) { setAccessDenied(true); }
-      setAuthReady(true);
-    }
-    void check();
-  }, [router]);
 
   async function handleUpload() {
     const file = fileRef.current?.files?.[0];
@@ -51,12 +40,6 @@ export default function BulkImportStudentsPage() {
       setLoading(false);
     }
   }
-
-  if (!authReady) return (
-    <div className="container-page">
-      <p className="text-sm text-slate-400 animate-pulse">Loading...</p>
-    </div>
-  );
 
   if (accessDenied) return (
     <div className="container-page">

@@ -1,11 +1,5 @@
 import { apiFetchWithAuth, API_BASE } from "@/lib/api";
-
-type ApiEnvelope<T> = {
-  success: boolean;
-  data: T;
-  error?: { message: string; code: string } | null;
-  request_id?: string | null;
-};
+import type { ApiEnvelope, Paginated } from "@/lib/api-types";
 
 export type AcademicRecord = {
   id: string;
@@ -72,11 +66,30 @@ export type AcademicRecordCreate = {
   academic_year?: string;
 };
 
-export async function listStudents(search?: string): Promise<StudentListItem[]> {
-  const url = search?.trim() ? `/students?search=${encodeURIComponent(search)}` : "/students";
-  const res = await apiFetchWithAuth<ApiEnvelope<StudentListItem[]>>(url);
+type StudentListResponse = Paginated<StudentListItem>;
+
+type StudentListOptions = {
+  search?: string;
+  limit?: number;
+  offset?: number;
+};
+
+export async function listStudentPage(options: StudentListOptions = {}): Promise<StudentListResponse> {
+  const params = new URLSearchParams();
+  if (options.search?.trim()) params.set("search", options.search.trim());
+  params.set("limit", String(options.limit ?? 50));
+  params.set("offset", String(options.offset ?? 0));
+  const query = params.toString();
+  const url = query ? `/students?${query}` : "/students";
+
+  const res = await apiFetchWithAuth<ApiEnvelope<StudentListResponse>>(url);
   if (!res.success) throw new Error(res.error?.message || "Failed to load students");
   return res.data;
+}
+
+export async function listStudents(search?: string): Promise<StudentListItem[]> {
+  const page = await listStudentPage({ search, limit: 50, offset: 0 });
+  return page.items;
 }
 
 export async function getStudent(studentId: string): Promise<Student> {
@@ -130,6 +143,22 @@ export async function deleteAcademicRecord(
     { method: "DELETE" },
   );
   if (!res.success) throw new Error(res.error?.message || "Failed to delete record");
+}
+
+export async function bulkSaveAcademicRecords(
+  studentId: string,
+  payload: AcademicRecordCreate[],
+): Promise<AcademicRecord[]> {
+  const res = await apiFetchWithAuth<ApiEnvelope<AcademicRecord[]>>(
+    `/students/${studentId}/records/bulk`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+  );
+  if (!res.success) throw new Error(res.error?.message || "Failed to save transcript records");
+  return res.data;
 }
 
 export type BulkStudentResult = {

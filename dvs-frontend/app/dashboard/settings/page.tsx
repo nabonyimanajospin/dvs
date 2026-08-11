@@ -1,17 +1,19 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import PageHeader from "@/components/PageHeader";
-// auth: use resolveCurrentUser() for cookie-based sessions
-import { resolveCurrentUser } from "@/lib/services/auth";
 import { CardSkeleton } from "@/components/Skeleton";
+import PageHeader from "@/components/PageHeader";
+import { useDashboardAuth } from "@/lib/dashboard-auth";
 import {
   getInstitutionSettings,
   updateInstitutionSettings,
+  uploadInstitutionLogo,
   type InstitutionSettings,
 } from "@/lib/services/institutions";
 import { showToast } from "@/lib/toast";
+import InstitutionLogo from "@/components/InstitutionLogo";
 
 const EVIDENCE_TYPES = [
   { value: "full_transcript", label: "Full Transcript — University degree, diploma (students + courses + grades)" },
@@ -25,6 +27,7 @@ const EVIDENCE_TYPES = [
 
 export default function InstitutionSettingsPage() {
   const router = useRouter();
+  const { user: currentUser } = useDashboardAuth();
   const [settings, setSettings] = useState<InstitutionSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -38,11 +41,14 @@ export default function InstitutionSettingsPage() {
   const [logoUrl, setLogoUrl] = useState("");
   const [website, setWebsite] = useState("");
   const [allowPublicPdf, setAllowPublicPdf] = useState(true);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
 
   useEffect(() => {
     async function load() {
-      const user = await resolveCurrentUser();
-      if (!user || user.role !== "institution_admin") { router.replace("/dashboard"); return; }
+      if (currentUser.role !== "institution_admin") {
+        router.replace("/dashboard");
+        return;
+      }
       try {
         const s = await getInstitutionSettings();
         setSettings(s);
@@ -61,7 +67,7 @@ export default function InstitutionSettingsPage() {
       }
     }
     void load();
-  }, [router]);
+  }, [currentUser.role, router]);
 
   // Boolean cascade: if students disabled, force courses+grades off
   function handleHasStudents(val: boolean) {
@@ -71,6 +77,25 @@ export default function InstitutionSettingsPage() {
   function handleHasCourses(val: boolean) {
     setHasCourses(val);
     if (!val) setHasGrades(false);
+  }
+
+  async function onLogoFileSelected(file: File | null) {
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      showToast("Logo must be 2 MB or smaller.", "error");
+      return;
+    }
+    setUploadingLogo(true);
+    try {
+      const updated = await uploadInstitutionLogo(file);
+      setSettings(updated);
+      setLogoUrl(updated.logo_url || "");
+      showToast("Logo uploaded successfully.", "success");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Logo upload failed", "error");
+    } finally {
+      setUploadingLogo(false);
+    }
   }
 
   async function onSave() {
@@ -109,6 +134,10 @@ export default function InstitutionSettingsPage() {
             title="Institution Settings"
             subtitle="Configure how DVS presents your institution to registrars and public verifiers."
           />
+
+          <div className="mt-4">
+            <Link href="/dashboard" className="btn btn-outline">Back to Dashboard</Link>
+          </div>
 
           {settings && (
             <p className="mt-1 text-xs text-slate-400">
@@ -202,9 +231,37 @@ export default function InstitutionSettingsPage() {
             {/* Branding */}
             <div>
               <p className="text-sm font-semibold text-slate-700 mb-3">Institution Branding</p>
-              <div className="space-y-3">
+              <div className="space-y-4">
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                  <label className="mb-2 block text-sm font-medium text-slate-700">
+                    Upload logo (recommended)
+                  </label>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    disabled={uploadingLogo}
+                    onChange={(e) => void onLogoFileSelected(e.target.files?.[0] || null)}
+                    className="block w-full text-sm text-slate-700 file:mr-4 file:rounded-xl file:border-0 file:bg-brand-50 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-brand-700 hover:file:bg-brand-100"
+                  />
+                  <p className="mt-2 text-xs text-slate-500">
+                    PNG, JPEG, or WebP — max 2 MB. Stored on DDVS and shown on verification results.
+                  </p>
+                  {(logoUrl.trim() || settings?.name) && (
+                    <div className="mt-4 rounded-xl border border-slate-200 bg-white p-4 text-center">
+                      <p className="mb-2 text-[10px] font-bold uppercase tracking-widest text-slate-400">Preview</p>
+                      <InstitutionLogo
+                        logoUrl={logoUrl}
+                        name={settings?.name ?? "Institution"}
+                        code={settings?.code}
+                        size="lg"
+                      />
+                    </div>
+                  )}
+                </div>
                 <div>
-                  <label className="mb-1 block text-sm font-medium text-slate-700">Logo URL</label>
+                  <label className="mb-1 block text-sm font-medium text-slate-700">
+                    Or paste logo URL (optional)
+                  </label>
                   <input
                     className="input"
                     value={logoUrl}
@@ -213,7 +270,7 @@ export default function InstitutionSettingsPage() {
                     maxLength={500}
                   />
                   <p className="mt-1 text-xs text-slate-400">
-                    Shown at the top of every public verification page for your documents.
+                    Use this only if you prefer hosting the image elsewhere. Save settings after changing the URL.
                   </p>
                 </div>
                 <div>

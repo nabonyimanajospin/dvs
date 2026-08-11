@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { getRecentVerifications, rememberVerification } from "@/lib/recent-verifications";
@@ -32,14 +32,6 @@ export default function VerifyIndexPage() {
   useEffect(() => {
     setRecent(getRecentVerifications());
   }, []);
-
-  function onSubmitId(e: FormEvent) {
-    e.preventDefault();
-    const normalized = documentId.trim();
-    if (!normalized) return;
-    setRecent(rememberVerification(normalized));
-    router.push(`/verify/${encodeURIComponent(normalized)}`);
-  }
 
   const handleDrag = (e: React.DragEvent) => {
     e.preventDefault();
@@ -91,12 +83,26 @@ export default function VerifyIndexPage() {
       const verifyData = res.data;
       if (verifyData.status === "NOT_FOUND") {
         setFileError(
-          "Verification Failed: This document's hash does not match any registered credentials on DDVS. It may have been altered or was never registered."
+          verifyData.reason ||
+            "Document Not Found: This PDF is not registered on DDVS or is not the official stamped credential."
         );
-      } else {
-        // Remember verification and redirect to standard verification page
+      } else if (verifyData.status === "TAMPERED") {
+        setRecent(rememberVerification(verifyData.public_document_id));
+        router.push(
+          `/verify/${encodeURIComponent(verifyData.public_document_id)}?status=TAMPERED&reason=${encodeURIComponent(
+            verifyData.reason || "This document fails cryptographic integrity checks. It has been altered or forged. DO NOT TRUST."
+          )}`
+        );
+      } else if (verifyData.status === "VERIFIED" && verifyData.public_document_id) {
         setRecent(rememberVerification(verifyData.public_document_id));
         router.push(`/verify/${encodeURIComponent(verifyData.public_document_id)}`);
+      } else if (verifyData.public_document_id) {
+        setRecent(rememberVerification(verifyData.public_document_id));
+        router.push(
+          `/verify/${encodeURIComponent(verifyData.public_document_id)}?status=${encodeURIComponent(verifyData.status)}&reason=${encodeURIComponent(verifyData.reason || "")}`
+        );
+      } else {
+        setFileError(verifyData.reason || "This PDF could not be verified on DDVS.");
       }
     } catch (err) {
       setFileError(err instanceof Error ? err.message : "Unexpected error occurred during verification.");
@@ -156,27 +162,38 @@ export default function VerifyIndexPage() {
         </div>
 
         {activeTab === "id" ? (
-          <div className="space-y-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const normalized = documentId.trim().replace(/^['"]+|['"]+$/g, "");
+              if (normalized) {
+                router.push(`/verify/${encodeURIComponent(normalized)}`);
+              }
+            }}
+            className="space-y-4"
+          >
             <p className="text-xs text-slate-500">
               Enter the unique Document ID printed on the certificate to retrieve its registration status.
             </p>
-            <form className="flex gap-2" onSubmit={onSubmitId}>
+            <div className="flex gap-2">
               <input
                 className="input font-mono"
-                placeholder="e.g. AUCA-DEG-2026-9A4F2B76C3D1"
+                placeholder="e.g. RTB-DIP-2026-000001"
                 value={documentId}
                 onChange={(e) => setDocumentId(e.target.value)}
-                required
               />
-              <button className="btn btn-primary whitespace-nowrap" type="submit">
+              <button
+                className="btn btn-primary whitespace-nowrap"
+                type="submit"
+              >
                 Verify
               </button>
-            </form>
-          </div>
+            </div>
+          </form>
         ) : (
           <div className="space-y-4">
             <p className="text-xs text-slate-500">
-              Upload the original PDF document. We will securely calculate its digital signature to verify it.
+              Upload the official stamped PDF from DDVS (with embedded QR code). Unregistered or unofficial copies will be rejected.
             </p>
 
             <div

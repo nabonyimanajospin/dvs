@@ -55,11 +55,15 @@ export async function requestInstitution(payload: {
   return res.data;
 }
 
-export async function agreeToTerms(): Promise<void> {
-  const res = await apiFetchWithAuth<ApiEnvelope<{ status: string }>>("/institutions/agree-terms", {
-    method: "POST",
-  });
+import type { CurrentUser } from "@/lib/services/auth";
+
+export async function agreeToTerms(): Promise<{ status: string; user?: CurrentUser }> {
+  const res = await apiFetchWithAuth<ApiEnvelope<{ status: string; user?: CurrentUser }>>(
+    "/institutions/agree-terms",
+    { method: "POST" },
+  );
   if (!res.success) throw new Error(res.error?.message || "Failed to record agreement");
+  return res.data;
 }
 
 export async function getInstitutionSettings(): Promise<InstitutionSettings> {
@@ -75,5 +79,16 @@ export async function updateInstitutionSettings(update: InstitutionSettingsUpdat
     body: JSON.stringify(update),
   });
   if (!res.success) throw new Error(res.error?.message || "Failed to update settings");
+  return res.data;
+}
+
+export async function uploadInstitutionLogo(file: File): Promise<InstitutionSettings> {
+  const form = new FormData();
+  form.append("logo_file", file);
+  const res = await apiFetchWithAuth<ApiEnvelope<InstitutionSettings>>("/institutions/settings/logo", {
+    method: "POST",
+    body: form,
+  });
+  if (!res.success) throw new Error(res.error?.message || "Failed to upload logo");
   return res.data;
 }

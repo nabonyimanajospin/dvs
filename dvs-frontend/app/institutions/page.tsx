@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import InstitutionLogo from "@/components/InstitutionLogo";
 import { apiFetch } from "@/lib/api";
 
 type Institution = {
@@ -94,17 +95,14 @@ export default function InstitutionsDirectoryPage() {
                   key={inst.code}
                   className="group flex items-center gap-4 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm transition-all duration-200 hover:border-brand-400 hover:shadow-md hover:-translate-y-0.5"
                 >
-                  {inst.logo_url ? (
-                    <img
-                      src={inst.logo_url}
-                      alt={inst.name}
-                      className="h-14 w-14 shrink-0 rounded-xl object-contain border border-slate-100 bg-slate-50"
-                    />
-                  ) : (
-                    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-lg font-extrabold text-brand-700 transition-all duration-200 group-hover:bg-brand-700 group-hover:text-white">
-                      {inst.code.slice(0, 2)}
-                    </div>
-                  )}
+                  <InstitutionLogo
+                    logoUrl={inst.logo_url}
+                    name={inst.name}
+                    code={inst.code}
+                    variant="card"
+                    size="md"
+                    className="transition-all duration-200 group-hover:border-brand-200"
+                  />
                   <div className="min-w-0 flex-1">
                     {inst.website ? (
                       <a

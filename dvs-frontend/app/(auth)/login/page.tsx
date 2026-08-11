@@ -1,17 +1,21 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import SubmitButton from "@/components/form/SubmitButton";
 import TextField from "@/components/form/TextField";
+import { CardSkeleton } from "@/components/Skeleton";
 import { apiFetch } from "@/lib/api";
 import { clearAccessToken, notifyAuthStateChanged } from "@/lib/auth";
+import { safeDashboardNextPath } from "@/lib/navigation";
 import { getCurrentUser, getDefaultRouteForRole, loginUser, resolveCurrentUser, type CurrentUser } from "@/lib/services/auth";
 import { showToast } from "@/lib/toast";
 
-export default function LoginPage() {
+function LoginPageContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const nextPath = safeDashboardNextPath(searchParams.get("next"));
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -24,19 +28,18 @@ export default function LoginPage() {
         if (user.role === "super_admin") {
           setLoggedInUser(user);
         } else {
-          router.push(getDefaultRouteForRole(user.role));
+          router.push(nextPath ?? getDefaultRouteForRole(user.role));
         }
       }
     }
     void redirectIfAuthenticated();
-  }, [router]);
+  }, [router, nextPath]);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setLoading(true);
     try {
       const result = await loginUser(email, password);
-      // Use user data from login response directly (no extra API call)
       const user = result.user ?? await getCurrentUser();
       if (user.role === "super_admin") {
         showToast("Please use the administration portal to sign in.", "info");
@@ -45,7 +48,7 @@ export default function LoginPage() {
       }
       showToast("Login successful. Redirecting...", "success");
       notifyAuthStateChanged();
-      router.replace(getDefaultRouteForRole(user.role));
+      router.replace(nextPath ?? getDefaultRouteForRole(user.role));
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Login failed", "error");
     } finally {
@@ -98,5 +101,17 @@ export default function LoginPage() {
         </p>
       </div>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={
+      <div className="flex min-h-[calc(100vh-120px)] items-center justify-center px-4">
+        <div className="card w-full max-w-md"><CardSkeleton /></div>
+      </div>
+    }>
+      <LoginPageContent />
+    </Suspense>
   );
 }

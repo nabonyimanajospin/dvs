@@ -108,3 +108,25 @@ export async function listAuditLogs(limit = 50, offset = 0): Promise<AuditLogPag
   if (!res.success) throw new Error(res.error?.message || "Failed to load audit logs");
   return res.data;
 }
+
+export type SecurityAlerts = {
+  period_start: string;
+  failed_logins_today: number;
+  login_blocks_today: number;
+  tampered_verifications_today: number;
+  not_found_verifications_today: number;
+  open_disputes: number;
+  audit_chain: { status: string; checked: number; message: string; broken_at_id?: number };
+};
+
+export async function fetchSecurityAlerts(): Promise<SecurityAlerts> {
+  const res = await apiFetchWithAuth<ApiEnvelope<SecurityAlerts>>("/admin/security-alerts");
+  if (!res.success) throw new Error(res.error?.message || "Failed to load security alerts");
+  return res.data;
+}
+
+export async function verifyAuditChain(): Promise<SecurityAlerts["audit_chain"]> {
+  const res = await apiFetchWithAuth<ApiEnvelope<SecurityAlerts["audit_chain"]>>("/admin/audit-logs/verify-chain");
+  if (!res.success) throw new Error(res.error?.message || "Chain verification failed");
+  return res.data;
+}

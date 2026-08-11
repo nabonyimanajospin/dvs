@@ -1,19 +1,21 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { useParams } from "next/navigation";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import InstitutionLogo from "@/components/InstitutionLogo";
 import { API_BASE } from "@/lib/api";
 import { rememberVerification } from "@/lib/recent-verifications";
 import { requestDocumentOtp, verifyDocument, verifyDocumentOtp, type VerifyData } from "@/lib/services/verification";
 
-const STATUS_CONFIG: Record<string, { color: string; bg: string; border: string; label: string }> = {
-  VERIFIED:  { color: "text-green-800",  bg: "bg-green-50",  border: "border-green-200",  label: "✓ VERIFIED" },
-  NOT_FOUND: { color: "text-slate-700",  bg: "bg-slate-50",  border: "border-slate-200",  label: "NOT FOUND" },
-  REVOKED:   { color: "text-red-800",    bg: "bg-red-50",    border: "border-red-200",    label: "REVOKED" },
-  EXPIRED:   { color: "text-amber-800",  bg: "bg-amber-50",  border: "border-amber-200",  label: "EXPIRED" },
-  DISPUTED:  { color: "text-orange-800", bg: "bg-orange-50", border: "border-orange-200", label: "DISPUTED" },
-  TAMPERED:  { color: "text-red-900",    bg: "bg-red-100",   border: "border-red-400",    label: "⚠ TAMPERED — DO NOT TRUST" },
+const STATUS_CONFIG: Record<string, { color: string; bg: string; border: string; label: string; icon: string; title: string; subtitle: string }> = {
+  VERIFIED:  { color: "text-green-800",  bg: "bg-green-50",  border: "border-green-300",  label: "✓ VERIFIED", icon: "✓", title: "Document is Valid & Authentic", subtitle: "This document has been cryptographically verified and is officially recognized by the issuing institution." },
+  NOT_FOUND: { color: "text-slate-700",  bg: "bg-slate-50",  border: "border-slate-200",  label: "NOT FOUND", icon: "•", title: "Record Not Found", subtitle: "This document ID does not exist in the registry." },
+  REVOKED:   { color: "text-red-800",    bg: "bg-red-50",    border: "border-red-300",    label: "REVOKED", icon: "✕", title: "Document Revoked", subtitle: "This document has been officially revoked by the issuing institution and is no longer valid." },
+  EXPIRED:   { color: "text-amber-800",  bg: "bg-amber-50",  border: "border-amber-300",  label: "EXPIRED", icon: "⏳", title: "Document Expired", subtitle: "This document's validity period has expired." },
+  DISPUTED:  { color: "text-orange-800", bg: "bg-orange-50", border: "border-orange-300", label: "DISPUTED", icon: "!", title: "Under Dispute", subtitle: "This document is currently under investigation by the issuing institution." },
+  TAMPERED:  { color: "text-red-900",    bg: "bg-red-100",   border: "border-red-500",    label: "⚠ TAMPERED", icon: "⚠", title: "WARNING: TAMPERED RECORD", subtitle: "This document fails cryptographic integrity checks. It has been altered or forged. DO NOT TRUST." },
+  RATE_LIMITED: { color: "text-amber-800", bg: "bg-amber-50", border: "border-amber-300", label: "RATE LIMITED", icon: "⏱", title: "Too Many Requests", subtitle: "Please wait a moment before verifying this document again." },
 };
 
 const DOCUMENT_TYPE_LABELS: Record<string, string> = {
@@ -298,9 +300,13 @@ function EvidenceSections({ data }: { data: VerifyData }) {
   );
 }
 
-export default function VerifyDetailPage() {
+function VerifyDetailPageContent() {
   const params = useParams();
+  const searchParams = useSearchParams();
   const documentId = params.documentId as string;
+  const statusQuery = searchParams.get("status");
+  const reasonQuery = searchParams.get("reason");
+
   const [data, setData] = useState<VerifyData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pinInput, setPinInput] = useState("");
@@ -322,13 +328,27 @@ export default function VerifyDetailPage() {
     setOtpChallengeId(null);
     setPinInput("");
     setUnlockError(null);
+
+    if (statusQuery === "TAMPERED" || statusQuery === "NOT_FOUND") {
+      setData({
+        status: statusQuery,
+        public_document_id: documentId,
+        reason: reasonQuery || (
+          statusQuery === "TAMPERED"
+            ? "This document fails cryptographic integrity checks. It has been altered or forged. DO NOT TRUST."
+            : "This document ID does not exist in the registry."
+        ),
+      });
+      return;
+    }
+
     verifyDocument(documentId)
       .then((result) => {
         setData(result);
         rememberVerification(result.public_document_id || documentId);
       })
       .catch((err) => setError(err instanceof Error ? err.message : "Unexpected error"));
-  }, [documentId]);
+  }, [documentId, statusQuery, reasonQuery]);
 
   const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -410,8 +430,24 @@ export default function VerifyDetailPage() {
   if (!data) {
     return (
       <div className="container-page">
-        <div className="card mx-auto max-w-xl text-center">
-          <p className="text-slate-400 text-sm animate-pulse">Verifying document...</p>
+        <div className="card mx-auto max-w-2xl">
+          <div className="flex animate-pulse flex-col items-center">
+            <div className="h-16 w-16 rounded-full bg-slate-200 mb-6"></div>
+            <div className="h-6 w-48 rounded bg-slate-200 mb-2"></div>
+            <div className="h-4 w-64 rounded bg-slate-100 mb-8"></div>
+            
+            <div className="w-full space-y-4">
+              <div className="h-24 w-full rounded-2xl bg-slate-100"></div>
+              <div className="h-40 w-full rounded-lg border border-slate-100 bg-slate-50/50 p-4">
+                <div className="space-y-3">
+                  <div className="h-4 w-3/4 rounded bg-slate-200"></div>
+                  <div className="h-4 w-1/2 rounded bg-slate-200"></div>
+                  <div className="h-4 w-5/6 rounded bg-slate-200"></div>
+                  <div className="h-4 w-2/3 rounded bg-slate-200"></div>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     );
@@ -430,32 +466,42 @@ export default function VerifyDetailPage() {
       <div className="card mx-auto max-w-2xl space-y-6">
 
         {/* Status banner */}
-        <div className={`rounded-xl border ${c.border} ${c.bg} p-6 text-center`}>
-          {data.institution_logo_url && (
-            <img
-              src={data.institution_logo_url}
-              alt={data.institution_name ?? "Institution"}
-              className="mx-auto mb-3 h-14 object-contain"
-            />
+        <div className={`rounded-3xl border-2 ${c.border} ${c.bg} p-8 text-center shadow-sm`}>
+          {(data.institution_name || data.institution_logo_url) && (
+            <div className="mb-6 pb-5 border-b border-black/5">
+              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400 mb-3">Issued By</p>
+              <InstitutionLogo
+                logoUrl={data.institution_logo_url}
+                name={data.institution_name ?? "Institution"}
+                code={data.institution_code}
+                size="lg"
+              />
+              {data.institution_name && (
+                <p className="mt-3 text-sm font-semibold text-slate-700">
+                  {data.institution_website ? (
+                    <a href={data.institution_website} target="_blank" rel="noreferrer" className="text-brand-700 hover:underline">
+                      {data.institution_name}
+                    </a>
+                  ) : (
+                    data.institution_name
+                  )}
+                  {data.institution_code && (
+                    <span className="ml-1 font-mono text-xs font-normal text-slate-400">({data.institution_code})</span>
+                  )}
+                </p>
+              )}
+            </div>
           )}
-          <p className={`text-3xl font-bold tracking-wide ${c.color}`}>{c.label}</p>
+
+          <div className={`mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-white text-3xl shadow-sm ${c.color}`}>
+            {c.icon}
+          </div>
+          <h2 className={`text-2xl font-black tracking-tight ${c.color}`}>{c.title}</h2>
+          <p className={`mt-2 text-sm font-medium ${c.color} opacity-90`}>{c.subtitle}</p>
+
+          <p className={`mt-4 text-3xl font-bold tracking-wide ${c.color}`}>{c.label}</p>
           {data.reason && (
             <p className={`mt-2 text-sm ${c.color} opacity-80 max-w-md mx-auto`}>{data.reason}</p>
-          )}
-          {data.institution_name && (
-            <p className="mt-3 text-sm font-medium text-slate-600">
-              Issued by:{" "}
-              {data.institution_website ? (
-                <a href={data.institution_website} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline">
-                  {data.institution_name}
-                </a>
-              ) : (
-                <span>{data.institution_name}</span>
-              )}
-              {data.institution_code && (
-                <span className="ml-1 font-mono text-xs text-slate-400">({data.institution_code})</span>
-              )}
-            </p>
           )}
         </div>
 
@@ -489,31 +535,38 @@ export default function VerifyDetailPage() {
                 <EvidenceSections data={data} />
 
                 <div className="space-y-4">
+                  <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-center shadow-sm">
+                    <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 text-amber-600 text-xl font-bold">
+                      🔒
+                    </div>
+                    <h3 className="mt-3 text-sm font-semibold text-amber-900">Protected document details</h3>
+                    <p className="mt-1 text-xs text-amber-700">
+                      This record is active, but its full evidence is protected. Use a PIN or one-time code to unlock the official proof.
+                    </p>
+                  </div>
+
                   {data.otp_available && (
-                    <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-center space-y-4">
-                      <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 text-amber-600 text-xl font-bold">
-                        🔒
-                      </div>
+                    <div className="rounded-2xl border border-amber-200 bg-white p-4 text-center shadow-sm">
                       <div>
-                        <h3 className="text-sm font-semibold text-amber-900">One-Time Code Available</h3>
-                        <p className="mt-1 text-xs text-amber-700">
-                          A one-time verification code can be sent to the registered email address for this document.
+                        <h3 className="text-sm font-semibold text-amber-900">One-time code</h3>
+                        <p className="mt-1 text-xs text-slate-600">
+                          Request a 6-digit verification code sent to the institution&apos;s registered email.
                         </p>
                       </div>
                       <button
                         type="button"
                         disabled={isRequestingOtp}
                         onClick={handleRequestOtp}
-                        className="btn btn-primary mx-auto"
+                        className="btn btn-primary mx-auto mt-4"
                       >
                         {isRequestingOtp ? "Requesting..." : otpRequested ? "Resend Code" : "Request Code"}
                       </button>
                       {otpRequested && (
-                        <p className="text-xs text-slate-600">
+                        <p className="mt-3 text-xs text-slate-600">
                           A one-time code has been sent to the registered email address. It expires in 15 minutes.
                         </p>
                       )}
-                      <form onSubmit={handleVerifyOtp} className="mx-auto flex max-w-xs gap-2">
+                      <form onSubmit={handleVerifyOtp} className="mx-auto mt-4 flex max-w-xs gap-2">
                         <input
                           type="text"
                           maxLength={6}
@@ -528,54 +581,50 @@ export default function VerifyDetailPage() {
                           {isUnlocking ? "Verifying..." : "Verify"}
                         </button>
                       </form>
+                      {unlockError && <p className="mt-3 text-xs font-semibold text-red-600">{unlockError}</p>}
                     </div>
                   )}
 
                   {!data.otp_available && data.details_locked && (
-                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-center space-y-4">
-                    <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 text-amber-600 text-xl font-bold">
-                      🔒
+                    <div className="rounded-2xl border border-amber-200 bg-white p-4 text-center shadow-sm">
+                      <div>
+                        <h3 className="text-sm font-semibold text-amber-900">Unlock with PIN</h3>
+                        <p className="mt-1 text-xs text-slate-600">
+                          Enter the 6-digit verification PIN issued by the institution to reveal the official evidence.
+                        </p>
+                      </div>
+                      <form onSubmit={handleUnlock} className="mx-auto mt-4 flex max-w-xs gap-2">
+                        <input
+                          type="text"
+                          maxLength={6}
+                          pattern="[0-9]{6}"
+                          placeholder="PIN"
+                          value={pinInput}
+                          onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ""))}
+                          className="input text-center font-mono font-bold tracking-widest placeholder:tracking-normal w-full"
+                          required
+                        />
+                        <button type="submit" disabled={isUnlocking} className="btn btn-primary px-4 whitespace-nowrap">
+                          {isUnlocking ? "Unlocking..." : "Unlock"}
+                        </button>
+                      </form>
+                      {unlockError && <p className="mt-3 text-xs font-semibold text-red-600">{unlockError}</p>}
+                      {data.institution_name && (
+                        <p className="mt-3 text-xs text-amber-600">
+                          {data.institution_email ? (
+                            <a
+                              href={`mailto:${data.institution_email}?subject=Request Verification PIN for document ${data.public_document_id}&body=Hello,%0A%0AI need the verification PIN for document ID: ${data.public_document_id}%0A%0AThank you.`}
+                              className="underline font-semibold hover:text-amber-800"
+                            >
+                              Contact {data.institution_name}
+                            </a>
+                          ) : (
+                            <span className="font-semibold">Contact {data.institution_name}</span>
+                          )}{" "}
+                          to request access.
+                        </p>
+                      )}
                     </div>
-                    <div>
-                      <h3 className="text-sm font-semibold text-amber-900">Full Details Locked</h3>
-                      <p className="mt-1 text-xs text-amber-700">
-                        The full proof details, academic records, and official PDF are locked.
-                        Contact the issuing institution to obtain the verification PIN.
-                      </p>
-                    </div>
-                    {/* PIN form — only shown when the document actually has a PIN hash */}
-                    <form onSubmit={handleUnlock} className="mx-auto flex max-w-xs gap-2">
-                      <input
-                        type="text"
-                        maxLength={6}
-                        pattern="[0-9]{6}"
-                        placeholder="PIN"
-                        value={pinInput}
-                        onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ""))}
-                        className="input text-center font-mono font-bold tracking-widest placeholder:tracking-normal w-full"
-                        required
-                      />
-                      <button type="submit" disabled={isUnlocking} className="btn btn-primary px-4 whitespace-nowrap">
-                        {isUnlocking ? "Unlocking..." : "Unlock"}
-                      </button>
-                    </form>
-                    {unlockError && <p className="text-xs font-semibold text-red-600">{unlockError}</p>}
-                    {data.institution_name && (
-                      <p className="text-xs text-amber-600">
-                        {data.institution_email ? (
-                          <a
-                            href={`mailto:${data.institution_email}?subject=Request Verification PIN for document ${data.public_document_id}&body=Hello,%0A%0AI need the verification PIN for document ID: ${data.public_document_id}%0A%0AThank you.`}
-                            className="underline font-semibold hover:text-amber-800"
-                          >
-                            Contact {data.institution_name}
-                          </a>
-                        ) : (
-                          <span className="font-semibold">Contact {data.institution_name}</span>
-                        )}{" "}
-                        to request access.
-                      </p>
-                    )}
-                  </div>
                   )}
                 </div>
               </>
@@ -710,5 +759,21 @@ export default function VerifyDetailPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+function VerifyDetailFallback() {
+  return (
+    <div className="container-page py-10">
+      <div className="animate-pulse text-slate-500">Loading verification result...</div>
+    </div>
+  );
+}
+
+export default function VerifyDetailPage() {
+  return (
+    <Suspense fallback={<VerifyDetailFallback />}>
+      <VerifyDetailPageContent />
+    </Suspense>
   );
 }

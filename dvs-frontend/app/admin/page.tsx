@@ -2,19 +2,23 @@
 
 import { FormEvent, Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
 import StatusBadge from "@/components/StatusBadge";
 import { CardSkeleton, TableSkeleton } from "@/components/Skeleton";
 import SubmitButton from "@/components/form/SubmitButton";
 import TextField from "@/components/form/TextField";
-import { isSuperAdmin, resolveCurrentUser, type CurrentUser } from "@/lib/services/auth";
+import { useAdminAuth } from "@/lib/admin-auth";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import AdminOverviewTab, { type AdminStats } from "@/components/admin/AdminOverviewTab";
+import AdminBillingTab from "@/components/admin/AdminBillingTab";
 import {
   approveInstitution,
   createInstitutionUser,
   deleteInstitution,
   listAuditLogs,
+  fetchSecurityAlerts,
+  verifyAuditChain,
   listApprovedInstitutions,
   listPendingInstitutions,
   listSuspendedInstitutions,
@@ -24,26 +28,60 @@ import {
   type AuditLogRecord,
   type AuditLogPage,
   type InstitutionRecord,
+  type SecurityAlerts,
 } from "@/lib/services/admin";
 import { apiFetchWithAuth } from "@/lib/api";
+import type { ApiEnvelope } from "@/lib/api-types";
 import { showToast } from "@/lib/toast";
 
-type Stats = {
-  institutions: { total: number; pending: number; approved: number; suspended: number };
-  documents: { total: number; active: number; revoked: number; disputed: number; pending_approval: number };
-  verifications: { total: number; verified: number; not_found: number };
-  recent_verifications: { document_id: string; outcome: string; ip: string; checked_at: string }[];
-};
+type Stats = AdminStats;
+type Tab = "overview" | "pending" | "approved" | "suspended" | "audit" | "users" | "manage_users" | "disputes" | "billing";
 
-type ApiEnvelope<T> = { success: boolean; data: T; error?: { message: string } | null };
-type Tab = "overview" | "pending" | "approved" | "suspended" | "audit" | "users" | "manage_users" | "disputes";
+const VALID_TABS: Tab[] = [
+  "overview", "pending", "approved", "suspended", "disputes", "audit", "manage_users", "users", "billing",
+];
+
 type InlineAction = {
   type: "suspend" | "reactivate" | "delete" | "reject";
   institutionId: string;
   institutionName: string;
 } | null;
 
-function ThreeDotsMenu({ institutionId }: { institutionId: string }) {
+function AdminOverflowMenu({ onSelectBilling }: { onSelectBilling: () => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-800"
+        title="More"
+        aria-label="More admin options"
+      >
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor">
+          <rect x="2" y="4" width="14" height="1.8" rx="0.9" />
+          <rect x="2" y="8.1" width="14" height="1.8" rx="0.9" />
+          <rect x="2" y="12.2" width="14" height="1.8" rx="0.9" />
+        </svg>
+      </button>
+      {open && (
+        <div className="absolute right-0 z-30 mt-1 w-52 rounded-xl border border-slate-200 bg-white py-1 shadow-lg">
+          <button
+            type="button"
+            className="block w-full px-4 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => { setOpen(false); onSelectBilling(); }}
+          >
+            💳 Billing & Subscriptions
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ThreeDotsMenu({ onBilling }: { onBilling: () => void }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="relative">
@@ -62,13 +100,15 @@ function ThreeDotsMenu({ institutionId }: { institutionId: string }) {
         </svg>
       </button>
       {open && (
-        <div className="absolute right-0 z-20 mt-1 w-52 rounded-xl border border-slate-200 bg-white shadow-lg">
-          <div className="px-3 py-2 border-b border-slate-100">
-            <p className="text-[10px] font-semibold uppercase tracking-widest text-slate-400">Subscription</p>
-          </div>
-          <div className="px-3 py-3">
-            <p className="text-xs text-slate-500 italic">Billing &amp; subscription management — coming soon.</p>
-          </div>
+        <div className="absolute right-0 z-20 mt-1 w-52 rounded-xl border border-slate-200 bg-white shadow-lg py-1">
+          <button
+            type="button"
+            className="block w-full px-4 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => { setOpen(false); onBilling(); }}
+          >
+            View in Billing
+          </button>
         </div>
       )}
     </div>
@@ -93,14 +133,16 @@ const TABS: { id: Tab; label: string }[] = [
 ];
 
 function AdminPageContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
-  const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
-  const [activeTab, setActiveTab] = useState<Tab>((searchParams.get("tab") as Tab) ?? "overview");
+  const { user: currentUser } = useAdminAuth();
+  const tabFromUrl = searchParams.get("tab") as Tab | null;
+  const initialTab = tabFromUrl && VALID_TABS.includes(tabFromUrl) ? tabFromUrl : "overview";
+  const [activeTab, setActiveTab] = useState<Tab>(initialTab);
   const [pendingInstitutions, setPendingInstitutions] = useState<InstitutionRecord[]>([]);
   const [approvedInstitutions, setApprovedInstitutions] = useState<InstitutionRecord[]>([]);
   const [suspendedInstitutions, setSuspendedInstitutions] = useState<InstitutionRecord[]>([]);
   const [loading, setLoading] = useState(true);
-  const [fatalError, setFatalError] = useState<string | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
   const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
   const [auditTotal, setAuditTotal] = useState(0);
@@ -108,6 +150,7 @@ function AdminPageContent() {
   const AUDIT_LIMIT = 50;
   const [inlineAction, setInlineAction] = useState<InlineAction>(null);
   const [chainStatus, setChainStatus] = useState<{ status: string; checked: number; message: string } | null>(null);
+  const [securityAlerts, setSecurityAlerts] = useState<SecurityAlerts | null>(null);
   const [verifyingChain, setVerifyingChain] = useState(false);
   const [exportingAudit, setExportingAudit] = useState(false);
   const [allUsers, setAllUsers] = useState<{ id: string; email: string; role: string; institution_name: string | null; is_active: boolean; created_at: string }[]>([]);
@@ -126,27 +169,28 @@ function AdminPageContent() {
   const [newUserPassword, setNewUserPassword] = useState("");
   const [newUserRole, setNewUserRole] = useState<(typeof INSTITUTION_ROLES)[number]["value"]>("institution_admin");
 
+  function switchTab(tab: Tab) {
+    setActiveTab(tab);
+    router.replace(`/admin?tab=${tab}`, { scroll: false });
+  }
+
+  useEffect(() => {
+    const tab = searchParams.get("tab") as Tab | null;
+    if (tab && VALID_TABS.includes(tab) && tab !== activeTab) {
+      setActiveTab(tab);
+    }
+  }, [searchParams, activeTab]);
+
   async function loadAdminData() {
     setLoading(true);
-    const user = await resolveCurrentUser();
-    if (!user) {
-      setFatalError("Please login to access the admin console.");
-      setLoading(false);
-      return;
-    }
-    setCurrentUser(user);
-    if (!isSuperAdmin(user.role)) {
-      setFatalError("Admin access is restricted to super administrators.");
-      setLoading(false);
-      return;
-    }
     try {
-      const [pending, approved, suspended, statsRes, logsPage] = await Promise.all([
+      const [pending, approved, suspended, statsRes, logsPage, alerts] = await Promise.all([
         listPendingInstitutions(),
         listApprovedInstitutions(),
         listSuspendedInstitutions(),
         apiFetchWithAuth<ApiEnvelope<Stats>>("/admin/stats"),
         listAuditLogs(AUDIT_LIMIT, auditOffset),
+        fetchSecurityAlerts(),
       ]);
       setPendingInstitutions(pending);
       setApprovedInstitutions(approved);
@@ -154,6 +198,8 @@ function AdminPageContent() {
       setAuditLogs(logsPage.items);
       setAuditTotal(logsPage.total);
       if (statsRes.success) setStats(statsRes.data);
+      setSecurityAlerts(alerts);
+      setChainStatus(alerts.audit_chain);
       if (!selectedInstitutionId && approved.length > 0) setSelectedInstitutionId(approved[0].id);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to load admin data.", "error");
@@ -178,8 +224,11 @@ function AdminPageContent() {
     setVerifyingChain(true);
     setChainStatus(null);
     try {
-      const res = await apiFetchWithAuth<ApiEnvelope<{ status: string; checked: number; message: string }>>("/admin/audit-logs/verify-chain");
-      if (res.success) setChainStatus(res.data);
+      const data = await verifyAuditChain();
+      setChainStatus(data);
+      if (securityAlerts) {
+        setSecurityAlerts({ ...securityAlerts, audit_chain: data });
+      }
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Chain verification failed.", "error");
     } finally {
@@ -324,15 +373,6 @@ function AdminPageContent() {
     }
   }
 
-  if (fatalError) return (
-    <div className="container-page">
-      <div className="card mx-auto max-w-md text-center">
-        <p className="text-red-700 text-sm">{fatalError}</p>
-        <Link href="/dvs-admin" className="btn btn-outline mt-4">Back to Login</Link>
-      </div>
-    </div>
-  );
-
   return (
     <div className="container-page">
       <div className="mx-auto max-w-6xl space-y-4">
@@ -353,6 +393,7 @@ function AdminPageContent() {
                   {currentUser.role.replace("_", " ")}
                 </span>
                 <Link href="/verify" className="text-sm text-brand-700 underline">Public Verify</Link>
+                <AdminOverflowMenu onSelectBilling={() => switchTab("billing")} />
               </div>
             )}
           </div>
@@ -363,7 +404,7 @@ function AdminPageContent() {
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => switchTab(tab.id)}
                 className={`px-4 py-2 text-sm font-medium transition-colors rounded-t-lg border-b-2 -mb-px ${
                   activeTab === tab.id
                     ? "border-brand-600 text-brand-700 bg-brand-50"
@@ -396,72 +437,12 @@ function AdminPageContent() {
           <>
             {/* OVERVIEW TAB */}
             {activeTab === "overview" && (
-              <div className="space-y-6">
-                {stats && (
-                  <div className="grid gap-4 sm:grid-cols-3">
-                    <div className="card">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Institutions</p>
-                      <p className="mt-2 text-3xl font-bold text-brand-900">{stats.institutions.total}</p>
-                      <div className="mt-2 flex gap-3 text-xs text-slate-500">
-                        <span className="text-green-600">{stats.institutions.approved} approved</span>
-                        <span className="text-amber-600">{stats.institutions.pending} pending</span>
-                        <span className="text-red-600">{stats.institutions.suspended} suspended</span>
-                      </div>
-                    </div>
-                    <div className="card">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Documents</p>
-                      <p className="mt-2 text-3xl font-bold text-brand-900">{stats.documents.total}</p>
-                      <div className="mt-2 flex flex-wrap gap-3 text-xs text-slate-500">
-                        <span className="text-green-600">{stats.documents.active} active</span>
-                        <span className="text-red-600">{stats.documents.revoked} revoked</span>
-                        {(stats.documents.disputed ?? 0) > 0 && <span className="text-orange-600">{stats.documents.disputed} disputed</span>}
-                        {(stats.documents.pending_approval ?? 0) > 0 && <span className="text-blue-600">{stats.documents.pending_approval} pending</span>}
-                      </div>
-                    </div>
-                    <div className="card">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Verifications</p>
-                      <p className="mt-2 text-3xl font-bold text-brand-900">{stats.verifications.total}</p>
-                      <div className="mt-2 flex gap-3 text-xs text-slate-500">
-                        <span className="text-green-600">{stats.verifications.verified} verified</span>
-                        <span className="text-slate-500">{stats.verifications.not_found} not found</span>
-                      </div>
-                    </div>
-                  </div>
-                )}
-                {stats && stats.recent_verifications.length > 0 && (
-                  <div className="card">
-                    <PageHeader title="Recent Verifications" subtitle="Last 10 verification attempts on the platform." />
-                    <div className="mt-4 overflow-x-auto">
-                      <table className="min-w-full text-sm">
-                        <thead className="border-b border-slate-200 text-slate-500">
-                          <tr>
-                            <th className="py-3 pr-4 text-left font-medium">Document ID</th>
-                            <th className="py-3 pr-4 text-left font-medium">Outcome</th>
-                            <th className="py-3 pr-4 text-left font-medium">IP</th>
-                            <th className="py-3 pr-4 text-left font-medium">Time</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {stats.recent_verifications.map((v, i) => (
-                            <tr key={i} className="border-b border-slate-100 last:border-b-0">
-                              <td className="py-3 pr-4 font-mono text-xs">{v.document_id}</td>
-                              <td className="py-3 pr-4">
-                                <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${
-                                  v.outcome === "VERIFIED" ? "bg-green-100 text-green-800" :
-                                  v.outcome === "NOT_FOUND" ? "bg-slate-100 text-slate-700" :
-                                  "bg-red-100 text-red-800"
-                                }`}>{v.outcome}</span>
-                              </td>
-                              <td className="py-3 pr-4 text-slate-500">{v.ip}</td>
-                              <td className="py-3 pr-4 text-slate-500">{new Date(v.checked_at).toLocaleString()}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                )}
-              </div>
+              <AdminOverviewTab
+                stats={stats}
+                securityAlerts={securityAlerts}
+                verifyingChain={verifyingChain}
+                onVerifyChain={() => void handleVerifyChain()}
+              />
             )}
 
             {/* PENDING TAB */}
@@ -501,7 +482,7 @@ function AdminPageContent() {
                                 </button>
                               </div>
                             </td>
-                            <td className="py-3"><ThreeDotsMenu institutionId={item.id} /></td>
+                            <td className="py-3"><ThreeDotsMenu onBilling={() => switchTab("billing")} /></td>
                           </tr>
                         ))}
                       </tbody>
@@ -546,7 +527,7 @@ function AdminPageContent() {
                                 </button>
                               </div>
                             </td>
-                            <td className="py-3"><ThreeDotsMenu institutionId={item.id} /></td>
+                            <td className="py-3"><ThreeDotsMenu onBilling={() => switchTab("billing")} /></td>
                           </tr>
                         ))}
                       </tbody>
@@ -591,7 +572,7 @@ function AdminPageContent() {
                                 </button>
                               </div>
                             </td>
-                            <td className="py-3"><ThreeDotsMenu institutionId={item.id} /></td>
+                            <td className="py-3"><ThreeDotsMenu onBilling={() => switchTab("billing")} /></td>
                           </tr>
                         ))}
                       </tbody>
@@ -808,6 +789,10 @@ function AdminPageContent() {
             )}
 
             {/* CREATE USER TAB */}
+            {activeTab === "billing" && (
+              <AdminBillingTab />
+            )}
+
             {activeTab === "users" && (
               <div className="card">
                 <PageHeader title="Create Institution User" subtitle="Provision an approved institution account with the right role." />

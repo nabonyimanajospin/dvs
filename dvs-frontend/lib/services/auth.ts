@@ -1,5 +1,5 @@
 import { apiFetch, apiFetchWithAuth } from "@/lib/api";
-import { clearAccessToken } from "@/lib/auth";
+import { clearAccessToken, notifyAuthStateChanged } from "@/lib/auth";
 
 type ApiEnvelope<T> = {
   success: boolean;
@@ -18,6 +18,7 @@ type LoginResult = {
     role: UserRole;
     institution_id: string | null;
     terms_agreed: boolean;
+    must_change_password: boolean;
   };
 };
 
@@ -29,13 +30,41 @@ export type CurrentUser = {
   role: UserRole;
   institution_id: string | null;
   terms_agreed: boolean;
+  must_change_password: boolean;
 };
 
 let userCache: { user: CurrentUser | null; timestamp: number } | null = null;
+let activeUserPromise: Promise<CurrentUser | null> | null = null;
 const CACHE_TTL = 60000;
 
+/** Drop cached /auth/me data. Call after login, logout, or any auth/profile mutation. */
 export function clearAuthCache() {
   userCache = null;
+  activeUserPromise = null;
+}
+
+/** Replace cache with a user object returned from login or a mutation endpoint. */
+export function seedAuthCache(user: CurrentUser) {
+  userCache = { user, timestamp: Date.now() };
+}
+
+/**
+ * Fetch fresh /auth/me (clears cache). Does not broadcast auth-state events.
+ * Use inside auth providers listening to those events to avoid refresh loops.
+ */
+export async function fetchCurrentUserFresh(): Promise<CurrentUser | null> {
+  clearAuthCache();
+  return resolveCurrentUser({ force: true });
+}
+
+/**
+ * After password change, terms acceptance, role changes, etc.: fetch fresh /auth/me
+ * and notify header/nav listeners. Prefer this in mutation handlers.
+ */
+export async function refreshCurrentUser(): Promise<CurrentUser | null> {
+  const user = await fetchCurrentUserFresh();
+  notifyAuthStateChanged();
+  return user;
 }
 
 export function canRegisterDocuments(role: UserRole): boolean {
@@ -71,7 +100,7 @@ export async function loginUser(email: string, password: string): Promise<LoginR
   // Seed the cache with the user already in the login response so that the very
   // first resolveCurrentUser() call (dashboard load, NavLinks mount) is instant.
   if (res.data.user) {
-    userCache = { user: res.data.user as CurrentUser, timestamp: Date.now() };
+    seedAuthCache(res.data.user as CurrentUser);
   } else {
     clearAuthCache();
   }
@@ -91,19 +120,34 @@ export async function getCurrentUser(): Promise<CurrentUser> {
   return res.data;
 }
 
-export async function resolveCurrentUser(): Promise<CurrentUser | null> {
+export async function resolveCurrentUser(options?: { force?: boolean }): Promise<CurrentUser | null> {
+  const force = options?.force ?? false;
   const now = Date.now();
-  if (userCache && now - userCache.timestamp < CACHE_TTL) {
+  if (!force && userCache && now - userCache.timestamp < CACHE_TTL) {
     return userCache.user;
   }
 
-  try {
-    const user = await getCurrentUser();
-    userCache = { user, timestamp: now };
-    return user;
-  } catch {
-    clearAccessToken();
-    userCache = { user: null, timestamp: now };
-    return null;
+  if (force) {
+    activeUserPromise = null;
   }
+
+  if (activeUserPromise) {
+    return activeUserPromise;
+  }
+
+  activeUserPromise = (async () => {
+    try {
+      const user = await getCurrentUser();
+      userCache = { user, timestamp: Date.now() };
+      return user;
+    } catch {
+      clearAccessToken();
+      userCache = { user: null, timestamp: Date.now() };
+      return null;
+    } finally {
+      activeUserPromise = null;
+    }
+  })();
+
+  return activeUserPromise;
 }

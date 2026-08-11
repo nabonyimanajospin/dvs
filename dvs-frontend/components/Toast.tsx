@@ -7,11 +7,26 @@ type ToastItem = ToastPayload & {
   id: number;
 };
 
-const styles = {
-  success: "border-green-200 bg-green-50 text-green-900",
-  error: "border-red-200 bg-red-50 text-red-900",
-  info: "border-blue-200 bg-blue-50 text-blue-900",
-} satisfies Record<ToastPayload["variant"], string>;
+const ICONS: Record<ToastPayload["variant"], string> = {
+  success: "✓",
+  error:   "✕",
+  info:    "ℹ",
+};
+
+const styles: Record<ToastPayload["variant"], { wrapper: string; icon: string }> = {
+  success: {
+    wrapper: "border-emerald-200 bg-white text-slate-800 shadow-emerald-100",
+    icon:    "bg-emerald-100 text-emerald-700",
+  },
+  error: {
+    wrapper: "border-red-200 bg-white text-slate-800 shadow-red-100",
+    icon:    "bg-red-100 text-red-700",
+  },
+  info: {
+    wrapper: "border-blue-200 bg-white text-slate-800 shadow-blue-100",
+    icon:    "bg-blue-100 text-blue-700",
+  },
+};
 
 export default function Toast() {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -24,7 +39,7 @@ export default function Toast() {
       setToasts((current) => [...current, { id, ...detail }]);
       window.setTimeout(() => {
         setToasts((current) => current.filter((toast) => toast.id !== id));
-      }, 4000);
+      }, 4500);
     }
 
     window.addEventListener(TOAST_EVENT, onToast);
@@ -34,26 +49,32 @@ export default function Toast() {
   if (toasts.length === 0) return null;
 
   return (
-    <div className="fixed right-4 top-20 z-[100] flex w-[calc(100vw-2rem)] max-w-sm flex-col gap-3">
-      {toasts.map((toast) => (
-        <div
-          key={toast.id}
-          className={`rounded-lg border px-4 py-3 shadow-lg ${styles[toast.variant]}`}
-          role="status"
-        >
-          <div className="flex items-start gap-3">
-            <p className="min-w-0 flex-1 text-sm font-medium">{toast.message}</p>
+    <div className="fixed right-4 top-20 z-[100] flex w-[calc(100vw-2rem)] max-w-sm flex-col gap-2.5">
+      {toasts.map((toast) => {
+        const s = styles[toast.variant];
+        return (
+          <div
+            key={toast.id}
+            className={`flex items-start gap-3 rounded-2xl border px-4 py-3.5 shadow-lg animate-fade-in ${s.wrapper}`}
+            role="status"
+          >
+            <span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${s.icon}`}>
+              {ICONS[toast.variant]}
+            </span>
+            <p className="min-w-0 flex-1 text-sm font-medium leading-snug">{toast.message}</p>
             <button
               type="button"
-              className="shrink-0 rounded p-1 text-sm opacity-70 hover:bg-white/60 hover:opacity-100"
-              aria-label="Dismiss notification"
+              className="shrink-0 rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors"
+              aria-label="Dismiss"
               onClick={() => setToasts((current) => current.filter((item) => item.id !== toast.id))}
             >
-              X
+              <svg className="h-3.5 w-3.5" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M1 1l10 10M11 1L1 11" />
+              </svg>
             </button>
           </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
