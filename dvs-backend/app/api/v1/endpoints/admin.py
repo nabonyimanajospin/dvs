@@ -42,6 +42,12 @@ router = APIRouter()
 
 def _audit_chain_summary(db: Session) -> dict:
     """Return audit log chain integrity status without exposing broken entry details in alerts."""
+    from app.services.stats_cache import get_audit_chain, set_audit_chain
+
+    cached = get_audit_chain()
+    if cached is not None:
+        return cached
+
     CHUNK = 500
     total_checked = 0
     broken_at = None
@@ -71,19 +77,22 @@ def _audit_chain_summary(db: Session) -> dict:
         offset += CHUNK
 
     if total_checked == 0 and not broken_at:
-        return {"status": "ok", "checked": 0, "message": "No audit log entries found."}
-    if broken_at:
-        return {
+        result = {"status": "ok", "checked": 0, "message": "No audit log entries found."}
+    elif broken_at:
+        result = {
             "status": "broken",
             "checked": total_checked + 1,
             "broken_at_id": broken_at,
             "message": "Audit chain integrity check FAILED.",
         }
-    return {
-        "status": "ok",
-        "checked": total_checked,
-        "message": f"Audit chain verified. All {total_checked} entries are intact.",
-    }
+    else:
+        result = {
+            "status": "ok",
+            "checked": total_checked,
+            "message": f"Audit chain verified. All {total_checked} entries are intact.",
+        }
+    set_audit_chain(result)
+    return result
 
 
 def _today_start_utc() -> datetime:
@@ -192,52 +201,74 @@ def get_stats(
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.super_admin)),
 ):
-    total_institutions = db.query(InstitutionModel).count()
-    pending_institutions = db.query(InstitutionModel).filter(InstitutionModel.status == "pending").count()
-    approved_institutions = db.query(InstitutionModel).filter(InstitutionModel.status == "approved").count()
-    suspended_institutions = db.query(InstitutionModel).filter(InstitutionModel.status == "suspended").count()
-    total_documents = db.query(Document).count()
-    active_documents = db.query(Document).filter(Document.status == "active").count()
-    revoked_documents = db.query(Document).filter(Document.status == "revoked").count()
-    disputed_documents = db.query(Document).filter(Document.status == "disputed").count()
-    pending_approval_documents = db.query(Document).filter(Document.status == "pending_approval").count()
-    total_verifications = db.query(VerificationLog).count()
-    verified_count = db.query(VerificationLog).filter(VerificationLog.outcome == OUTCOME_VERIFIED).count()
-    not_found_count = db.query(VerificationLog).filter(VerificationLog.outcome == OUTCOME_NOT_FOUND).count()
+    from sqlalchemy import case, func
+
+    from app.services.stats_cache import get_admin_stats, set_admin_stats
+
+    cached = get_admin_stats()
+    if cached is not None:
+        return success_response(data=cached, request_id=getattr(request.state, "request_id", None))
+
+    inst_row = (
+        db.query(
+            func.count(InstitutionModel.id),
+            func.sum(case((InstitutionModel.status == InstitutionStatus.pending, 1), else_=0)),
+            func.sum(case((InstitutionModel.status == InstitutionStatus.approved, 1), else_=0)),
+            func.sum(case((InstitutionModel.status == InstitutionStatus.suspended, 1), else_=0)),
+        )
+        .one()
+    )
+    doc_row = (
+        db.query(
+            func.count(Document.id),
+            func.sum(case((Document.status == DocumentStatus.active, 1), else_=0)),
+            func.sum(case((Document.status == DocumentStatus.revoked, 1), else_=0)),
+            func.sum(case((Document.status == DocumentStatus.disputed, 1), else_=0)),
+            func.sum(case((Document.status == DocumentStatus.pending_approval, 1), else_=0)),
+        )
+        .one()
+    )
+    ver_row = (
+        db.query(
+            func.count(VerificationLog.id),
+            func.sum(case((VerificationLog.outcome == OUTCOME_VERIFIED, 1), else_=0)),
+            func.sum(case((VerificationLog.outcome == OUTCOME_NOT_FOUND, 1), else_=0)),
+        )
+        .one()
+    )
     recent_verifications = db.query(VerificationLog).order_by(VerificationLog.checked_at.desc()).limit(10).all()
 
-    return success_response(
-        data={
-            "institutions": {
-                "total": total_institutions,
-                "pending": pending_institutions,
-                "approved": approved_institutions,
-                "suspended": suspended_institutions,
-            },
-            "documents": {
-                "total": total_documents,
-                "active": active_documents,
-                "revoked": revoked_documents,
-                "disputed": disputed_documents,
-                "pending_approval": pending_approval_documents,
-            },
-            "verifications": {
-                "total": total_verifications,
-                "verified": verified_count,
-                "not_found": not_found_count,
-            },
-            "recent_verifications": [
-                {
-                    "document_id": v.public_document_id,
-                    "outcome": v.outcome,
-                    "ip": v.requester_ip,
-                    "checked_at": v.checked_at.isoformat(),
-                }
-                for v in recent_verifications
-            ],
+    data = {
+        "institutions": {
+            "total": int(inst_row[0] or 0),
+            "pending": int(inst_row[1] or 0),
+            "approved": int(inst_row[2] or 0),
+            "suspended": int(inst_row[3] or 0),
         },
-        request_id=getattr(request.state, "request_id", None),
-    )
+        "documents": {
+            "total": int(doc_row[0] or 0),
+            "active": int(doc_row[1] or 0),
+            "revoked": int(doc_row[2] or 0),
+            "disputed": int(doc_row[3] or 0),
+            "pending_approval": int(doc_row[4] or 0),
+        },
+        "verifications": {
+            "total": int(ver_row[0] or 0),
+            "verified": int(ver_row[1] or 0),
+            "not_found": int(ver_row[2] or 0),
+        },
+        "recent_verifications": [
+            {
+                "document_id": v.public_document_id,
+                "outcome": v.outcome,
+                "ip": v.requester_ip,
+                "checked_at": v.checked_at.isoformat(),
+            }
+            for v in recent_verifications
+        ],
+    }
+    set_admin_stats(data)
+    return success_response(data=data, request_id=getattr(request.state, "request_id", None))
 
 
 @router.get("/security-alerts")
@@ -247,6 +278,12 @@ def get_security_alerts(
     actor: User = Depends(require_roles(UserRole.super_admin)),
 ):
     """Today's security signals for the admin overview dashboard."""
+    from app.services.stats_cache import get_security_alerts as get_cached_alerts, set_security_alerts
+
+    cached = get_cached_alerts()
+    if cached is not None:
+        return success_response(data=cached, request_id=getattr(request.state, "request_id", None))
+
     day_start = _today_start_utc()
 
     failed_logins_today = (
@@ -272,18 +309,17 @@ def get_security_alerts(
     disputed_open = db.query(Document).filter(Document.status == DocumentStatus.disputed).count()
     chain = _audit_chain_summary(db)
 
-    return success_response(
-        data={
-            "period_start": day_start.isoformat(),
-            "failed_logins_today": failed_logins_today,
-            "login_blocks_today": login_blocks_today,
-            "tampered_verifications_today": tampered_today,
-            "not_found_verifications_today": probing_today,
-            "open_disputes": disputed_open,
-            "audit_chain": chain,
-        },
-        request_id=getattr(request.state, "request_id", None),
-    )
+    data = {
+        "period_start": day_start.isoformat(),
+        "failed_logins_today": failed_logins_today,
+        "login_blocks_today": login_blocks_today,
+        "tampered_verifications_today": tampered_today,
+        "not_found_verifications_today": probing_today,
+        "open_disputes": disputed_open,
+        "audit_chain": chain,
+    }
+    set_security_alerts(data)
+    return success_response(data=data, request_id=getattr(request.state, "request_id", None))
 
 
 # ── Disputes ──────────────────────────────────────────────────────────────────

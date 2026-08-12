@@ -34,6 +34,31 @@ const nextConfig = {
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
         ],
       },
+      // Public verify shell can be cached briefly at the edge; API results use their own Cache-Control.
+      {
+        source: "/verify",
+        headers: [
+          { key: "Cache-Control", value: "public, max-age=60, s-maxage=120, stale-while-revalidate=300" },
+        ],
+      },
+      {
+        source: "/verify/:path*",
+        headers: [
+          { key: "Cache-Control", value: "public, max-age=30, s-maxage=60, stale-while-revalidate=120" },
+        ],
+      },
+      {
+        source: "/institutions",
+        headers: [
+          { key: "Cache-Control", value: "public, max-age=60, s-maxage=120, stale-while-revalidate=300" },
+        ],
+      },
+      {
+        source: "/trust",
+        headers: [
+          { key: "Cache-Control", value: "public, max-age=300, s-maxage=600, stale-while-revalidate=86400" },
+        ],
+      },
     ];
   },
 };

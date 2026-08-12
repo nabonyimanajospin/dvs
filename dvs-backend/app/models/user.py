@@ -13,7 +13,7 @@ class User(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     institution_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("institutions.id"), nullable=True
+        Uuid, ForeignKey("institutions.id"), nullable=True, index=True
     )
     role: Mapped[UserRole] = mapped_column(Enum(UserRole, name="user_role"), nullable=False)
     email: Mapped[str] = mapped_column(String(200), unique=True, nullable=False)

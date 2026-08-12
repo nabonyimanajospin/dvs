@@ -81,19 +81,39 @@ def get_institution_document_stats(
     db: Session = Depends(get_db),
     actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
 ):
+    from sqlalchemy import case, func
+
     from app.models.enums import DocumentStatus
-    base = db.query(Document).filter(Document.institution_id == actor.institution_id)
-    return success_response(
-        data={
-            "total": base.count(),
-            "active": base.filter(Document.status == DocumentStatus.active).count(),
-            "revoked": base.filter(Document.status == DocumentStatus.revoked).count(),
-            "disputed": base.filter(Document.status == DocumentStatus.disputed).count(),
-            "pending_approval": base.filter(Document.status == DocumentStatus.pending_approval).count(),
-            "expired": base.filter(Document.status == DocumentStatus.expired).count(),
-        },
-        request_id=getattr(request.state, "request_id", None),
+    from app.services.stats_cache import get_institution_stats, set_institution_stats
+
+    institution_id = str(actor.institution_id)
+    cached = get_institution_stats(institution_id)
+    if cached is not None:
+        return success_response(data=cached, request_id=getattr(request.state, "request_id", None))
+
+    # One grouped scan instead of six separate COUNT queries
+    row = (
+        db.query(
+            func.count(Document.id),
+            func.sum(case((Document.status == DocumentStatus.active, 1), else_=0)),
+            func.sum(case((Document.status == DocumentStatus.revoked, 1), else_=0)),
+            func.sum(case((Document.status == DocumentStatus.disputed, 1), else_=0)),
+            func.sum(case((Document.status == DocumentStatus.pending_approval, 1), else_=0)),
+            func.sum(case((Document.status == DocumentStatus.expired, 1), else_=0)),
+        )
+        .filter(Document.institution_id == actor.institution_id)
+        .one()
     )
+    data = {
+        "total": int(row[0] or 0),
+        "active": int(row[1] or 0),
+        "revoked": int(row[2] or 0),
+        "disputed": int(row[3] or 0),
+        "pending_approval": int(row[4] or 0),
+        "expired": int(row[5] or 0),
+    }
+    set_institution_stats(institution_id, data)
+    return success_response(data=data, request_id=getattr(request.state, "request_id", None))
 
 
 @router.get("/verifications")

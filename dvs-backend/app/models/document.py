@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, Enum, ForeignKey, String, Text, Uuid
+from sqlalchemy import DateTime, Enum, ForeignKey, Index, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base, JSONB_Type
@@ -10,6 +10,14 @@ from app.models.enums import DocumentStatus
 
 class Document(Base):
     __tablename__ = "documents"
+    __table_args__ = (
+        Index("ix_documents_institution_id_created_at", "institution_id", "created_at"),
+        Index("ix_documents_institution_id_status", "institution_id", "status"),
+        Index("ix_documents_student_id", "student_id"),
+        Index("ix_documents_status", "status"),
+        Index("ix_documents_stamped_file_sha256", "stamped_file_sha256"),
+        Index("ix_documents_file_sha256", "file_sha256"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     public_document_id: Mapped[str] = mapped_column(String(80), unique=True, index=True, nullable=False)

@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, String, Text, Uuid
+from sqlalchemy import DateTime, Index, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -9,6 +9,10 @@ from app.core.database import Base
 
 class VerificationLog(Base):
     __tablename__ = "verification_logs"
+    __table_args__ = (
+        Index("ix_verification_logs_checked_at", "checked_at"),
+        Index("ix_verification_logs_outcome_checked_at", "outcome", "checked_at"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     public_document_id: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
@@ -20,6 +24,10 @@ class VerificationLog(Base):
 
 class AuditLog(Base):
     __tablename__ = "audit_logs"
+    __table_args__ = (
+        Index("ix_audit_logs_created_at", "created_at"),
+        Index("ix_audit_logs_action_created_at", "action", "created_at"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     actor_user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)

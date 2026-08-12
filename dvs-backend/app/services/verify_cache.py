@@ -1,16 +1,19 @@
 """
-Verification result cache — Redis-backed, 30-second TTL.
+Verification result cache — Redis-backed, short TTL.
 
 Kept in its own module to avoid circular imports between
 document_service (which writes) and verification_service (which reads/writes).
+
+TTL is aligned with public Cache-Control (s-maxage≈30): fast repeated lookups
+without holding large blobs (result JSON only).
 """
 import json
 import logging
 
 logger = logging.getLogger(__name__)
 
-_VERIFY_CACHE_TTL_SECONDS = 30
-_UNCACHEABLE_OUTCOMES = {"TAMPERED"}
+_VERIFY_CACHE_TTL_SECONDS = 45
+_UNCACHEABLE_OUTCOMES = {"TAMPERED", "RATE_LIMITED"}
 
 
 def _verify_cache_key(public_document_id: str) -> str:

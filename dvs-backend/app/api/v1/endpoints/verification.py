@@ -24,7 +24,7 @@ from app.services.verification_service import document_requires_proof_unlock, ve
 
 router = APIRouter()
 _qr_cache: dict[str, bytes] = {}
-_QR_CACHE_MAX_ENTRIES = 2000
+_QR_CACHE_MAX_ENTRIES = 500  # ~small PNGs; hard cap keeps process RAM bounded
 _rate_limiter = (
     RedisRateLimiter(max_requests=45, window_seconds=60)
     if settings.REDIS_URL
@@ -49,10 +49,15 @@ _verify_file_limiter = (
     else InMemoryRateLimiter(max_requests=10, window_seconds=60)
 )
 
-# Simple in-memory cache for public stats (refreshed every 60 seconds)
+# Simple process-local fallback when Redis is unavailable (public stats only)
 import time as _time
-_stats_cache: dict = {}
-_STATS_TTL = 60  # seconds
+_stats_mem: dict = {}
+_STATS_MEM_TTL = 60
+
+
+def _json_with_cache(payload: dict, cache_control: str) -> Response:
+    from fastapi.responses import JSONResponse
+    return JSONResponse(content=payload, headers={"Cache-Control": cache_control})
 
 
 @router.get("/public/stats")
@@ -61,10 +66,18 @@ def public_stats(db: Session = Depends(get_db)):
     from app.models.institution import Institution
     from app.models.enums import InstitutionStatus, DocumentStatus
     from app.models.logs import VerificationLog
+    from app.services.stats_cache import get_public_stats, set_public_stats
 
-    now = _time.monotonic()
-    if _stats_cache.get("expires_at", 0) > now:
-        return success_response(data=_stats_cache["data"])
+    cached = get_public_stats()
+    if cached is None:
+        now = _time.monotonic()
+        if _stats_mem.get("expires_at", 0) > now:
+            cached = _stats_mem.get("data")
+    if cached is not None:
+        return _json_with_cache(
+            success_response(data=cached),
+            "public, max-age=30, s-maxage=60, stale-while-revalidate=60",
+        )
 
     institutions = db.query(Institution).filter(
         Institution.status == InstitutionStatus.approved
@@ -75,9 +88,13 @@ def public_stats(db: Session = Depends(get_db)):
     verifications = db.query(VerificationLog).count()
 
     data = {"institutions": institutions, "documents": documents, "verifications": verifications}
-    _stats_cache["data"] = data
-    _stats_cache["expires_at"] = now + _STATS_TTL
-    return success_response(data=data)
+    set_public_stats(data)
+    _stats_mem["data"] = data
+    _stats_mem["expires_at"] = _time.monotonic() + _STATS_MEM_TTL
+    return _json_with_cache(
+        success_response(data=data),
+        "public, max-age=30, s-maxage=60, stale-while-revalidate=60",
+    )
 
 
 @router.get("/public/institutions")
@@ -85,6 +102,14 @@ def public_institutions(db: Session = Depends(get_db)):
     """Public list of approved institutions shown on the landing page and /institutions directory."""
     from app.models.institution import Institution
     from app.models.enums import InstitutionStatus
+    from app.services.stats_cache import get_public_institutions, set_public_institutions
+
+    cached = get_public_institutions()
+    if cached is not None:
+        return _json_with_cache(
+            success_response(data=cached),
+            "public, max-age=60, s-maxage=120, stale-while-revalidate=120",
+        )
 
     rows = (
         db.query(Institution)
@@ -92,7 +117,7 @@ def public_institutions(db: Session = Depends(get_db)):
         .order_by(Institution.name.asc())
         .all()
     )
-    return success_response(data=[
+    data = [
         {
             "name": r.name,
             "code": r.code,
@@ -101,7 +126,12 @@ def public_institutions(db: Session = Depends(get_db)):
             "holder_label": r.holder_label,
         }
         for r in rows
-    ])
+    ]
+    set_public_institutions(data)
+    return _json_with_cache(
+        success_response(data=data),
+        "public, max-age=60, s-maxage=120, stale-while-revalidate=120",
+    )
 
 
 # ── Static suffixed routes MUST be declared before the bare /:path catch-all ──
@@ -122,7 +152,11 @@ def get_dynamic_qr(
 
     # In-memory cache check
     if public_document_id in _qr_cache:
-        return Response(content=_qr_cache[public_document_id], media_type="image/png")
+        return Response(
+            content=_qr_cache[public_document_id],
+            media_type="image/png",
+            headers={"Cache-Control": "public, max-age=300, s-maxage=600"},
+        )
 
     row = db.query(Document).filter(Document.public_document_id == public_document_id).first()
     if not row:
@@ -139,8 +173,11 @@ def get_dynamic_qr(
         first_key = next(iter(_qr_cache))
         del _qr_cache[first_key]
     _qr_cache[public_document_id] = qr_data
-
-    return Response(content=qr_data, media_type="image/png")
+    return Response(
+        content=qr_data,
+        media_type="image/png",
+        headers={"Cache-Control": "public, max-age=300, s-maxage=600"},
+    )
 
 
 @router.get("/{public_document_id:path}/pdf")
@@ -284,13 +321,16 @@ def verify_document(
     user_agent = request.headers.get("user-agent")
 
     if not _rate_limiter.allow_request(client_ip):
-        return success_response(
-            data={
-                "status": "RATE_LIMITED",
-                "reason": "Too many requests. Try again in one minute.",
-                "public_document_id": public_document_id,
-            },
-            request_id=getattr(request.state, "request_id", None),
+        return _json_with_cache(
+            success_response(
+                data={
+                    "status": "RATE_LIMITED",
+                    "reason": "Too many requests. Try again in one minute.",
+                    "public_document_id": public_document_id,
+                },
+                request_id=getattr(request.state, "request_id", None),
+            ),
+            "no-store",
         )
 
     result = verify_document_and_log(
@@ -300,10 +340,19 @@ def verify_document(
         user_agent=user_agent,
         pin=pin,
     )
-    return success_response(
+    payload = success_response(
         data=result,
         request_id=getattr(request.state, "request_id", None),
     )
+    # PIN / unlocked proofs: never shared at the edge. Public lookups: short CDN TTL
+    # aligned with Redis verify cache (~45s); revoke/approve invalidate Redis immediately.
+    if pin or result.get("status") in {"TAMPERED", "RATE_LIMITED"}:
+        cache_control = "no-store"
+    elif result.get("details_locked") or result.get("proof_access_token"):
+        cache_control = "private, max-age=15"
+    else:
+        cache_control = "public, max-age=15, s-maxage=30, stale-while-revalidate=30"
+    return _json_with_cache(payload, cache_control)
 
 
 @router.post("/verify-file")

@@ -31,9 +31,25 @@ from app.services.storage import storage
 from app.services.text_sanitizer import normalize_for_matching, sanitize_text
 from app.services.institution_guards import require_operational_institution
 from app.services.upload_validation import read_upload_bytes, validate_pdf_content
+from app.services.stats_cache import invalidate_institution_stats
 from app.services.verify_cache import invalidate_verify_cache
 
 CUSTOM_DOCUMENT_ID_PATTERN = re.compile(r"^[A-Za-z0-9\-_/]+$")
+
+
+def _invalidate_document_read_caches(public_document_id: str, institution_id) -> None:
+    """Drop short-lived verify + aggregate caches after document mutations."""
+    invalidate_verify_cache(public_document_id)
+    if institution_id is not None:
+        invalidate_institution_stats(str(institution_id))
+
+
+def _document_institution_id(row) -> str | None:
+    institution_id = getattr(row, "institution_id", None)
+    if institution_id is not None:
+        return institution_id
+    institution = getattr(row, "institution", None)
+    return getattr(institution, "id", None) if institution is not None else None
 
 
 def list_documents_for_actor(db: Session, actor: User) -> list[Document]:
@@ -299,6 +315,7 @@ def create_document_record(
     if commit:
         db.commit()
         db.refresh(row)
+        invalidate_institution_stats(str(actor.institution_id) if actor.institution_id else None)
         if status == DocumentStatus.active:
             row_student = getattr(row, "student", None)
             row_holder_email = getattr(row, "holder_email", None)
@@ -422,7 +439,7 @@ def approve_document_record(db: Session, actor: User, public_document_id: str) -
     )
 
     db.commit()
-    invalidate_verify_cache(row.public_document_id)
+    _invalidate_document_read_caches(row.public_document_id, _document_institution_id(row) or actor.institution_id)
 
     row_student = getattr(row, "student", None)
     row_holder_email = getattr(row, "holder_email", None)
@@ -478,7 +495,7 @@ def revoke_document_record(db: Session, actor: User, public_document_id: str, re
         metadata={"reason": reason.strip()},
     )
     db.commit()
-    invalidate_verify_cache(public_document_id)
+    _invalidate_document_read_caches(public_document_id, _document_institution_id(row))
 
     # Notify the document holder if their email is registered
     holder_email = row.holder_email or (row.student.email if row.student else None)
@@ -531,7 +548,7 @@ def resolve_dispute_record(
         metadata={"resolution_note": resolution_note.strip() or "Resolved by super admin"},
     )
     db.commit()
-    invalidate_verify_cache(public_document_id)
+    _invalidate_document_read_caches(public_document_id, _document_institution_id(row))
     return row
 
 
@@ -591,7 +608,7 @@ def dispute_document_record(
         metadata={"public_document_id": public_document_id, "contact_email": contact_email},
     )
     db.commit()
-    invalidate_verify_cache(public_document_id)
+    _invalidate_document_read_caches(public_document_id, _document_institution_id(row))
 
     import threading
     def _send_disputed_notice(**kwargs):

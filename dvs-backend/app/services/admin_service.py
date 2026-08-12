@@ -19,8 +19,13 @@ from app.services.email_service import (
 )
 from app.services.signing import ensure_institution_signing_keys
 from app.services.billing_service import ensure_institution_subscription
+from app.services.stats_cache import invalidate_public_institutions
 
 logger = logging.getLogger(__name__)
+
+
+def _bump_institution_directory_caches() -> None:
+    invalidate_public_institutions()
 
 
 def list_pending_institutions(db: Session) -> list[Institution]:
@@ -55,6 +60,7 @@ def reject_institution(db: Session, institution_id: UUID, actor: User, reason: s
     )
     db.delete(row)
     db.commit()
+    _bump_institution_directory_caches()
     try:
         send_institution_rejected(name, email, reason.strip())
     except Exception as exc:
@@ -95,6 +101,7 @@ def approve_institution(db: Session, institution_id: UUID, actor: User) -> Insti
         actor_role=actor.role.value,
     )
     db.commit()
+    _bump_institution_directory_caches()
     try:
         send_institution_approved(row.name, row.official_email)
     except Exception as exc:
@@ -119,6 +126,7 @@ def suspend_institution(db: Session, institution_id: UUID, actor: User) -> Insti
         actor_role=actor.role.value,
     )
     db.commit()
+    _bump_institution_directory_caches()
     try:
         send_institution_suspended(row.name, row.official_email)
     except Exception as exc:
@@ -143,6 +151,7 @@ def reactivate_institution(db: Session, institution_id: UUID, actor: User) -> In
         actor_role=actor.role.value,
     )
     db.commit()
+    _bump_institution_directory_caches()
     try:
         send_institution_reactivated(row.name, row.official_email)
     except Exception as exc:
@@ -174,6 +183,7 @@ def delete_institution(db: Session, institution_id: UUID, actor: User) -> None:
     )
     db.delete(row)
     db.commit()
+    _bump_institution_directory_caches()
 
 
 def create_institution_user(
