@@ -8,6 +8,20 @@
   --ddvs-paper: #f4f6f8;
   --ddvs-rule: #d7dee7;
   --ddvs-accent: #0a5fa3;
+  /* Sticky site header — used for full-viewport landing hero */
+  --ddvs-header-h: 3.25rem;
+}
+
+@media (min-width: 640px) {
+  :root {
+    --ddvs-header-h: 4.5625rem;
+  }
+}
+
+/* First screen on the home page: fill viewport below header on any display size */
+.landing-hero {
+  min-height: calc(100vh - var(--ddvs-header-h));
+  min-height: calc(100svh - var(--ddvs-header-h));
 }
 
 body {
