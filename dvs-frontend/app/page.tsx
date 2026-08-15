@@ -145,7 +145,7 @@ export default function HomePage() {
   return (
     <div className="overflow-x-hidden bg-[var(--ddvs-paper)]">
       {/* ── HERO ─────────────────────────────────────────────────────────── */}
-      <section className="landing-hero relative flex w-full overflow-hidden bg-[var(--ddvs-ink)] text-white">
+      <section className="landing-hero relative flex w-full flex-col overflow-hidden bg-[var(--ddvs-ink)] text-white">
         {/* Full-bleed institutional atmosphere — document grid / registry feel */}
         <div
           className="pointer-events-none absolute inset-0 opacity-[0.35]"
@@ -158,7 +158,7 @@ export default function HomePage() {
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_20%_0%,rgba(11,109,183,0.28),transparent_55%),radial-gradient(ellipse_at_90%_80%,rgba(8,47,77,0.55),transparent_50%)]" />
         <div className="pointer-events-none absolute inset-y-0 right-0 w-1/2 bg-gradient-to-l from-black/25 to-transparent" />
 
-        <div className="relative mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-4 py-12 sm:px-8 sm:py-16 lg:px-10">
+        <div className="relative mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-4 py-16 sm:px-8 sm:py-20 lg:px-10">
           <div className="max-w-3xl">
             <div className="animate-ddvs-fade flex items-center gap-4">
               {/* eslint-disable-next-line @next/next/no-img-element */}

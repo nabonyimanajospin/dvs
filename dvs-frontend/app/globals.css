@@ -18,10 +18,13 @@
   }
 }
 
-/* First screen on the home page: fill viewport below header on any display size */
+/* Home page hero: full viewport height; content sits below the sticky header */
 .landing-hero {
-  min-height: calc(100vh - var(--ddvs-header-h));
-  min-height: calc(100svh - var(--ddvs-header-h));
+  margin-top: calc(-1 * var(--ddvs-header-h));
+  padding-top: var(--ddvs-header-h);
+  min-height: 100vh;
+  min-height: 100svh;
+  min-height: 100dvh;
 }
 
 body {
