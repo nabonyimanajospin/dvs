@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { CardSkeleton } from "@/components/Skeleton";
 import PageHeader from "@/components/PageHeader";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
+import { clearInstitutionSettingsCache } from "@/lib/hooks/useInstitutionSettings";
 import {
   getInstitutionSettings,
   updateInstitutionSettings,
@@ -112,6 +113,7 @@ export default function InstitutionSettingsPage() {
         allow_public_pdf: allowPublicPdf,
       });
       setSettings(updated);
+      clearInstitutionSettingsCache();
       showToast("Institution settings saved successfully.", "success");
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to save settings", "error");

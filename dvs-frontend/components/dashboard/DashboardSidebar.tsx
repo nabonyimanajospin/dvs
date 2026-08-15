@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 
 import DashboardOverflowMenu from "@/components/dashboard/DashboardOverflowMenu";
 import { DASHBOARD_NAV_ITEMS } from "@/lib/permissions";
+import { useInstitutionSettings } from "@/lib/hooks/useInstitutionSettings";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
 
 function isActive(pathname: string, href: string): boolean {
@@ -15,7 +16,13 @@ function isActive(pathname: string, href: string): boolean {
 export default function DashboardSidebar() {
   const pathname = usePathname();
   const { user } = useDashboardAuth();
-  const items = DASHBOARD_NAV_ITEMS.filter((item) => item.roles.includes(user.role));
+  const { holderLabelPlural } = useInstitutionSettings();
+  const items = DASHBOARD_NAV_ITEMS.filter((item) => item.roles.includes(user.role)).map(
+    (item) =>
+      item.href === "/dashboard/students"
+        ? { ...item, label: holderLabelPlural }
+        : item,
+  );
 
   const initials = user.email
     ? user.email.slice(0, 2).toUpperCase()

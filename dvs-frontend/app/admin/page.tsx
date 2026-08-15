@@ -3,42 +3,46 @@
 import { FormEvent, Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import PageHeader from "@/components/PageHeader";
-import StatusBadge from "@/components/StatusBadge";
-import { CardSkeleton, TableSkeleton } from "@/components/Skeleton";
-import SubmitButton from "@/components/form/SubmitButton";
-import TextField from "@/components/form/TextField";
-import { useAdminAuth } from "@/lib/admin-auth";
-import ConfirmDialog from "@/components/ConfirmDialog";
-import AdminOverviewTab, { type AdminStats } from "@/components/admin/AdminOverviewTab";
+
+import AdminAuditTab from "@/components/admin/AdminAuditTab";
 import AdminBillingTab from "@/components/admin/AdminBillingTab";
+import AdminCreateUserTab from "@/components/admin/AdminCreateUserTab";
+import AdminDisputesTab, { type DisputeItem } from "@/components/admin/AdminDisputesTab";
+import AdminInstitutionsTab from "@/components/admin/AdminInstitutionsTab";
+import AdminManageUsersTab from "@/components/admin/AdminManageUsersTab";
+import AdminOverviewTab, { type AdminStats } from "@/components/admin/AdminOverviewTab";
+import AdminSupportTab from "@/components/admin/AdminSupportTab";
+import AdminOverflowMenu from "@/components/admin/AdminOverflowMenu";
+import ConfirmDialog from "@/components/ConfirmDialog";
+import { CardSkeleton } from "@/components/Skeleton";
+import { useAdminAuth } from "@/lib/admin-auth";
+import { apiFetchWithAuth } from "@/lib/api";
+import type { ApiEnvelope } from "@/lib/api-types";
 import {
   approveInstitution,
   createInstitutionUser,
   deleteInstitution,
-  listAuditLogs,
   fetchSecurityAlerts,
-  verifyAuditChain,
   listApprovedInstitutions,
+  listAuditLogs,
   listPendingInstitutions,
   listSuspendedInstitutions,
+  reactivateInstitution,
   rejectInstitution,
   suspendInstitution,
-  reactivateInstitution,
+  verifyAuditChain,
   type AuditLogRecord,
-  type AuditLogPage,
   type InstitutionRecord,
   type SecurityAlerts,
 } from "@/lib/services/admin";
-import { apiFetchWithAuth } from "@/lib/api";
-import type { ApiEnvelope } from "@/lib/api-types";
+import type { UserRole } from "@/lib/services/auth";
 import { showToast } from "@/lib/toast";
 
 type Stats = AdminStats;
-type Tab = "overview" | "pending" | "approved" | "suspended" | "audit" | "users" | "manage_users" | "disputes" | "billing";
+type Tab = "overview" | "pending" | "approved" | "suspended" | "audit" | "users" | "manage_users" | "disputes" | "billing" | "support";
 
 const VALID_TABS: Tab[] = [
-  "overview", "pending", "approved", "suspended", "disputes", "audit", "manage_users", "users", "billing",
+  "overview", "pending", "approved", "suspended", "disputes", "audit", "manage_users", "users", "billing", "support",
 ];
 
 type InlineAction = {
@@ -47,86 +51,13 @@ type InlineAction = {
   institutionName: string;
 } | null;
 
-function AdminOverflowMenu({ onSelectBilling }: { onSelectBilling: () => void }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="relative">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        onBlur={() => setTimeout(() => setOpen(false), 150)}
-        className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-800"
-        title="More"
-        aria-label="More admin options"
-      >
-        <svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor">
-          <rect x="2" y="4" width="14" height="1.8" rx="0.9" />
-          <rect x="2" y="8.1" width="14" height="1.8" rx="0.9" />
-          <rect x="2" y="12.2" width="14" height="1.8" rx="0.9" />
-        </svg>
-      </button>
-      {open && (
-        <div className="absolute right-0 z-30 mt-1 w-52 rounded-xl border border-slate-200 bg-white py-1 shadow-lg">
-          <button
-            type="button"
-            className="block w-full px-4 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => { setOpen(false); onSelectBilling(); }}
-          >
-            Billing & Subscriptions
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function ThreeDotsMenu({ onBilling }: { onBilling: () => void }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="relative">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        onBlur={() => setTimeout(() => setOpen(false), 150)}
-        className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors"
-        title="More options"
-        aria-label="More options"
-      >
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
-          <circle cx="8" cy="3" r="1.4" />
-          <circle cx="8" cy="8" r="1.4" />
-          <circle cx="8" cy="13" r="1.4" />
-        </svg>
-      </button>
-      {open && (
-        <div className="absolute right-0 z-20 mt-1 w-52 rounded-xl border border-slate-200 bg-white shadow-lg py-1">
-          <button
-            type="button"
-            className="block w-full px-4 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => { setOpen(false); onBilling(); }}
-          >
-            View in Billing
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-const INSTITUTION_ROLES = [
-  { value: "institution_admin", label: "Institution Admin" },
-  { value: "registrar", label: "Registrar" },
-  { value: "auditor", label: "Auditor" },
-] as const;
-
 const TABS: { id: Tab; label: string }[] = [
   { id: "overview", label: "Overview" },
   { id: "pending", label: "Pending" },
   { id: "approved", label: "Approved" },
   { id: "suspended", label: "Suspended" },
   { id: "disputes", label: "Disputes" },
+  { id: "support", label: "Messages" },
   { id: "audit", label: "Audit Logs" },
   { id: "manage_users", label: "All Users" },
   { id: "users", label: "Create User" },
@@ -153,10 +84,11 @@ function AdminPageContent() {
   const [securityAlerts, setSecurityAlerts] = useState<SecurityAlerts | null>(null);
   const [verifyingChain, setVerifyingChain] = useState(false);
   const [exportingAudit, setExportingAudit] = useState(false);
-  const [allUsers, setAllUsers] = useState<{ id: string; email: string; role: string; institution_name: string | null; is_active: boolean; created_at: string }[]>([]);
+  const [allUsers, setAllUsers] = useState<
+    { id: string; email: string; role: string; institution_name: string | null; is_active: boolean; created_at: string }[]
+  >([]);
   const [usersLoading, setUsersLoading] = useState(false);
   const [togglingUserId, setTogglingUserId] = useState<string | null>(null);
-  type DisputeItem = { public_document_id: string; holder_name: string; document_type: string; institution_name: string; institution_id: string; revoke_reason: string | null; created_at: string; last_modified_at: string | null };
   const [disputes, setDisputes] = useState<DisputeItem[]>([]);
   const [disputesTotal, setDisputesTotal] = useState(0);
   const [disputesOffset, setDisputesOffset] = useState(0);
@@ -167,7 +99,7 @@ function AdminPageContent() {
   const [selectedInstitutionId, setSelectedInstitutionId] = useState("");
   const [newUserEmail, setNewUserEmail] = useState("");
   const [newUserPassword, setNewUserPassword] = useState("");
-  const [newUserRole, setNewUserRole] = useState<(typeof INSTITUTION_ROLES)[number]["value"]>("institution_admin");
+  const [newUserRole, setNewUserRole] = useState<Exclude<UserRole, "super_admin">>("institution_admin");
 
   function switchTab(tab: Tab) {
     setActiveTab(tab);
@@ -181,7 +113,7 @@ function AdminPageContent() {
     }
   }, [searchParams, activeTab]);
 
-  async function loadAdminData() {
+  async function loadAdminData(nextAuditOffset = auditOffset) {
     setLoading(true);
     try {
       const [pending, approved, suspended, statsRes, logsPage, alerts] = await Promise.all([
@@ -189,7 +121,7 @@ function AdminPageContent() {
         listApprovedInstitutions(),
         listSuspendedInstitutions(),
         apiFetchWithAuth<ApiEnvelope<Stats>>("/admin/stats"),
-        listAuditLogs(AUDIT_LIMIT, auditOffset),
+        listAuditLogs(AUDIT_LIMIT, nextAuditOffset),
         fetchSecurityAlerts(),
       ]);
       setPendingInstitutions(pending);
@@ -197,6 +129,7 @@ function AdminPageContent() {
       setSuspendedInstitutions(suspended);
       setAuditLogs(logsPage.items);
       setAuditTotal(logsPage.total);
+      setAuditOffset(nextAuditOffset);
       if (statsRes.success) setStats(statsRes.data);
       setSecurityAlerts(alerts);
       setChainStatus(alerts.audit_chain);
@@ -208,9 +141,11 @@ function AdminPageContent() {
     }
   }
 
-  useEffect(() => { void loadAdminData(); }, []);
+  useEffect(() => {
+    void loadAdminData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  // Auto-load users and disputes when their tabs become active
   useEffect(() => {
     if (activeTab === "manage_users" && allUsers.length === 0) {
       void loadAllUsers();
@@ -218,6 +153,7 @@ function AdminPageContent() {
     if (activeTab === "disputes") {
       void loadDisputes();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab]);
 
   async function handleVerifyChain() {
@@ -246,7 +182,7 @@ function AdminPageContent() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "dvs_audit_logs.csv";
+      a.download = "ddvs_audit_logs.csv";
       a.click();
       URL.revokeObjectURL(url);
     } catch (err) {
@@ -259,7 +195,11 @@ function AdminPageContent() {
   async function loadAllUsers() {
     setUsersLoading(true);
     try {
-      const res = await apiFetchWithAuth<ApiEnvelope<{ id: string; email: string; role: string; institution_name: string | null; is_active: boolean; created_at: string }[]>>("/admin/users");
+      const res = await apiFetchWithAuth<
+        ApiEnvelope<
+          { id: string; email: string; role: string; institution_name: string | null; is_active: boolean; created_at: string }[]
+        >
+      >("/admin/users");
       if (res.success) setAllUsers(res.data);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to load users.", "error");
@@ -271,7 +211,9 @@ function AdminPageContent() {
   async function loadDisputes(offset = disputesOffset) {
     setDisputesLoading(true);
     try {
-      const res = await apiFetchWithAuth<ApiEnvelope<{ total: number; limit: number; offset: number; items: DisputeItem[] }>>(`/admin/disputes?limit=${DISPUTES_LIMIT}&offset=${offset}`);
+      const res = await apiFetchWithAuth<
+        ApiEnvelope<{ total: number; limit: number; offset: number; items: DisputeItem[] }>
+      >(`/admin/disputes?limit=${DISPUTES_LIMIT}&offset=${offset}`);
       if (res.success) {
         setDisputes(res.data.items);
         setDisputesTotal(res.data.total);
@@ -287,7 +229,10 @@ function AdminPageContent() {
   async function handleResolveDispute(publicDocumentId: string) {
     setResolvingId(publicDocumentId);
     try {
-      const res = await apiFetchWithAuth<ApiEnvelope<{ status: string }>>(`/admin/disputes/${encodeURIComponent(publicDocumentId)}/resolve`, { method: "POST" });
+      const res = await apiFetchWithAuth<ApiEnvelope<{ status: string }>>(
+        `/admin/disputes/${encodeURIComponent(publicDocumentId)}/resolve`,
+        { method: "POST" },
+      );
       if (res.success) {
         showToast("Dispute resolved. Document is active again.", "success");
         await loadDisputes(disputesOffset);
@@ -302,7 +247,9 @@ function AdminPageContent() {
   async function handleToggleUser(userId: string, currentlyActive: boolean) {
     setTogglingUserId(userId);
     try {
-      const res = await apiFetchWithAuth<ApiEnvelope<{ status: string }>>(`/admin/users/${userId}/toggle`, { method: "POST" });
+      const res = await apiFetchWithAuth<ApiEnvelope<{ status: string }>>(`/admin/users/${userId}/toggle`, {
+        method: "POST",
+      });
       if (res.success) {
         showToast(currentlyActive ? "User disabled." : "User enabled.", "success");
         await loadAllUsers();
@@ -380,11 +327,10 @@ function AdminPageContent() {
           <span>←</span> Back to Public Site
         </Link>
 
-        {/* Header */}
         <div className="card">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h1 className="text-xl font-bold text-slate-900">Admin Console</h1>
+              <h1 className="text-xl font-bold text-slate-900">DDVS Admin Console</h1>
               <p className="mt-1 text-sm text-slate-500">Manage institutions, users, and platform activity.</p>
             </div>
             {currentUser && (
@@ -393,12 +339,14 @@ function AdminPageContent() {
                   {currentUser.role.replace("_", " ")}
                 </span>
                 <Link href="/verify" className="text-sm text-brand-700 underline">Public Verify</Link>
-                <AdminOverflowMenu onSelectBilling={() => switchTab("billing")} />
+                <AdminOverflowMenu
+                  onSelectBilling={() => switchTab("billing")}
+                  onSelectSupport={() => switchTab("support")}
+                />
               </div>
             )}
           </div>
 
-          {/* Tab navigation */}
           <div className="mt-5 flex flex-wrap gap-1 border-b border-slate-200">
             {TABS.map((tab) => (
               <button
@@ -435,7 +383,6 @@ function AdminPageContent() {
 
         {!loading && (
           <>
-            {/* OVERVIEW TAB */}
             {activeTab === "overview" && (
               <AdminOverviewTab
                 stats={stats}
@@ -445,384 +392,91 @@ function AdminPageContent() {
               />
             )}
 
-            {/* PENDING TAB */}
             {activeTab === "pending" && (
-              <div className="card">
-                <PageHeader title="Pending Institutions" subtitle="Institutions waiting for your approval." />
-                {pendingInstitutions.length === 0 ? (
-                  <p className="mt-4 text-sm text-slate-500">No pending institutions right now.</p>
-                ) : (
-                  <div className="mt-4 overflow-x-auto">
-                    <table className="min-w-full text-left text-sm">
-                      <thead className="border-b border-slate-200 text-slate-500">
-                        <tr>
-                          <th className="py-3 pr-4 font-medium">Institution</th>
-                          <th className="py-3 pr-4 font-medium">Email</th>
-                          <th className="py-3 pr-4 font-medium">Created</th>
-                          <th className="py-3 pr-4 font-medium">Action</th>
-                          <th className="py-3 font-medium"></th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {pendingInstitutions.map((item) => (
-                          <tr key={item.id} className="border-b border-slate-100 last:border-b-0">
-                            <td className="py-3 pr-4">
-                              <Link href={`/admin/institutions/${item.id}?from=pending`} className="font-medium text-brand-700 underline hover:text-brand-900">{item.name}</Link>
-                              <div className="font-mono text-xs text-slate-400">{item.code}</div>
-                            </td>
-                            <td className="py-3 pr-4 text-slate-700">{item.official_email}</td>
-                            <td className="py-3 pr-4 text-slate-500">{new Date(item.created_at).toLocaleDateString()}</td>
-                            <td className="py-3 pr-4">
-                              <div className="flex gap-2">
-                                <button className="btn btn-primary text-sm" type="button" onClick={() => void handleApprove(item.id)}>
-                                  Approve
-                                </button>
-                                <button className="btn btn-outline text-sm" type="button" onClick={() => setInlineAction({ type: "reject", institutionId: item.id, institutionName: item.name })}>
-                                  Reject
-                                </button>
-                              </div>
-                            </td>
-                            <td className="py-3"><ThreeDotsMenu onBilling={() => switchTab("billing")} /></td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
+              <AdminInstitutionsTab
+                variant="pending"
+                institutions={pendingInstitutions}
+                onApprove={(id) => void handleApprove(id)}
+                onSelectAction={setInlineAction}
+                onOpenBilling={() => switchTab("billing")}
+              />
             )}
 
-            {/* APPROVED TAB */}
             {activeTab === "approved" && (
-              <div className="card">
-                <PageHeader title="Approved Institutions" subtitle="Institutions currently trusted to issue verified documents." />
-                {approvedInstitutions.length === 0 ? (
-                  <p className="mt-4 text-sm text-slate-500">No approved institutions yet.</p>
-                ) : (
-                  <div className="mt-4 overflow-x-auto">
-                    <table className="min-w-full text-left text-sm">
-                      <thead className="border-b border-slate-200 text-slate-500">
-                        <tr>
-                          <th className="py-3 pr-4 font-medium">Institution</th>
-                          <th className="py-3 pr-4 font-medium">Email</th>
-                          <th className="py-3 pr-4 font-medium">Status</th>
-                          <th className="py-3 pr-4 font-medium">Action</th>
-                          <th className="py-3 font-medium"></th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {approvedInstitutions.map((item) => (
-                          <tr key={item.id} className="border-b border-slate-100 last:border-b-0">
-                            <td className="py-3 pr-4">
-                              <Link href={`/admin/institutions/${item.id}?from=approved`} className="font-medium text-brand-700 underline hover:text-brand-900">{item.name}</Link>
-                              <div className="font-mono text-xs text-slate-400">{item.code}</div>
-                            </td>
-                            <td className="py-3 pr-4 text-slate-700">{item.official_email}</td>
-                            <td className="py-3 pr-4"><StatusBadge status="VALID" /></td>
-                            <td className="py-3 pr-4">
-                              <div className="flex gap-2">
-                                <Link href={`/admin/institutions/${item.id}?from=approved`} className="btn btn-outline text-sm">View</Link>
-                                <button className="btn btn-outline text-sm" type="button" onClick={() => setInlineAction({ type: "suspend", institutionId: item.id, institutionName: item.name })}>
-                                  Suspend
-                                </button>
-                              </div>
-                            </td>
-                            <td className="py-3"><ThreeDotsMenu onBilling={() => switchTab("billing")} /></td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
+              <AdminInstitutionsTab
+                variant="approved"
+                institutions={approvedInstitutions}
+                onApprove={() => {}}
+                onSelectAction={setInlineAction}
+                onOpenBilling={() => switchTab("billing")}
+              />
             )}
 
-            {/* SUSPENDED TAB */}
             {activeTab === "suspended" && (
-              <div className="card">
-                <PageHeader title="Suspended Institutions" subtitle="Suspended institutions. Reactivate or permanently delete them." />
-                {suspendedInstitutions.length === 0 ? (
-                  <p className="mt-4 text-sm text-slate-500">No suspended institutions.</p>
-                ) : (
-                  <div className="mt-4 overflow-x-auto">
-                    <table className="min-w-full text-left text-sm">
-                      <thead className="border-b border-slate-200 text-slate-500">
-                        <tr>
-                          <th className="py-3 pr-4 font-medium">Institution</th>
-                          <th className="py-3 pr-4 font-medium">Email</th>
-                          <th className="py-3 pr-4 font-medium">Action</th>
-                          <th className="py-3 font-medium"></th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {suspendedInstitutions.map((item) => (
-                          <tr key={item.id} className="border-b border-slate-100 last:border-b-0">
-                            <td className="py-3 pr-4">
-                              <Link href={`/admin/institutions/${item.id}?from=suspended`} className="font-medium text-brand-700 underline hover:text-brand-900">{item.name}</Link>
-                              <div className="font-mono text-xs text-slate-400">{item.code}</div>
-                            </td>
-                            <td className="py-3 pr-4 text-slate-700">{item.official_email}</td>
-                            <td className="py-3 pr-4">
-                              <div className="flex gap-2">
-                                <button className="btn btn-primary text-sm" type="button" onClick={() => setInlineAction({ type: "reactivate", institutionId: item.id, institutionName: item.name })}>
-                                  Reactivate
-                                </button>
-                                <button className="btn btn-outline border-red-300 text-sm text-red-600 hover:bg-red-50" type="button" onClick={() => setInlineAction({ type: "delete", institutionId: item.id, institutionName: item.name })}>
-                                  Delete
-                                </button>
-                              </div>
-                            </td>
-                            <td className="py-3"><ThreeDotsMenu onBilling={() => switchTab("billing")} /></td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
+              <AdminInstitutionsTab
+                variant="suspended"
+                institutions={suspendedInstitutions}
+                onApprove={() => {}}
+                onSelectAction={setInlineAction}
+                onOpenBilling={() => switchTab("billing")}
+              />
             )}
 
-            {/* AUDIT LOGS TAB */}
             {activeTab === "audit" && (
-              <div className="card">
-                <PageHeader title="Audit Logs" subtitle="All administrative and document actions recorded by the platform." />
-                <div className="mt-4 flex flex-wrap gap-3">
-                  <button
-                    type="button"
-                    className="btn btn-outline text-sm"
-                    onClick={() => void handleVerifyChain()}
-                    disabled={verifyingChain}
-                  >
-                    {verifyingChain ? "Verifying..." : "Verify Audit Chain"}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-outline text-sm"
-                    onClick={() => void handleExportAudit()}
-                    disabled={exportingAudit}
-                  >
-                    {exportingAudit ? "Exporting..." : "⬇ Export CSV"}
-                  </button>
-                </div>
-                {chainStatus && (
-                  <div className={`mt-3 rounded-xl border p-3 text-sm font-medium ${
-                    chainStatus.status === "ok"
-                      ? "border-green-200 bg-green-50 text-green-800"
-                      : "border-red-200 bg-red-50 text-red-800"
-                  }`}>
-                    {chainStatus.status === "ok" ? "OK —" : "Failed —"} {chainStatus.message} ({chainStatus.checked} entries checked)
-                  </div>
-                )}
-                {auditLogs.length === 0 ? (
-                  <p className="mt-4 text-sm text-slate-500">No audit log entries yet.</p>
-                ) : (
-                  <>
-                    <div className="mt-4 overflow-x-auto">
-                      <table className="min-w-full text-left text-sm">
-                        <thead className="border-b border-slate-200 text-slate-500">
-                          <tr>
-                            <th className="py-3 pr-4 font-medium">Time</th>
-                            <th className="py-3 pr-4 font-medium">Action</th>
-                            <th className="py-3 pr-4 font-medium">Actor</th>
-                            <th className="py-3 pr-4 font-medium">Target</th>
-                            <th className="py-3 pr-4 font-medium">Hash</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {auditLogs.map((log) => (
-                            <tr key={log.id} className="border-b border-slate-100 last:border-b-0">
-                              <td className="py-3 pr-4 text-slate-600 whitespace-nowrap">{new Date(log.created_at).toLocaleString()}</td>
-                              <td className="py-3 pr-4">
-                                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">{log.action}</span>
-                              </td>
-                              <td className="py-3 pr-4 text-slate-700">{log.actor_role || "system"}</td>
-                              <td className="py-3 pr-4 text-slate-700">
-                                <div>{log.target_type}</div>
-                                {log.target_id && <div className="font-mono text-xs text-slate-400">{log.target_id}</div>}
-                              </td>
-                              <td className="py-3 pr-4 font-mono text-xs text-slate-400">
-                                {log.chain_hash ? `${log.chain_hash.slice(0, 12)}...` : "—"}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                    <div className="mt-3 flex items-center justify-between text-sm text-slate-500">
-                      <span>{auditTotal} total entries</span>
-                      <div className="flex gap-2">
-                        <button className="btn btn-outline text-xs" disabled={auditOffset === 0} onClick={() => { setAuditOffset(Math.max(0, auditOffset - AUDIT_LIMIT)); void loadAdminData(); }}>← Previous</button>
-                        <button className="btn btn-outline text-xs" disabled={auditOffset + AUDIT_LIMIT >= auditTotal} onClick={() => { setAuditOffset(auditOffset + AUDIT_LIMIT); void loadAdminData(); }}>Next →</button>
-                      </div>
-                    </div>
-                  </>
-                )}
-              </div>
+              <AdminAuditTab
+                auditLogs={auditLogs}
+                auditTotal={auditTotal}
+                auditOffset={auditOffset}
+                auditLimit={AUDIT_LIMIT}
+                chainStatus={chainStatus}
+                verifyingChain={verifyingChain}
+                exportingAudit={exportingAudit}
+                onVerifyChain={() => void handleVerifyChain()}
+                onExportAudit={() => void handleExportAudit()}
+                onPageChange={(offset) => void loadAdminData(offset)}
+              />
             )}
 
-            {/* DISPUTES TAB */}
             {activeTab === "disputes" && (
-              <div className="card">
-                <PageHeader title="Disputed Documents" subtitle="Documents that have been flagged as disputed by employers or verifiers." />
-                {disputesLoading && <div className="mt-4"><TableSkeleton rows={3} /></div>}
-                {!disputesLoading && disputes.length === 0 && (
-                  <p className="mt-4 text-sm text-slate-500">No disputed documents on the platform.</p>
-                )}
-                {!disputesLoading && disputes.length > 0 && (
-                  <>
-                    <div className="mt-4 overflow-x-auto">
-                      <table className="min-w-full text-left text-sm">
-                        <thead className="border-b border-slate-200 text-slate-500">
-                          <tr>
-                            <th className="py-3 pr-4 font-medium">Document ID</th>
-                            <th className="py-3 pr-4 font-medium">Holder</th>
-                            <th className="py-3 pr-4 font-medium">Type</th>
-                            <th className="py-3 pr-4 font-medium">Institution</th>
-                            <th className="py-3 pr-4 font-medium">Dispute Reason</th>
-                            <th className="py-3 pr-4 font-medium">Action</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {disputes.map((d) => (
-                            <tr key={d.public_document_id} className="border-b border-slate-100 last:border-b-0">
-                              <td className="py-3 pr-4 font-mono text-xs text-slate-700">{d.public_document_id}</td>
-                              <td className="py-3 pr-4 text-slate-800">{d.holder_name}</td>
-                              <td className="py-3 pr-4 text-slate-600">{d.document_type}</td>
-                              <td className="py-3 pr-4">
-                                <Link href={`/admin/institutions/${d.institution_id}`} className="text-brand-700 underline text-xs">
-                                  {d.institution_name}
-                                </Link>
-                              </td>
-                              <td className="py-3 pr-4 text-slate-500 text-xs max-w-xs truncate">{d.revoke_reason ?? <span className="text-slate-400">—</span>}</td>
-                              <td className="py-3 pr-4">
-                                <div className="flex gap-2">
-                                  <Link href={`/verify/${encodeURIComponent(d.public_document_id)}`} target="_blank" className="btn btn-outline text-xs">Inspect</Link>
-                                  <button
-                                    type="button"
-                                    className="btn btn-primary text-xs"
-                                    disabled={resolvingId === d.public_document_id}
-                                    onClick={() => void handleResolveDispute(d.public_document_id)}
-                                  >
-                                    {resolvingId === d.public_document_id ? "..." : "Resolve"}
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                    <div className="mt-3 flex items-center justify-between text-sm text-slate-500">
-                      <span>{disputesTotal} total · showing {disputesOffset + 1}–{Math.min(disputesOffset + DISPUTES_LIMIT, disputesTotal)}</span>
-                      <div className="flex gap-2">
-                        <button className="btn btn-outline text-xs" disabled={disputesOffset === 0} onClick={() => void loadDisputes(Math.max(0, disputesOffset - DISPUTES_LIMIT))}>← Previous</button>
-                        <button className="btn btn-outline text-xs" disabled={disputesOffset + DISPUTES_LIMIT >= disputesTotal} onClick={() => void loadDisputes(disputesOffset + DISPUTES_LIMIT)}>Next →</button>
-                      </div>
-                    </div>
-                  </>
-                )}
-              </div>
+              <AdminDisputesTab
+                disputes={disputes}
+                disputesTotal={disputesTotal}
+                disputesOffset={disputesOffset}
+                disputesLimit={DISPUTES_LIMIT}
+                loading={disputesLoading}
+                resolvingId={resolvingId}
+                onResolve={(id) => void handleResolveDispute(id)}
+                onPageChange={(offset) => void loadDisputes(offset)}
+              />
             )}
 
-            {/* ALL USERS TAB */}
             {activeTab === "manage_users" && (
-              <div className="card">
-                <PageHeader title="All Platform Users" subtitle="Every user account across all institutions." />
-                {usersLoading && <div className="mt-4"><TableSkeleton rows={5} /></div>}
-                {!usersLoading && allUsers.length === 0 && (
-                  <p className="mt-4 text-sm text-slate-500">No users found.</p>
-                )}
-                {!usersLoading && allUsers.length > 0 && (
-                  <div className="mt-4 overflow-x-auto">
-                    <table className="min-w-full text-left text-sm">
-                      <thead className="border-b border-slate-200 text-slate-500">
-                        <tr>
-                          <th className="py-3 pr-4 font-medium">Email</th>
-                          <th className="py-3 pr-4 font-medium">Role</th>
-                          <th className="py-3 pr-4 font-medium">Institution</th>
-                          <th className="py-3 pr-4 font-medium">Status</th>
-                          <th className="py-3 pr-4 font-medium">Joined</th>
-                          <th className="py-3 pr-4 font-medium">Action</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {allUsers.map((u) => (
-                          <tr key={u.id} className="border-b border-slate-100 last:border-b-0">
-                            <td className="py-3 pr-4 text-slate-800">{u.email}</td>
-                            <td className="py-3 pr-4">
-                              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
-                                {u.role.replace("_", " ")}
-                              </span>
-                            </td>
-                            <td className="py-3 pr-4 text-slate-600">{u.institution_name ?? <span className="text-slate-400">—</span>}</td>
-                            <td className="py-3 pr-4">
-                              <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${
-                                u.is_active ? "bg-green-100 text-green-800" : "bg-red-100 text-red-700"
-                              }`}>
-                                {u.is_active ? "Active" : "Disabled"}
-                              </span>
-                            </td>
-                            <td className="py-3 pr-4 text-slate-500">{new Date(u.created_at).toLocaleDateString()}</td>
-                            <td className="py-3 pr-4">
-                              {u.role !== "super_admin" && (
-                                <button
-                                  type="button"
-                                  className={`btn text-xs ${
-                                    u.is_active
-                                      ? "btn-outline border-red-300 text-red-600 hover:bg-red-50"
-                                      : "btn-outline border-green-300 text-green-600 hover:bg-green-50"
-                                  }`}
-                                  disabled={togglingUserId === u.id}
-                                  onClick={() => void handleToggleUser(u.id, u.is_active)}
-                                >
-                                  {togglingUserId === u.id ? "..." : u.is_active ? "Disable" : "Enable"}
-                                </button>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
+              <AdminManageUsersTab
+                users={allUsers}
+                loading={usersLoading}
+                togglingUserId={togglingUserId}
+                onToggleUser={(id, active) => void handleToggleUser(id, active)}
+              />
             )}
 
-            {/* CREATE USER TAB */}
-            {activeTab === "billing" && (
-              <AdminBillingTab />
-            )}
+            {activeTab === "billing" && <AdminBillingTab />}
+
+            {activeTab === "support" && <AdminSupportTab />}
 
             {activeTab === "users" && (
-              <div className="card">
-                <PageHeader title="Create Institution User" subtitle="Provision an approved institution account with the right role." />
-                <form className="mt-4 space-y-4 max-w-lg" onSubmit={handleCreateUser}>
-                  <div>
-                    <label className="mb-1 block text-sm font-medium">Institution</label>
-                    <select className="input" value={selectedInstitutionId} onChange={(e) => setSelectedInstitutionId(e.target.value)} required>
-                      {approvedInstitutions.length === 0 ? (
-                        <option value="">No approved institutions available</option>
-                      ) : (
-                        approvedInstitutions.map((item) => (
-                          <option key={item.id} value={item.id}>{item.name} ({item.code})</option>
-                        ))
-                      )}
-                    </select>
-                  </div>
-                  <TextField label="Official User Email" type="email" value={newUserEmail} onChange={setNewUserEmail} required />
-                  <TextField label="Temporary Password" type="password" value={newUserPassword} onChange={setNewUserPassword} required />
-                  <p className="-mt-2 text-xs text-slate-400">Minimum 8 characters. Share this with the institution securely.</p>
-                  <div>
-                    <label className="mb-1 block text-sm font-medium">Role</label>
-                    <select className="input" value={newUserRole} onChange={(e) => setNewUserRole(e.target.value as (typeof INSTITUTION_ROLES)[number]["value"])}>
-                      {INSTITUTION_ROLES.map((item) => (
-                        <option key={item.value} value={item.value}>{item.label}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <SubmitButton label="Create Institution User" loadingLabel="Creating user..." isLoading={creatingUser} className="w-full" />
-                </form>
-              </div>
+              <AdminCreateUserTab
+                approvedInstitutions={approvedInstitutions}
+                selectedInstitutionId={selectedInstitutionId}
+                onInstitutionChange={setSelectedInstitutionId}
+                email={newUserEmail}
+                onEmailChange={setNewUserEmail}
+                password={newUserPassword}
+                onPasswordChange={setNewUserPassword}
+                role={newUserRole}
+                onRoleChange={setNewUserRole}
+                creating={creatingUser}
+                onSubmit={(e) => void handleCreateUser(e)}
+              />
             )}
           </>
         )}

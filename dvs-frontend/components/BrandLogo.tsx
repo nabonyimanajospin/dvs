@@ -6,7 +6,9 @@ import { useState } from "react";
 type BrandLogoProps = {
   href?: string;
   showWordmark?: boolean;
-  size?: "sm" | "md" | "lg";
+  /** onLight = white/light header; onDark = footer / dark panels */
+  variant?: "onLight" | "onDark";
+  size?: "sm" | "md" | "lg" | "xl";
   className?: string;
 };
 
@@ -14,25 +16,33 @@ const SIZE = {
   sm: { mark: "h-7 w-7", text: "text-lg" },
   md: { mark: "h-8 w-8", text: "text-xl" },
   lg: { mark: "h-10 w-10", text: "text-2xl" },
+  xl: { mark: "h-14 w-14", text: "text-3xl" },
 };
 
-/** Platform DDVS mark — drop PNG/SVG at public/brand/ddvs-logo.png to override. */
-const CUSTOM_LOGO = "/brand/ddvs-logo.png";
+const ICON_ON_LIGHT = "/brand/ddvs-icon.svg";
+const ICON_ON_DARK = "/brand/ddvs-icon-white.svg";
 
 export default function BrandLogo({
   href = "/",
   showWordmark = true,
+  variant = "onLight",
   size = "md",
   className = "",
 }: BrandLogoProps) {
   const [useFallback, setUseFallback] = useState(false);
   const dims = SIZE[size];
+  const src = variant === "onDark" ? ICON_ON_DARK : ICON_ON_LIGHT;
+  const wordmarkClass =
+    variant === "onDark"
+      ? "text-white"
+      : "text-brand-900";
 
   const content = (
     <>
       {!useFallback ? (
+        // eslint-disable-next-line @next/next/no-img-element
         <img
-          src={CUSTOM_LOGO}
+          src={src}
           alt=""
           aria-hidden
           className={`${dims.mark} w-auto object-contain`}
@@ -46,18 +56,18 @@ export default function BrandLogo({
         </span>
       )}
       {showWordmark && (
-        <span className={`${dims.text} font-display font-semibold tracking-tight text-brand-900`}>
+        <span className={`${dims.text} font-display font-semibold tracking-tight ${wordmarkClass}`}>
           DDVS
         </span>
       )}
     </>
   );
 
-  const wrapClass = `flex items-center gap-2 ${className}`;
+  const wrapClass = `flex min-w-0 shrink-0 items-center gap-2 ${className}`;
 
   if (href) {
     return (
-      <Link href={href} className={wrapClass}>
+      <Link href={href} className={wrapClass} aria-label="DDVS home">
         {content}
       </Link>
     );

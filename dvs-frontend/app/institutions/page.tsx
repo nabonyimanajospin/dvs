@@ -122,7 +122,7 @@ export default function InstitutionsDirectoryPage() {
                         ✓ Verified
                       </span>
                       <span className="inline-block rounded-full bg-brand-50 px-2 py-0.5 text-[10px] font-semibold text-brand-700">
-                        {inst.holder_label === "Student" ? "University" : inst.holder_label}
+                        {inst.holder_label}
                       </span>
                     </div>
                   </div>

@@ -42,6 +42,12 @@ jobs:
         pip install -r requirements.txt
         pip install pytest pytest-asyncio httpx
         
+    - name: Run database migrations
+      working-directory: ./dvs-backend
+      env:
+        DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/dvs_test
+      run: alembic upgrade head
+
     - name: Run Backend Tests
       working-directory: ./dvs-backend
       env:
@@ -69,6 +75,10 @@ jobs:
     - name: Install dependencies
       working-directory: ./dvs-frontend
       run: npm ci
+      
+    - name: Lint
+      working-directory: ./dvs-frontend
+      run: npm run lint
       
     - name: Build and Typecheck
       working-directory: ./dvs-frontend

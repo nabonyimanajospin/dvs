@@ -1,16 +1,47 @@
-# DDVS — start backend (clean output for Windows PowerShell)
+# DDVS — start backend (activates venv automatically)
 $ErrorActionPreference = "Stop"
 
 $Backend = Join-Path $PSScriptRoot "..\dvs-backend"
-Push-Location $Backend
+$VenvPython = Join-Path $Backend "venv\Scripts\python.exe"
 
-# Plain text in PowerShell — no ANSI escape codes like ←[32m
+if (-not (Test-Path $VenvPython)) {
+    Write-Host "ERROR: Python venv not found at dvs-backend\venv" -ForegroundColor Red
+    Write-Host "Create it first:" -ForegroundColor Yellow
+    Write-Host '  cd dvs-backend' -ForegroundColor Gray
+    Write-Host '  py -3.12 -m venv venv' -ForegroundColor Gray
+    Write-Host '  .\venv\Scripts\Activate.ps1' -ForegroundColor Gray
+    Write-Host '  pip install -r requirements.txt' -ForegroundColor Gray
+    Read-Host "Press Enter to close"
+    exit 1
+}
+
+$portInUse = Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue
+if ($portInUse) {
+    try {
+        $null = Invoke-WebRequest -Uri "http://127.0.0.1:8000/docs" -UseBasicParsing -TimeoutSec 3
+        Write-Host "Backend is ALREADY RUNNING on port 8000." -ForegroundColor Green
+        Write-Host "  API docs: http://localhost:8000/docs" -ForegroundColor Gray
+        Write-Host "No need to start backend again. Run frontend only:" -ForegroundColor Yellow
+        Write-Host '  .\scripts\start-frontend.ps1' -ForegroundColor Cyan
+        Read-Host "Press Enter to close"
+        exit 0
+    } catch {
+        Write-Host "Port 8000 is in use but backend is NOT responding." -ForegroundColor Red
+        Write-Host "Run: .\scripts\stop-all.ps1   then start again." -ForegroundColor Yellow
+        Read-Host "Press Enter to close"
+        exit 1
+    }
+}
+
+Push-Location $Backend
 $env:NO_COLOR = "1"
 $env:PYTHONUTF8 = "1"
 
 Write-Host "Starting DDVS backend on http://127.0.0.1:8000" -ForegroundColor Cyan
+Write-Host "API docs: http://127.0.0.1:8000/docs" -ForegroundColor DarkGray
 Write-Host "Press Ctrl+C to stop." -ForegroundColor DarkGray
+Write-Host ""
 
-uvicorn app.main:app --reload --port 8000 --no-use-colors --log-level info
+& $VenvPython -m uvicorn app.main:app --reload --port 8000 --no-use-colors --log-level info
 
 Pop-Location

@@ -129,12 +129,12 @@ export default function StudentLoginPage() {
 
         <div className="text-center mb-6">
           <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-600 text-white text-xl font-bold mb-3 shadow-md">
-            
+            S
           </div>
-          <h1 className="text-2xl font-bold text-slate-800">Student Portal</h1>
+          <h1 className="text-2xl font-bold text-slate-800">Credential Holder Portal</h1>
           <p className="mt-1 text-sm text-slate-500">
             {step === "email"
-              ? "Access and manage all credentials issued to you."
+              ? "Enter the email your institution used when issuing your credentials."
               : `Enter the 6-digit code sent to ${email}`}
           </p>
         </div>

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import InstitutionLogo from "@/components/InstitutionLogo";
 import BrandLogo from "@/components/BrandLogo";
-import { getDefaultRouteForRole, resolveCurrentUser } from "@/lib/services/auth";
+import { getCachedUser, getDefaultRouteForRole, resolveCurrentUser } from "@/lib/services/auth";
 import { apiFetch } from "@/lib/api";
 
 function useCounter(target: number, duration = 1600, start = false) {
@@ -106,25 +106,37 @@ export default function HomePage() {
   const verCount = useCounter(stats.verifications, 1600, statsSection.inView);
 
   useEffect(() => {
-    async function init() {
-      try {
-        const [user, statsRes, institutionsRes] = await Promise.all([
-          resolveCurrentUser().catch(() => null),
-          apiFetch<{ success: boolean; data: { institutions: number; documents: number; verifications: number } }>(
-            "/verification/public/stats"
-          ).catch(() => null),
-          apiFetch<{ success: boolean; data: LiveInstitution[] }>("/verification/public/institutions").catch(
-            () => null
-          ),
-        ]);
+    const cached = getCachedUser();
+    if (cached) {
+      setDashboardHref(getDefaultRouteForRole(cached.role));
+      setAuthChecked(true);
+    }
+
+    void resolveCurrentUser()
+      .then((user) => {
         if (user) setDashboardHref(getDefaultRouteForRole(user.role));
+      })
+      .finally(() => setAuthChecked(true));
+
+    const loadPublicData = () => {
+      void Promise.all([
+        apiFetch<{ success: boolean; data: { institutions: number; documents: number; verifications: number } }>(
+          "/verification/public/stats"
+        ).catch(() => null),
+        apiFetch<{ success: boolean; data: LiveInstitution[] }>("/verification/public/institutions").catch(
+          () => null
+        ),
+      ]).then(([statsRes, institutionsRes]) => {
         if (statsRes?.success) setStats(statsRes.data);
         if (institutionsRes?.success) setLiveInstitutions(institutionsRes.data);
-      } finally {
-        setAuthChecked(true);
-      }
+      });
+    };
+
+    if (typeof window !== "undefined" && "requestIdleCallback" in window) {
+      window.requestIdleCallback(loadPublicData, { timeout: 2000 });
+    } else {
+      setTimeout(loadPublicData, 50);
     }
-    void init();
   }, []);
 
   const loginLabel =
@@ -146,12 +158,26 @@ export default function HomePage() {
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_20%_0%,rgba(11,109,183,0.28),transparent_55%),radial-gradient(ellipse_at_90%_80%,rgba(8,47,77,0.55),transparent_50%)]" />
         <div className="pointer-events-none absolute inset-y-0 right-0 w-1/2 bg-gradient-to-l from-black/25 to-transparent" />
 
-        <div className="relative mx-auto flex min-h-[min(92vh,820px)] max-w-6xl flex-col justify-center px-6 py-24 sm:px-8 lg:px-10">
+        <div className="relative mx-auto flex min-h-[min(92vh,820px)] max-w-6xl flex-col justify-center px-4 py-20 sm:px-8 sm:py-24 lg:px-10">
           <div className="max-w-3xl">
-            <p className="animate-ddvs-fade text-[0.7rem] font-semibold uppercase tracking-[0.22em] text-brand-200/90">
-              Digital Document Verification System
-            </p>
-            <div className="animate-ddvs-rule mt-5 h-px w-24 bg-brand-400" />
+            <div className="animate-ddvs-fade flex items-center gap-4">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/brand/ddvs-icon.svg"
+                alt=""
+                aria-hidden
+                className="h-14 w-14 sm:h-16 sm:w-16 object-contain drop-shadow-sm"
+              />
+              <div>
+                <p className="text-[0.7rem] font-semibold uppercase tracking-[0.22em] text-brand-200/90">
+                  Digital Trust Platform
+                </p>
+                <p className="mt-1 text-[0.65rem] uppercase tracking-[0.14em] text-white/45">
+                  Digital Document Verification System
+                </p>
+              </div>
+            </div>
+            <div className="animate-ddvs-rule mt-6 h-px w-24 bg-brand-400" />
 
             <h1 className="animate-ddvs-rise font-display mt-8 text-5xl font-semibold leading-[1.05] text-white sm:text-6xl lg:text-7xl">
               DDVS
@@ -403,7 +429,7 @@ export default function HomePage() {
                     <p className="font-mono text-xs text-slate-500">{inst.code}</p>
                   </div>
                   <span className="hidden text-xs font-medium uppercase tracking-wider text-slate-500 sm:inline">
-                    {inst.holder_label === "Student" ? "University" : inst.holder_label}
+                    {inst.holder_label}
                   </span>
                 </li>
               ))}
@@ -459,7 +485,7 @@ export default function HomePage() {
         <div className="mx-auto max-w-6xl">
           <div className="grid gap-10 sm:grid-cols-3">
             <div>
-              <BrandLogo href="/" className="[&_span]:text-white" />
+              <BrandLogo href="/" variant="onDark" />
               <p className="mt-4 max-w-xs text-sm leading-relaxed text-white/55">
                 Digital Document Verification System — official credential issuance
                 and public verification for Rwanda.

@@ -1,40 +1,81 @@
+"use client";
+
+import { useId, useState } from "react";
+
 type TextFieldProps = {
   label: string;
   name?: string;
+  id?: string;
   value?: string;
   type?: "text" | "email" | "password" | "number";
   placeholder?: string;
   required?: boolean;
   min?: number;
   max?: number;
+  error?: string;
+  autoComplete?: string;
   onChange?: (value: string) => void;
 };
 
 export default function TextField({
   label,
   name,
+  id,
   value,
   type = "text",
   placeholder,
   required,
   min,
   max,
+  error,
+  autoComplete,
   onChange,
 }: TextFieldProps) {
+  const generatedId = useId();
+  const inputId = id ?? name ?? generatedId;
+  const errorId = error ? `${inputId}-error` : undefined;
+  const [showPassword, setShowPassword] = useState(false);
+  const isPassword = type === "password";
+  const inputType = isPassword && showPassword ? "text" : type;
+
   return (
     <div>
-      <label className="mb-1 block text-sm font-medium">{label}</label>
-      <input
-        className="input"
-        name={name}
-        value={value}
-        type={type}
-        placeholder={placeholder}
-        required={required}
-        min={min}
-        max={max}
-        onChange={onChange ? (event) => onChange(event.target.value) : undefined}
-      />
+      <label htmlFor={inputId} className="mb-1 block text-sm font-medium">
+        {label}
+        {required ? <span className="sr-only"> (required)</span> : null}
+      </label>
+      <div className={isPassword ? "relative" : undefined}>
+        <input
+          id={inputId}
+          className={`input${isPassword ? " pr-10" : ""}${error ? " border-red-400 focus:border-red-500" : ""}`}
+          name={name}
+          value={value}
+          type={inputType}
+          placeholder={placeholder}
+          required={required}
+          min={min}
+          max={max}
+          autoComplete={autoComplete}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={errorId}
+          onChange={onChange ? (event) => onChange(event.target.value) : undefined}
+        />
+        {isPassword ? (
+          <button
+            type="button"
+            className="absolute right-2 top-1/2 -translate-y-1/2 rounded px-2 py-1 text-xs font-medium text-slate-500 hover:text-brand-700"
+            aria-label={showPassword ? "Hide password" : "Show password"}
+            onClick={() => setShowPassword((prev) => !prev)}
+          >
+            {showPassword ? "Hide" : "Show"}
+          </button>
+        ) : null}
+      </div>
+      {error ? (
+        <p id={errorId} className="mt-1 text-sm text-red-600" role="alert">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }

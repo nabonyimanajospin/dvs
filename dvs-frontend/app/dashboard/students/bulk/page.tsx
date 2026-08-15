@@ -13,6 +13,21 @@ import {
 } from "@/lib/services/students";
 import { showToast } from "@/lib/toast";
 
+function downloadFailedRowsCsv(failed: { row: number; error: string }[]) {
+  const header = "row,error";
+  const body = failed.map((item) => {
+    const err = item.error.replace(/"/g, '""');
+    return `${item.row},"${err}"`;
+  });
+  const blob = new Blob([[header, ...body].join("\n")], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "ddvs_student_import_errors.csv";
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export default function BulkImportStudentsPage() {
   const fileRef = useRef<HTMLInputElement>(null);
   const { user: currentUser } = useDashboardAuth();
@@ -76,7 +91,7 @@ export default function BulkImportStudentsPage() {
             <li>Duplicate course records for the same student and academic year are skipped automatically.</li>
           </ul>
           <p className="font-semibold mt-2">Required columns: <code className="bg-blue-100 px-1 rounded">student_number</code>, <code className="bg-blue-100 px-1 rounded">full_name</code></p>
-          <p>Optional: <code className="bg-blue-100 px-1 rounded">program</code>, <code className="bg-blue-100 px-1 rounded">department</code>, <code className="bg-blue-100 px-1 rounded">level</code>, <code className="bg-blue-100 px-1 rounded">enrollment_year</code>, <code className="bg-blue-100 px-1 rounded">graduation_year</code>, <code className="bg-blue-100 px-1 rounded">course_code</code>, <code className="bg-blue-100 px-1 rounded">course_name</code>, <code className="bg-blue-100 px-1 rounded">credits</code>, <code className="bg-blue-100 px-1 rounded">grade</code>, <code className="bg-blue-100 px-1 rounded">score</code>, <code className="bg-blue-100 px-1 rounded">semester</code>, <code className="bg-blue-100 px-1 rounded">academic_year</code></p>
+          <p>Optional: <code className="bg-blue-100 px-1 rounded">program</code>, <code className="bg-blue-100 px-1 rounded">department</code>, <code className="bg-blue-100 px-1 rounded">level</code>, <code className="bg-blue-100 px-1 rounded">enrollment_year</code> (1900–{new Date().getFullYear() + 1}), <code className="bg-blue-100 px-1 rounded">graduation_year</code>, <code className="bg-blue-100 px-1 rounded">course_code</code>, <code className="bg-blue-100 px-1 rounded">course_name</code>, <code className="bg-blue-100 px-1 rounded">credits</code>, <code className="bg-blue-100 px-1 rounded">grade</code>, <code className="bg-blue-100 px-1 rounded">score</code>, <code className="bg-blue-100 px-1 rounded">semester</code>, <code className="bg-blue-100 px-1 rounded">academic_year</code></p>
         </div>
 
         {/* Upload area */}
@@ -141,9 +156,18 @@ export default function BulkImportStudentsPage() {
 
             {result.failed.length > 0 && (
               <div>
-                <h3 className="text-sm font-semibold text-red-800 mb-2">
-                  {result.failed.length} row(s) failed
-                </h3>
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-red-800">
+                    {result.failed.length} row(s) failed
+                  </h3>
+                  <button
+                    type="button"
+                    className="btn btn-outline text-xs"
+                    onClick={() => downloadFailedRowsCsv(result.failed)}
+                  >
+                    Download error report (CSV)
+                  </button>
+                </div>
                 <div className="overflow-x-auto rounded-lg border border-red-200">
                   <table className="min-w-full text-sm">
                     <thead className="bg-red-50 text-red-700">

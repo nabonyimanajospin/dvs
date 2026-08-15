@@ -1,17 +1,22 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
 import { TableSkeleton } from "@/components/Skeleton";
 import EmptyState from "@/components/EmptyState";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
-import { apiFetchWithAuth } from "@/lib/api";
-import { listDocumentPage, type DocumentListItem } from "@/lib/services/documents";
+import {
+  approveDocument,
+  approveDocumentsBulk,
+  listDocumentPage,
+  type BulkApproveResult,
+  type DocumentListItem,
+} from "@/lib/services/documents";
 import { showToast } from "@/lib/toast";
 
-type ApiEnvelope<T> = { success: boolean; data: T; error?: { message: string } | null };
+const BULK_APPROVE_MAX = 50;
 
 export default function PendingDocumentsPage() {
   const router = useRouter();
@@ -19,17 +24,31 @@ export default function PendingDocumentsPage() {
   const [docs, setDocs] = useState<DocumentListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [approvingId, setApprovingId] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkWorking, setBulkWorking] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
+  const [bulkResult, setBulkResult] = useState<BulkApproveResult | null>(null);
+
+  const canApprove = currentUser?.role === "institution_admin";
 
   async function loadPending() {
     setLoading(true);
-    if (currentUser.role !== "institution_admin" && currentUser.role !== "registrar" && currentUser.role !== "auditor") {
+    if (
+      currentUser.role !== "institution_admin" &&
+      currentUser.role !== "registrar" &&
+      currentUser.role !== "auditor"
+    ) {
       router.replace("/dashboard");
       return;
     }
     try {
       const page = await listDocumentPage({ status: "pending_approval", limit: 100, offset: 0 });
-      const sorted = [...page.items].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+      const sorted = [...page.items].sort(
+        (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+      );
       setDocs(sorted);
+      setSelected(new Set());
+      setBulkResult(null);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to load pending documents.", "error");
     } finally {
@@ -37,17 +56,37 @@ export default function PendingDocumentsPage() {
     }
   }
 
-  useEffect(() => { void loadPending(); }, []);
+  useEffect(() => {
+    void loadPending();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const allIds = useMemo(() => docs.map((d) => d.public_document_id), [docs]);
+  const selectedCount = selected.size;
+  const allSelected = docs.length > 0 && selectedCount === docs.length;
+
+  function toggleOne(id: string) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleAll() {
+    if (allSelected) setSelected(new Set());
+    else setSelected(new Set(allIds));
+  }
 
   async function handleApprove(publicDocumentId: string) {
     setApprovingId(publicDocumentId);
     try {
-      const res = await apiFetchWithAuth<ApiEnvelope<{ status: string }>>(
-        `/documents/${encodeURIComponent(publicDocumentId)}/approve`,
-        { method: "POST" }
+      await approveDocument(publicDocumentId);
+      showToast(
+        "Document approved. QR stamp and signature applied. The holder will receive access via their registered email.",
+        "success",
       );
-      if (!res.success) throw new Error(res.error?.message || "Approval failed");
-      showToast("Document approved. The holder will receive access via their registered email.", "success");
       await loadPending();
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to approve.", "error");
@@ -56,7 +95,44 @@ export default function PendingDocumentsPage() {
     }
   }
 
-  const canApprove = currentUser?.role === "institution_admin";
+  async function handleBulkApprove() {
+    const ids = Array.from(selected).slice(0, BULK_APPROVE_MAX);
+    if (ids.length === 0) {
+      showToast("Select at least one document.", "error");
+      return;
+    }
+    setBulkWorking(true);
+    setBulkProgress({ done: 0, total: ids.length });
+    setBulkResult(null);
+    const tick = window.setInterval(() => {
+      setBulkProgress((p) => {
+        if (!p || p.done >= p.total - 1) return p;
+        return { ...p, done: p.done + 1 };
+      });
+    }, Math.max(400, Math.min(1200, 8000 / ids.length)));
+    try {
+      const res = await approveDocumentsBulk(ids);
+      setBulkProgress({ done: ids.length, total: ids.length });
+      setBulkResult(res);
+      if (res.approved_count > 0) {
+        showToast(
+          `Approved ${res.approved_count} document(s). Each was stamped and signed.`,
+          "success",
+        );
+      }
+      if (res.failed_count > 0) {
+        showToast(`${res.failed_count} could not be approved — see details below.`, "error");
+      }
+      await loadPending();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Bulk approval failed.", "error");
+    } finally {
+      window.clearInterval(tick);
+      setBulkWorking(false);
+      setBulkProgress(null);
+    }
+  }
+
   const pendingCount = docs.length;
   const newestDoc = docs[0];
 
@@ -67,19 +143,24 @@ export default function PendingDocumentsPage() {
           title="Pending Approvals"
           subtitle={
             canApprove
-              ? "Documents submitted by registrars waiting for your approval."
+              ? "Documents submitted by registrars waiting for your approval. Approve one or many — each gets a QR stamp and cryptographic signature."
               : "Documents you have submitted that are waiting for Institution Admin approval."
           }
         />
 
         <div className="mt-4 flex flex-wrap gap-3">
-          <Link href="/dashboard" className="btn btn-outline">Back to Dashboard</Link>
-          <Link href="/dashboard/documents" className="btn btn-outline">All Documents</Link>
+          <Link href="/dashboard" className="btn btn-outline">
+            Back to Dashboard
+          </Link>
+          <Link href="/dashboard/documents" className="btn btn-outline">
+            All Documents
+          </Link>
         </div>
 
         {canApprove && (
           <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50 p-3 text-xs text-blue-700">
-            When you approve a document, it gets cryptographically signed and a QR code is generated. The holder will be notified via their registered email and can unlock full details using a one-time code.
+            When you approve, DDVS stamps the official PDF with a QR code and signs it. Holders with a registered email
+            can unlock full details using a one-time code.
           </div>
         )}
 
@@ -91,23 +172,84 @@ export default function PendingDocumentsPage() {
           </div>
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
             <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400">Newest</p>
-            <p className="mt-2 text-sm font-semibold text-slate-900">{newestDoc ? newestDoc.public_document_id : "—"}</p>
+            <p className="mt-2 text-sm font-semibold text-slate-900">
+              {newestDoc ? newestDoc.public_document_id : "—"}
+            </p>
             <p className="text-xs text-slate-500">most recent submission in the queue</p>
           </div>
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
             <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400">Review flow</p>
-            <p className="mt-2 text-sm font-semibold text-slate-900">Approve once</p>
-            <p className="text-xs text-slate-500">the document becomes active and public verification works</p>
+            <p className="mt-2 text-sm font-semibold text-slate-900">
+              {canApprove ? "Approve one or many" : "Waiting on admin"}
+            </p>
+            <p className="text-xs text-slate-500">
+              {canApprove
+                ? `bulk approve up to ${BULK_APPROVE_MAX} at a time`
+                : "the document becomes active after approval"}
+            </p>
           </div>
         </div>
 
         {!canApprove && (
           <div className="mt-4 rounded-xl border border-amber-100 bg-amber-50 p-3 text-xs text-amber-700">
-            These documents are waiting for your Institution Admin to review and approve them. You will be notified once approved.
+            These documents are waiting for your Institution Admin to review and approve them.
           </div>
         )}
 
-        {loading && <div className="mt-6"><TableSkeleton rows={4} /></div>}
+        {canApprove && docs.length > 0 && (
+          <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-3">
+            <label className="flex items-center gap-2 text-sm text-slate-700">
+              <input type="checkbox" checked={allSelected} onChange={toggleAll} disabled={bulkWorking} />
+              Select all on this page
+            </label>
+            <span className="text-xs text-slate-500">{selectedCount} selected</span>
+            <button
+              type="button"
+              className="btn btn-primary text-sm ml-auto"
+              disabled={bulkWorking || selectedCount === 0 || approvingId !== null}
+              onClick={() => void handleBulkApprove()}
+            >
+              {bulkWorking
+                ? `Approving… ${bulkProgress ? `${bulkProgress.done}/${bulkProgress.total}` : ""}`
+                : `Approve selected${selectedCount ? ` (${Math.min(selectedCount, BULK_APPROVE_MAX)})` : ""}`}
+            </button>
+          </div>
+        )}
+
+        {bulkWorking && bulkProgress && (
+          <div className="mt-3 rounded-xl border border-brand-200 bg-brand-50 p-3 text-sm text-brand-900">
+            Stamping and signing documents… {bulkProgress.done}/{bulkProgress.total}
+            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white">
+              <div
+                className="h-full rounded-full bg-brand-600 transition-all"
+                style={{
+                  width: `${Math.round((bulkProgress.done / Math.max(1, bulkProgress.total)) * 100)}%`,
+                }}
+              />
+            </div>
+          </div>
+        )}
+
+        {bulkResult && (
+          <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
+            Last bulk run: approved {bulkResult.approved_count}, failed {bulkResult.failed_count}
+            {bulkResult.failed.length > 0 && (
+              <ul className="mt-2 space-y-1 text-xs text-red-700">
+                {bulkResult.failed.map((f) => (
+                  <li key={f.public_document_id}>
+                    <span className="font-mono">{f.public_document_id}</span> — {f.error}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
+        {loading && (
+          <div className="mt-6">
+            <TableSkeleton rows={4} />
+          </div>
+        )}
 
         {!loading && docs.length === 0 && (
           <EmptyState
@@ -125,6 +267,7 @@ export default function PendingDocumentsPage() {
             <table className="min-w-full text-left text-sm">
               <thead className="border-b border-slate-200 text-slate-500">
                 <tr>
+                  {canApprove && <th className="py-3 pr-2 font-medium w-8" />}
                   <th className="py-3 pr-4 font-medium">Document ID</th>
                   <th className="py-3 pr-4 font-medium">Holder</th>
                   <th className="py-3 pr-4 font-medium">Type</th>
@@ -138,19 +281,37 @@ export default function PendingDocumentsPage() {
               <tbody>
                 {docs.map((doc) => (
                   <tr key={doc.id} className="border-b border-slate-100 last:border-b-0">
+                    {canApprove && (
+                      <td className="py-3 pr-2">
+                        <input
+                          type="checkbox"
+                          checked={selected.has(doc.public_document_id)}
+                          disabled={bulkWorking}
+                          onChange={() => toggleOne(doc.public_document_id)}
+                        />
+                      </td>
+                    )}
                     <td className="py-3 pr-4 font-mono text-xs text-slate-700">{doc.public_document_id}</td>
                     <td className="py-3 pr-4 font-medium text-slate-800">{doc.holder_name}</td>
                     <td className="py-3 pr-4 text-slate-600">{doc.document_type}</td>
                     <td className="py-3 pr-4 text-slate-600">{doc.department}</td>
                     <td className="py-3 pr-4 text-slate-600">{doc.issue_year}</td>
-                    <td className="py-3 pr-4 text-slate-500">{doc.grade_class ?? <span className="text-slate-400">—</span>}</td>
-                    <td className="py-3 pr-4 text-slate-500">{new Date(doc.created_at).toLocaleDateString()}</td>
+                    <td className="py-3 pr-4 text-slate-500">
+                      {doc.grade_class ?? <span className="text-slate-400">—</span>}
+                    </td>
+                    <td className="py-3 pr-4 text-slate-500">
+                      {new Date(doc.created_at).toLocaleDateString()}
+                    </td>
                     {canApprove && (
                       <td className="py-3 pr-4">
                         <button
                           type="button"
                           className="btn btn-primary text-xs"
-                          disabled={approvingId === doc.public_document_id}
+                          disabled={
+                            bulkWorking ||
+                            approvingId === doc.public_document_id ||
+                            approvingId !== null
+                          }
                           onClick={() => void handleApprove(doc.public_document_id)}
                         >
                           {approvingId === doc.public_document_id ? "Approving..." : "Approve"}
@@ -164,7 +325,6 @@ export default function PendingDocumentsPage() {
           </div>
         )}
       </div>
-
     </div>
   );
 }

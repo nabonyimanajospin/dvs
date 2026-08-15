@@ -1,12 +1,14 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import InstitutionLogo from "@/components/InstitutionLogo";
+import VerifyVerdictBanner from "@/components/verify/VerifyVerdictBanner";
 import { API_BASE } from "@/lib/api";
 import { rememberVerification } from "@/lib/recent-verifications";
 import { requestDocumentOtp, verifyDocument, verifyDocumentOtp, type VerifyData } from "@/lib/services/verification";
+import { errorToUserMessage, toUserFacingError } from "@/lib/user-facing-errors";
 
 const STATUS_CONFIG: Record<string, { color: string; bg: string; border: string; label: string; icon: string; title: string; subtitle: string }> = {
   VERIFIED:  { color: "text-green-800",  bg: "bg-green-50",  border: "border-green-300",  label: "✓ VERIFIED", icon: "✓", title: "Document is Valid & Authentic", subtitle: "This document has been cryptographically verified and is officially recognized by the issuing institution." },
@@ -316,13 +318,13 @@ function VerifyDetailPageContent() {
   const [otpRequested, setOtpRequested] = useState(false);
   const [otpChallengeId, setOtpChallengeId] = useState<string | null>(null);
   const [unlockError, setUnlockError] = useState<string | null>(null);
-  const verifyRequestKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!documentId) return;
-    if (verifyRequestKeyRef.current === documentId) return;
 
-    verifyRequestKeyRef.current = documentId;
+    let cancelled = false;
+    setError(null);
+    setData(null);
     setOtpRequested(false);
     setOtpInput("");
     setOtpChallengeId(null);
@@ -344,10 +346,18 @@ function VerifyDetailPageContent() {
 
     verifyDocument(documentId)
       .then((result) => {
+        if (cancelled) return;
         setData(result);
         rememberVerification(result.public_document_id || documentId);
       })
-      .catch((err) => setError(err instanceof Error ? err.message : "Unexpected error"));
+      .catch((err) => {
+        if (cancelled) return;
+        setError(errorToUserMessage(err, "verify"));
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [documentId, statusQuery, reasonQuery]);
 
   const handleUnlock = async (e: React.FormEvent) => {
@@ -419,8 +429,12 @@ function VerifyDetailPageContent() {
     return (
       <div className="container-page">
         <div className="card mx-auto max-w-xl text-center">
-          <h1 className="mt-3 text-xl font-bold text-slate-700">Verification Failed</h1>
-          <p className="mt-2 text-sm text-slate-500">{error}</p>
+          <h1 className="mt-3 text-xl font-bold text-slate-700">Could not verify this document</h1>
+          <p className="mt-2 text-sm text-slate-500">{toUserFacingError(error, "verify")}</p>
+          <p className="mt-3 text-xs text-slate-400">
+            If you entered a wrong ID and the service is working, you should see a red <strong>NOT VALID</strong> result
+            instead of this message. This screen usually means the phone could not reach the DDVS server.
+          </p>
           <Link href="/verify" className="btn btn-outline mt-4">Try Again</Link>
         </div>
       </div>
@@ -430,23 +444,11 @@ function VerifyDetailPageContent() {
   if (!data) {
     return (
       <div className="container-page">
-        <div className="card mx-auto max-w-2xl">
-          <div className="flex animate-pulse flex-col items-center">
-            <div className="h-16 w-16 rounded-full bg-slate-200 mb-6"></div>
-            <div className="h-6 w-48 rounded bg-slate-200 mb-2"></div>
-            <div className="h-4 w-64 rounded bg-slate-100 mb-8"></div>
-            
-            <div className="w-full space-y-4">
-              <div className="h-24 w-full rounded-2xl bg-slate-100"></div>
-              <div className="h-40 w-full rounded-lg border border-slate-100 bg-slate-50/50 p-4">
-                <div className="space-y-3">
-                  <div className="h-4 w-3/4 rounded bg-slate-200"></div>
-                  <div className="h-4 w-1/2 rounded bg-slate-200"></div>
-                  <div className="h-4 w-5/6 rounded bg-slate-200"></div>
-                  <div className="h-4 w-2/3 rounded bg-slate-200"></div>
-                </div>
-              </div>
-            </div>
+        <div className="card mx-auto max-w-2xl space-y-4 text-center">
+          <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-brand-200 border-t-brand-600" />
+          <div>
+            <p className="text-base font-semibold text-slate-700">Checking document…</p>
+            <p className="mt-1 text-sm text-slate-500">Matching the ID against the DDVS registry. This may take a few seconds on mobile.</p>
           </div>
         </div>
       </div>
@@ -464,6 +466,8 @@ function VerifyDetailPageContent() {
   return (
     <div className="container-page">
       <div className="card mx-auto max-w-2xl space-y-6">
+
+        <VerifyVerdictBanner status={data.status} />
 
         {/* Status banner */}
         <div className={`rounded-3xl border-2 ${c.border} ${c.bg} p-8 text-center shadow-sm`}>

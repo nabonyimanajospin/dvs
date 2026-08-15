@@ -9,6 +9,7 @@ import {
   verifyDocumentOtp,
   type VerifyData,
 } from "@/lib/services/verification";
+import { errorToUserMessage, toUserFacingError } from "@/lib/user-facing-errors";
 
 type ApiEnvelope<T> = {
   success: boolean;
@@ -50,7 +51,7 @@ export default function DisputePage({
       .then((result) => {
         setData(result);
       })
-      .catch((err) => setError(err instanceof Error ? err.message : "Unexpected error"));
+      .catch((err) => setError(errorToUserMessage(err, "verify")));
   }, [documentId]);
 
   const handleUnlock = async (e: React.FormEvent) => {
@@ -137,7 +138,7 @@ export default function DisputePage({
       if (!res.success) throw new Error(res.error?.message || "Failed to submit dispute");
       setDone(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unexpected error");
+      setError(errorToUserMessage(err, "verify"));
     } finally {
       setLoading(false);
     }
@@ -147,8 +148,8 @@ export default function DisputePage({
     return (
       <div className="container-page">
         <div className="card mx-auto max-w-md text-center">
-          <h1 className="mt-3 text-xl font-bold text-slate-700">Dispute Verification Failed</h1>
-          <p className="mt-2 text-sm text-slate-500">{error}</p>
+          <h1 className="mt-3 text-xl font-bold text-slate-700">Could not load dispute</h1>
+          <p className="mt-2 text-sm text-slate-500">{toUserFacingError(error, "verify")}</p>
           <Link href={`/verify/${encodeURIComponent(documentId)}`} className="btn btn-outline mt-4">
             Back to Document
           </Link>

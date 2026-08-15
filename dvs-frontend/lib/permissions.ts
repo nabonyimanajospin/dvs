@@ -22,7 +22,7 @@ export const DASHBOARD_NAV_ITEMS: DashboardNavItem[] = [
   { href: "/dashboard/documents/new", label: "Register Document", roles: ["institution_admin", "registrar"] },
   { href: "/dashboard/documents/bulk", label: "Bulk Register", roles: ["institution_admin", "registrar"] },
   { href: "/dashboard/documents/pending", label: "Pending Approvals", roles: ["institution_admin"] },
-  { href: "/dashboard/students", label: "Participants", roles: ["institution_admin", "registrar"] },
+  { href: "/dashboard/students", label: "Holders", roles: ["institution_admin", "registrar"] },
   { href: "/dashboard/verifications", label: "Verifications", roles: ["institution_admin", "registrar"] },
   { href: "/dashboard/audit-logs", label: "Audit Logs", roles: ["institution_admin", "registrar", "auditor"] },
   { href: "/dashboard/users", label: "Team Users", roles: ["institution_admin"] },
@@ -62,6 +62,7 @@ export const DASHBOARD_ROUTE_RULES: { prefix: string; permission: DashboardPermi
   { prefix: "/dashboard/documents/pending", permission: "approve_documents" },
   { prefix: "/dashboard/students/new", permission: "manage_students" },
   { prefix: "/dashboard/students/bulk", permission: "manage_students" },
+  { prefix: "/dashboard/students", permission: "manage_students" },
 ];
 
 export function hasPermission(role: UserRole, permission: DashboardPermission): boolean {

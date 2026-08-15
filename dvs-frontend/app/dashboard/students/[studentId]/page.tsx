@@ -260,7 +260,7 @@ export default function StudentDetailPage({ params }: { params: { studentId: str
                 <TextField label="National ID" value={form.national_id} onChange={(v) => setF("national_id", v)} placeholder="Optional" />
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
-                <TextField label="Enrollment Year" value={form.enrollment_year} onChange={(v) => setF("enrollment_year", v)} type="number" placeholder="e.g. 2022" />
+                <TextField label="Enrollment Year" value={form.enrollment_year} onChange={(v) => setF("enrollment_year", v)} type="number" min={1900} max={new Date().getFullYear() + 1} placeholder={`e.g. ${new Date().getFullYear()}`} />
                 <TextField label="Graduation Year" value={form.graduation_year} onChange={(v) => setF("graduation_year", v)} type="number" placeholder="e.g. 2026" />
               </div>
               <div className="grid gap-4 sm:grid-cols-2">

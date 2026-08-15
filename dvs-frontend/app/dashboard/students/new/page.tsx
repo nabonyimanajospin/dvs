@@ -139,8 +139,8 @@ export default function RegisterStudentPage() {
               onChange={(v) => set("enrollment_year", v)}
               type="number"
               min={1900}
-              max={new Date().getFullYear() + 10}
-              placeholder="e.g. 2022"
+              max={new Date().getFullYear() + 1}
+              placeholder={`e.g. ${new Date().getFullYear()} (up to 1 year ahead)`}
             />
             <TextField
               label="Graduation Year"

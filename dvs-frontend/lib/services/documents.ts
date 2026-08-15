@@ -143,6 +143,24 @@ export async function approveDocument(publicDocumentId: string): Promise<{ statu
   return res.data;
 }
 
+export type BulkApproveResult = {
+  total: number;
+  approved_count: number;
+  failed_count: number;
+  approved: { public_document_id: string; holder_name: string; status: string }[];
+  failed: { public_document_id: string; error: string }[];
+};
+
+export async function approveDocumentsBulk(publicDocumentIds: string[]): Promise<BulkApproveResult> {
+  const res = await apiFetchWithAuth<ApiEnvelope<BulkApproveResult>>("/documents/approve-bulk", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ public_document_ids: publicDocumentIds }),
+  });
+  if (!res.success) throw new Error(res.error?.message || "Bulk approval failed");
+  return res.data;
+}
+
 export async function revokeDocument(publicDocumentId: string, reason: string): Promise<{ status: string }> {
   const form = new FormData();
   form.append("reason", reason.trim());

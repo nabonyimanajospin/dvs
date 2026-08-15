@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { getRecentVerifications, rememberVerification } from "@/lib/recent-verifications";
 import { apiFetch } from "@/lib/api";
+import { errorToUserMessage } from "@/lib/user-facing-errors";
 
 type ApiEnvelope<T> = {
   success: boolean;
@@ -27,6 +28,7 @@ export default function VerifyIndexPage() {
   // File upload state
   const [fileError, setFileError] = useState<string | null>(null);
   const [isVerifyingFile, setIsVerifyingFile] = useState(false);
+  const [verifyStep, setVerifyStep] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
 
   useEffect(() => {
@@ -66,11 +68,13 @@ export default function VerifyIndexPage() {
     }
     setIsVerifyingFile(true);
     setFileError(null);
+    setVerifyStep("Uploading PDF…");
 
     const formData = new FormData();
     formData.append("file", file);
 
     try {
+      setVerifyStep("Checking signature and registry…");
       const res = await apiFetch<ApiEnvelope<VerifyData>>("/verification/verify-file", {
         method: "POST",
         body: formData,
@@ -84,7 +88,7 @@ export default function VerifyIndexPage() {
       if (verifyData.status === "NOT_FOUND") {
         setFileError(
           verifyData.reason ||
-            "Document Not Found: This PDF is not registered on DDVS or is not the official stamped credential."
+            "NOT VALID — This PDF is not registered on DDVS or is not the official stamped credential."
         );
       } else if (verifyData.status === "TAMPERED") {
         setRecent(rememberVerification(verifyData.public_document_id));
@@ -105,9 +109,10 @@ export default function VerifyIndexPage() {
         setFileError(verifyData.reason || "This PDF could not be verified on DDVS.");
       }
     } catch (err) {
-      setFileError(err instanceof Error ? err.message : "Unexpected error occurred during verification.");
+      setFileError(errorToUserMessage(err, "verify"));
     } finally {
       setIsVerifyingFile(false);
+      setVerifyStep(null);
     }
   };
 
@@ -172,18 +177,21 @@ export default function VerifyIndexPage() {
             }}
             className="space-y-4"
           >
+            <div className="rounded-xl border border-brand-100 bg-brand-50/70 px-4 py-3 text-xs leading-relaxed text-brand-900">
+              <strong className="font-semibold">Have the paper certificate?</strong> Scan the QR code with your phone camera — it opens DDVS with the Document ID ready. You can also type the ID below.
+            </div>
             <p className="text-xs text-slate-500">
-              Enter the unique Document ID printed on the certificate to retrieve its registration status.
+              Enter the unique Document ID printed on the certificate (for example, RTB-DIP-2026-000001).
             </p>
-            <div className="flex gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row">
               <input
-                className="input font-mono"
+                className="input font-mono flex-1"
                 placeholder="e.g. RTB-DIP-2026-000001"
                 value={documentId}
                 onChange={(e) => setDocumentId(e.target.value)}
               />
               <button
-                className="btn btn-primary whitespace-nowrap"
+                className="btn btn-primary whitespace-nowrap sm:shrink-0"
                 type="submit"
               >
                 Verify
@@ -219,7 +227,8 @@ export default function VerifyIndexPage() {
               {isVerifyingFile ? (
                 <div className="space-y-3">
                   <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-brand-200 border-t-brand-600" />
-                  <p className="text-sm font-semibold text-slate-600">Verifying signature integrity...</p>
+                  <p className="text-sm font-semibold text-slate-700">{verifyStep ?? "Verifying…"}</p>
+                  <p className="text-xs text-slate-500">PDF checks can take 10–30 seconds on a phone — please keep this page open.</p>
                 </div>
               ) : (
                 <label htmlFor="file-upload" className="cursor-pointer space-y-3 block w-full">
@@ -238,8 +247,9 @@ export default function VerifyIndexPage() {
             </div>
 
             {fileError && (
-              <div className="rounded-xl border border-red-200 bg-red-50 p-4">
-                <p className="text-xs font-medium text-red-800">{fileError}</p>
+              <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-center">
+                <p className="text-xs font-bold uppercase tracking-wide text-red-700">Not valid</p>
+                <p className="mt-2 text-sm font-medium text-red-800">{fileError}</p>
               </div>
             )}
           </div>

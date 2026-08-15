@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import { CardSkeleton, TableSkeleton } from "@/components/Skeleton";
 import { BACKEND_ORIGIN } from "@/lib/api";
 import { getStudentDocuments, resolveStudentSession, disputeStudentDocument, logoutStudent, type StudentMeResponse, type StudentDocument } from "@/lib/services/student_portal";
 import { showToast } from "@/lib/toast";
@@ -37,6 +38,16 @@ export default function StudentDashboardPage() {
     }
     void loadData();
   }, [router]);
+
+  async function copyVerifyLink(publicDocumentId: string) {
+    const url = `${window.location.origin}/verify/${encodeURIComponent(publicDocumentId)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast("Verify link copied — share it with an employer.", "success");
+    } catch {
+      showToast("Could not copy link. Open Verify Page and copy the URL from your browser.", "info");
+    }
+  }
 
   async function handleLogout() {
     try {
@@ -87,8 +98,9 @@ export default function StudentDashboardPage() {
 
   if (loading || !session) {
     return (
-      <div className="container-page">
-        <p className="text-sm text-slate-400">Loading your profile and credentials...</p>
+      <div className="container-page max-w-6xl mx-auto space-y-6">
+        <CardSkeleton />
+        <TableSkeleton rows={4} />
       </div>
     );
   }
@@ -108,8 +120,8 @@ export default function StudentDashboardPage() {
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
           <PageHeader
-            title="Student Credentials Dashboard"
-            subtitle={`Logged in as ${session.email}`}
+            title="My Credentials"
+            subtitle={`Signed in as ${session.email}. View, verify, and share your issued documents.`}
           />
         </div>
         <div className="flex items-center gap-3">
@@ -219,12 +231,19 @@ export default function StudentDashboardPage() {
                         </span>
                       </td>
                       <td className="px-6 py-4 text-right space-x-2">
+                        <button
+                          type="button"
+                          onClick={() => void copyVerifyLink(d.public_document_id)}
+                          className="btn btn-outline text-xs inline-block"
+                        >
+                          Copy link
+                        </button>
                         <Link
                           href={`/verify/${encodeURIComponent(d.public_document_id)}`}
                           target="_blank"
                           className="btn btn-outline text-xs inline-block"
                         >
-                          Verify Page
+                          Verify
                         </Link>
                         {d.has_pdf && d.status !== "pending_approval" && (
                           <a

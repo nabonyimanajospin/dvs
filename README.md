@@ -20,6 +20,9 @@ dvs-project/
 ├── scripts/          PowerShell helpers (Windows local dev)
 ├── DATABASE.md       PostgreSQL setup & migrations
 ├── DEPLOYMENT.md     Production Docker / Nginx guide
+├── SECURITY.md       Production security checklist
+├── CONTRIBUTING.md   Dev setup and PR guidelines
+├── docs/TROUBLESHOOTING.md   Common local-dev fixes
 ├── TechStack.md      Architecture & engineering standards
 └── Future-Improvements.md   Roadmap (living document)
 ```
@@ -65,6 +68,8 @@ If the browser shows **Internal Server Error**, run:
 ```
 
 (Only one frontend dev server should run at a time.)
+
+**Connection errors on login?** See **[docs/TROUBLESHOOTING.md](./docs/TROUBLESHOOTING.md)**.
 
 ### 4. Docker alternative
 
@@ -165,6 +170,9 @@ npm run build
 
 | Document | Purpose |
 |----------|---------|
+| [SECURITY.md](./SECURITY.md) | Production security checklist |
+| [CONTRIBUTING.md](./CONTRIBUTING.md) | Dev setup and PR guidelines |
+| [docs/TROUBLESHOOTING.md](./docs/TROUBLESHOOTING.md) | Local dev fixes |
 | [DATABASE.md](./DATABASE.md) | Local PostgreSQL, migrations, backups |
 | [DEPLOYMENT.md](./DEPLOYMENT.md) | Production compose, Nginx, hardening |
 | [TechStack.md](./TechStack.md) | Architecture blueprint |

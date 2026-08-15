@@ -2,7 +2,8 @@ import { z } from "zod";
 
 const currentYear = () => new Date().getFullYear();
 
-function optionalYearField(fieldLabel: "Enrollment" | "Graduation") {
+function optionalEnrollmentYearField() {
+  const max = currentYear() + 1;
   return z
     .string()
     .optional()
@@ -12,7 +13,22 @@ function optionalYearField(fieldLabel: "Enrollment" | "Graduation") {
         .number()
         .int()
         .min(1900)
-        .max(currentYear() + 10, `${fieldLabel} year is out of range.`)
+        .max(max, `Enrollment year cannot be later than ${max} (at most one year ahead).`)
+        .optional(),
+    );
+}
+
+function optionalGraduationYearField() {
+  return z
+    .string()
+    .optional()
+    .transform((v) => (v?.trim() ? Number(v) : undefined))
+    .pipe(
+      z
+        .number()
+        .int()
+        .min(1900)
+        .max(currentYear() + 10, "Graduation year is out of range.")
         .optional(),
     );
 }
@@ -32,8 +48,8 @@ export const studentCreateSchema = z
     program: z.string().trim().optional(),
     department: z.string().trim().optional(),
     level: z.string().optional(),
-    enrollment_year: optionalYearField("Enrollment"),
-    graduation_year: optionalYearField("Graduation"),
+    enrollment_year: optionalEnrollmentYearField(),
+    graduation_year: optionalGraduationYearField(),
   })
   .superRefine((data, ctx) => {
     if (data.date_of_birth) {

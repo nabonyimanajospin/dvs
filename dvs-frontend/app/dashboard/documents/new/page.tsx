@@ -10,7 +10,7 @@ import { BACKEND_ORIGIN, API_BASE } from "@/lib/api";
 import { canRegisterDocuments } from "@/lib/services/auth";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
 import { registerDocument } from "@/lib/services/documents";
-import { listStudents, registerStudent, type StudentListItem } from "@/lib/services/students";
+import { listStudentPage, getStudent, registerStudent, type StudentListItem } from "@/lib/services/students";
 import { getInstitutionSettings, type InstitutionSettings } from "@/lib/services/institutions";
 import { showToast } from "@/lib/toast";
 
@@ -84,6 +84,9 @@ function RegisterDocumentWizardPage() {
   const [instSettings, setInstSettings] = useState<InstitutionSettings | null>(null);
   const [registeredDoc, setRegisteredDoc] = useState<RegisteredDoc | null>(null);
   const [students, setStudents] = useState<StudentListItem[]>([]);
+  const [studentTotal, setStudentTotal] = useState(0);
+  const [studentsLoading, setStudentsLoading] = useState(false);
+  const [selectedStudent, setSelectedStudent] = useState<StudentListItem | null>(null);
 
   // Wizard State
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -130,13 +133,9 @@ function RegisterDocumentWizardPage() {
   const [customIdAgreedAt, setCustomIdAgreedAt] = useState<string | null>(null);
 
   useEffect(() => {
-    async function loadWizardData() {
+    async function loadSettings() {
       try {
-        const [list, s] = await Promise.all([
-          listStudents(),
-          getInstitutionSettings().catch(() => null),
-        ]);
-        setStudents(list);
+        const s = await getInstitutionSettings().catch(() => null);
         if (s) {
           setInstSettings(s);
           setEvidenceType(s.default_evidence_type || "full_transcript");
@@ -145,27 +144,81 @@ function RegisterDocumentWizardPage() {
         // Non-critical
       }
     }
-    void loadWizardData();
+    void loadSettings();
   }, []);
 
+  // Server-side student search (debounced) — finds beyond the first page
   useEffect(() => {
-    if (queryStudentId && students.length > 0) {
-      const s = students.find((st) => st.id === queryStudentId);
-      if (s) {
-        setSelectedStudentId(queryStudentId);
+    if (holderMode !== "existing") return;
+    let cancelled = false;
+    const handle = setTimeout(async () => {
+      setStudentsLoading(true);
+      try {
+        const page = await listStudentPage({
+          search: studentSearch.trim() || undefined,
+          limit: 40,
+          offset: 0,
+        });
+        if (cancelled) return;
+        setStudents(page.items);
+        setStudentTotal(page.total);
+      } catch {
+        if (!cancelled) showToast("Could not search students.", "error");
+      } finally {
+        if (!cancelled) setStudentsLoading(false);
+      }
+    }, 280);
+    return () => {
+      cancelled = true;
+      clearTimeout(handle);
+    };
+  }, [studentSearch, holderMode]);
+
+  // Deep-link from student profile: /documents/new?studentId=…
+  useEffect(() => {
+    if (!queryStudentId) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const s = await getStudent(queryStudentId);
+        if (cancelled) return;
+        const item: StudentListItem = {
+          id: s.id,
+          student_number: s.student_number,
+          full_name: s.full_name,
+          program: s.program,
+          department: s.department,
+          level: s.level,
+          enrollment_year: s.enrollment_year,
+          graduation_year: s.graduation_year,
+          created_at: s.created_at,
+        };
+        setSelectedStudent(item);
+        setSelectedStudentId(s.id);
         setHolderMode("existing");
+        setStudentSearch(s.full_name);
         setDocDetails((prev) => ({
           ...prev,
           department: s.department || prev.department,
         }));
         setStep(2);
+      } catch {
+        // Student may be missing; leave wizard on step 1
       }
-    }
-  }, [queryStudentId, students]);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [queryStudentId]);
 
   useEffect(() => {
     if (error) showToast(error, "error");
   }, [error]);
+
+  function selectExistingStudent(s: StudentListItem) {
+    setSelectedStudent(s);
+    setSelectedStudentId(s.id);
+  }
 
   function handleMetaChange(key: string, value: string) {
     setMetadataValues((prev) => ({ ...prev, [key]: value }));
@@ -174,14 +227,14 @@ function RegisterDocumentWizardPage() {
   function handleNextToStep2() {
     setError(null);
     if (holderMode === "existing") {
-      if (!selectedStudentId) {
+      if (!selectedStudentId || !selectedStudent) {
         setError("Please select a student.");
         return;
       }
-      const s = students.find((st) => st.id === selectedStudentId);
-      if (s) {
-        setDocDetails((prev) => ({ ...prev, department: s.department || prev.department }));
-      }
+      setDocDetails((prev) => ({
+        ...prev,
+        department: selectedStudent.department || prev.department,
+      }));
     } else if (holderMode === "new") {
       if (!newStudent.full_name.trim()) { setError("Student full name is required."); return; }
       if (!newStudent.student_number.trim()) { setError("Student number is required."); return; }
@@ -260,8 +313,7 @@ function RegisterDocumentWizardPage() {
 
       if (holderMode === "existing") {
         finalStudentId = selectedStudentId;
-        const s = students.find((st) => st.id === selectedStudentId);
-        finalHolderName = s?.full_name || "";
+        finalHolderName = selectedStudent?.full_name || "";
       } else if (holderMode === "new") {
         // Create the student inline via API
         const created = await registerStudent({
@@ -378,8 +430,9 @@ function RegisterDocumentWizardPage() {
 
   function holderSummary(): string {
     if (holderMode === "existing") {
-      const s = students.find((st) => st.id === selectedStudentId);
-      return s ? `${s.full_name} (${s.student_number})` : "—";
+      return selectedStudent
+        ? `${selectedStudent.full_name} (${selectedStudent.student_number})`
+        : "—";
     }
     if (holderMode === "new") {
       return `${newStudent.full_name} (${newStudent.student_number}) — new profile`;
@@ -463,30 +516,56 @@ function RegisterDocumentWizardPage() {
 
             {holderMode === "existing" && (
               <div className="space-y-4">
-                <input 
-                  className="input" 
-                  placeholder={`Search registered ${holderLabel.toLowerCase()}s...`} 
-                  value={studentSearch} 
-                  onChange={(e) => setStudentSearch(e.target.value)} 
+                <input
+                  className="input"
+                  placeholder={`Search by name, number, email, or department…`}
+                  value={studentSearch}
+                  onChange={(e) => setStudentSearch(e.target.value)}
+                  autoComplete="off"
                 />
+                {selectedStudent && (
+                  <div className="rounded-xl border border-brand-200 bg-brand-50/60 px-4 py-3 text-sm">
+                    <p className="text-[10px] font-bold uppercase tracking-widest text-brand-600">Selected</p>
+                    <p className="font-semibold text-slate-900">{selectedStudent.full_name}</p>
+                    <p className="text-xs text-slate-600">
+                      {selectedStudent.student_number}
+                      {selectedStudent.department ? ` · ${selectedStudent.department}` : ""}
+                    </p>
+                  </div>
+                )}
                 <div className="max-h-60 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100">
-                  {students
-                    .filter((s) => !studentSearch.trim() || s.full_name.toLowerCase().includes(studentSearch.toLowerCase()) || s.student_number.toLowerCase().includes(studentSearch.toLowerCase()))
-                    .map((s) => (
+                  {studentsLoading && (
+                    <div className="p-4 text-center text-sm text-slate-500">Searching…</div>
+                  )}
+                  {!studentsLoading &&
+                    students.map((s) => (
                       <button
                         key={s.id}
                         type="button"
-                        className={`w-full text-left px-4 py-3 hover:bg-brand-50 transition-colors ${selectedStudentId === s.id ? "bg-brand-50 border-l-4 border-brand-500" : ""}`}
-                        onClick={() => setSelectedStudentId(s.id)}
+                        className={`w-full text-left px-4 py-3 hover:bg-brand-50 transition-colors ${
+                          selectedStudentId === s.id ? "bg-brand-50 border-l-4 border-brand-500" : ""
+                        }`}
+                        onClick={() => selectExistingStudent(s)}
                       >
                         <div className="font-semibold text-slate-800">{s.full_name}</div>
-                        <div className="text-xs text-slate-500">{s.student_number} • {s.department || "No department"}</div>
+                        <div className="text-xs text-slate-500">
+                          {s.student_number} · {s.department || "No department"}
+                        </div>
                       </button>
                     ))}
-                  {students.length === 0 && (
-                    <div className="p-4 text-center text-sm text-slate-500">No students found. Try creating a new one.</div>
+                  {!studentsLoading && students.length === 0 && (
+                    <div className="p-4 text-center text-sm text-slate-500">
+                      {studentSearch.trim()
+                        ? "No matches. Try another spelling, or create a new student."
+                        : "Type to search your registry, or create a new student."}
+                    </div>
                   )}
                 </div>
+                {!studentsLoading && studentTotal > students.length && (
+                  <p className="text-xs text-slate-500">
+                    Showing {students.length} of {studentTotal} matches — refine your search to narrow results.
+                  </p>
+                )}
               </div>
             )}
 

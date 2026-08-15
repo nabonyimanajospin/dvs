@@ -9,7 +9,7 @@ import StatusBadge from "@/components/StatusBadge";
 import OnboardingChecklist from "@/components/dashboard/OnboardingChecklist";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
 import { canRegisterDocuments } from "@/lib/services/auth";
-import { listDocuments, type DocumentListItem } from "@/lib/services/documents";
+import { listDocumentPage, type DocumentListItem } from "@/lib/services/documents";
 import { apiFetchWithAuth } from "@/lib/api";
 import { showToast } from "@/lib/toast";
 
@@ -34,12 +34,12 @@ export default function DashboardPage() {
     async function loadDashboard() {
       setLoading(true);
       try {
-        const [statsRes, docs] = await Promise.all([
+        const [statsRes, docsPage] = await Promise.all([
           apiFetchWithAuth<ApiEnvelope<DocStats>>("/documents/stats"),
-          listDocuments(),
+          listDocumentPage({ limit: 5, offset: 0 }),
         ]);
         if (statsRes.success) setStats(statsRes.data);
-        setRecentDocuments(docs.slice(0, 5));
+        setRecentDocuments(docsPage.items);
       } catch (err) {
         showToast(err instanceof Error ? err.message : "Failed to load dashboard data.", "error");
       } finally {
@@ -63,7 +63,7 @@ export default function DashboardPage() {
         <div className="card">
           <PageHeader
             title="Institution Dashboard"
-            subtitle="Monitor your institution's documents and take quick actions."
+            subtitle={`Welcome back — here is a quick snapshot of your documents and activity.`}
             action={
               canRegisterDocuments(currentUser.role)
                 ? <Link href="/dashboard/documents/new" className="btn btn-primary">+ Issue New Document</Link>
