@@ -1,10 +1,11 @@
 from datetime import datetime, timezone
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Request, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, require_compliant_roles, require_password_changed_roles
+from app.api.deps import get_current_user, require_active_roles, require_compliant_roles, require_password_changed_roles
 from app.core.responses import success_response
 from app.core.database import get_db
 from app.core.config import settings
@@ -19,7 +20,12 @@ from app.services.institution_service import (
     update_institution_settings,
     upload_institution_logo,
 )
-from app.services.billing_service import get_institution_billing
+from app.services.billing_service import (
+    create_institution_plan_checkout,
+    get_institution_billing,
+    institution_subscribe_to_plan,
+)
+from app.services.support_service import create_support_message, list_institution_support_messages
 from app.services.upload_validation import MAX_LOGO_BYTES, read_upload_bytes
 from app.services.rate_limit import InMemoryRateLimiter
 from app.services.rate_limit_redis import RedisRateLimiter
@@ -58,7 +64,7 @@ def request_institution(payload: InstitutionCreate, request: Request, db: Sessio
 def agree_terms(
     request: Request,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_password_changed_roles(UserRole.institution_admin)),
+    actor: User = Depends(require_active_roles(UserRole.institution_admin)),
 ):
     from app.models.institution import Institution
     inst = db.query(Institution).filter(Institution.id == actor.institution_id).first()
@@ -283,6 +289,90 @@ def get_billing_summary(
     data = get_institution_billing(db, actor.institution_id)
     return success_response(
         data=data,
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+class SubscribePlanPayload(BaseModel):
+    plan_slug: str = Field(..., min_length=2, max_length=40)
+
+
+@router.post("/billing/subscribe")
+def subscribe_to_plan(
+    payload: SubscribePlanPayload,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin)),
+):
+    """Start checkout (card) or immediate waived activation (early access)."""
+    data = create_institution_plan_checkout(
+        db,
+        actor.institution_id,
+        payload.plan_slug.strip().lower(),
+        actor=actor,
+    )
+    return success_response(
+        data=data,
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.post("/billing/confirm")
+def confirm_billing_payment(
+    request: Request,
+    session_id: str = Query(..., min_length=8),
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin)),
+):
+    """Confirm Stripe Checkout after browser return (webhook may also activate)."""
+    from app.services.payment_service import fulfill_checkout_by_session_id
+
+    if not session_id.strip():
+        from fastapi import HTTPException
+        raise HTTPException(status_code=400, detail="Missing session_id")
+
+    fulfill_checkout_by_session_id(db, session_id.strip())
+    data = get_institution_billing(db, actor.institution_id)
+    return success_response(
+        data={"status": "confirmed", "billing": data},
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+class SupportMessagePayload(BaseModel):
+    subject: str = Field(..., min_length=3, max_length=200)
+    body: str = Field(..., min_length=10, max_length=5000)
+
+
+@router.post("/support/messages")
+def post_support_message(
+    payload: SupportMessagePayload,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_active_roles(UserRole.institution_admin)),
+):
+    data = create_support_message(
+        db,
+        institution_id=actor.institution_id,
+        sender=actor,
+        subject=payload.subject,
+        body=payload.body,
+    )
+    return success_response(
+        data=data,
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.get("/support/messages")
+def get_support_messages(
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_active_roles(UserRole.institution_admin)),
+):
+    rows = list_institution_support_messages(db, actor.institution_id)
+    return success_response(
+        data={"messages": rows},
         request_id=getattr(request.state, "request_id", None),
     )
 

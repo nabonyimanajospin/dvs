@@ -33,7 +33,8 @@ from app.services.admin_service import (
     reactivate_institution as reactivate_institution_service,
 )
 from app.services.audit import write_audit_log
-from app.services.billing_service import admin_assign_plan, list_admin_billing
+from app.services.billing_service import admin_assign_plan, get_admin_finance_summary, list_admin_billing, record_manual_institution_payment
+from app.services.support_service import list_admin_support_messages, mark_support_message_read
 from app.services.document_service import resolve_dispute_record
 from app.services.verification_service import OUTCOME_VERIFIED, OUTCOME_NOT_FOUND
 
@@ -682,6 +683,14 @@ class AdminAssignPlanPayload(BaseModel):
     comp_reason: str | None = Field(None, max_length=255)
 
 
+class AdminRecordPaymentPayload(BaseModel):
+    plan_slug: str = Field(..., min_length=2, max_length=40)
+    payment_method: str = Field(..., min_length=3, max_length=30)
+    provider_reference: str = Field(..., min_length=3, max_length=255)
+    amount_cents: int | None = Field(None, ge=0)
+    notes: str | None = Field(None, max_length=500)
+
+
 @router.get("/billing")
 def admin_billing_overview(
     request: Request,
@@ -710,6 +719,69 @@ def admin_assign_institution_plan(
         comp_reason=payload.comp_reason,
         actor=actor,
     )
+    return success_response(
+        data=data,
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.post("/billing/institutions/{institution_id}/record-payment")
+def admin_record_institution_payment(
+    institution_id: UUID,
+    payload: AdminRecordPaymentPayload,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    data = record_manual_institution_payment(
+        db,
+        institution_id,
+        payload.plan_slug.strip().lower(),
+        payload.payment_method,
+        payload.provider_reference,
+        actor=actor,
+        notes=payload.notes,
+        amount_cents=payload.amount_cents,
+    )
+    return success_response(
+        data=data,
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.get("/billing/finance")
+def admin_billing_finance(
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    return success_response(
+        data=get_admin_finance_summary(db),
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.get("/support/messages")
+def admin_support_messages(
+    request: Request,
+    unread_only: bool = False,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    return success_response(
+        data=list_admin_support_messages(db, unread_only=unread_only),
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.patch("/support/messages/{message_id}/read")
+def admin_mark_support_read(
+    message_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    data = mark_support_message_read(db, message_id, actor=actor)
     return success_response(
         data=data,
         request_id=getattr(request.state, "request_id", None),

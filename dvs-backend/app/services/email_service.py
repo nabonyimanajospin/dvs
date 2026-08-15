@@ -334,3 +334,95 @@ def send_document_pending_approval_admin_notice(
     <p>DDVS Team</p>
     """
     _send_email(to_email, subject, body)
+
+
+def send_password_reset_email(to_email: str, reset_url: str) -> None:
+    subject = "Reset your DDVS password"
+    body = f"""
+    <p>We received a request to reset the password for your DDVS account ({to_email}).</p>
+    <p><a href="{reset_url}">Click here to choose a new password</a>. This link expires in 2 hours.</p>
+    <p>If you did not request this, you can ignore this email — your password will stay the same.</p>
+    <br>
+    <p>DDVS Team</p>
+    """
+    _send_email(to_email, subject, body)
+
+
+def send_support_message_received(institution_name: str, to_email: str, subject: str) -> None:
+    subject_line = "We received your message — DDVS support"
+    body = f"""
+    <p>Dear {institution_name} team,</p>
+    <p>Thank you for contacting DDVS. We received your message: <strong>{subject}</strong>.</p>
+    <p>Our administration team will review it and respond as soon as possible.</p>
+    <br>
+    <p>DDVS Team</p>
+    """
+    _send_email(to_email, subject_line, body)
+
+
+def send_admin_support_alert(
+    institution_name: str,
+    institution_code: str,
+    sender_email: str,
+    subject: str,
+    body: str,
+    admin_email: str,
+) -> None:
+    subject_line = f"[DDVS Support] {institution_name}: {subject}"
+    safe_body = body.replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br>")
+    html = f"""
+    <p><strong>New institution support message</strong></p>
+    <ul>
+      <li><strong>Institution:</strong> {institution_name} ({institution_code})</li>
+      <li><strong>From:</strong> {sender_email}</li>
+      <li><strong>Subject:</strong> {subject}</li>
+    </ul>
+    <p>{safe_body}</p>
+    <p>Log in to the DDVS admin portal to view and mark as read.</p>
+    """
+    _send_email(admin_email, subject_line, html)
+
+
+def send_subscription_reminder(
+    institution_name: str,
+    to_email: str,
+    plan_name: str,
+    days_left: int,
+    period_end: str,
+) -> None:
+    if days_left == 0:
+        subject = f"Your DDVS {plan_name} plan expires today"
+        when = "today"
+    else:
+        subject = f"Your DDVS {plan_name} plan expires in {days_left} day(s)"
+        when = f"in {days_left} day(s) (on {period_end})"
+    body = f"""
+    <p>Dear {institution_name} team,</p>
+    <p>Your <strong>{plan_name}</strong> subscription on DDVS expires {when}.</p>
+    <p>Renew from <strong>Plan &amp; Billing</strong> in your dashboard to keep your current limits.</p>
+    <p>If your plan expires without renewal, your institution will automatically move to the <strong>Free</strong> plan (up to 50 documents per month). Existing verified documents remain accessible — only new registration limits change.</p>
+    <br>
+    <p>DDVS Team</p>
+    """
+    _send_email(to_email, subject, body)
+
+
+def send_subscription_expired_downgrade(
+    institution_name: str,
+    to_email: str,
+    previous_plan: str,
+    free_doc_limit: int,
+) -> None:
+    subject = f"Your DDVS plan has moved to Free — action optional"
+    body = f"""
+    <p>Dear {institution_name} team,</p>
+    <p>Your <strong>{previous_plan}</strong> subscription has ended. Your institution has been moved to the <strong>Free</strong> plan automatically.</p>
+    <ul>
+      <li>You can still log in and verify existing documents.</li>
+      <li>New document registration is limited to <strong>{free_doc_limit} documents per month</strong>.</li>
+      <li>Upgrade anytime from <strong>Plan &amp; Billing</strong> to restore higher limits immediately.</li>
+    </ul>
+    <br>
+    <p>DDVS Team</p>
+    """
+    _send_email(to_email, subject, body)

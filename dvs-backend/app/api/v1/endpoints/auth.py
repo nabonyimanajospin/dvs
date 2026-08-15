@@ -171,8 +171,13 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     if institution_id and inst:
         terms_agreed = bool(getattr(inst, "terms_agreed_at", None))
 
-    # Prompt password change if user never changed their initial/temporary password
-    must_change_password = user.password_changed_at is None and user.role != UserRole.super_admin
+    # Staff with system-assigned temp passwords must change; institution admins who
+    # chose their password at registration are not forced.
+    must_change_password = (
+        user.password_changed_at is None
+        and user.role != UserRole.super_admin
+        and user.role != UserRole.institution_admin
+    )
 
     data = {
         "access_token": access_token,
@@ -274,5 +279,39 @@ def change_password(
 def me(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     return success_response(
         data=build_current_user_payload(db, user),
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=255)
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(min_length=10, max_length=512)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+@router.post("/forgot-password")
+def forgot_password(payload: ForgotPasswordRequest, request: Request, db: Session = Depends(get_db)):
+    from app.services.password_reset_service import request_password_reset
+
+    request_password_reset(db, payload.email)
+    return success_response(
+        data={
+            "status": "ok",
+            "message": "If an account exists for that email, a reset link has been sent.",
+        },
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.post("/reset-password")
+def reset_password(payload: ResetPasswordRequest, request: Request, db: Session = Depends(get_db)):
+    from app.services.password_reset_service import reset_password_with_token
+
+    reset_password_with_token(db, payload.token, payload.new_password)
+    return success_response(
+        data={"status": "password_reset", "message": "Password updated. You can sign in now."},
         request_id=getattr(request.state, "request_id", None),
     )
