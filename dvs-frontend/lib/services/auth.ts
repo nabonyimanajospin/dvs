@@ -1,12 +1,6 @@
-import { apiFetch, apiFetchWithAuth } from "@/lib/api";
+import { apiFetch, apiFetchWithAuth, resolveApiBase } from "@/lib/api";
 import { clearAccessToken, notifyAuthStateChanged } from "@/lib/auth";
-
-type ApiEnvelope<T> = {
-  success: boolean;
-  data: T;
-  error?: { message: string; code: string } | null;
-  request_id?: string | null;
-};
+import type { ApiEnvelope } from "@/lib/api-types";
 
 type LoginResult = {
   access_token: string;
@@ -35,7 +29,46 @@ export type CurrentUser = {
 
 let userCache: { user: CurrentUser | null; timestamp: number } | null = null;
 let activeUserPromise: Promise<CurrentUser | null> | null = null;
-const CACHE_TTL = 60000;
+/** Fresh cache — no network needed during navigation. */
+const CACHE_TTL = 300_000;
+/** Stale-while-revalidate window — show cached user, refresh in background. */
+const STALE_TTL = 600_000;
+const ANONYMOUS_CACHE_TTL = 300_000;
+
+export function getCachedUser(): CurrentUser | null {
+  if (!userCache) return null;
+  const ttl = userCache.user ? CACHE_TTL : ANONYMOUS_CACHE_TTL;
+  if (Date.now() - userCache.timestamp < ttl) {
+    return userCache.user;
+  }
+  return null;
+}
+
+/** Lightweight session check — one request, no token-refresh chain on 401. */
+async function probeSessionUser(): Promise<CurrentUser | null> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 4_000);
+  try {
+    const res = await fetch(`${resolveApiBase()}/auth/me`, {
+      credentials: "include",
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (res.status === 401) {
+      return null;
+    }
+    if (!res.ok) {
+      return null;
+    }
+    const body = (await res.json()) as ApiEnvelope<CurrentUser>;
+    if (!body.success) return null;
+    return body.data;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
 
 /** Drop cached /auth/me data. Call after login, logout, or any auth/profile mutation. */
 export function clearAuthCache() {
@@ -123,8 +156,17 @@ export async function getCurrentUser(): Promise<CurrentUser> {
 export async function resolveCurrentUser(options?: { force?: boolean }): Promise<CurrentUser | null> {
   const force = options?.force ?? false;
   const now = Date.now();
-  if (!force && userCache && now - userCache.timestamp < CACHE_TTL) {
-    return userCache.user;
+  if (!force && userCache) {
+    const age = now - userCache.timestamp;
+    const ttl = userCache.user ? CACHE_TTL : ANONYMOUS_CACHE_TTL;
+    if (age < ttl) {
+      return userCache.user;
+    }
+    // Stale-while-revalidate: instant UI, background session check (server still enforces RBAC).
+    if (userCache.user && age < STALE_TTL) {
+      revalidateSessionInBackground();
+      return userCache.user;
+    }
   }
 
   if (force) {
@@ -137,7 +179,7 @@ export async function resolveCurrentUser(options?: { force?: boolean }): Promise
 
   activeUserPromise = (async () => {
     try {
-      const user = await getCurrentUser();
+      const user = force ? await getCurrentUser() : await probeSessionUser();
       userCache = { user, timestamp: Date.now() };
       return user;
     } catch {
@@ -150,4 +192,19 @@ export async function resolveCurrentUser(options?: { force?: boolean }): Promise
   })();
 
   return activeUserPromise;
+}
+
+function revalidateSessionInBackground() {
+  if (activeUserPromise) return;
+  activeUserPromise = (async () => {
+    try {
+      const user = await probeSessionUser();
+      userCache = { user, timestamp: Date.now() };
+      return user;
+    } catch {
+      return userCache?.user ?? null;
+    } finally {
+      activeUserPromise = null;
+    }
+  })();
 }

@@ -1,7 +1,69 @@
 import { clearAccessToken } from "@/lib/auth";
+import {
+  BACKEND_UNAVAILABLE_MESSAGE,
+  httpStatusUserMessage,
+  NETWORK_UNAVAILABLE_MESSAGE,
+  REQUEST_TIMEOUT_MESSAGE,
+} from "@/lib/user-facing-errors";
 
-export const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1";
-export const BACKEND_ORIGIN = API_BASE.replace(/\/api\/v\d+$/, "");
+const DEFAULT_API_BASE =
+  process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1";
+
+/** Align API host with the page host (localhost vs 127.0.0.1 vs LAN IP) for cookies + CSP. */
+export function resolveApiBase(): string {
+  if (typeof window === "undefined") return DEFAULT_API_BASE;
+
+  const pageHost = window.location.hostname;
+  try {
+    const url = new URL(DEFAULT_API_BASE);
+    if (pageHost === "127.0.0.1" && url.hostname === "localhost") {
+      url.hostname = "127.0.0.1";
+    } else if (
+      pageHost !== "localhost" &&
+      pageHost !== "127.0.0.1" &&
+      (url.hostname === "localhost" || url.hostname === "127.0.0.1")
+    ) {
+      url.hostname = pageHost;
+    }
+    return `${url.origin}${url.pathname.replace(/\/$/, "")}`;
+  } catch {
+    return DEFAULT_API_BASE;
+  }
+}
+
+export function resolveBackendOrigin(): string {
+  return resolveApiBase().replace(/\/api\/v\d+$/, "");
+}
+
+/** Static default for SSR and build-time references; client fetches should use resolveApiBase(). */
+export const API_BASE = DEFAULT_API_BASE;
+export const BACKEND_ORIGIN = DEFAULT_API_BASE.replace(/\/api\/v\d+$/, "");
+
+const REQUEST_TIMEOUT_MS = 25_000;
+
+async function fetchWithTimeout(url: string, init?: RequestInit): Promise<Response> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+  if (init?.signal) {
+    if (init.signal.aborted) {
+      controller.abort();
+    } else {
+      init.signal.addEventListener("abort", () => controller.abort(), { once: true });
+    }
+  }
+
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new Error(REQUEST_TIMEOUT_MESSAGE);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
 
 function getCsrfToken(): string | null {
   if (typeof document === "undefined") return null;
@@ -12,10 +74,23 @@ function getCsrfToken(): string | null {
 async function _parseErrorMessage(res: Response, fallback: string): Promise<string> {
   try {
     const data = await res.json();
-    return data?.error?.message || data?.detail || fallback;
+    const code = data?.error?.code;
+    const apiMessage = data?.error?.message || data?.detail;
+    if (code === "CSRF_INVALID") {
+      return "Your session expired. Please refresh the page and try again.";
+    }
+    if (typeof apiMessage === "string" && apiMessage.trim()) {
+      return apiMessage;
+    }
+    return fallback;
   } catch {
     return fallback;
   }
+}
+
+async function _throwApiError(res: Response, fallback: string): Promise<never> {
+  const message = await _parseErrorMessage(res, httpStatusUserMessage(res.status));
+  throw new Error(message);
 }
 
 function _buildHeaders(init: RequestInit | undefined, method: string): Record<string, string> {
@@ -26,24 +101,34 @@ function _buildHeaders(init: RequestInit | undefined, method: string): Record<st
   };
 }
 
+function rethrowFetchError(err: unknown): never {
+  if (err instanceof Error && err.message === REQUEST_TIMEOUT_MESSAGE) {
+    throw err;
+  }
+  if (typeof window !== "undefined") {
+    throw new Error(BACKEND_UNAVAILABLE_MESSAGE);
+  }
+  throw new Error(NETWORK_UNAVAILABLE_MESSAGE);
+}
+
 // All requests include credentials (cookies) so the backend receives the
 // httpOnly access_token and refresh_token automatically.
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const method = (init?.method || "GET").toUpperCase();
   let res: Response;
   try {
-    res = await fetch(`${API_BASE}${path}`, {
+    res = await fetchWithTimeout(`${resolveApiBase()}${path}`, {
       ...init,
       headers: _buildHeaders(init, method),
       cache: "no-store",
       credentials: "include",
     });
   } catch (err) {
-    throw new Error("Unable to connect to backend server. Please make sure run-dev.bat is running.");
+    rethrowFetchError(err);
   }
 
   if (!res.ok) {
-    throw new Error(await _parseErrorMessage(res, `Request failed: ${res.status}`));
+    await _throwApiError(res, httpStatusUserMessage(res.status));
   }
 
   return res.json() as Promise<T>;
@@ -52,13 +137,12 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
 async function tryRefreshViaCookie(): Promise<boolean> {
   try {
     const csrf = getCsrfToken();
-    const res = await fetch(`${API_BASE}/auth/refresh`, {
+    const res = await fetch(`${resolveApiBase()}/auth/refresh`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         ...(csrf ? { "X-CSRF-Token": csrf } : {}),
       },
-      // Send an empty body — backend reads refresh token from cookie
       body: JSON.stringify({ refresh_token: "" }),
       cache: "no-store",
       credentials: "include",
@@ -76,14 +160,14 @@ export async function apiFetchWithAuth<T>(path: string, init?: RequestInit): Pro
 
   let res: Response;
   try {
-    res = await fetch(`${API_BASE}${path}`, {
+    res = await fetchWithTimeout(`${resolveApiBase()}${path}`, {
       ...init,
       headers: _buildHeaders(init, method),
       cache: "no-store",
       credentials: "include",
     });
-  } catch {
-    throw new Error("Unable to connect to backend server. Please make sure run-dev.bat is running.");
+  } catch (err) {
+    rethrowFetchError(err);
   }
 
   if (res.status === 401) {
@@ -94,23 +178,23 @@ export async function apiFetchWithAuth<T>(path: string, init?: RequestInit): Pro
     }
     let retryRes: Response;
     try {
-      retryRes = await fetch(`${API_BASE}${path}`, {
+      retryRes = await fetchWithTimeout(`${resolveApiBase()}${path}`, {
         ...init,
         headers: _buildHeaders(init, method),
         cache: "no-store",
         credentials: "include",
       });
-    } catch {
-      throw new Error("Unable to connect to backend server. Please make sure run-dev.bat is running.");
+    } catch (err) {
+      rethrowFetchError(err);
     }
     if (!retryRes.ok) {
-      throw new Error(await _parseErrorMessage(retryRes, `Request failed: ${retryRes.status}`));
+      await _throwApiError(retryRes, httpStatusUserMessage(retryRes.status));
     }
     return retryRes.json() as Promise<T>;
   }
 
   if (!res.ok) {
-    throw new Error(await _parseErrorMessage(res, `Request failed: ${res.status}`));
+    await _throwApiError(res, httpStatusUserMessage(res.status));
   }
 
   return res.json() as Promise<T>;

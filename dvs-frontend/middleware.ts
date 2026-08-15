@@ -8,6 +8,17 @@ import type { NextRequest } from "next/server";
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
+  if (pathname.startsWith("/student/dashboard")) {
+    const studentToken = request.cookies.get("student_access_token")?.value;
+    if (!studentToken) {
+      const loginUrl = request.nextUrl.clone();
+      loginUrl.pathname = "/student/login";
+      loginUrl.searchParams.set("next", pathname);
+      return NextResponse.redirect(loginUrl);
+    }
+    return NextResponse.next();
+  }
+
   const isProtected =
     pathname.startsWith("/dashboard") || pathname.startsWith("/admin");
 
@@ -27,5 +38,5 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/dashboard/:path*", "/admin/:path*"],
+  matcher: ["/dashboard/:path*", "/admin/:path*", "/student/dashboard/:path*"],
 };

@@ -6,15 +6,17 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 import { usePathname, useRouter } from "next/navigation";
 
 import { CardSkeleton } from "@/components/Skeleton";
-import { subscribeToAuthState } from "@/lib/auth";
+import { clearAccessToken, subscribeToAuthState } from "@/lib/auth";
 import {
-  fetchCurrentUserFresh,
+  clearAuthCache,
+  getCachedUser,
   getDefaultRouteForRole,
   refreshCurrentUser,
   resolveCurrentUser,
@@ -80,20 +82,27 @@ function applyGateRedirects(
 function DashboardAuthShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
-  const [user, setUser] = useState<CurrentUser | null>(null);
-  const [bootstrapping, setBootstrapping] = useState(true);
+  const pathnameRef = useRef(pathname);
+  pathnameRef.current = pathname;
+
+  const [user, setUser] = useState<CurrentUser | null>(() => getCachedUser());
+  const [bootstrapping, setBootstrapping] = useState(() => getCachedUser() === null);
 
   useEffect(() => {
     let cancelled = false;
 
     async function bootstrap() {
-      setBootstrapping(true);
-      const current = await resolveCurrentUser();
+      const seeded = getCachedUser();
+      if (seeded) {
+        setUser(seeded);
+        setBootstrapping(false);
+      }
 
+      const current = await resolveCurrentUser();
       if (cancelled) return;
 
       if (!current) {
-        const next = encodeURIComponent(pathname);
+        const next = encodeURIComponent(pathnameRef.current);
         router.replace(`/login?next=${next}`);
         return;
       }
@@ -107,7 +116,7 @@ function DashboardAuthShell({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [pathname, router]);
+  }, [router]);
 
   useEffect(() => {
     if (!user || bootstrapping) return;
@@ -117,32 +126,34 @@ function DashboardAuthShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (bootstrapping) return;
 
-    const syncFromAuthEvent = async () => {
-      const current = await fetchCurrentUserFresh();
-      if (!current) {
-        const next = encodeURIComponent(pathname);
-        router.replace(`/login?next=${next}`);
-        return;
-      }
-      setUser(current);
-    };
-
     return subscribeToAuthState(() => {
-      void syncFromAuthEvent();
+      clearAuthCache();
+      setUser(null);
+      setBootstrapping(true);
+
+      void (async () => {
+        const current = await resolveCurrentUser({ force: true });
+        if (!current) {
+          router.replace("/login");
+          return;
+        }
+        setUser(current);
+        setBootstrapping(false);
+      })();
     });
-  }, [bootstrapping, pathname, router]);
+  }, [bootstrapping, router]);
 
   const refreshUser = useCallback(async (): Promise<CurrentUser | null> => {
     const current = await refreshCurrentUser();
     if (!current) {
-      const next = encodeURIComponent(pathname);
+      const next = encodeURIComponent(pathnameRef.current);
       router.replace(`/login?next=${next}`);
       return null;
     }
     setUser(current);
     setBootstrapping(false);
     return current;
-  }, [pathname, router]);
+  }, [router]);
 
   const value = useMemo(
     () => (user ? { user, refreshUser } : null),

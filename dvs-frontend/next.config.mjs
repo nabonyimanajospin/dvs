@@ -1,7 +1,16 @@
 /** @type {import('next').NextConfig} */
+import path from "path";
+import { fileURLToPath } from "url";
+
+const projectRoot = path.dirname(fileURLToPath(import.meta.url));
+
 const nextConfig = {
   output: "standalone",
   reactStrictMode: true,
+  // Keeps Turbopack scoped to dvs-frontend (avoids wrong lockfile on Windows Desktop paths)
+  turbopack: {
+    root: projectRoot,
+  },
 
   // Validate required env vars at build time
   env: {
@@ -9,12 +18,20 @@ const nextConfig = {
   },
 
   async headers() {
-    const apiOrigin = process.env.NEXT_PUBLIC_API_BASE_URL
-      ? new URL(process.env.NEXT_PUBLIC_API_BASE_URL).origin
-      : "http://localhost:8000";
+    const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1";
+    const apiOrigin = new URL(apiBase).origin;
+    const connectSources = new Set(["'self'", apiOrigin, "http://localhost:8000", "http://127.0.0.1:8000"]);
+    if (process.env.NODE_ENV !== "production") {
+      // LAN / phone testing without restarting after IP env changes
+      connectSources.add("http://192.168.0.0/16");
+      connectSources.add("http://10.0.0.0/8");
+      connectSources.add("http://172.16.0.0/12");
+      connectSources.add("ws://localhost:3000");
+      connectSources.add("ws://127.0.0.1:3000");
+    }
     const csp = [
       "default-src 'self'",
-      `connect-src 'self' ${apiOrigin}`,
+      `connect-src ${Array.from(connectSources).join(" ")}`,
       `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === 'production' ? "" : " 'unsafe-eval'"}`,
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https:",

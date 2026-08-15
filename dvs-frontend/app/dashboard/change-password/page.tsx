@@ -72,9 +72,19 @@ export default function ChangePasswordPage() {
     <div className="flex min-h-[calc(100vh-120px)] items-center justify-center px-4">
       <div className="card w-full max-w-md">
         <PageHeader
-          title="Change Password"
-          subtitle="Update your account password. Use at least 8 characters."
+          title={user.must_change_password ? "Set your new password" : "Change Password"}
+          subtitle={
+            user.must_change_password
+              ? "Before you continue, choose a personal password for your DDVS account."
+              : "Update your account password. Use at least 8 characters."
+          }
         />
+
+        {user.must_change_password && (
+          <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            This is a one-time step for new accounts. After updating your password you will go straight to your dashboard.
+          </div>
+        )}
 
         {success ? (
           <div className="mt-5 text-center">

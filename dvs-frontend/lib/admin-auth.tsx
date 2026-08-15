@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -13,7 +14,14 @@ import { usePathname, useRouter } from "next/navigation";
 
 import { CardSkeleton } from "@/components/Skeleton";
 import { subscribeToAuthState } from "@/lib/auth";
-import { isSuperAdmin, fetchCurrentUserFresh, refreshCurrentUser, resolveCurrentUser, type CurrentUser } from "@/lib/services/auth";
+import {
+  clearAuthCache,
+  getCachedUser,
+  isSuperAdmin,
+  refreshCurrentUser,
+  resolveCurrentUser,
+  type CurrentUser,
+} from "@/lib/services/auth";
 
 type AdminAuthContextValue = {
   user: CurrentUser;
@@ -25,8 +33,11 @@ const AdminAuthContext = createContext<AdminAuthContextValue | null>(null);
 function AdminAuthShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
-  const [user, setUser] = useState<CurrentUser | null>(null);
-  const [loading, setLoading] = useState(true);
+  const pathnameRef = useRef(pathname);
+  pathnameRef.current = pathname;
+
+  const [user, setUser] = useState<CurrentUser | null>(() => getCachedUser());
+  const [loading, setLoading] = useState(() => getCachedUser() === null);
 
   const refreshUser = useCallback(async () => {
     const current = await refreshCurrentUser();
@@ -35,11 +46,20 @@ function AdminAuthShell({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    async function gate() {
-      setLoading(true);
+    let cancelled = false;
+
+    async function bootstrap() {
+      const seeded = getCachedUser();
+      if (seeded) {
+        setUser(seeded);
+        setLoading(false);
+      }
+
       const current = await resolveCurrentUser();
+      if (cancelled) return;
+
       if (!current) {
-        router.replace(`/dvs-admin?next=${encodeURIComponent(pathname)}`);
+        router.replace(`/dvs-admin?next=${encodeURIComponent(pathnameRef.current)}`);
         setLoading(false);
         return;
       }
@@ -51,19 +71,33 @@ function AdminAuthShell({ children }: { children: ReactNode }) {
       setUser(current);
       setLoading(false);
     }
-    void gate();
-  }, [pathname, router]);
+
+    void bootstrap();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [router]);
 
   useEffect(() => {
     if (loading) return;
 
     return subscribeToAuthState(() => {
+      clearAuthCache();
+      setUser(null);
+      setLoading(true);
+
       void (async () => {
-        const current = await fetchCurrentUserFresh();
+        const current = await resolveCurrentUser({ force: true });
+        if (!current || !isSuperAdmin(current.role)) {
+          router.replace("/dvs-admin");
+          return;
+        }
         setUser(current);
+        setLoading(false);
       })();
     });
-  }, [loading, refreshUser]);
+  }, [loading, router]);
 
   const value = useMemo(
     () => (user ? { user, refreshUser } : null),

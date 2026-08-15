@@ -4,24 +4,29 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
+import ResponsiveNavShell from "@/components/ResponsiveNavShell";
 import { clearAccessToken, subscribeToAuthState } from "@/lib/auth";
 import { apiFetch } from "@/lib/api";
 import {
   canRegisterDocuments,
   clearAuthCache,
+  getCachedUser,
   isSuperAdmin,
   resolveCurrentUser,
   type CurrentUser,
 } from "@/lib/services/auth";
-import { resolveStudentSession, logoutStudent, fetchStudentSessionFresh, clearStudentCache } from "@/lib/services/student_portal";
+import { resolveStudentSession, logoutStudent } from "@/lib/services/student_portal";
 
 export default function NavLinks() {
   const router = useRouter();
   const pathname = usePathname();
-  const [user, setUser] = useState<CurrentUser | null>(null);
+  const [user, setUser] = useState<CurrentUser | null>(() => getCachedUser());
   const [studentEmail, setStudentEmail] = useState<string | null>(null);
   const [adminMenuOpen, setAdminMenuOpen] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+
+  const closeMobile = () => setMobileOpen(false);
 
   const isLandingPage = pathname === "/";
   const isDashboard = pathname.startsWith("/dashboard");
@@ -36,28 +41,59 @@ export default function NavLinks() {
     pathname.startsWith("/student/");
 
   useEffect(() => {
-    const syncAuthState = async () => {
+    let cancelled = false;
+
+    const syncAuthState = async (force = false) => {
       try {
-        clearAuthCache();
-        const currentUser = await resolveCurrentUser({ force: true });
-        setUser(currentUser);
+        const currentUser = await resolveCurrentUser(force ? { force: true } : undefined);
+        if (!cancelled) setUser(currentUser);
       } catch {
-        setUser(null);
+        if (!cancelled) setUser(null);
       }
     };
-    void syncAuthState();
-    return subscribeToAuthState(syncAuthState);
+
+    void syncAuthState(false);
+
+    const unsubscribe = subscribeToAuthState(() => {
+      clearAuthCache();
+      void syncAuthState(true);
+    });
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    setMobileOpen(false);
   }, [pathname]);
 
   useEffect(() => {
-    if (isPublicPage) {
+    if (!mobileOpen) return;
+    for (const href of ["/verify", "/login", "/register", "/institutions", "/trust", "/dashboard"]) {
+      router.prefetch(href);
+    }
+  }, [mobileOpen, router]);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setMobileOpen(false);
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [mobileOpen]);
+
+  useEffect(() => {
+    const isStudentPortal = pathname.startsWith("/student/");
+    if (!isStudentPortal) {
       setStudentEmail(null);
       return;
     }
     const syncStudentState = async () => {
       try {
-        clearStudentCache();
-        const student = await fetchStudentSessionFresh();
+        const student = await resolveStudentSession();
         setStudentEmail(student ? student.email : null);
       } catch {
         setStudentEmail(null);
@@ -68,7 +104,7 @@ export default function NavLinks() {
     return () => {
       window.removeEventListener("student-auth-changed", syncStudentState);
     };
-  }, [isPublicPage]);
+  }, [pathname]);
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -83,17 +119,14 @@ export default function NavLinks() {
 
   function handleLogout() {
     const wasAdmin = user?.role === "super_admin";
-    void (async () => {
-      try {
-        await apiFetch("/auth/logout", { method: "POST", credentials: "include" as RequestCredentials });
-      } catch {
-        // ignore
-      }
-      clearAuthCache();
-      clearAccessToken();
-      router.push(wasAdmin ? "/dvs-admin" : "/login");
-      router.refresh();
-    })();
+    setUser(null);
+    clearAuthCache();
+    clearAccessToken();
+    router.replace(wasAdmin ? "/dvs-admin" : "/login");
+    void apiFetch("/auth/logout", {
+      method: "POST",
+      credentials: "include" as RequestCredentials,
+    }).catch(() => {});
   }
 
   function handleStudentLogout() {
@@ -110,57 +143,67 @@ export default function NavLinks() {
     })();
   }
 
-  const status = (
-    <span className="hidden items-center gap-1.5 sm:inline-flex">
-      <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" aria-hidden />
-      <span className="text-xs font-medium tracking-wide text-slate-500">Operational</span>
-    </span>
-  );
-
   // ── Dashboard: sidebar handles navigation ───────────────────────────────
   if (isDashboard && user && !isSuperAdmin(user.role)) {
     return (
-      <nav className="flex items-center gap-3 text-sm">
-        {status}
-        <Link href="/verify" className="text-slate-700 hover:text-brand-700">Verify</Link>
+      <ResponsiveNavShell mobileOpen={mobileOpen} setMobileOpen={setMobileOpen}>
+        <Link href="/verify" className="text-slate-700 hover:text-brand-700" onClick={closeMobile}>
+          Verify
+        </Link>
         <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium uppercase tracking-wide text-slate-600">
           {user.role.replace("_", " ")}
         </span>
         <button className="text-slate-700 hover:text-brand-700" onClick={handleLogout} type="button">
           Logout
         </button>
-      </nav>
+      </ResponsiveNavShell>
     );
   }
 
   // ── Admin console: tabs in page ─────────────────────────────────────────
   if (isAdminConsole && user && isSuperAdmin(user.role)) {
     return (
-      <nav className="flex items-center gap-3 text-sm">
-        {status}
-        <Link href="/verify" className="text-slate-700 hover:text-brand-700">Verify</Link>
+      <ResponsiveNavShell mobileOpen={mobileOpen} setMobileOpen={setMobileOpen}>
+        <Link href="/verify" className="text-slate-700 hover:text-brand-700" onClick={closeMobile}>
+          Verify
+        </Link>
         <span className="rounded-full bg-slate-800 px-3 py-1 text-xs font-medium uppercase tracking-wide text-white">
           Super Admin
         </span>
         <button className="text-slate-700 hover:text-brand-700" onClick={handleLogout} type="button">
           Logout
         </button>
-      </nav>
+      </ResponsiveNavShell>
     );
   }
 
   // ── Landing page and public pages: minimal nav ──────────────────────────
   if (isPublicPage) {
     return (
-      <nav className="flex items-center gap-4 text-sm">
-        {status}
-        <Link href="/verify" className="text-slate-700 hover:text-brand-700">Verify</Link>
-        <Link href="/institutions" className="text-slate-700 hover:text-brand-700">Institutions</Link>
-        <Link href="/trust" className="text-slate-700 hover:text-brand-700">Trust</Link>
+      <ResponsiveNavShell mobileOpen={mobileOpen} setMobileOpen={setMobileOpen}>
+        <Link href="/verify" className="text-slate-700 hover:text-brand-700" onClick={closeMobile}>
+          Verify
+        </Link>
+        <Link href="/institutions" className="text-slate-700 hover:text-brand-700" onClick={closeMobile}>
+          Institutions
+        </Link>
+        <Link href="/trust" className="text-slate-700 hover:text-brand-700" onClick={closeMobile}>
+          Trust
+        </Link>
         {studentEmail ? (
           <>
-            <Link href="/student/dashboard" className="text-slate-700 hover:text-brand-700 font-semibold">Student Portal</Link>
-            <button className="text-xs text-slate-500 hover:text-brand-700 font-medium" onClick={handleStudentLogout} type="button">
+            <Link
+              href="/student/dashboard"
+              className="text-slate-700 hover:text-brand-700 font-semibold"
+              onClick={closeMobile}
+            >
+              Student Portal
+            </Link>
+            <button
+              className="text-xs text-slate-500 hover:text-brand-700 font-medium"
+              onClick={handleStudentLogout}
+              type="button"
+            >
               Logout
             </button>
           </>
@@ -169,6 +212,7 @@ export default function NavLinks() {
             <Link
               href={isSuperAdmin(user.role) ? "/admin" : "/dashboard"}
               className="btn btn-primary py-1.5 px-4 text-xs"
+              onClick={closeMobile}
             >
               {isSuperAdmin(user.role) ? "Admin Console" : "Dashboard"}
             </Link>
@@ -178,23 +222,29 @@ export default function NavLinks() {
           </>
         ) : (
           <>
-            <Link href="/student/login" className="text-slate-700 hover:text-brand-700">Student Portal</Link>
-            <Link href="/register" className="btn btn-primary py-1.5 px-4 text-xs">Register institution</Link>
+            <Link href="/student/login" className="text-slate-700 hover:text-brand-700" onClick={closeMobile}>
+              Student Portal
+            </Link>
+            <Link href="/register" className="btn btn-primary py-1.5 px-4 text-xs" onClick={closeMobile}>
+              Register institution
+            </Link>
           </>
         )}
-      </nav>
+      </ResponsiveNavShell>
     );
   }
 
   // ── Inner pages ──────────────────────────────────────────────────────────
   return (
-    <nav className="flex items-center gap-3 text-sm flex-wrap">
-      {status}
-
-      <Link href="/verify" className="text-slate-700 hover:text-brand-700">Verify</Link>
+    <ResponsiveNavShell mobileOpen={mobileOpen} setMobileOpen={setMobileOpen}>
+      <Link href="/verify" className="text-slate-700 hover:text-brand-700" onClick={closeMobile}>
+        Verify
+      </Link>
 
       {!user && (
-        <Link href="/register" className="btn btn-primary py-1.5 px-4 text-xs">Register institution</Link>
+        <Link href="/register" className="btn btn-primary py-1.5 px-4 text-xs" onClick={closeMobile}>
+          Register institution
+        </Link>
       )}
 
       {user && isSuperAdmin(user.role) && (
@@ -203,6 +253,7 @@ export default function NavLinks() {
           <Link
             href="/admin"
             className={`text-slate-700 hover:text-brand-700 ${pathname === "/admin" ? "font-semibold text-brand-700" : ""}`}
+            onClick={closeMobile}
           >
             Overview
           </Link>
@@ -259,25 +310,27 @@ export default function NavLinks() {
 
       {user && !isSuperAdmin(user.role) && (
         <>
-          <Link href="/dashboard" className="text-slate-700 hover:text-brand-700">Dashboard</Link>
+          <Link href="/dashboard" className="text-slate-700 hover:text-brand-700" onClick={closeMobile}>
+            Dashboard
+          </Link>
 
           {canRegisterDocuments(user.role) && (
-            <Link href="/dashboard/documents/new" className="text-slate-700 hover:text-brand-700">
+            <Link href="/dashboard/documents/new" className="text-slate-700 hover:text-brand-700" onClick={closeMobile}>
               Register Doc
             </Link>
           )}
 
-          <Link href="/dashboard/students" className="text-slate-700 hover:text-brand-700">
+          <Link href="/dashboard/students" className="text-slate-700 hover:text-brand-700" onClick={closeMobile}>
             Students
           </Link>
 
           {user.role === "institution_admin" && (
-            <Link href="/dashboard/users" className="text-slate-700 hover:text-brand-700">
+            <Link href="/dashboard/users" className="text-slate-700 hover:text-brand-700" onClick={closeMobile}>
               Users
             </Link>
           )}
 
-          <Link href="/dashboard/change-password" className="text-slate-700 hover:text-brand-700">
+          <Link href="/dashboard/change-password" className="text-slate-700 hover:text-brand-700" onClick={closeMobile}>
             Change Password
           </Link>
 
@@ -290,6 +343,6 @@ export default function NavLinks() {
           </button>
         </>
       )}
-    </nav>
+    </ResponsiveNavShell>
   );
 }

@@ -3,13 +3,15 @@
 import { FormEvent, Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import BrandLogo from "@/components/BrandLogo";
 import SubmitButton from "@/components/form/SubmitButton";
 import TextField from "@/components/form/TextField";
 import { CardSkeleton } from "@/components/Skeleton";
 import { apiFetch } from "@/lib/api";
 import { clearAccessToken, notifyAuthStateChanged } from "@/lib/auth";
 import { safeDashboardNextPath } from "@/lib/navigation";
-import { getCurrentUser, getDefaultRouteForRole, loginUser, resolveCurrentUser, type CurrentUser } from "@/lib/services/auth";
+import { loginSchema } from "@/lib/schemas/auth";
+import { getDefaultRouteForRole, loginUser, resolveCurrentUser, type CurrentUser } from "@/lib/services/auth";
 import { showToast } from "@/lib/toast";
 
 function LoginPageContent() {
@@ -18,6 +20,7 @@ function LoginPageContent() {
   const nextPath = safeDashboardNextPath(searchParams.get("next"));
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
   const [loading, setLoading] = useState(false);
   const [loggedInUser, setLoggedInUser] = useState<CurrentUser | null>(null);
 
@@ -37,10 +40,26 @@ function LoginPageContent() {
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const parsed = loginSchema.safeParse({ email, password });
+    if (!parsed.success) {
+      const nextErrors: { email?: string; password?: string } = {};
+      for (const issue of parsed.error.issues) {
+        const key = issue.path[0];
+        if (key === "email" || key === "password") {
+          nextErrors[key] = issue.message;
+        }
+      }
+      setFieldErrors(nextErrors);
+      return;
+    }
+    setFieldErrors({});
     setLoading(true);
     try {
-      const result = await loginUser(email, password);
-      const user = result.user ?? await getCurrentUser();
+      const result = await loginUser(parsed.data.email, parsed.data.password);
+      const user = result.user;
+      if (!user) {
+        throw new Error("Login succeeded but your profile could not be loaded. Please try again.");
+      }
       if (user.role === "super_admin") {
         showToast("Please use the administration portal to sign in.", "info");
         setLoading(false);
@@ -86,16 +105,49 @@ function LoginPageContent() {
           </Link>
         </div>
         <div className="text-center mb-6">
-          <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-500 text-white text-xl font-bold mb-3">D</div>
+          <div className="mb-3 flex justify-center">
+            <BrandLogo href={undefined} size="md" />
+          </div>
           <h1 className="text-2xl font-bold text-brand-900">Institution Login</h1>
-          <p className="mt-1 text-sm text-slate-500">Sign in to register and manage documents.</p>
+          <p className="mt-1 text-sm text-slate-500">
+            Sign in to issue credentials, manage holders, and track verifications.
+          </p>
         </div>
-        <form className="space-y-4" onSubmit={onSubmit}>
-          <TextField label="Email" type="email" value={email} onChange={setEmail} required />
-          <TextField label="Password" type="password" value={password} onChange={setPassword} required />
+        <form className="space-y-4" onSubmit={onSubmit} noValidate>
+          <TextField
+            label="Email"
+            name="email"
+            type="email"
+            value={email}
+            autoComplete="email"
+            error={fieldErrors.email}
+            onChange={(value) => {
+              setEmail(value);
+              if (fieldErrors.email) setFieldErrors((prev) => ({ ...prev, email: undefined }));
+            }}
+            required
+          />
+          <TextField
+            label="Password"
+            name="password"
+            type="password"
+            value={password}
+            autoComplete="current-password"
+            error={fieldErrors.password}
+            onChange={(value) => {
+              setPassword(value);
+              if (fieldErrors.password) setFieldErrors((prev) => ({ ...prev, password: undefined }));
+            }}
+            required
+          />
           <SubmitButton label="Sign in" loadingLabel="Signing in..." isLoading={loading} className="w-full" />
         </form>
-        <p className="mt-5 text-center text-sm text-slate-400">
+        <p className="mt-3 text-center text-sm">
+          <Link href="/forgot-password" className="text-brand-700 underline hover:text-brand-800">
+            Forgot password?
+          </Link>
+        </p>
+        <p className="mt-4 text-center text-sm text-slate-400">
           Not registered yet?{" "}
           <a href="/register" className="text-brand-700 underline">Join as Institution</a>
         </p>

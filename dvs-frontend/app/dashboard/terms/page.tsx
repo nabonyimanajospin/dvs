@@ -35,7 +35,7 @@ function TermsPageContent() {
     try {
       await agreeToTerms();
       const updated = await refreshUser();
-      showToast("Terms accepted. Welcome to DVS.", "success");
+      showToast("Terms accepted. Welcome to DDVS.", "success");
       if (updated?.terms_agreed) {
         router.replace("/dashboard");
         return;
@@ -51,12 +51,12 @@ function TermsPageContent() {
       <div className="card w-full max-w-2xl">
         <div className="text-center mb-6">
           
-          <h1 className="text-2xl font-bold text-slate-900">DVS Institution Terms of Use</h1>
+          <h1 className="text-2xl font-bold text-slate-900">DDVS Institution Terms of Use</h1>
           {alreadyAgreed ? (
             <p className="mt-2 text-sm text-green-700 font-medium">Your institution has already agreed to these terms.</p>
           ) : (
             <p className="mt-2 text-sm text-slate-500">
-              Please read and accept these terms before accessing your institution dashboard.
+              Welcome — one quick step before your dashboard. Please read and accept these terms.
             </p>
           )}
         </div>
@@ -64,7 +64,7 @@ function TermsPageContent() {
         <div className="rounded-xl border border-slate-200 bg-slate-50 p-5 space-y-3 text-sm text-slate-700">
           <div className="flex gap-3">
             <span className="mt-0.5 text-brand-600 font-bold">1.</span>
-            <p>DVS is a document verification platform. Your institution is fully responsible for the accuracy of all documents you register. Only register documents that have been officially issued by your institution.</p>
+            <p>DDVS is a document verification platform. Your institution is fully responsible for the accuracy of all documents you register. Only register documents that have been officially issued by your institution.</p>
           </div>
           <div className="flex gap-3">
             <span className="mt-0.5 text-brand-600 font-bold">2.</span>
@@ -76,11 +76,31 @@ function TermsPageContent() {
           </div>
           <div className="flex gap-3">
             <span className="mt-0.5 text-brand-600 font-bold">4.</span>
-            <p>DVS reserves the right to suspend institutions that violate these terms, provide false information, or misuse the platform in any way.</p>
+            <p>DDVS reserves the right to suspend institutions that violate these terms, provide false information, or misuse the platform in any way.</p>
           </div>
           <div className="flex gap-3">
             <span className="mt-0.5 text-brand-600 font-bold">5.</span>
             <p>Your agreement is recorded with your IP address and timestamp for audit purposes. This record is permanent and cannot be removed.</p>
+          </div>
+          <div className="flex gap-3">
+            <span className="mt-0.5 text-brand-600 font-bold">6.</span>
+            <p>Subscription plans, document limits, and feature access are defined by DDVS and may change with notice. Expired paid plans may automatically downgrade to the Free tier (currently up to 50 documents per month) rather than full account suspension.</p>
+          </div>
+          <div className="flex gap-3">
+            <span className="mt-0.5 text-brand-600 font-bold">7.</span>
+            <p>DDVS provides the verification platform &quot;as is&quot;. We are not liable for decisions made by third parties based on verification results, nor for institution data entry errors.</p>
+          </div>
+          <div className="flex gap-3">
+            <span className="mt-0.5 text-brand-600 font-bold">8.</span>
+            <p>Institution administrators are responsible for managing their team users, safeguarding login credentials, and ensuring only authorized staff register documents.</p>
+          </div>
+          <div className="flex gap-3">
+            <span className="mt-0.5 text-brand-600 font-bold">9.</span>
+            <p>DDVS may contact your institution by email regarding billing, compliance, security, or support. Messages sent via the in-dashboard contact feature are logged and may be used for audit purposes.</p>
+          </div>
+          <div className="flex gap-3">
+            <span className="mt-0.5 text-brand-600 font-bold">10.</span>
+            <p>Disputes, appeals, and enterprise arrangements are handled at DDVS&apos;s discretion. Continued use of the platform after policy updates constitutes acceptance of those updates.</p>
           </div>
         </div>
 
@@ -104,7 +124,7 @@ function TermsPageContent() {
                 onChange={(e) => setChecked(e.target.checked)}
               />
               <span className="text-sm text-slate-700">
-                I have read and agree to the DVS Institution Terms of Use. I understand that my agreement is recorded permanently.
+                I have read and agree to the DDVS Institution Terms of Use. I understand that my agreement is recorded permanently.
               </span>
             </label>
             <button
