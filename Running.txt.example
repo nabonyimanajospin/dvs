@@ -1,0 +1,18 @@
+Demo credentials (development only)
+------------------------------------
+Super admin (/dvs-admin):
+  Email: admin@dvs.rw
+  Password: (see SUPER_ADMIN_PASSWORD in dvs-backend\.env)
+
+Institution demo (/login):
+  Email: admin@rtb.gov.rw
+  Password: Password123
+
+Use http://localhost:3000 — not 127.0.0.1.
+Keep both backend and frontend windows open.
+
+Quick start:
+  cd dvs-project
+  .\scripts\start-all.ps1
+
+See docs/TROUBLESHOOTING.md for connection errors.
