@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.core.database import Base
+from app.core.database import Base, JSONB_Type
 from app.models.enums import BillingRecordStatus, SubscriptionStatus
 
 
@@ -15,10 +15,19 @@ class SubscriptionPlan(Base):
     slug: Mapped[str] = mapped_column(String(40), unique=True, nullable=False)
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     description: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    # Catalog list price (cents). Effective charge may still be 0 while early access / charges off.
     price_monthly_cents: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    currency: Mapped[str] = mapped_column(String(3), default="RWF", nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), default="USD", nullable=False)
     document_limit_monthly: Mapped[int | None] = mapped_column(Integer, nullable=True)
     user_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Structured marketing / entitlement bullets for pricing cards
+    features: Mapped[list] = mapped_column(JSONB_Type, default=list, nullable=False)
+    badge: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    cta_label: Mapped[str] = mapped_column(String(80), default="Select plan", nullable=False)
+    billing_interval: Mapped[str] = mapped_column(String(20), default="month", nullable=False)
+    period_days: Mapped[int] = mapped_column(Integer, default=30, nullable=False)
+    trial_days: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    is_public: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     is_selectable: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
@@ -48,7 +57,9 @@ class InstitutionSubscription(Base):
     current_period_start: Mapped[datetime] = mapped_column(
         DateTime, default=lambda: datetime.now(timezone.utc), nullable=False
     )
+    # Null = no expiry (complimentary / early access). Set when paid billing periods apply.
     current_period_end: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    payment_customer_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     plan: Mapped["SubscriptionPlan"] = relationship("SubscriptionPlan")
@@ -63,7 +74,7 @@ class BillingRecord(Base):
     )
     plan_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("subscription_plans.id"), nullable=True)
     amount_cents: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    currency: Mapped[str] = mapped_column(String(3), default="RWF", nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), default="USD", nullable=False)
     status: Mapped[BillingRecordStatus] = mapped_column(
         Enum(BillingRecordStatus, name="billing_record_status"),
         default=BillingRecordStatus.waived,
@@ -72,6 +83,8 @@ class BillingRecord(Base):
     description: Mapped[str] = mapped_column(String(255), nullable=False)
     period_start: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     period_end: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    payment_provider: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    provider_reference: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=lambda: datetime.now(timezone.utc), nullable=False
     )

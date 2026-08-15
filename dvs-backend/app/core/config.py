@@ -47,6 +47,16 @@ class Settings(BaseSettings):
     MINIO_SECURE: bool = False
     SENTRY_DSN: str = ""
     BILLING_CHARGES_ENABLED: bool = False
+    # Card payments (Stripe Checkout). Set keys + BILLING_CHARGES_ENABLED=true to charge cards.
+    STRIPE_SECRET_KEY: str = ""
+    STRIPE_PUBLISHABLE_KEY: str = ""
+    STRIPE_WEBHOOK_SECRET: str = ""
+    # Shown to institutions when billing is on but they pay offline (cash / bank / mobile money).
+    BILLING_MANUAL_PAYMENT_INSTRUCTIONS: str = (
+        "Pay by bank transfer, mobile money, or cash. Send your institution code and payment "
+        "reference to support@dvs.rw — an administrator will activate your plan once confirmed."
+    )
+    SEED_DEMO_DATA: bool = True
 
 
 settings = Settings()

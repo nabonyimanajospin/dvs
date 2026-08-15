@@ -1,0 +1,93 @@
+"""Billing catalog structure and complimentary period behavior."""
+
+from datetime import datetime, timedelta
+from uuid import uuid4
+
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from app.core.database import Base
+from app.core.config import settings
+from app.models.billing import InstitutionSubscription, SubscriptionPlan
+from app.models.enums import InstitutionStatus, UserRole
+from app.models.institution import Institution
+from app.models.user import User
+from app.services.billing_service import (
+    DEFAULT_PLANS,
+    ensure_institution_subscription,
+    evaluate_subscription_period,
+    get_institution_billing,
+    seed_subscription_plans,
+)
+
+
+def _session():
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine)
+    return Session()
+
+
+def test_seed_creates_five_usd_plans():
+    db = _session()
+    seed_subscription_plans(db)
+    plans = (
+        db.query(SubscriptionPlan)
+        .filter(SubscriptionPlan.is_active.is_(True), SubscriptionPlan.is_public.is_(True))
+        .order_by(SubscriptionPlan.sort_order.asc())
+        .all()
+    )
+    assert [p.slug for p in plans] == ["free", "starter", "professional", "business", "enterprise"]
+    assert [p.price_monthly_cents for p in plans] == [0, 500, 1000, 2000, 10000]
+    assert all(p.currency == "USD" for p in plans)
+    assert all(isinstance(p.features, list) and len(p.features) >= 3 for p in plans)
+    assert len(DEFAULT_PLANS) == 5
+    db.close()
+
+
+def test_institution_billing_is_free_with_no_period_expiry():
+    db = _session()
+    seed_subscription_plans(db)
+    inst = Institution(
+        id=uuid4(),
+        name="Test University",
+        code="TST",
+        official_email="admin@test.ac.rw",
+        status=InstitutionStatus.approved,
+    )
+    db.add(inst)
+    db.commit()
+
+    sub = ensure_institution_subscription(db, inst.id)
+    db.commit()
+    assert sub.is_comped is True
+    assert sub.current_period_end is None
+
+    payload = get_institution_billing(db, inst.id)
+    assert payload["is_free_now"] is True
+    assert payload["effective_price_monthly_cents"] == 0
+    assert payload["subscription"]["expires"] is False
+    assert len(payload["available_plans"]) == 5
+    assert "free" in payload["display_message"].lower()
+    db.close()
+
+
+def test_evaluate_period_clears_expiry_while_complimentary():
+    db = _session()
+    seed_subscription_plans(db)
+    inst = Institution(
+        id=uuid4(),
+        name="Test University 2",
+        code="TS2",
+        official_email="admin2@test.ac.rw",
+        status=InstitutionStatus.approved,
+    )
+    db.add(inst)
+    db.commit()
+    sub = ensure_institution_subscription(db, inst.id)
+    sub.current_period_end = datetime.utcnow() - timedelta(days=1)
+    evaluate_subscription_period(db, sub)
+    assert sub.current_period_end is None
+    assert sub.is_comped is True
+    assert settings.BILLING_CHARGES_ENABLED is False
+    db.close()
