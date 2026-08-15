@@ -55,7 +55,11 @@ def list_students(
     if search and search.strip():
         term = f"%{search.strip()}%"
         query = query.filter(
-            Student.full_name.ilike(term) | Student.student_number.ilike(term)
+            Student.full_name.ilike(term)
+            | Student.student_number.ilike(term)
+            | Student.email.ilike(term)
+            | Student.department.ilike(term)
+            | Student.program.ilike(term)
         )
     total = query.count()
     students = query.order_by(Student.full_name).offset(safe_offset).limit(safe_limit).all()
@@ -290,8 +294,13 @@ def bulk_import_students(
             if not row["enrollment_year"].isdigit():
                 failed.append({"row": row_num, "error": "enrollment_year must be a number"}); continue
             enrollment_year = int(row["enrollment_year"])
-            if enrollment_year < 1900 or enrollment_year > current_year + 10:
-                failed.append({"row": row_num, "error": f"enrollment_year must be between 1900 and {current_year + 10}"}); continue
+            max_enrollment = current_year + 1
+            if enrollment_year < 1900 or enrollment_year > max_enrollment:
+                failed.append({
+                    "row": row_num,
+                    "error": f"enrollment_year must be between 1900 and {max_enrollment}",
+                })
+                continue
 
         graduation_year = None
         if row.get("graduation_year"):

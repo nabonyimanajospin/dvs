@@ -402,6 +402,27 @@ def test_student_bulk_invalid_date_of_birth_fails_row(client):
     assert "date_of_birth" in body["data"]["failed"][0]["error"].lower()
 
 
+def test_student_bulk_enrollment_year_too_far_future_fails_row(client):
+    from datetime import date
+
+    actor = _make_actor()
+    app.dependency_overrides[deps_module.get_current_user] = lambda: actor
+    app.dependency_overrides[student_endpoints.get_db] = lambda: iter([MagicMock()])
+
+    too_far = date.today().year + 2
+    csv = (
+        b"student_number,full_name,enrollment_year\n"
+        + f"22009999,Jean Pierre,{too_far}\n".encode()
+    )
+    response = client.post(
+        "/api/v1/students/bulk",
+        files={"csv_file": ("test.csv", csv, "text/csv")},
+    )
+    body = response.json()
+    assert body["data"]["failed"][0]["row"] == 1
+    assert "enrollment_year" in body["data"]["failed"][0]["error"].lower()
+
+
 def test_student_bulk_graduation_before_enrollment_fails_row(client):
     actor = _make_actor()
     app.dependency_overrides[deps_module.get_current_user] = lambda: actor

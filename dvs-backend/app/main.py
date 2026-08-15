@@ -108,6 +108,9 @@ def _seed_demo_data() -> None:
             db.add(rtb)
             db.flush() # get rtb.id
 
+        if not rtb.terms_agreed_at:
+            rtb.terms_agreed_at = datetime.now(timezone.utc).replace(tzinfo=None)
+
         # Generate Ed25519 signing keys for RTB if not present
         from app.services.signing import ensure_institution_signing_keys, sign_document_for_institution
         ensure_institution_signing_keys(db, rtb)
@@ -126,6 +129,9 @@ def _seed_demo_data() -> None:
             db.add(admin_user)
             db.flush()
 
+        if admin_user.password_changed_at is None:
+            admin_user.password_changed_at = datetime.now(timezone.utc).replace(tzinfo=None)
+
         # 3. Check or create the registrar user
         registrar_user = db.query(User).filter(User.email == "registrar@rtb.gov.rw").first()
         if not registrar_user:
@@ -138,6 +144,9 @@ def _seed_demo_data() -> None:
             )
             db.add(registrar_user)
             db.flush()
+
+        if registrar_user.password_changed_at is None:
+            registrar_user.password_changed_at = datetime.now(timezone.utc).replace(tzinfo=None)
 
         # 4. Check or create Jospin as a student
         jospin = db.query(Student).filter(Student.student_number == "2026-RTB-001", Student.institution_id == rtb.id).first()
@@ -270,22 +279,28 @@ def _is_development_env() -> bool:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     _seed_super_admin()
-    if _is_development_env():
+    if _is_development_env() and settings.SEED_DEMO_DATA:
         _seed_demo_data()
     
     # Run self-healing and backfill tasks on database startup
     db: Session = SessionLocal()
     try:
-        from app.services.admin_service import _ensure_admin_users_for_approved_institutions
-        from app.services.billing_service import seed_subscription_plans, ensure_institution_subscription
+        from app.services.admin_service import _ensure_admin_users_for_approved_institutions, heal_institution_admin_password_flags
+        from app.services.billing_service import (
+            seed_subscription_plans,
+            ensure_institution_subscription,
+            process_subscription_reminders_and_expiry,
+        )
         from app.services.verification_service import _backfill_stamped_pdf_hashes
         from app.models.institution import Institution
 
         seed_subscription_plans(db)
         _ensure_admin_users_for_approved_institutions(db)
+        heal_institution_admin_password_flags(db)
         for inst in db.query(Institution).all():
             ensure_institution_subscription(db, inst.id)
         db.commit()
+        process_subscription_reminders_and_expiry(db)
         _backfill_stamped_pdf_hashes(db)
     except Exception as e:
         import logging
@@ -301,7 +316,11 @@ app = FastAPI(title=settings.APP_NAME, lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
-    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:\d+)?",
+    allow_origin_regex=(
+        r"https?://(localhost|127\.0\.0\.1)(:\d+)?"
+        if settings.ENV != "development"
+        else r"https?://(localhost|127\.0\.0\.1|192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(:\d+)?"
+    ),
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["*"],

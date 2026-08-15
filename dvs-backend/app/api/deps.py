@@ -96,8 +96,8 @@ def require_active_roles(*roles: UserRole):
 def require_password_changed_institution_user(
     user: User = Depends(require_active_institution_user),
 ) -> User:
-    """Require a password change before sensitive routes, but not terms acceptance."""
-    if user.role == UserRole.super_admin:
+    """Staff with admin-assigned temp passwords must change; self-registered admins need not."""
+    if user.role in (UserRole.super_admin, UserRole.institution_admin):
         return user
 
     if getattr(user, "password_changed_at", None) is None:
@@ -123,15 +123,15 @@ def require_compliant_institution_user(
     if user.role == UserRole.super_admin:
         return user
 
-    if getattr(user, "password_changed_at", None) is None:
-        raise HTTPException(status_code=403, detail="Password change required before accessing this resource")
-
     if user.role == UserRole.institution_admin:
         inst = getattr(user, "institution", None)
         if inst is None and user.institution_id:
             inst = _load_user_institution(db, user)
         if inst and not getattr(inst, "terms_agreed_at", None):
             raise HTTPException(status_code=403, detail="Terms acceptance required")
+
+    elif getattr(user, "password_changed_at", None) is None:
+        raise HTTPException(status_code=403, detail="Password change required before accessing this resource")
 
     return user
 

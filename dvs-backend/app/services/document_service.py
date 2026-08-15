@@ -368,7 +368,13 @@ def create_document_record(
     return row
 
 
-def approve_document_record(db: Session, actor: User, public_document_id: str) -> Document:
+def approve_document_record(
+    db: Session,
+    actor: User,
+    public_document_id: str,
+    *,
+    commit: bool = True,
+) -> Document:
     require_operational_institution(actor)
     if actor.role != UserRole.institution_admin:
         raise HTTPException(status_code=403, detail="Only institution admins can approve documents")
@@ -438,33 +444,126 @@ def approve_document_record(db: Session, actor: User, public_document_id: str) -
         metadata={"institution_id": str(actor.institution_id)},
     )
 
-    db.commit()
-    _invalidate_document_read_caches(row.public_document_id, _document_institution_id(row) or actor.institution_id)
+    if commit:
+        db.commit()
+        _invalidate_document_read_caches(
+            row.public_document_id, _document_institution_id(row) or actor.institution_id
+        )
+        _notify_holder_document_approved(row)
+    else:
+        db.flush()
 
+    return row
+
+
+def _notify_holder_document_approved(row: Document) -> None:
     row_student = getattr(row, "student", None)
     row_holder_email = getattr(row, "holder_email", None)
     student_email = getattr(row_student, "email", None) if row_student else None
     target_email = row_holder_email or student_email
-    if target_email:
-        import threading
-        def _send_approved_notice(**kwargs):
-            try:
-                send_document_registered_student_notice(**kwargs)
-            except Exception as exc:
-                logger.error("Failed to send document approved notice: %s", exc)
-        threading.Thread(
-            target=_send_approved_notice,
-            kwargs={
-                "holder_name": row.holder_name,
-                "to_email": target_email,
-                "public_document_id": row.public_document_id,
-                "institution_name": row.institution.name,
-                "document_type": row.document_type,
-            },
-            daemon=True,
-        ).start()
+    if not target_email:
+        return
+    import threading
 
-    return row
+    def _send_approved_notice(**kwargs):
+        try:
+            send_document_registered_student_notice(**kwargs)
+        except Exception as exc:
+            logger.error("Failed to send document approved notice: %s", exc)
+
+    threading.Thread(
+        target=_send_approved_notice,
+        kwargs={
+            "holder_name": row.holder_name,
+            "to_email": target_email,
+            "public_document_id": row.public_document_id,
+            "institution_name": row.institution.name,
+            "document_type": row.document_type,
+        },
+        daemon=True,
+    ).start()
+
+
+MAX_BULK_APPROVE = 50
+
+
+def approve_documents_bulk(
+    db: Session,
+    actor: User,
+    public_document_ids: list[str],
+) -> dict:
+    """Approve many pending documents safely, one nested transaction each."""
+    require_operational_institution(actor)
+    if actor.role != UserRole.institution_admin:
+        raise HTTPException(status_code=403, detail="Only institution admins can approve documents")
+
+    # Preserve order, drop blanks/duplicates
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for raw in public_document_ids:
+        pid = (raw or "").strip()
+        if not pid or pid in seen:
+            continue
+        seen.add(pid)
+        ordered.append(pid)
+        if len(ordered) >= MAX_BULK_APPROVE:
+            break
+
+    if not ordered:
+        raise HTTPException(status_code=400, detail="No document IDs provided")
+
+    approved: list[dict] = []
+    failed: list[dict] = []
+
+    for public_document_id in ordered:
+        try:
+            with db.begin_nested():
+                row = approve_document_record(
+                    db, actor, public_document_id, commit=False
+                )
+            approved.append(
+                {
+                    "public_document_id": row.public_document_id,
+                    "holder_name": row.holder_name,
+                    "status": row.status.value,
+                }
+            )
+        except HTTPException as exc:
+            failed.append(
+                {
+                    "public_document_id": public_document_id,
+                    "error": str(exc.detail),
+                }
+            )
+        except Exception as exc:
+            failed.append(
+                {
+                    "public_document_id": public_document_id,
+                    "error": str(exc),
+                }
+            )
+
+    db.commit()
+
+    for item in approved:
+        row = (
+            db.query(Document)
+            .filter(Document.public_document_id == item["public_document_id"])
+            .first()
+        )
+        if row:
+            _invalidate_document_read_caches(
+                row.public_document_id, _document_institution_id(row) or actor.institution_id
+            )
+            _notify_holder_document_approved(row)
+
+    return {
+        "total": len(ordered),
+        "approved_count": len(approved),
+        "failed_count": len(failed),
+        "approved": approved,
+        "failed": failed,
+    }
 
 
 def revoke_document_record(db: Session, actor: User, public_document_id: str, reason: str) -> Document:

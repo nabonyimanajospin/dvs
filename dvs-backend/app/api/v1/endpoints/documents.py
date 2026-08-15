@@ -33,6 +33,7 @@ from app.services.document_service import (
     list_documents_for_actor,
     revoke_document_record,
     approve_document_record,
+    approve_documents_bulk,
 )
 from app.services.email_service import send_document_registered_student_notice
 from app.services.rate_limit import InMemoryRateLimiter
@@ -522,6 +523,22 @@ async def bulk_register_documents(
         dry_run=dry_run.lower() == "true",
     )
     return success_response(data=data, request_id=request_id)
+
+
+class BulkApproveRequest(BaseModel):
+    public_document_ids: list[str]
+
+
+@router.post("/approve-bulk")
+def approve_documents_bulk_endpoint(
+    body: BulkApproveRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin)),
+):
+    """Approve up to 50 pending documents: stamp QR + sign each safely."""
+    data = approve_documents_bulk(db=db, actor=actor, public_document_ids=body.public_document_ids)
+    return success_response(data=data, request_id=getattr(request.state, "request_id", None))
 
 
 @router.get("/{public_document_id:path}/download")

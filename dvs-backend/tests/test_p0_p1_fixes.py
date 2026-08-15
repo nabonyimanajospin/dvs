@@ -150,6 +150,42 @@ def test_compliant_guard_blocks_admin_without_terms():
     assert "Terms acceptance required" in exc.value.detail
 
 
+def test_self_registered_institution_admin_skips_forced_password_change():
+    inst = SimpleNamespace(id=uuid4(), terms_agreed_at=datetime.now(timezone.utc))
+    user = SimpleNamespace(
+        id=uuid4(),
+        email="admin@school.ac.rw",
+        role=UserRole.institution_admin,
+        institution_id=inst.id,
+        institution=inst,
+        password_changed_at=None,
+    )
+    db = MagicMock()
+
+    assert deps_module.require_password_changed_institution_user(user=user) is user
+    assert deps_module.require_compliant_institution_user(user=user, db=db) is user
+
+    from app.services.user_profile import build_current_user_payload
+
+    payload = build_current_user_payload(db, user)
+    assert payload["must_change_password"] is False
+
+
+def test_registrar_still_requires_password_change():
+    inst = SimpleNamespace(id=uuid4(), terms_agreed_at=datetime.now(timezone.utc))
+    user = SimpleNamespace(
+        id=uuid4(),
+        role=UserRole.registrar,
+        institution_id=inst.id,
+        institution=inst,
+        password_changed_at=None,
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        deps_module.require_password_changed_institution_user(user=user)
+    assert exc.value.status_code == 403
+
+
 def test_security_alerts_endpoint(client):
     from app.api.v1.endpoints import admin as admin_endpoints
 

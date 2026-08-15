@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from uuid import UUID
 import logging
 
@@ -81,6 +82,7 @@ def approve_institution(db: Session, institution_id: UUID, actor: User) -> Insti
     # Auto-create institution_admin user using the password provided during registration
     if row.pending_password_hash:
         existing_user = db.query(User).filter(User.email == row.official_email).first()
+        chosen_at = datetime.now(timezone.utc).replace(tzinfo=None)
         if not existing_user:
             admin_user = User(
                 institution_id=row.id,
@@ -88,8 +90,15 @@ def approve_institution(db: Session, institution_id: UUID, actor: User) -> Insti
                 password_hash=row.pending_password_hash,
                 role=UserRole.institution_admin,
                 is_active=True,
+                password_changed_at=chosen_at,
             )
             db.add(admin_user)
+        else:
+            existing_user.institution_id = row.id
+            existing_user.role = UserRole.institution_admin
+            existing_user.is_active = True
+            existing_user.password_hash = row.pending_password_hash
+            existing_user.password_changed_at = chosen_at
         row.pending_password_hash = None  # clear after use for security
 
     write_audit_log(
@@ -287,6 +296,11 @@ def _ensure_admin_users_for_approved_institutions(db: Session) -> None:
                     existing.institution_id = inst.id
                     existing.role = UserRole.institution_admin
                     existing.is_active = True
+                    if inst.pending_password_hash:
+                        existing.password_hash = inst.pending_password_hash
+                        inst.pending_password_hash = None
+                    if existing.password_changed_at is None:
+                        existing.password_changed_at = datetime.now(timezone.utc).replace(tzinfo=None)
                     logger.info("Promoted existing user %s to admin for institution %s", email, inst.name)
                     updated_count += 1
                 else:
@@ -311,6 +325,7 @@ def _ensure_admin_users_for_approved_institutions(db: Session) -> None:
                         password_hash=pass_hash,
                         role=UserRole.institution_admin,
                         is_active=True,
+                        password_changed_at=datetime.now(timezone.utc).replace(tzinfo=None),
                     )
                     db.add(new_admin)
                     inst.pending_password_hash = None
@@ -322,4 +337,20 @@ def _ensure_admin_users_for_approved_institutions(db: Session) -> None:
             logger.info("Database self-healing: resolved %d missing institution admin user accounts", updated_count)
     except Exception as exc:
         logger.error("Error during database admin user self-healing: %s", exc)
+
+
+def heal_institution_admin_password_flags(db: Session) -> None:
+    """Self-registered institution admins chose their password — do not force change."""
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    updated = (
+        db.query(User)
+        .filter(
+            User.role == UserRole.institution_admin,
+            User.password_changed_at.is_(None),
+        )
+        .update({User.password_changed_at: now}, synchronize_session=False)
+    )
+    if updated:
+        db.commit()
+        logging.getLogger(__name__).info("Healed password_changed_at for %d institution admin(s)", updated)
 
