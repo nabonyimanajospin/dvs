@@ -9,30 +9,34 @@ import {
 const DEFAULT_API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1";
 
-/** Align API host with the page host (localhost vs 127.0.0.1 vs LAN IP) for cookies + CSP. */
+/**
+ * In the browser, call same-origin `/api/v1` (Next.js rewrites to the backend).
+ * Auth cookies then stay on the page host, so middleware can see them after login
+ * (fixes localhost vs 127.0.0.1 bounce back to the sign-in form).
+ */
 export function resolveApiBase(): string {
-  if (typeof window === "undefined") return DEFAULT_API_BASE;
-
-  const pageHost = window.location.hostname;
-  try {
-    const url = new URL(DEFAULT_API_BASE);
-    if (pageHost === "127.0.0.1" && url.hostname === "localhost") {
-      url.hostname = "127.0.0.1";
-    } else if (
-      pageHost !== "localhost" &&
-      pageHost !== "127.0.0.1" &&
-      (url.hostname === "localhost" || url.hostname === "127.0.0.1")
-    ) {
-      url.hostname = pageHost;
-    }
-    return `${url.origin}${url.pathname.replace(/\/$/, "")}`;
-  } catch {
-    return DEFAULT_API_BASE;
+  if (typeof window !== "undefined") {
+    return `${window.location.origin}/api/v1`;
   }
+  return DEFAULT_API_BASE;
 }
 
+/** Origin for backend-hosted files (logos, QR images). Not the Next.js page origin. */
 export function resolveBackendOrigin(): string {
-  return resolveApiBase().replace(/\/api\/v\d+$/, "");
+  try {
+    const url = new URL(DEFAULT_API_BASE);
+    if (typeof window !== "undefined") {
+      const pageHost = window.location.hostname;
+      if (pageHost === "localhost" || pageHost === "127.0.0.1") {
+        url.hostname = pageHost;
+      } else if (url.hostname === "localhost" || url.hostname === "127.0.0.1") {
+        url.hostname = pageHost;
+      }
+    }
+    return url.origin;
+  } catch {
+    return DEFAULT_API_BASE.replace(/\/api\/v\d+$/, "");
+  }
 }
 
 /** Static default for SSR and build-time references; client fetches should use resolveApiBase(). */

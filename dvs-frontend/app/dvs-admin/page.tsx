@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import BrandLogo from "@/components/BrandLogo";
 import SubmitButton from "@/components/form/SubmitButton";
 import TextField from "@/components/form/TextField";
-// auth: cookie-based sessions handled via resolveCurrentUser()
-import { notifyAuthStateChanged } from "@/lib/auth";
+import { notifyAuthStateChanged, clearAccessToken } from "@/lib/auth";
+import { apiFetch } from "@/lib/api";
 import { loginUser, resolveCurrentUser } from "@/lib/services/auth";
 import { showToast } from "@/lib/toast";
 
@@ -15,6 +15,7 @@ export default function AdminLoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
     async function redirectIfAuthenticated() {
@@ -28,6 +29,7 @@ export default function AdminLoginPage() {
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    setFormError(null);
     setLoading(true);
     try {
       // loginUser() already returns the user object and seeds the auth cache —
@@ -35,14 +37,25 @@ export default function AdminLoginPage() {
       const result = await loginUser(email, password);
       const user = result.user;
       if (!user || user.role !== "super_admin") {
-        showToast("Access denied. This portal is for system administrators only.", "error");
+        try {
+          await apiFetch("/auth/logout", { method: "POST" });
+        } catch {
+          /* ignore */
+        }
+        clearAccessToken();
+        notifyAuthStateChanged();
+        const msg = "Access denied. This portal is for system administrators only.";
+        setFormError(msg);
+        showToast(msg, "error");
         setLoading(false);
         return;
       }
       notifyAuthStateChanged();
       router.replace("/admin");
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Login failed", "error");
+      const msg = err instanceof Error ? err.message : "Login failed";
+      setFormError(msg);
+      showToast(msg, "error");
     } finally {
       setLoading(false);
     }
@@ -61,6 +74,11 @@ export default function AdminLoginPage() {
         <form className="space-y-4" onSubmit={onSubmit}>
           <TextField label="Email" type="email" value={email} onChange={setEmail} required />
           <TextField label="Password" type="password" value={password} onChange={setPassword} required />
+          {formError ? (
+            <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
+              {formError}
+            </p>
+          ) : null}
           <SubmitButton label="Sign in" loadingLabel="Signing in..." isLoading={loading} className="w-full" />
         </form>
       </div>

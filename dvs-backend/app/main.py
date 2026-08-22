@@ -53,9 +53,13 @@ def _seed_super_admin() -> None:
     try:
         row = db.query(User).filter(User.email == settings.SUPER_ADMIN_EMAIL.lower()).first()
         if row:
-            # Always sync the password from .env so credential changes take effect on restart
-            from app.core.security import verify_password
-            if not verify_password(settings.SUPER_ADMIN_PASSWORD, row.password_hash):
+            # Only overwrite password when explicitly forced (e.g. recovery).
+            force = str(getattr(settings, "FORCE_SUPER_ADMIN_PASSWORD_RESET", False)).lower() in {
+                "1",
+                "true",
+                "yes",
+            }
+            if force:
                 row.password_hash = hash_password(settings.SUPER_ADMIN_PASSWORD[:72])
                 db.commit()
             return

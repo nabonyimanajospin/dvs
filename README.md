@@ -4,7 +4,7 @@ Production codebase for **DDVS**: institutions register tamper-evident documents
 
 | Layer | Stack |
 |-------|--------|
-| Frontend | Next.js 14, React 18, TypeScript, Tailwind, Zod |
+| Frontend | Next.js 16, React 19, TypeScript, Tailwind, Zod |
 | Backend | FastAPI, Python 3.12, SQLAlchemy 2, Alembic, Pydantic v2 |
 | Database | PostgreSQL (local dev or Docker) |
 | Storage | Local filesystem (dev) or MinIO/S3 (production) |

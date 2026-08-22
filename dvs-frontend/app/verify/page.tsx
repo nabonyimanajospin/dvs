@@ -90,21 +90,10 @@ export default function VerifyIndexPage() {
           verifyData.reason ||
             "NOT VALID — This PDF is not registered on DDVS or is not the official stamped credential."
         );
-      } else if (verifyData.status === "TAMPERED") {
-        setRecent(rememberVerification(verifyData.public_document_id));
-        router.push(
-          `/verify/${encodeURIComponent(verifyData.public_document_id)}?status=TAMPERED&reason=${encodeURIComponent(
-            verifyData.reason || "This document fails cryptographic integrity checks. It has been altered or forged. DO NOT TRUST."
-          )}`
-        );
-      } else if (verifyData.status === "VERIFIED" && verifyData.public_document_id) {
-        setRecent(rememberVerification(verifyData.public_document_id));
-        router.push(`/verify/${encodeURIComponent(verifyData.public_document_id)}`);
       } else if (verifyData.public_document_id) {
         setRecent(rememberVerification(verifyData.public_document_id));
-        router.push(
-          `/verify/${encodeURIComponent(verifyData.public_document_id)}?status=${encodeURIComponent(verifyData.status)}&reason=${encodeURIComponent(verifyData.reason || "")}`
-        );
+        // Detail page always re-checks the registry — do not pass status in the URL.
+        router.push(`/verify/${encodeURIComponent(verifyData.public_document_id)}`);
       } else {
         setFileError(verifyData.reason || "This PDF could not be verified on DDVS.");
       }

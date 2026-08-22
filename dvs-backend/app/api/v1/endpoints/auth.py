@@ -40,6 +40,15 @@ _login_limiter = (
     else LoginRateLimiter(max_attempts=5, block_minutes=10)
 )
 
+from app.services.rate_limit import InMemoryRateLimiter
+from app.services.rate_limit_redis import RedisRateLimiter
+
+_forgot_password_limiter = (
+    RedisRateLimiter(max_requests=5, window_seconds=900)
+    if settings.REDIS_URL
+    else InMemoryRateLimiter(max_requests=5, window_seconds=900)
+)
+
 logger = logging.getLogger(__name__)
 
 
@@ -180,8 +189,6 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     )
 
     data = {
-        "access_token": access_token,
-        "refresh_token": refresh_token,
         "token_type": "bearer",
     }
     role = getattr(user, "role", None)
@@ -229,7 +236,7 @@ def refresh_token(payload: RefreshRequest, request: Request, db: Session = Depen
 
     access_token = create_access_token(str(user.id))
     content = success_response(
-        data={"access_token": access_token, "token_type": "bearer"},
+        data={"token_type": "bearer"},
         request_id=getattr(request.state, "request_id", None),
     )
     return _cookie_response(content, access_token)
@@ -295,6 +302,13 @@ class ResetPasswordRequest(BaseModel):
 @router.post("/forgot-password")
 def forgot_password(payload: ForgotPasswordRequest, request: Request, db: Session = Depends(get_db)):
     from app.services.password_reset_service import request_password_reset
+
+    client_ip = request.client.host if request.client else "unknown"
+    email_key = payload.email.strip().lower()
+    if not _forgot_password_limiter.allow_request(f"forgot:{client_ip}") or not _forgot_password_limiter.allow_request(
+        f"forgot:{email_key}"
+    ):
+        raise HTTPException(status_code=429, detail="Too many reset requests. Try again later.")
 
     request_password_reset(db, payload.email)
     return success_response(

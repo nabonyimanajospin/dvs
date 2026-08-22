@@ -5,17 +5,25 @@
 This means the browser could not reach the backend API.
 
 1. Confirm **two** PowerShell windows are open (backend + frontend).
-2. Open http://localhost:8000/docs — if this fails, start the backend:
+2. Open http://127.0.0.1:8000/docs — if this fails, start the backend:
    ```powershell
    cd dvs-project
    .\scripts\start-backend.ps1
    ```
-3. Open http://localhost:3000 — if this fails, start the frontend:
+3. Open http://127.0.0.1:3000 — if this fails, start the frontend:
    ```powershell
    .\scripts\start-frontend.ps1
    ```
-4. Use **http://localhost:3000** (not `127.0.0.1`) for the website.
+4. Prefer **one** address and stick to it (`http://127.0.0.1:3000` or `http://localhost:3000`). Mixing them can confuse cookies on older builds; current app proxies `/api/v1` same-origin so both should work after a frontend restart.
 5. Hard refresh: **Ctrl + Shift + R**.
+
+## Admin/institution sign-in shows “Signing in…” then returns to the form
+
+Login succeeded, but the session cookie was not visible to the Next.js page (common when the site used `localhost` and the API used `127.0.0.1`).
+
+1. Restart the frontend so `next.config.mjs` rewrites load.
+2. Hard refresh and try again.
+3. Open DevTools → Application → Cookies and confirm `access_token` exists for the **same host** as the address bar.
 
 ## Wrong password vs connection error
 

@@ -15,6 +15,7 @@ import {
   resolveCurrentUser,
   type CurrentUser,
 } from "@/lib/services/auth";
+import { hasPermission } from "@/lib/permissions";
 import { resolveStudentSession, logoutStudent } from "@/lib/services/student_portal";
 
 export default function NavLinks() {
@@ -320,9 +321,11 @@ export default function NavLinks() {
             </Link>
           )}
 
-          <Link href="/dashboard/students" className="text-slate-700 hover:text-brand-700" onClick={closeMobile}>
-            Students
-          </Link>
+          {hasPermission(user.role, "manage_students") && (
+            <Link href="/dashboard/students" className="text-slate-700 hover:text-brand-700" onClick={closeMobile}>
+              Students
+            </Link>
+          )}
 
           {user.role === "institution_admin" && (
             <Link href="/dashboard/users" className="text-slate-700 hover:text-brand-700" onClick={closeMobile}>

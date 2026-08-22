@@ -1,10 +1,11 @@
-import { apiFetchWithAuth, API_BASE } from "@/lib/api";
+import { apiFetchWithAuth, resolveApiBase } from "@/lib/api";
 import type { ApiEnvelope, Paginated } from "@/lib/api-types";
 
 type RegisterDocumentResult = {
   public_document_id: string;
   qr_public_url?: string;
   stamped_pdf_url?: string;
+  has_source_file?: boolean;
   verification_pin?: string | null;
   status?: string;
 };
@@ -20,6 +21,7 @@ export type DocumentListItem = {
   status: "active" | "revoked" | "expired" | "disputed" | "pending_approval";
   created_at: string;
   stamped_pdf_key: string | null;
+  has_source_file?: boolean;
 };
 
 export type DocumentListPage = {
@@ -105,7 +107,7 @@ export async function bulkRegisterDocuments(
 }
 
 export function getBulkTemplateUrl(): string {
-  return `${API_BASE}/documents/bulk/template`;
+  return `${resolveApiBase()}/documents/bulk/template`;
 }
 
 export type InstitutionAuditLogRecord = {
@@ -143,6 +145,17 @@ export async function approveDocument(publicDocumentId: string): Promise<{ statu
   return res.data;
 }
 
+export async function attachDocumentPdf(publicDocumentId: string, file: File): Promise<RegisterDocumentResult> {
+  const form = new FormData();
+  form.append("source_file", file);
+  const res = await apiFetchWithAuth<ApiEnvelope<RegisterDocumentResult>>(
+    `/documents/${encodeURIComponent(publicDocumentId)}/source-file`,
+    { method: "POST", body: form },
+  );
+  if (!res.success) throw new Error(res.error?.message || "Failed to attach PDF");
+  return res.data;
+}
+
 export type BulkApproveResult = {
   total: number;
   approved_count: number;
@@ -173,5 +186,5 @@ export async function revokeDocument(publicDocumentId: string, reason: string): 
 }
 
 export function getInstitutionAuditLogExportUrl(): string {
-  return `${API_BASE}/documents/audit-logs/export`;
+  return `${resolveApiBase()}/documents/audit-logs/export`;
 }

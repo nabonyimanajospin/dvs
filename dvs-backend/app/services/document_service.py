@@ -139,6 +139,10 @@ def create_document_record(
     if not actor.institution or actor.institution.status != InstitutionStatus.approved:
         raise HTTPException(status_code=403, detail="Institution is not approved")
 
+    from app.services.billing_service import assert_can_issue_document
+
+    assert_can_issue_document(db, actor.institution_id)
+
     # Validate issue_year
     current_year = datetime.now(timezone.utc).year
     if issue_year > current_year:
@@ -202,9 +206,12 @@ def create_document_record(
     public_id = _resolve_public_document_id(db, actor, document_type, issue_year, custom_document_id)
     safe_file_id = _safe_storage_id(public_id)
 
-    # Maker-Checker Flow: default status to pending_approval for registrars, active for admins
+    has_source_file = source_file is not None
+
+    # Maker-Checker Flow: default status to pending_approval for registrars, active for admins.
+    # Record-only registrations stay pending because active records require a stamped PDF.
     status = DocumentStatus.active
-    if actor.role == UserRole.registrar:
+    if actor.role == UserRole.registrar or not has_source_file:
         status = DocumentStatus.pending_approval
 
     file_hash = None
@@ -212,31 +219,28 @@ def create_document_record(
     stamped_pdf_key = None
     stamped_hash = None
     storage_backend = storage()
+    content = None
 
-    if not source_file:
-        raise HTTPException(
-            status_code=422,
-            detail="A PDF file is required. Upload the certificate PDF that will receive the DDVS QR stamp.",
-        )
-
-    content = read_upload_bytes(source_file)
-    validate_pdf_content(content)
-    file_hash = sha256_bytes(content)
+    if source_file:
+        content = read_upload_bytes(source_file)
+        validate_pdf_content(content)
+        file_hash = sha256_bytes(content)
 
     # Check duplicate PDF — same file already registered by this institution
-    existing_pdf = db.query(Document).filter(
-        Document.institution_id == actor.institution_id,
-        Document.file_sha256 == file_hash,
-    ).first()
-    if existing_pdf:
-        raise HTTPException(
-            status_code=409,
-            detail=f"This exact PDF file has already been registered. Document ID: {existing_pdf.public_document_id}"
-        )
+    if file_hash:
+        existing_pdf = db.query(Document).filter(
+            Document.institution_id == actor.institution_id,
+            Document.file_sha256 == file_hash,
+        ).first()
+        if existing_pdf:
+            raise HTTPException(
+                status_code=409,
+                detail=f"This exact PDF file has already been registered. Document ID: {existing_pdf.public_document_id}"
+            )
 
-    source_filename = Path(source_file.filename or "document.pdf").name
-    object_key = f"{safe_file_id}_original_{source_filename}"
-    storage_backend.save(object_key, content)
+        source_filename = Path(source_file.filename or "document.pdf").name
+        object_key = f"{safe_file_id}_original_{source_filename}"
+        storage_backend.save(object_key, content)
 
     # Signature logic if active immediately (institution_admin)
     # PIN generation removed — OTP via email is used instead
@@ -390,6 +394,12 @@ def approve_document_record(
     if row.status != DocumentStatus.pending_approval:
         raise HTTPException(status_code=400, detail="Document is not pending approval")
 
+    if row.created_by and row.created_by == actor.id:
+        raise HTTPException(
+            status_code=403,
+            detail="You cannot approve a document you created. Ask another institution admin.",
+        )
+
     if not row.file_object_key:
         raise HTTPException(
             status_code=422,
@@ -453,6 +463,78 @@ def approve_document_record(
     else:
         db.flush()
 
+    return row
+
+
+def attach_source_pdf_to_pending_document(
+    db: Session,
+    actor: User,
+    public_document_id: str,
+    source_file: UploadFile,
+    *,
+    commit: bool = True,
+) -> Document:
+    require_operational_institution(actor)
+    if actor.role not in {UserRole.institution_admin, UserRole.registrar}:
+        raise HTTPException(status_code=403, detail="Your role cannot attach document PDFs")
+
+    row = db.query(Document).filter(
+        Document.public_document_id == public_document_id,
+        Document.institution_id == actor.institution_id,
+    ).first()
+
+    if not row:
+        raise HTTPException(status_code=404, detail="Document not found")
+    if row.status != DocumentStatus.pending_approval:
+        raise HTTPException(status_code=400, detail="PDFs can only be attached to pending documents")
+    if row.stamped_pdf_key:
+        raise HTTPException(status_code=400, detail="This document already has a stamped PDF")
+
+    content = read_upload_bytes(source_file)
+    validate_pdf_content(content)
+    file_hash = sha256_bytes(content)
+
+    existing_pdf = db.query(Document).filter(
+        Document.institution_id == actor.institution_id,
+        Document.file_sha256 == file_hash,
+        Document.id != row.id,
+    ).first()
+    if existing_pdf:
+        raise HTTPException(
+            status_code=409,
+            detail=f"This exact PDF file has already been registered. Document ID: {existing_pdf.public_document_id}",
+        )
+
+    safe_file_id = _safe_storage_id(public_document_id)
+    source_filename = Path(source_file.filename or "document.pdf").name
+    object_key = f"{safe_file_id}_original_{source_filename}"
+    storage().save(object_key, content)
+
+    row.file_object_key = object_key
+    row.file_sha256 = file_hash
+    row.file_hash_checked_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    row.file_hash_check_failed_at = None
+    row.last_modified_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    row.last_modified_by = actor.id
+
+    write_audit_log(
+        db,
+        action="document.attach_source_pdf",
+        target_type="document",
+        target_id=public_document_id,
+        actor_user_id=actor.id,
+        actor_role=actor.role.value,
+        metadata={"institution_id": str(actor.institution_id)},
+    )
+
+    if commit:
+        db.commit()
+        db.refresh(row)
+        _invalidate_document_read_caches(
+            row.public_document_id, _document_institution_id(row) or actor.institution_id
+        )
+    else:
+        db.flush()
     return row
 
 

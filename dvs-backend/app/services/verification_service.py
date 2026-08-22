@@ -1,4 +1,5 @@
 import hashlib
+import hmac
 import json
 import threading
 from datetime import datetime, timedelta, timezone
@@ -7,7 +8,7 @@ from urllib.parse import quote
 from sqlalchemy.orm import Session
 
 from app.models.document import Document
-from app.models.enums import DocumentStatus
+from app.models.enums import DocumentStatus, InstitutionStatus
 from app.models.logs import VerificationLog
 from app.services.email_service import send_admin_security_alert, send_document_verification_notice
 from app.services.evidence_metadata import (
@@ -28,6 +29,8 @@ OUTCOME_REVOKED = "REVOKED"
 OUTCOME_DISPUTED = "DISPUTED"
 OUTCOME_EXPIRED = "EXPIRED"
 OUTCOME_TAMPERED = "TAMPERED"
+OUTCOME_STORAGE_UNAVAILABLE = "STORAGE_UNAVAILABLE"
+OUTCOME_ISSUER_SUSPENDED = "ISSUER_SUSPENDED"
 FILE_HASH_CHECK_TTL = timedelta(hours=24)
 DUPLICATE_VERIFICATION_WINDOW = timedelta(seconds=15)
 
@@ -57,6 +60,8 @@ def _stored_file_hash_is_valid(row: Document, checked_at: datetime) -> bool | No
 
     Prefers the stamped PDF (the public credential). Falls back to the original
     upload only when no stamped artifact exists yet.
+
+    Raises RuntimeError when storage cannot be read (caller must not treat as tamper).
     """
     stamped_key = getattr(row, "stamped_pdf_key", None)
     stamped_hash = getattr(row, "stamped_file_sha256", None)
@@ -82,9 +87,8 @@ def _stored_file_hash_is_valid(row: Document, checked_at: datetime) -> bool | No
         row.file_hash_checked_at = checked_at.replace(tzinfo=None)
         row.file_hash_check_failed_at = None
         return True
-    except Exception:
-        row.file_hash_check_failed_at = checked_at.replace(tzinfo=None)
-        return False
+    except Exception as exc:
+        raise RuntimeError("storage_unavailable") from exc
 
 
 def _student_data(row: Document) -> dict:
@@ -319,6 +323,24 @@ def verify_document_and_log(
             "public_document_id": public_document_id,
         }
 
+    # Suspended issuers: fail closed for public trust.
+    if row.institution and getattr(row.institution, "status", None) == InstitutionStatus.suspended:
+        db.add(VerificationLog(
+            public_document_id=public_document_id,
+            outcome=OUTCOME_ISSUER_SUSPENDED,
+            requester_ip=requester_ip,
+            user_agent=user_agent,
+        ))
+        db.commit()
+        return {
+            "status": OUTCOME_ISSUER_SUSPENDED,
+            "reason": (
+                "The issuing institution is currently suspended. "
+                "This credential cannot be relied upon until the institution is reinstated."
+            ),
+            "public_document_id": public_document_id,
+        }
+
     # Draft / pending approval status check
     if row.status == DocumentStatus.pending_approval:
         db.add(VerificationLog(
@@ -344,7 +366,7 @@ def verify_document_and_log(
         proof_access_token = issue_proof_access_token(public_document_id)
     elif row.verification_pin_hash and pin:
         hashed_input = hashlib.sha256(pin.strip().encode()).hexdigest()
-        if hashed_input == row.verification_pin_hash:
+        if hmac.compare_digest(hashed_input, row.verification_pin_hash):
             lock_details = False
             proof_access_token = issue_proof_access_token(public_document_id)
 
@@ -366,9 +388,24 @@ def verify_document_and_log(
         }
     elif row.status == DocumentStatus.active:
         sig_valid = True
-        file_hash_valid = _stored_file_hash_is_valid(row, checked_at)
+        try:
+            file_hash_valid = _stored_file_hash_is_valid(row, checked_at)
+        except RuntimeError:
+            outcome = OUTCOME_STORAGE_UNAVAILABLE
+            result = {
+                "status": OUTCOME_STORAGE_UNAVAILABLE,
+                "reason": (
+                    "The registry could not read the stored credential file right now. "
+                    "This is a temporary system issue — try again shortly. "
+                    "It does not mean the document was tampered with."
+                ),
+                "public_document_id": row.public_document_id,
+            }
+            file_hash_valid = "unavailable"
 
-        if file_hash_valid is False:
+        if file_hash_valid == "unavailable":
+            pass
+        elif file_hash_valid is False:
             outcome = OUTCOME_TAMPERED
             result = {
                 "status": OUTCOME_TAMPERED,
@@ -388,7 +425,8 @@ def verify_document_and_log(
         elif row.signature:
             meta_hash = metadata_canonical_hash(row.document_metadata or {})
             official_hash = _official_file_hash(row)
-            # Prefer stamped-hash signatures; fall back to legacy original-hash signatures.
+            # Prefer stamped-hash signatures; fall back to legacy original-hash signatures only.
+            # Do not accept hash-less global signatures as VERIFIED.
             sig_valid = verify_signature_for_institution(
                 institution=row.institution,
                 public_document_id=row.public_document_id,
@@ -416,16 +454,6 @@ def verify_document_and_log(
                     signature_b64=row.signature,
                     file_sha256=row.file_sha256,
                     metadata_hash=meta_hash,
-                )
-            if not sig_valid:
-                sig_valid = verify_signature(
-                    public_document_id=row.public_document_id,
-                    holder_name=row.holder_name,
-                    document_type=row.document_type,
-                    department=row.department,
-                    issue_year=row.issue_year,
-                    institution_code=row.institution.code,
-                    signature_b64=row.signature,
                 )
             if not sig_valid:
                 outcome = OUTCOME_TAMPERED
@@ -473,6 +501,8 @@ def verify_document_and_log(
 
     recent_log = _find_recent_verification_log(db, public_document_id, requester_ip, checked_at)
     if recent_log is not None:
+        # Persist integrity/expiry mutations made above before short-circuiting.
+        db.commit()
         return result
 
     if outcome == OUTCOME_TAMPERED:

@@ -3,8 +3,8 @@ import { clearAccessToken, notifyAuthStateChanged } from "@/lib/auth";
 import type { ApiEnvelope } from "@/lib/api-types";
 
 type LoginResult = {
-  access_token: string;
-  refresh_token: string;
+  access_token?: string;
+  refresh_token?: string;
   token_type: string;
   user?: {
     id: string;

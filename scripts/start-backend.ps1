@@ -18,7 +18,10 @@ if (-not (Test-Path $VenvPython)) {
 $portInUse = Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue
 if ($portInUse) {
     try {
-        $null = Invoke-WebRequest -Uri "http://127.0.0.1:8000/docs" -UseBasicParsing -TimeoutSec 3
+        $health = Invoke-RestMethod -Uri "http://127.0.0.1:8000/health" -TimeoutSec 3
+        if (-not ($health.status -eq "ok" -and ("$($health.app)" -match "DVS"))) {
+            throw "Port 8000 is not DDVS"
+        }
         Write-Host "Backend is ALREADY RUNNING on port 8000." -ForegroundColor Green
         Write-Host "  API docs: http://localhost:8000/docs" -ForegroundColor Gray
         Write-Host "No need to start backend again. Run frontend only:" -ForegroundColor Yellow
@@ -26,7 +29,7 @@ if ($portInUse) {
         Read-Host "Press Enter to close"
         exit 0
     } catch {
-        Write-Host "Port 8000 is in use but backend is NOT responding." -ForegroundColor Red
+        Write-Host "Port 8000 is in use, but it is NOT the DDVS backend." -ForegroundColor Red
         Write-Host "Run: .\scripts\stop-all.ps1   then start again." -ForegroundColor Yellow
         Read-Host "Press Enter to close"
         exit 1
@@ -42,6 +45,7 @@ Write-Host "API docs: http://127.0.0.1:8000/docs" -ForegroundColor DarkGray
 Write-Host "Press Ctrl+C to stop." -ForegroundColor DarkGray
 Write-Host ""
 
-& $VenvPython -m uvicorn app.main:app --reload --port 8000 --no-use-colors --log-level info
+# Bind 0.0.0.0 so browser "localhost" (IPv4/IPv6) and LAN clients can reach the API.
+& $VenvPython -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000 --no-use-colors --log-level info
 
 Pop-Location

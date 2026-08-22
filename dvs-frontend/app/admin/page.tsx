@@ -175,8 +175,8 @@ function AdminPageContent() {
   async function handleExportAudit() {
     setExportingAudit(true);
     try {
-      const { API_BASE } = await import("@/lib/api");
-      const res = await fetch(`${API_BASE}/admin/audit-logs/export`, { credentials: "include", cache: "no-store" });
+      const { resolveApiBase } = await import("@/lib/api");
+      const res = await fetch(`${resolveApiBase()}/admin/audit-logs/export`, { credentials: "include", cache: "no-store" });
       if (!res.ok) throw new Error("Export failed");
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);

@@ -14,6 +14,7 @@ export default function StudentLoginPage() {
   const [code, setCode] = useState("");
   const [step, setStep] = useState<"email" | "otp">("email");
   const [loading, setLoading] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
   const [isAlreadyLoggedIn, setIsAlreadyLoggedIn] = useState(false);
 
   useEffect(() => {
@@ -31,6 +32,7 @@ export default function StudentLoginPage() {
     e.preventDefault();
     if (!email.trim()) return;
 
+    setFormError(null);
     setLoading(true);
     try {
       const ok = await requestStudentOtp(email);
@@ -38,10 +40,15 @@ export default function StudentLoginPage() {
         showToast("Verification code sent to your email.", "success");
         setStep("otp");
       } else {
-        showToast("Could not send code. Please try again.", "error");
+        const msg = "Could not send code. Please try again.";
+        setFormError(msg);
+        showToast(msg, "error");
       }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Request failed", "error");
+      const msg = err instanceof Error ? err.message : "Request failed";
+      setFormError(msg);
+      showToast(msg, "error");
+      setStep("email");
     } finally {
       setLoading(false);
     }
@@ -51,6 +58,7 @@ export default function StudentLoginPage() {
     e.preventDefault();
     if (!code.trim()) return;
 
+    setFormError(null);
     setLoading(true);
     try {
       await verifyStudentOtp(email, code);
@@ -59,7 +67,9 @@ export default function StudentLoginPage() {
       window.dispatchEvent(new Event("student-auth-changed"));
       router.replace("/student/dashboard");
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Verification failed", "error");
+      const msg = err instanceof Error ? err.message : "Verification failed";
+      setFormError(msg);
+      showToast(msg, "error");
     } finally {
       setLoading(false);
     }
@@ -145,10 +155,18 @@ export default function StudentLoginPage() {
               label="Enter your registered email"
               type="email"
               value={email}
-              onChange={setEmail}
+              onChange={(value) => {
+                setEmail(value);
+                if (formError) setFormError(null);
+              }}
               placeholder="e.g. student@auca.ac.rw"
               required
             />
+            {formError ? (
+              <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
+                {formError}
+              </p>
+            ) : null}
             <SubmitButton
               label="Send Verification Code"
               loadingLabel="Sending code..."
@@ -162,10 +180,18 @@ export default function StudentLoginPage() {
               label="6-Digit Verification Code"
               type="text"
               value={code}
-              onChange={setCode}
+              onChange={(value) => {
+                setCode(value);
+                if (formError) setFormError(null);
+              }}
               placeholder="e.g. 123456"
               required
             />
+            {formError ? (
+              <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
+                {formError}
+              </p>
+            ) : null}
             <SubmitButton
               label="Verify and Log In"
               loadingLabel="Verifying..."

@@ -3,10 +3,19 @@ import path from "path";
 import { fileURLToPath } from "url";
 
 const projectRoot = path.dirname(fileURLToPath(import.meta.url));
+const backendOrigin = (
+  process.env.DDVS_BACKEND_ORIGIN ||
+  process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/api\/v\d+$/, "") ||
+  "http://127.0.0.1:8000"
+).replace(/\/$/, "");
 
 const nextConfig = {
   output: "standalone",
   reactStrictMode: true,
+  // Next 16 blocks /_next/* when the browser host differs from the
+  // hostname the dev server thinks it is (localhost vs 127.0.0.1).
+  // Without this, login/verify pages look fine but clicks do nothing.
+  allowedDevOrigins: ["127.0.0.1", "localhost"],
   // Keeps Turbopack scoped to dvs-frontend (avoids wrong lockfile on Windows Desktop paths)
   turbopack: {
     root: projectRoot,
@@ -17,10 +26,26 @@ const nextConfig = {
     NEXT_PUBLIC_API_BASE_URL: process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1",
   },
 
+  // Same-origin /api/v1 → backend. Login cookies stay on the page host
+  // (fixes Windows localhost vs 127.0.0.1 session bounce after sign-in).
+  async rewrites() {
+    return [
+      {
+        source: "/api/v1/:path*",
+        destination: `${backendOrigin}/api/v1/:path*`,
+      },
+    ];
+  },
+
   async headers() {
     const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1";
     const apiOrigin = new URL(apiBase).origin;
-    const connectSources = new Set(["'self'", apiOrigin, "http://localhost:8000", "http://127.0.0.1:8000"]);
+    const connectSources = new Set([
+      "'self'",
+      apiOrigin,
+      "http://localhost:8000",
+      "http://127.0.0.1:8000",
+    ]);
     if (process.env.NODE_ENV !== "production") {
       // LAN / phone testing without restarting after IP env changes
       connectSources.add("http://192.168.0.0/16");
@@ -32,7 +57,7 @@ const nextConfig = {
     const csp = [
       "default-src 'self'",
       `connect-src ${Array.from(connectSources).join(" ")}`,
-      `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === 'production' ? "" : " 'unsafe-eval'"}`,
+      `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === "production" ? "" : " 'unsafe-eval'"}`,
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https:",
       "font-src 'self'",
@@ -51,7 +76,6 @@ const nextConfig = {
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
         ],
       },
-      // Public verify shell can be cached briefly at the edge; API results use their own Cache-Control.
       {
         source: "/verify",
         headers: [

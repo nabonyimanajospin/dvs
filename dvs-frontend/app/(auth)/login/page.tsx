@@ -22,6 +22,7 @@ function LoginPageContent() {
   const [password, setPassword] = useState("");
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
   const [loading, setLoading] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
   const [loggedInUser, setLoggedInUser] = useState<CurrentUser | null>(null);
 
   useEffect(() => {
@@ -53,6 +54,7 @@ function LoginPageContent() {
       return;
     }
     setFieldErrors({});
+    setFormError(null);
     setLoading(true);
     try {
       const result = await loginUser(parsed.data.email, parsed.data.password);
@@ -61,7 +63,16 @@ function LoginPageContent() {
         throw new Error("Login succeeded but your profile could not be loaded. Please try again.");
       }
       if (user.role === "super_admin") {
-        showToast("Please use the administration portal to sign in.", "info");
+        try {
+          await apiFetch("/auth/logout", { method: "POST" });
+        } catch {
+          /* ignore */
+        }
+        clearAccessToken();
+        notifyAuthStateChanged();
+        const msg = "Please use the administration portal to sign in.";
+        setFormError(msg);
+        showToast(msg, "info");
         setLoading(false);
         return;
       }
@@ -69,7 +80,9 @@ function LoginPageContent() {
       notifyAuthStateChanged();
       router.replace(nextPath ?? getDefaultRouteForRole(user.role));
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Login failed", "error");
+      const msg = err instanceof Error ? err.message : "Login failed";
+      setFormError(msg);
+      showToast(msg, "error");
     } finally {
       setLoading(false);
     }
@@ -140,6 +153,11 @@ function LoginPageContent() {
             }}
             required
           />
+          {formError ? (
+            <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
+              {formError}
+            </p>
+          ) : null}
           <SubmitButton label="Sign in" loadingLabel="Signing in..." isLoading={loading} className="w-full" />
         </form>
         <p className="mt-3 text-center text-sm">

@@ -98,9 +98,9 @@ def delete_otp_code(public_document_id: str) -> None:
 
 def validate_otp_code(public_document_id: str, code: str) -> bool:
     stored = get_otp_code(public_document_id)
-    if not stored:
+    if stored is None:
         return False
-    if stored != code.strip():
+    if not hmac.compare_digest(stored, code.strip()):
         return False
     delete_otp_code(public_document_id)
     return True

@@ -20,7 +20,7 @@ import { CardSkeleton } from "@/components/Skeleton";
 import { showToast } from "@/lib/toast";
 import GradeSpreadsheet from "@/components/GradeSpreadsheet";
 import { listDocumentPage, type DocumentListItem } from "@/lib/services/documents";
-import { BACKEND_ORIGIN, API_BASE } from "@/lib/api";
+import { resolveApiBase } from "@/lib/api";
 
 const LEVELS = ["Undergraduate", "Postgraduate", "Doctoral", "Diploma", "Certificate", "Short Course"];
 
@@ -110,8 +110,8 @@ export default function StudentDetailPage({ params }: { params: { studentId: str
       showToast("Date of birth cannot be in the future.", "error");
       return;
     }
-    if (enrollmentYear !== undefined && !Number.isNaN(enrollmentYear) && (enrollmentYear < 1900 || enrollmentYear > currentYear + 10)) {
-      showToast(`Enrollment year must be between 1900 and ${currentYear + 10}.`, "error");
+    if (enrollmentYear !== undefined && !Number.isNaN(enrollmentYear) && (enrollmentYear < 1900 || enrollmentYear > currentYear + 1)) {
+      showToast(`Enrollment year must be between 1900 and ${currentYear + 1}.`, "error");
       return;
     }
     if (graduationYear !== undefined && !Number.isNaN(graduationYear) && (graduationYear < 1900 || graduationYear > currentYear + 10)) {
@@ -202,7 +202,7 @@ export default function StudentDetailPage({ params }: { params: { studentId: str
   if (loading) {
     return (
       <div className="container-page">
-        <div className="mx-auto max-w-3xl"><CardSkeleton /></div>
+        <div className="mx-auto max-w-5xl"><CardSkeleton /></div>
       </div>
     );
   }
@@ -220,7 +220,7 @@ export default function StudentDetailPage({ params }: { params: { studentId: str
 
   return (
     <div className="container-page">
-      <div className="mx-auto max-w-3xl space-y-6">
+      <div className="mx-auto max-w-5xl space-y-6">
 
         {/* Student Info */}
         <div className="card">
@@ -238,6 +238,24 @@ export default function StudentDetailPage({ params }: { params: { studentId: str
               )
             }
           />
+
+          <div className="mb-6 grid gap-3 md:grid-cols-3">
+            <div className="rounded-lg border border-brand-100 bg-brand-50 p-4">
+              <p className="text-xs font-bold uppercase tracking-widest text-brand-700">Profile</p>
+              <p className="mt-2 text-sm font-semibold text-slate-900">Identity and programme details</p>
+              <p className="mt-1 text-sm text-slate-600">Keep this clean before issuing official documents.</p>
+            </div>
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+              <p className="text-xs font-bold uppercase tracking-widest text-slate-500">Transcript</p>
+              <p className="mt-2 text-sm font-semibold text-slate-900">{student.academic_records.length} academic records</p>
+              <p className="mt-1 text-sm text-slate-600">Add grades once, then reuse them when producing evidence.</p>
+            </div>
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+              <p className="text-xs font-bold uppercase tracking-widest text-slate-500">Credentials</p>
+              <p className="mt-2 text-sm font-semibold text-slate-900">{documents.length} issued documents</p>
+              <p className="mt-1 text-sm text-slate-600">Certificates and verification PDFs linked to this holder.</p>
+            </div>
+          </div>
 
           {canWrite ? (
             <form className="mt-6 grid gap-4" onSubmit={handleSave}>
@@ -363,7 +381,7 @@ export default function StudentDetailPage({ params }: { params: { studentId: str
                         </Link>
                         {doc.stamped_pdf_key && (
                           <a
-                            href={`${API_BASE}/documents/${encodeURIComponent(doc.public_document_id)}/download`}
+                            href={`${resolveApiBase()}/documents/${encodeURIComponent(doc.public_document_id)}/download`}
                             className="text-xs font-semibold text-slate-500 underline"
                             target="_blank"
                             rel="noreferrer"

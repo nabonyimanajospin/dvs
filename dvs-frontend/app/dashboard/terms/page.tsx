@@ -11,7 +11,7 @@ function TermsPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user, refreshUser } = useDashboardAuth();
-  const viewOnly = searchParams.get("view") === "1";
+  const viewOnly = searchParams.get("view") === "1" && Boolean(user.terms_agreed);
 
   const [checked, setChecked] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -42,6 +42,7 @@ function TermsPageContent() {
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to record agreement", "error");
+    } finally {
       setLoading(false);
     }
   }

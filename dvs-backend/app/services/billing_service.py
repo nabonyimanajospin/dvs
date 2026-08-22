@@ -313,6 +313,39 @@ def _usage_counts(db: Session, institution_id: UUID) -> dict:
     }
 
 
+def assert_can_issue_document(db: Session, institution_id: UUID) -> None:
+    """Block document creation when billing charges apply and the plan is over quota or past due."""
+    if not settings.BILLING_CHARGES_ENABLED:
+        return
+
+    sub = ensure_institution_subscription(db, institution_id)
+    evaluate_subscription_period(db, sub)
+
+    if sub.is_comped:
+        return
+
+    if sub.status == SubscriptionStatus.past_due:
+        raise HTTPException(
+            status_code=402,
+            detail="Your subscription is past due. Update billing before issuing more documents.",
+        )
+
+    plan = sub.plan
+    if plan is None:
+        return
+
+    usage = _usage_counts(db, institution_id)
+    doc_limit = plan.document_limit_monthly
+    if doc_limit is not None and usage["documents_this_month"] >= doc_limit:
+        raise HTTPException(
+            status_code=402,
+            detail=(
+                f"Monthly document limit reached ({doc_limit}). "
+                "Upgrade your plan or wait until next month."
+            ),
+        )
+
+
 def _days_remaining(period_end: datetime | None) -> int | None:
     if period_end is None:
         return None

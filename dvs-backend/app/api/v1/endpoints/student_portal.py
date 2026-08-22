@@ -90,7 +90,11 @@ def request_student_login_otp(
     if not student_exists and not doc_exists:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="This email address is not registered in the system. Contact your institution.",
+            detail=(
+                "This email is not registered in DDVS. "
+                "Ask your institution to add your student profile "
+                "or issue a credential using this email first."
+            ),
         )
 
     otp_code = generate_otp_code()
@@ -316,7 +320,8 @@ def dispute_student_document(
 
 @router.post("/logout")
 def logout_student():
+    secure = settings.ENV.lower() == "production"
     resp = JSONResponse(content={"status": "success", "message": "Logged out successfully"})
-    resp.delete_cookie("student_access_token", path="/")
-    resp.delete_cookie("csrf_token", path="/")
+    resp.delete_cookie("student_access_token", path="/", httponly=True, samesite="lax", secure=secure)
+    resp.delete_cookie("csrf_token", path="/", httponly=False, samesite="lax", secure=secure)
     return resp

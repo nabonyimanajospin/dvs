@@ -57,7 +57,10 @@ def test_refresh_with_valid_token_returns_new_access_token(client):
     body = response.json()
     assert response.status_code == 200
     assert body["success"] is True
-    assert "access_token" in body["data"]
+    # Tokens stay in httpOnly cookies — not in the JSON body.
+    assert "access_token" not in body["data"]
+    assert "access_token" in response.cookies
+    assert body["data"].get("token_type") == "bearer"
 
 
 def test_refresh_with_invalid_token_returns_401(client):

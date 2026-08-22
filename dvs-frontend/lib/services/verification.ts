@@ -18,7 +18,7 @@ export type AcademicRecordItem = {
 };
 
 export type VerifyData = {
-  status: "VERIFIED" | "NOT_FOUND" | "REVOKED" | "EXPIRED" | "DISPUTED" | "TAMPERED" | "RATE_LIMITED";
+  status: "VERIFIED" | "NOT_FOUND" | "REVOKED" | "EXPIRED" | "DISPUTED" | "TAMPERED" | "RATE_LIMITED" | "STORAGE_UNAVAILABLE" | "ISSUER_SUSPENDED";
   reason?: string;
   public_document_id: string;
   holder_name?: string;
@@ -63,11 +63,14 @@ export type VerifyData = {
 };
 
 export async function verifyDocument(documentId: string, pin?: string): Promise<VerifyData> {
-  let url = `/verification/${encodeURIComponent(documentId)}`;
-  if (pin) {
-    url += `?pin=${encodeURIComponent(pin)}`;
-  }
-  const res = await apiFetch<ApiEnvelope<VerifyData>>(url);
+  const id = encodeURIComponent(documentId);
+  const res = pin
+    ? await apiFetch<ApiEnvelope<VerifyData>>(`/verification/${id}/pin`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin }),
+      })
+    : await apiFetch<ApiEnvelope<VerifyData>>(`/verification/${id}`);
 
   if (!res.success) {
     throw new Error(res.error?.message || "Verification failed");

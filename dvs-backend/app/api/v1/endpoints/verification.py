@@ -267,6 +267,40 @@ def request_document_otp(
     return success_response(data={"otp_requested": True, "challenge_id": challenge_id}, request_id=getattr(request.state, "request_id", None))
 
 
+@router.post("/{public_document_id:path}/pin", response_model=ApiResponse[VerificationResponse])
+def verify_document_with_pin(
+    public_document_id: str,
+    request: Request,
+    pin: str = Body(..., min_length=6, max_length=6, embed=True),
+    db: Session = Depends(get_db),
+):
+    """Unlock proof details with PIN — PIN is never accepted in a query string."""
+    client_ip = request.client.host if request.client else "unknown"
+    user_agent = request.headers.get("user-agent")
+
+    if not _rate_limiter.allow_request(client_ip):
+        return success_response(
+            data={
+                "status": "RATE_LIMITED",
+                "reason": "Too many requests. Try again in one minute.",
+                "public_document_id": public_document_id,
+            },
+            request_id=getattr(request.state, "request_id", None),
+        )
+
+    result = verify_document_and_log(
+        db=db,
+        public_document_id=public_document_id,
+        requester_ip=client_ip,
+        user_agent=user_agent,
+        pin=pin,
+    )
+    return success_response(
+        data=result,
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
 @router.post("/{public_document_id:path}/otp/verify")
 def verify_document_otp(
     public_document_id: str,
@@ -314,7 +348,6 @@ def verify_document_otp(
 def verify_document(
     public_document_id: str,
     request: Request,
-    pin: str | None = None,
     db: Session = Depends(get_db),
 ):
     client_ip = request.client.host if request.client else "unknown"
@@ -338,15 +371,14 @@ def verify_document(
         public_document_id=public_document_id,
         requester_ip=client_ip,
         user_agent=user_agent,
-        pin=pin,
+        pin=None,
     )
     payload = success_response(
         data=result,
         request_id=getattr(request.state, "request_id", None),
     )
-    # PIN / unlocked proofs: never shared at the edge. Public lookups: short CDN TTL
-    # aligned with Redis verify cache (~45s); revoke/approve invalidate Redis immediately.
-    if pin or result.get("status") in {"TAMPERED", "RATE_LIMITED"}:
+    # Unlocked proofs / sensitive outcomes: never shared at the edge.
+    if result.get("status") in {"TAMPERED", "RATE_LIMITED", "ISSUER_SUSPENDED", "STORAGE_UNAVAILABLE"}:
         cache_control = "no-store"
     elif result.get("details_locked") or result.get("proof_access_token"):
         cache_control = "private, max-age=15"

@@ -1,4 +1,4 @@
-import { apiFetchWithAuth, API_BASE } from "@/lib/api";
+import { apiFetchWithAuth, resolveApiBase } from "@/lib/api";
 import type { ApiEnvelope, Paginated } from "@/lib/api-types";
 
 export type AcademicRecord = {
@@ -181,5 +181,5 @@ export async function bulkImportStudents(csvFile: File): Promise<BulkStudentResu
 }
 
 export function getStudentBulkTemplateUrl(): string {
-  return `${API_BASE}/students/bulk/template`;
+  return `${resolveApiBase()}/students/bulk/template`;
 }

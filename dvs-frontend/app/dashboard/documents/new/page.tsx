@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
 import SubmitButton from "@/components/form/SubmitButton";
 import TextField from "@/components/form/TextField";
-import { BACKEND_ORIGIN, API_BASE } from "@/lib/api";
+import { resolveApiBase, resolveBackendOrigin } from "@/lib/api";
 import { canRegisterDocuments } from "@/lib/services/auth";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
 import { registerDocument } from "@/lib/services/documents";
@@ -71,6 +71,7 @@ type RegisteredDoc = {
   issueYear: string;
   gradeClass: string;
   status?: string;
+  hasSourceFile?: boolean;
 };
 
 function RegisterDocumentWizardPage() {
@@ -224,6 +225,21 @@ function RegisterDocumentWizardPage() {
     setMetadataValues((prev) => ({ ...prev, [key]: value }));
   }
 
+  function handleSourceFileChange(file: File | null) {
+    if (!file) {
+      setSourceFile(null);
+      return;
+    }
+    const looksLikePdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+    if (!looksLikePdf) {
+      setSourceFile(null);
+      setError("Please upload a PDF certificate or document.");
+      return;
+    }
+    setError(null);
+    setSourceFile(file);
+  }
+
   function handleNextToStep2() {
     setError(null);
     if (holderMode === "existing") {
@@ -302,10 +318,6 @@ function RegisterDocumentWizardPage() {
         return;
       }
 
-      if (!sourceFile) {
-        throw new Error("Please upload the certificate PDF. DDVS will stamp it with a QR code before issuing.");
-      }
-
       // Resolve Student / Holder
       let finalStudentId = "";
       let finalHolderName = "";
@@ -368,11 +380,9 @@ function RegisterDocumentWizardPage() {
         }
       }
 
-      if (!sourceFile) {
-        throw new Error("Please upload the certificate PDF. DDVS will stamp it with a QR code before issuing.");
+      if (sourceFile) {
+        form.append("source_file", sourceFile);
       }
-
-      form.append("source_file", sourceFile);
 
       // Submit
       const payload = await registerDocument(form);
@@ -386,8 +396,9 @@ function RegisterDocumentWizardPage() {
         issueYear: docDetails.issue_year,
         gradeClass: docDetails.grade_class,
         status: payload.status,
+        hasSourceFile: payload.has_source_file,
       });
-      showToast("Document registered successfully.", "success");
+      showToast(sourceFile ? "Document registered successfully." : "Record created. Attach the PDF before approval.", "success");
 
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unexpected error");
@@ -453,7 +464,7 @@ function RegisterDocumentWizardPage() {
 
   return (
     <div className="container-page">
-      <div className="mx-auto max-w-2xl space-y-6">
+      <div className="mx-auto max-w-5xl space-y-6">
         
         {/* Progress Header */}
         {!registeredDoc && (
@@ -462,24 +473,51 @@ function RegisterDocumentWizardPage() {
               <Link href="/dashboard" className="text-sm text-slate-400 hover:text-brand-700 transition-colors">← Dashboard</Link>
             </div>
             <PageHeader
-              title="Issue New Document"
-              subtitle="Step-by-step document registration and issuance wizard."
+              title="Upload and Secure Document"
+              subtitle="Upload the certificate PDF first when you have it. If the file is not ready, create the record now and attach the PDF before approval."
             />
-            
-            <div className="mt-6 flex items-center justify-center gap-3 flex-wrap">
-              <div className={`flex items-center gap-2 ${step >= 1 ? "text-brand-700 font-bold" : "text-slate-400 font-medium"}`}>
-                <div className={`flex h-8 w-8 items-center justify-center rounded-full border-2 ${step >= 1 ? "border-brand-600 bg-brand-50" : "border-slate-300"}`}>1</div>
-                <span className="text-sm">{holderLabel}</span>
+
+            <div className="mb-4 rounded-lg border border-brand-200 bg-brand-50 p-5">
+              <div className="grid gap-4 lg:grid-cols-[1fr_320px] lg:items-center">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-widest text-brand-700">Start here</p>
+                  <h2 className="mt-2 text-lg font-bold text-slate-900">Upload the certificate or document PDF</h2>
+                  <p className="mt-1 text-sm leading-6 text-slate-700">
+                    Recommended path: DDVS uses this file to create the stamped, secure version after you confirm the holder and document details.
+                  </p>
+                </div>
+                <div className="rounded-lg border border-brand-100 bg-white p-3">
+                  <label className="mb-2 block text-sm font-semibold text-slate-800">PDF file</label>
+                  <input
+                    type="file"
+                    accept="application/pdf"
+                    onChange={(e) => handleSourceFileChange(e.target.files?.[0] || null)}
+                    className="block w-full cursor-pointer text-sm text-slate-700 file:mr-3 file:rounded-md file:border-0 file:bg-brand-700 file:px-3 file:py-2 file:text-sm file:font-semibold file:text-white hover:file:bg-brand-800"
+                  />
+                  {sourceFile ? (
+                    <p className="mt-2 break-all text-xs font-semibold text-emerald-700">Ready: {sourceFile.name}</p>
+                  ) : (
+                    <p className="mt-2 text-xs text-slate-500">PDF only. No file yet? You can still create a pending record.</p>
+                  )}
+                </div>
               </div>
-              <div className="h-0.5 w-8 bg-slate-200 hidden sm:block"></div>
-              <div className={`flex items-center gap-2 ${step >= 2 ? "text-brand-700 font-bold" : "text-slate-400 font-medium"}`}>
-                <div className={`flex h-8 w-8 items-center justify-center rounded-full border-2 ${step >= 2 ? "border-brand-600 bg-brand-50" : "border-slate-300"}`}>2</div>
-                <span className="text-sm">Details</span>
+            </div>
+
+            <div className="grid gap-3 md:grid-cols-3">
+              <div className={`rounded-lg border p-4 ${step === 1 ? "border-brand-300 bg-brand-50" : "border-slate-200 bg-white"}`}>
+                <p className="text-xs font-bold uppercase tracking-widest text-brand-700">Step 1</p>
+                <p className="mt-2 text-sm font-semibold text-slate-900">Identify the holder</p>
+                <p className="mt-1 text-sm text-slate-600">Find an existing profile, create one inline, or issue without a profile.</p>
               </div>
-              <div className="h-0.5 w-8 bg-slate-200 hidden sm:block"></div>
-              <div className={`flex items-center gap-2 ${step >= 3 ? "text-brand-700 font-bold" : "text-slate-400 font-medium"}`}>
-                <div className={`flex h-8 w-8 items-center justify-center rounded-full border-2 ${step >= 3 ? "border-brand-600 bg-brand-50" : "border-slate-300"}`}>3</div>
-                <span className="text-sm">PDF &amp; Issue</span>
+              <div className={`rounded-lg border p-4 ${step === 2 ? "border-brand-300 bg-brand-50" : "border-slate-200 bg-white"}`}>
+                <p className="text-xs font-bold uppercase tracking-widest text-brand-700">Step 2</p>
+                <p className="mt-2 text-sm font-semibold text-slate-900">Describe the credential</p>
+                <p className="mt-1 text-sm text-slate-600">Type, programme, year, evidence, and validity.</p>
+              </div>
+              <div className={`rounded-lg border p-4 ${step === 3 ? "border-brand-300 bg-brand-50" : "border-slate-200 bg-white"}`}>
+                <p className="text-xs font-bold uppercase tracking-widest text-brand-700">Step 3</p>
+                <p className="mt-2 text-sm font-semibold text-slate-900">Upload or save</p>
+                <p className="mt-1 text-sm text-slate-600">Attach the final PDF for stamping, or save a pending record.</p>
               </div>
             </div>
           </div>
@@ -488,29 +526,30 @@ function RegisterDocumentWizardPage() {
         {/* STEP 1: HOLDER */}
         {!registeredDoc && step === 1 && (
           <div className="card animate-in fade-in slide-in-from-bottom-4 duration-300">
-            <h2 className="text-lg font-bold text-slate-800 mb-4">Select or Create {holderLabel}</h2>
+            <h2 className="text-lg font-bold text-slate-800 mb-2">Who owns this credential?</h2>
+            <p className="mb-4 text-sm text-slate-500">Start here so the document is connected to the right student or holder record.</p>
             
-            <div className="flex gap-2 p-1 bg-slate-100 rounded-xl mb-6">
+            <div className="flex flex-col gap-2 rounded-xl bg-slate-100 p-1 sm:flex-row mb-6">
               <button
                 type="button"
                 className={`flex-1 py-2 text-sm font-medium rounded-lg transition-colors ${holderMode === "existing" ? "bg-white shadow-sm text-brand-700" : "text-slate-500 hover:text-slate-700"}`}
                 onClick={() => setHolderMode("existing")}
               >
-                Existing Student
+                Find existing
               </button>
               <button
                 type="button"
                 className={`flex-1 py-2 text-sm font-medium rounded-lg transition-colors ${holderMode === "new" ? "bg-white shadow-sm text-brand-700" : "text-slate-500 hover:text-slate-700"}`}
                 onClick={() => setHolderMode("new")}
               >
-                + New Student
+                Create and link
               </button>
               <button
                 type="button"
                 className={`flex-1 py-2 text-sm font-medium rounded-lg transition-colors ${holderMode === "unlinked" ? "bg-white shadow-sm text-brand-700" : "text-slate-500 hover:text-slate-700"}`}
                 onClick={() => setHolderMode("unlinked")}
               >
-                Unlinked (Guest)
+                Issue without profile
               </button>
             </div>
 
@@ -600,7 +639,8 @@ function RegisterDocumentWizardPage() {
         {/* STEP 2: DOCUMENT DETAILS */}
         {!registeredDoc && step === 2 && (
           <div className="card animate-in fade-in slide-in-from-right-8 duration-300">
-            <h2 className="text-lg font-bold text-slate-800 mb-4">Document Information</h2>
+            <h2 className="text-lg font-bold text-slate-800 mb-2">Credential details</h2>
+            <p className="mb-4 text-sm text-slate-500">Enter the information a verifier should see when they scan or search this document.</p>
             <div className="space-y-4">
               
               <div className="grid gap-4 sm:grid-cols-2">
@@ -732,8 +772,10 @@ function RegisterDocumentWizardPage() {
         {/* STEP 3: PDF + REVIEW */}
         {!registeredDoc && step === 3 && (
           <div className="card animate-in fade-in slide-in-from-right-8 duration-300">
-            <h2 className="text-lg font-bold text-slate-800 mb-2">Upload PDF &amp; Confirm</h2>
-            <p className="text-sm text-slate-500 mb-4">Review the summary, then upload the certificate PDF. DDVS will stamp it with a QR code.</p>
+            <h2 className="text-lg font-bold text-slate-800 mb-2">Upload PDF or save record</h2>
+            <p className="text-sm text-slate-500 mb-4">
+              Review the summary. Attach the PDF to stamp and secure it now, or create a pending record if the file is not ready.
+            </p>
 
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm space-y-2 mb-6">
               <p><span className="font-medium text-slate-600">{holderLabel}:</span> {holderSummary()}</p>
@@ -747,16 +789,20 @@ function RegisterDocumentWizardPage() {
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
-                <label className="mb-1 block text-sm font-medium">Certificate PDF *</label>
+                <label className="mb-1 block text-sm font-medium">Certificate PDF</label>
                 <input
                   type="file"
                   accept="application/pdf"
-                  required
-                  onChange={(e) => setSourceFile(e.target.files?.[0] || null)}
+                  onChange={(e) => handleSourceFileChange(e.target.files?.[0] || null)}
                   className="block w-full text-sm text-slate-700 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-sm file:font-semibold file:bg-brand-50 file:text-brand-700 hover:file:bg-brand-100 cursor-pointer"
                 />
                 {sourceFile && (
                   <p className="mt-1 text-xs text-emerald-700">Selected: {sourceFile.name}</p>
+                )}
+                {!sourceFile && (
+                  <p className="mt-1 text-xs text-amber-700">
+                    Without a PDF, DDVS will save this as pending. It will not create a QR code, stamped PDF, or active verification until a PDF is attached and approved.
+                  </p>
                 )}
               </div>
 
@@ -764,7 +810,12 @@ function RegisterDocumentWizardPage() {
                 <button type="button" onClick={() => setStep(2)} className="btn btn-outline flex-1" disabled={loading}>
                   ← Back
                 </button>
-                <SubmitButton label="Register &amp; Issue Document" loadingLabel="Issuing..." isLoading={loading} className="flex-1 w-full" />
+                <SubmitButton
+                  label={sourceFile ? "Stamp and Secure Document" : "Create Pending Record"}
+                  loadingLabel={sourceFile ? "Securing..." : "Saving..."}
+                  isLoading={loading}
+                  className="flex-1 w-full"
+                />
               </div>
             </form>
           </div>
@@ -790,8 +841,14 @@ function RegisterDocumentWizardPage() {
 
                 {registeredDoc.status === "pending_approval" ? (
                   <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50 p-4 text-sm text-blue-700 space-y-2">
-                    <p className="font-semibold">Awaiting Institution Admin Approval</p>
-                    <p>The admin has been notified by email. Once they approve, the document becomes active and gets cryptographically signed.</p>
+                    <p className="font-semibold">
+                      {registeredDoc.hasSourceFile === false ? "Pending PDF Upload" : "Awaiting Institution Admin Approval"}
+                    </p>
+                    <p>
+                      {registeredDoc.hasSourceFile === false
+                        ? "The document record was created, but it needs the official PDF before DDVS can stamp it, create the QR code, and activate public verification."
+                        : "The admin has been notified by email. Once they approve, the document becomes active and gets cryptographically signed."}
+                    </p>
                   </div>
                 ) : (
                   <div className="mt-4 rounded-xl border border-green-100 bg-green-50 p-3 text-xs text-green-700">
@@ -806,7 +863,7 @@ function RegisterDocumentWizardPage() {
                     <>
                       <Link href={`/verify/${encodeURIComponent(registeredDoc.publicId)}`} target="_blank" className="btn btn-outline text-sm">Test Verification Page</Link>
                       {registeredDoc.stampedPdfUrl && (
-                        <a href={`${API_BASE}/documents/${encodeURIComponent(registeredDoc.publicId)}/download`} target="_blank" rel="noreferrer" className="btn btn-primary text-sm" download>Download Stamped PDF</a>
+                        <a href={`${resolveApiBase()}/documents/${encodeURIComponent(registeredDoc.publicId)}/download`} target="_blank" rel="noreferrer" className="btn btn-primary text-sm" download>Download Stamped PDF</a>
                       )}
                     </>
                   )}
@@ -816,8 +873,8 @@ function RegisterDocumentWizardPage() {
               {registeredDoc.status !== "pending_approval" && registeredDoc.qrUrl && (
                 <div className="shrink-0 text-center bg-slate-50 p-3 rounded-2xl border border-slate-100">
                   <p className="text-xs font-semibold text-slate-500 mb-2 uppercase tracking-wide">Verification QR</p>
-                  <img src={`${BACKEND_ORIGIN}${registeredDoc.qrUrl}`} alt="QR Code" className="h-40 w-40 rounded-xl bg-white p-2 shadow-sm border border-slate-200" />
-                  <a href={`${BACKEND_ORIGIN}${registeredDoc.qrUrl}`} download={`${registeredDoc.publicId}-qr.png`} className="mt-3 inline-block text-xs font-medium text-brand-700 hover:text-brand-800">↓ Download Image</a>
+                  <img src={`${resolveBackendOrigin()}${registeredDoc.qrUrl}`} alt="QR Code" className="h-40 w-40 rounded-xl bg-white p-2 shadow-sm border border-slate-200" />
+                  <a href={`${resolveBackendOrigin()}${registeredDoc.qrUrl}`} download={`${registeredDoc.publicId}-qr.png`} className="mt-3 inline-block text-xs font-medium text-brand-700 hover:text-brand-800">↓ Download Image</a>
                 </div>
               )}
             </div>

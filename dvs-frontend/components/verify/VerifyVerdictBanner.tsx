@@ -1,8 +1,8 @@
 /** Big valid / not-valid banner for public verification (mobile-friendly). */
 
 const VALID = new Set(["VERIFIED"]);
-const NOT_VALID = new Set(["NOT_FOUND", "TAMPERED", "REVOKED"]);
-const CAUTION = new Set(["EXPIRED", "DISPUTED", "RATE_LIMITED"]);
+const NOT_VALID = new Set(["NOT_FOUND", "TAMPERED", "REVOKED", "ISSUER_SUSPENDED"]);
+const CAUTION = new Set(["EXPIRED", "DISPUTED", "RATE_LIMITED", "STORAGE_UNAVAILABLE"]);
 
 type VerifyVerdictBannerProps = {
   status: string;

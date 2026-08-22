@@ -34,6 +34,9 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
         subject = payload.get("sub")
         if subject is None:
             raise credentials_exception
+        # Refresh tokens must not be accepted as session credentials.
+        if payload.get("type") != "access":
+            raise credentials_exception
     except JWTError as exc:
         raise credentials_exception from exc
 
@@ -45,6 +48,23 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
     user = db.query(User).filter(User.id == user_id).first()
     if not user or not user.is_active:
         raise credentials_exception
+
+    # Invalidate tokens issued before the last password change/reset.
+    changed_at = getattr(user, "password_changed_at", None)
+    if changed_at is not None:
+        from datetime import datetime, timezone
+
+        iat = payload.get("iat")
+        if iat is None:
+            raise credentials_exception
+        try:
+            issued_at = datetime.fromtimestamp(int(iat), tz=timezone.utc)
+        except (TypeError, ValueError, OSError) as exc:
+            raise credentials_exception from exc
+        changed_aware = changed_at if changed_at.tzinfo else changed_at.replace(tzinfo=timezone.utc)
+        if issued_at < changed_aware:
+            raise credentials_exception
+
     return user
 
 
@@ -164,6 +184,8 @@ def get_current_student_email(request: Request, db: Session = Depends(get_db)) -
         payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[ALGORITHM])
         subject = payload.get("sub")
         if not subject:
+            raise credentials_exception
+        if payload.get("type") != "access":
             raise credentials_exception
 
         if subject.startswith("holder:"):

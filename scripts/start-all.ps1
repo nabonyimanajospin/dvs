@@ -10,21 +10,40 @@ function Test-PortListening([int]$Port) {
     return [bool](Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)
 }
 
+function Test-DdvsBackend() {
+    try {
+        $res = Invoke-RestMethod -Uri "http://127.0.0.1:8000/health" -TimeoutSec 3
+        # Must be DDVS JSON health — not another app that merely listens on 8000.
+        return ($res.status -eq "ok" -and ("$($res.app)" -match "DVS"))
+    } catch {
+        return $false
+    }
+}
+
 function Open-DdvsWindow([string]$ScriptPath, [string]$Title) {
     & $Launcher -ScriptPath $ScriptPath -Title $Title
 }
 
 $backendUp = Test-PortListening 8000
 $frontendUp = Test-PortListening 3000
+$ddvsBackendUp = if ($backendUp) { Test-DdvsBackend } else { $false }
 
-if ($backendUp -and $frontendUp) {
+if ($backendUp -and -not $ddvsBackendUp) {
+    Write-Host "Port 8000 is already used, but it is NOT the DDVS backend." -ForegroundColor Red
+    Write-Host "This will break verification because the frontend sends API calls to port 8000." -ForegroundColor Yellow
+    Write-Host "Run this, then start again:" -ForegroundColor Cyan
+    Write-Host "  .\scripts\stop-all.ps1" -ForegroundColor Gray
+    exit 1
+}
+
+if ($ddvsBackendUp -and $frontendUp) {
     Write-Host "DDVS is already running." -ForegroundColor Green
     Write-Host "  Website:  http://localhost:3000" -ForegroundColor Gray
     Write-Host "  API docs: http://localhost:8000/docs" -ForegroundColor Gray
     exit 0
 }
 
-if ($backendUp) {
+if ($ddvsBackendUp) {
     Write-Host "Backend already on port 8000 - starting frontend only." -ForegroundColor Yellow
     Open-DdvsWindow $FrontendScript "DDVS Frontend"
     exit 0

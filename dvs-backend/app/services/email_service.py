@@ -368,14 +368,26 @@ def send_admin_support_alert(
     body: str,
     admin_email: str,
 ) -> None:
+    def _esc(value: str) -> str:
+        return (
+            value.replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace('"', "&quot;")
+        )
+
+    safe_name = _esc(institution_name)
+    safe_code = _esc(institution_code)
+    safe_sender = _esc(sender_email)
+    safe_subject = _esc(subject)
+    safe_body = _esc(body).replace("\n", "<br>")
     subject_line = f"[DDVS Support] {institution_name}: {subject}"
-    safe_body = body.replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br>")
     html = f"""
     <p><strong>New institution support message</strong></p>
     <ul>
-      <li><strong>Institution:</strong> {institution_name} ({institution_code})</li>
-      <li><strong>From:</strong> {sender_email}</li>
-      <li><strong>Subject:</strong> {subject}</li>
+      <li><strong>Institution:</strong> {safe_name} ({safe_code})</li>
+      <li><strong>From:</strong> {safe_sender}</li>
+      <li><strong>Subject:</strong> {safe_subject}</li>
     </ul>
     <p>{safe_body}</p>
     <p>Log in to the DDVS admin portal to view and mark as read.</p>

@@ -16,6 +16,7 @@ Before deploying to production, confirm:
 - [ ] `CORS_ORIGINS` lists only your real frontend domains
 - [ ] SMTP is configured and tested (OTP and notifications)
 - [ ] Default demo seed is disabled (`SEED_DEMO_DATA=false`)
+- [ ] Super-admin password is not force-reset on every restart unless `FORCE_SUPER_ADMIN_PASSWORD_RESET=true`
 - [ ] Database backups are scheduled (see `DATABASE.md`)
 
 ## Authentication & sessions
@@ -28,6 +29,12 @@ Before deploying to production, confirm:
 ## Cookies
 
 Development uses `SameSite=Lax` without the `Secure` flag so HTTP localhost works. In production behind HTTPS, cookies should be served over TLS only. Review cookie flags in `dvs-backend/app/api/v1/endpoints/auth.py` before go-live.
+
+**Production hosting note:** Prefer a same-origin API (`https://your-domain/api/` proxied to the backend) so browser cookies and CSRF work without cross-subdomain `Domain=` cookies. If you use `app.example` + `api.example`, you must set a shared cookie domain and retest staff, admin, student, and CSRF writes.
+
+## Signing keys (known pilot limit)
+
+Institution signing keys are encrypted in the database with `SIGNING_KEY_PASSWORD`. For national-scale trust, plan a move to KMS/HSM before long-lived production keys.
 
 ## Secrets
 

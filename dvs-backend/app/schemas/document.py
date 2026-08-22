@@ -51,6 +51,7 @@ class DocumentOut(BaseModel):
     qr_code_path: str
     qr_public_url: str | None = None
     stamped_pdf_url: str | None = None
+    has_source_file: bool | None = None
     verification_pin: str | None = None
     created_at: datetime
 
@@ -66,6 +67,7 @@ class DocumentListItem(BaseModel):
     status: str
     created_at: datetime
     stamped_pdf_key: str | None = None
+    has_source_file: bool | None = None
 
 
 class DocumentListPage(BaseModel):

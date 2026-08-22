@@ -1,11 +1,11 @@
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
-import { useParams, useSearchParams } from "next/navigation";
+import { useParams } from "next/navigation";
 import Link from "next/link";
 import InstitutionLogo from "@/components/InstitutionLogo";
 import VerifyVerdictBanner from "@/components/verify/VerifyVerdictBanner";
-import { API_BASE } from "@/lib/api";
+import { resolveApiBase } from "@/lib/api";
 import { rememberVerification } from "@/lib/recent-verifications";
 import { requestDocumentOtp, verifyDocument, verifyDocumentOtp, type VerifyData } from "@/lib/services/verification";
 import { errorToUserMessage, toUserFacingError } from "@/lib/user-facing-errors";
@@ -18,6 +18,8 @@ const STATUS_CONFIG: Record<string, { color: string; bg: string; border: string;
   DISPUTED:  { color: "text-orange-800", bg: "bg-orange-50", border: "border-orange-300", label: "DISPUTED", icon: "!", title: "Under Dispute", subtitle: "This document is currently under investigation by the issuing institution." },
   TAMPERED:  { color: "text-red-900",    bg: "bg-red-100",   border: "border-red-500",    label: "TAMPERED", icon: "!", title: "WARNING: TAMPERED RECORD", subtitle: "This document fails cryptographic integrity checks. It has been altered or forged. DO NOT TRUST." },
   RATE_LIMITED: { color: "text-amber-800", bg: "bg-amber-50", border: "border-amber-300", label: "RATE LIMITED", icon: "!", title: "Too Many Requests", subtitle: "Please wait a moment before verifying this document again." },
+  STORAGE_UNAVAILABLE: { color: "text-amber-800", bg: "bg-amber-50", border: "border-amber-300", label: "TEMPORARY ISSUE", icon: "!", title: "Storage Temporarily Unavailable", subtitle: "The registry could not read the stored file right now. Try again shortly — this is not a tamper result." },
+  ISSUER_SUSPENDED: { color: "text-red-800", bg: "bg-red-50", border: "border-red-300", label: "ISSUER SUSPENDED", icon: "✕", title: "Issuing Institution Suspended", subtitle: "The issuer is currently suspended. Do not rely on this credential until the institution is reinstated." },
 };
 
 const DOCUMENT_TYPE_LABELS: Record<string, string> = {
@@ -304,10 +306,7 @@ function EvidenceSections({ data }: { data: VerifyData }) {
 
 function VerifyDetailPageContent() {
   const params = useParams();
-  const searchParams = useSearchParams();
   const documentId = params.documentId as string;
-  const statusQuery = searchParams.get("status");
-  const reasonQuery = searchParams.get("reason");
 
   const [data, setData] = useState<VerifyData | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -331,19 +330,7 @@ function VerifyDetailPageContent() {
     setPinInput("");
     setUnlockError(null);
 
-    if (statusQuery === "TAMPERED" || statusQuery === "NOT_FOUND") {
-      setData({
-        status: statusQuery,
-        public_document_id: documentId,
-        reason: reasonQuery || (
-          statusQuery === "TAMPERED"
-            ? "This document fails cryptographic integrity checks. It has been altered or forged. DO NOT TRUST."
-            : "This document ID does not exist in the registry."
-        ),
-      });
-      return;
-    }
-
+    // Always ask the registry — never trust ?status= from the URL.
     verifyDocument(documentId)
       .then((result) => {
         if (cancelled) return;
@@ -358,7 +345,7 @@ function VerifyDetailPageContent() {
     return () => {
       cancelled = true;
     };
-  }, [documentId, statusQuery, reasonQuery]);
+  }, [documentId]);
 
   const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -456,9 +443,9 @@ function VerifyDetailPageContent() {
   }
 
   const c = STATUS_CONFIG[data.status] ?? STATUS_CONFIG["NOT_FOUND"];
-  const showDetails = data.status !== "NOT_FOUND" && data.status !== "TAMPERED";
+  const showDetails = !["NOT_FOUND", "TAMPERED", "ISSUER_SUSPENDED", "STORAGE_UNAVAILABLE", "RATE_LIMITED"].includes(data.status);
   const officialPdfUrl = data.stamped_pdf_url
-    ? `${API_BASE}/verification/${encodeURIComponent(data.public_document_id)}/pdf${
+    ? `${resolveApiBase()}/verification/${encodeURIComponent(data.public_document_id)}/pdf${
         data.proof_access_token ? `?token=${encodeURIComponent(data.proof_access_token)}` : ""
       }`
     : null;

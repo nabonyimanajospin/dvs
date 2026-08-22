@@ -57,6 +57,8 @@ class Settings(BaseSettings):
         "reference to support@dvs.rw — an administrator will activate your plan once confirmed."
     )
     SEED_DEMO_DATA: bool = True
+    # When true, restart overwrites the super-admin password from SUPER_ADMIN_PASSWORD.
+    FORCE_SUPER_ADMIN_PASSWORD_RESET: bool = False
 
 
 settings = Settings()

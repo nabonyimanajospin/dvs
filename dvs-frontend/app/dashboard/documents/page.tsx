@@ -9,12 +9,13 @@ import StatusBadge from "@/components/StatusBadge";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
 import {
+  attachDocumentPdf,
   approveDocument,
   listDocumentPage,
   revokeDocument,
   type DocumentListItem,
 } from "@/lib/services/documents";
-import { API_BASE } from "@/lib/api";
+import { resolveApiBase } from "@/lib/api";
 import { showToast } from "@/lib/toast";
 
 const PAGE_SIZE = 50;
@@ -41,6 +42,7 @@ export default function DocumentsPage() {
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
   const [approving, setApproving] = useState<string | null>(null);
+  const [attaching, setAttaching] = useState<string | null>(null);
 
   const loadDocuments = useCallback(async (q?: string, newOffset = 0, status?: "" | DocumentListItem["status"]) => {
     setLoading(true);
@@ -84,6 +86,25 @@ export default function DocumentsPage() {
     }
   }
 
+  async function handleAttachPdf(publicDocumentId: string, file: File | null) {
+    if (!file) return;
+    const looksLikePdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+    if (!looksLikePdf) {
+      showToast("Please attach a PDF file.", "error");
+      return;
+    }
+    setAttaching(publicDocumentId);
+    try {
+      await attachDocumentPdf(publicDocumentId, file);
+      showToast("PDF attached. An institution admin can now approve and stamp it.", "success");
+      await loadDocuments(search, offset, statusFilter);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to attach PDF.", "error");
+    } finally {
+      setAttaching(null);
+    }
+  }
+
   async function handleRevoke() {
     if (!revokeTarget) return;
     if (!revokeReason.trim()) {
@@ -106,6 +127,7 @@ export default function DocumentsPage() {
 
   const canRevoke = currentUser?.role === "institution_admin" || currentUser?.role === "registrar";
   const canApprove = currentUser?.role === "institution_admin";
+  const canAttachPdf = currentUser?.role === "institution_admin" || currentUser?.role === "registrar";
   const statusFor = (status: DocumentListItem["status"]) =>
     status === "active" ? "VERIFIED" :
     status === "revoked" ? "REVOKED" :
@@ -116,13 +138,13 @@ export default function DocumentsPage() {
     <div className="container-page">
       <div className="card mx-auto max-w-6xl">
         <PageHeader
-          title="Registered Documents"
-          subtitle="All documents your institution has registered in DDVS."
+          title="Secured Documents"
+          subtitle="Upload, stamp, approve, download, and manage every document your institution protects with DDVS."
           action={
             <div className="flex items-center gap-2">
               <Link href="/dashboard" className="btn btn-outline text-sm">← Dashboard</Link>
-              <Link href="/dashboard/documents/new" className="btn btn-primary">+ Issue New</Link>
-              <Link href="/dashboard/documents/bulk" className="btn btn-outline">Bulk Register</Link>
+              <Link href="/dashboard/documents/new" className="btn btn-primary">Upload &amp; Secure</Link>
+              <Link href="/dashboard/documents/bulk" className="btn btn-outline">Bulk Upload</Link>
             </div>
           }
         />
@@ -159,8 +181,8 @@ export default function DocumentsPage() {
         {!loading && !error && documents.length === 0 && (
           <EmptyState
             title="No documents registered yet"
-            message="Register a document to generate its secure Document ID, QR code, and verification record."
-            actionLabel="Register Document"
+            message="Upload the first certificate or official PDF so DDVS can add its secure stamp, QR code, and verification record."
+            actionLabel="Upload Document"
             actionHref="/dashboard/documents/new"
           />
         )}
@@ -180,9 +202,21 @@ export default function DocumentsPage() {
                 </div>
                 <div className="mt-4 flex flex-wrap gap-2">
                   {item.stamped_pdf_key && (
-                    <a href={`${API_BASE}/documents/${encodeURIComponent(item.public_document_id)}/download`} target="_blank" rel="noreferrer" className="btn btn-outline text-xs" download>PDF</a>
+                    <a href={`${resolveApiBase()}/documents/${encodeURIComponent(item.public_document_id)}/download`} target="_blank" rel="noreferrer" className="btn btn-outline text-xs" download>PDF</a>
                   )}
-                  {canApprove && item.status === "pending_approval" && (
+                  {canAttachPdf && item.status === "pending_approval" && !item.has_source_file && (
+                    <label className={`btn btn-outline text-xs ${attaching === item.public_document_id ? "pointer-events-none opacity-60" : "cursor-pointer"}`}>
+                      {attaching === item.public_document_id ? "Attaching..." : "Attach PDF"}
+                      <input
+                        type="file"
+                        accept="application/pdf"
+                        className="hidden"
+                        disabled={attaching === item.public_document_id}
+                        onChange={(e) => void handleAttachPdf(item.public_document_id, e.target.files?.[0] || null)}
+                      />
+                    </label>
+                  )}
+                  {canApprove && item.status === "pending_approval" && item.has_source_file !== false && (
                     <button className="btn btn-primary text-xs" type="button" disabled={approving === item.public_document_id} onClick={() => void handleApprove(item.public_document_id)}>
                       {approving === item.public_document_id ? "Approving..." : "Approve"}
                     </button>
@@ -228,7 +262,10 @@ export default function DocumentsPage() {
                       <td className="py-3 pr-4 text-slate-500">{new Date(item.created_at).toLocaleDateString()}</td>
                       <td className="py-3 pr-4">
                         {item.stamped_pdf_key && (
-                          <a href={`${API_BASE}/documents/${encodeURIComponent(item.public_document_id)}/download`} target="_blank" rel="noreferrer" className="text-xs text-brand-700 underline" download>PDF</a>
+                          <a href={`${resolveApiBase()}/documents/${encodeURIComponent(item.public_document_id)}/download`} target="_blank" rel="noreferrer" className="text-xs text-brand-700 underline" download>PDF</a>
+                        )}
+                        {item.status === "pending_approval" && !item.has_source_file && (
+                          <span className="text-xs font-medium text-amber-700">Missing PDF</span>
                         )}
                       </td>
                       {(canRevoke || canApprove) && (
@@ -238,7 +275,19 @@ export default function DocumentsPage() {
                               Revoke
                             </button>
                           )}
-                          {item.status === "pending_approval" && canApprove && (
+                          {item.status === "pending_approval" && canAttachPdf && !item.has_source_file && (
+                            <label className={`btn btn-outline text-xs ${attaching === item.public_document_id ? "pointer-events-none opacity-60" : "cursor-pointer"}`}>
+                              {attaching === item.public_document_id ? "Attaching..." : "Attach PDF"}
+                              <input
+                                type="file"
+                                accept="application/pdf"
+                                className="hidden"
+                                disabled={attaching === item.public_document_id}
+                                onChange={(e) => void handleAttachPdf(item.public_document_id, e.target.files?.[0] || null)}
+                              />
+                            </label>
+                          )}
+                          {item.status === "pending_approval" && canApprove && item.has_source_file !== false && (
                             <button className="btn btn-primary text-xs" type="button" disabled={approving === item.public_document_id} onClick={() => void handleApprove(item.public_document_id)}>
                               {approving === item.public_document_id ? "Approving..." : "Approve"}
                             </button>

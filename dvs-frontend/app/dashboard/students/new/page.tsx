@@ -71,12 +71,12 @@ export default function RegisterStudentPage() {
     <div className="container-page">
       <div className="card mx-auto max-w-2xl">
         <PageHeader
-          title="Register New Student"
-          subtitle="Add a student record. You can link documents and add academic records after."
+          title="Register Holder Profile"
+          subtitle="Create the profile first, then issue documents from the holder workspace."
         />
 
         <div className="mt-4">
-          <Link href="/dashboard/students" className="btn btn-outline">Back to Students</Link>
+          <Link href="/dashboard/students" className="btn btn-outline">Back to Registry</Link>
         </div>
 
         <form className="mt-6 grid gap-4" onSubmit={onSubmit}>
@@ -181,7 +181,7 @@ export default function RegisterStudentPage() {
           </div>
 
           <SubmitButton
-            label="Register Student"
+            label="Create Profile"
             loadingLabel="Registering..."
             isLoading={loading}
           />

@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { CardSkeleton, TableSkeleton } from "@/components/Skeleton";
-import { BACKEND_ORIGIN } from "@/lib/api";
+import { resolveBackendOrigin } from "@/lib/api";
 import { getStudentDocuments, resolveStudentSession, disputeStudentDocument, logoutStudent, type StudentMeResponse, type StudentDocument } from "@/lib/services/student_portal";
 import { showToast } from "@/lib/toast";
 
@@ -247,7 +247,7 @@ export default function StudentDashboardPage() {
                         </Link>
                         {d.has_pdf && d.status !== "pending_approval" && (
                           <a
-                            href={`${BACKEND_ORIGIN}/api/v1/student-portal/documents/${encodeURIComponent(d.public_document_id)}/pdf`}
+                            href={`${resolveBackendOrigin()}/api/v1/student-portal/documents/${encodeURIComponent(d.public_document_id)}/pdf`}
                             target="_blank"
                             rel="noreferrer"
                             className="btn btn-primary text-xs inline-block"

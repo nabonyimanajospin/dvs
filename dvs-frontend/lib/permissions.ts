@@ -18,15 +18,16 @@ export type DashboardNavItem = {
 /** Sidebar and mobile nav — only links the role may use. */
 export const DASHBOARD_NAV_ITEMS: DashboardNavItem[] = [
   { href: "/dashboard", label: "Overview", roles: ["institution_admin", "registrar", "auditor"] },
-  { href: "/dashboard/documents", label: "Documents", roles: ["institution_admin", "registrar", "auditor"] },
-  { href: "/dashboard/documents/new", label: "Register Document", roles: ["institution_admin", "registrar"] },
-  { href: "/dashboard/documents/bulk", label: "Bulk Register", roles: ["institution_admin", "registrar"] },
+  { href: "/dashboard/documents", label: "All Credentials", roles: ["institution_admin", "registrar", "auditor"] },
+  { href: "/dashboard/documents/new", label: "Upload & Secure", roles: ["institution_admin", "registrar"] },
+  { href: "/dashboard/documents/bulk", label: "Bulk Upload", roles: ["institution_admin", "registrar"] },
   { href: "/dashboard/documents/pending", label: "Pending Approvals", roles: ["institution_admin"] },
   { href: "/dashboard/students", label: "Holders", roles: ["institution_admin", "registrar"] },
   { href: "/dashboard/verifications", label: "Verifications", roles: ["institution_admin", "registrar"] },
   { href: "/dashboard/audit-logs", label: "Audit Logs", roles: ["institution_admin", "registrar", "auditor"] },
   { href: "/dashboard/users", label: "Team Users", roles: ["institution_admin"] },
   { href: "/dashboard/settings", label: "Settings & Logo", roles: ["institution_admin"] },
+  { href: "/dashboard/billing", label: "Plan & Billing", roles: ["institution_admin"] },
   { href: "/dashboard/change-password", label: "Change Password", roles: ["institution_admin", "registrar", "auditor"] },
 ];
 

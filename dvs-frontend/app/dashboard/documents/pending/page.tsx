@@ -61,9 +61,10 @@ export default function PendingDocumentsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const allIds = useMemo(() => docs.map((d) => d.public_document_id), [docs]);
+  const approvableDocs = useMemo(() => docs.filter((d) => d.has_source_file !== false), [docs]);
+  const allIds = useMemo(() => approvableDocs.map((d) => d.public_document_id), [approvableDocs]);
   const selectedCount = selected.size;
-  const allSelected = docs.length > 0 && selectedCount === docs.length;
+  const allSelected = allIds.length > 0 && selectedCount === allIds.length;
 
   function toggleOne(id: string) {
     setSelected((prev) => {
@@ -104,12 +105,6 @@ export default function PendingDocumentsPage() {
     setBulkWorking(true);
     setBulkProgress({ done: 0, total: ids.length });
     setBulkResult(null);
-    const tick = window.setInterval(() => {
-      setBulkProgress((p) => {
-        if (!p || p.done >= p.total - 1) return p;
-        return { ...p, done: p.done + 1 };
-      });
-    }, Math.max(400, Math.min(1200, 8000 / ids.length)));
     try {
       const res = await approveDocumentsBulk(ids);
       setBulkProgress({ done: ids.length, total: ids.length });
@@ -127,7 +122,6 @@ export default function PendingDocumentsPage() {
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Bulk approval failed.", "error");
     } finally {
-      window.clearInterval(tick);
       setBulkWorking(false);
       setBulkProgress(null);
     }
@@ -159,8 +153,8 @@ export default function PendingDocumentsPage() {
 
         {canApprove && (
           <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50 p-3 text-xs text-blue-700">
-            When you approve, DDVS stamps the official PDF with a QR code and signs it. Holders with a registered email
-            can unlock full details using a one-time code.
+            When you approve, DDVS stamps the official PDF with a QR code and signs it. Records without a PDF must
+            have the PDF attached from All Documents before approval.
           </div>
         )}
 
@@ -200,7 +194,7 @@ export default function PendingDocumentsPage() {
           <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-3">
             <label className="flex items-center gap-2 text-sm text-slate-700">
               <input type="checkbox" checked={allSelected} onChange={toggleAll} disabled={bulkWorking} />
-              Select all on this page
+              Select all approvable on this page
             </label>
             <span className="text-xs text-slate-500">{selectedCount} selected</span>
             <button
@@ -286,7 +280,7 @@ export default function PendingDocumentsPage() {
                         <input
                           type="checkbox"
                           checked={selected.has(doc.public_document_id)}
-                          disabled={bulkWorking}
+                          disabled={bulkWorking || doc.has_source_file === false}
                           onChange={() => toggleOne(doc.public_document_id)}
                         />
                       </td>
@@ -309,12 +303,15 @@ export default function PendingDocumentsPage() {
                           className="btn btn-primary text-xs"
                           disabled={
                             bulkWorking ||
+                            doc.has_source_file === false ||
                             approvingId === doc.public_document_id ||
                             approvingId !== null
                           }
                           onClick={() => void handleApprove(doc.public_document_id)}
                         >
-                          {approvingId === doc.public_document_id ? "Approving..." : "Approve"}
+                          {doc.has_source_file === false
+                            ? "Needs PDF"
+                            : approvingId === doc.public_document_id ? "Approving..." : "Approve"}
                         </button>
                       </td>
                     )}

@@ -34,6 +34,7 @@ from app.services.document_service import (
     revoke_document_record,
     approve_document_record,
     approve_documents_bulk,
+    attach_source_pdf_to_pending_document,
 )
 from app.services.email_service import send_document_registered_student_notice
 from app.services.rate_limit import InMemoryRateLimiter
@@ -313,6 +314,7 @@ def list_documents(
             "status": row.status.value,
             "created_at": row.created_at.isoformat(),
             "stamped_pdf_key": getattr(row, "stamped_pdf_key", None),
+            "has_source_file": bool(row.file_object_key),
         }
         for row in rows
     ]
@@ -422,6 +424,7 @@ def create_document(
             "grade_class": row.grade_class,
             "status": row.status.value,
             "qr_code_path": row.qr_code_path,
+            "has_source_file": bool(row.file_object_key),
             "qr_public_url": f"/api/v1/verification/{quote(row.public_document_id, safe='')}/qr" if row.status.value == "active" else None,
             "stamped_pdf_url": stamped_asset_url(row.stamped_pdf_key) if getattr(row, "stamped_pdf_key", None) else None,
             "created_at": row.created_at.isoformat(),
@@ -571,6 +574,43 @@ def download_stamped_pdf(
     )
 
 
+@router.post("/{public_document_id:path}/source-file", response_model=ApiResponse[DocumentOut])
+def attach_document_source_file(
+    public_document_id: str,
+    request: Request,
+    source_file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
+):
+    if source_file.size and source_file.size > 20 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="PDF file is too large. Maximum allowed size is 20 MB.")
+
+    row = attach_source_pdf_to_pending_document(
+        db=db,
+        actor=actor,
+        public_document_id=public_document_id,
+        source_file=source_file,
+    )
+    return success_response(
+        data={
+            "id": str(row.id),
+            "public_document_id": row.public_document_id,
+            "holder_name": row.holder_name,
+            "document_type": row.document_type,
+            "department": row.department,
+            "issue_year": row.issue_year,
+            "grade_class": row.grade_class,
+            "status": row.status.value,
+            "qr_code_path": row.qr_code_path,
+            "has_source_file": bool(row.file_object_key),
+            "qr_public_url": None,
+            "stamped_pdf_url": None,
+            "created_at": row.created_at.isoformat(),
+        },
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
 @router.post("/{public_document_id:path}/revoke", response_model=ApiResponse[StatusResponse])
 def revoke_document(
     public_document_id: str,
@@ -645,6 +685,7 @@ def approve_document(
             "grade_class": row.grade_class,
             "status": row.status.value,
             "qr_code_path": row.qr_code_path,
+            "has_source_file": bool(row.file_object_key),
             "qr_public_url": f"/api/v1/verification/{quote(row.public_document_id, safe='')}/qr",
             "stamped_pdf_url": stamped_asset_url(row.stamped_pdf_key) if getattr(row, "stamped_pdf_key", None) else None,
             "created_at": row.created_at.isoformat(),
