@@ -10,11 +10,14 @@
   --ddvs-accent: #0a5fa3;
   /* Sticky site header — used for full-viewport landing hero */
   --ddvs-header-h: 3.25rem;
+  /* Dashboard sidebar sticky offset = site header height */
+  --ddvs-dash-top: var(--ddvs-header-h);
 }
 
 @media (min-width: 640px) {
   :root {
     --ddvs-header-h: 4.5625rem;
+    --ddvs-dash-top: 4.5625rem;
   }
 }
 
@@ -200,6 +203,36 @@ tbody td {
          border-red-300 bg-white px-5 py-2.5 text-sm font-semibold text-red-600 tracking-wide
          transition-colors duration-150 hover:bg-red-50 hover:border-red-400
          disabled:opacity-50 disabled:cursor-not-allowed select-none;
+}
+
+/*
+ * Horizontal scroll container with fade-edge hint on the right.
+ * Used for admin grouped tab bar and dashboard mobile nav.
+ * Works by layering a pseudo-element gradient over the right edge
+ * only when the content overflows (the pointer-events:none ensures clicks pass through).
+ */
+.scroll-fade-x {
+  position: relative;
+  overflow-x: auto;
+  scrollbar-width: none; /* Firefox */
+}
+.scroll-fade-x::-webkit-scrollbar {
+  display: none; /* Chrome/Safari */
+}
+.scroll-fade-x::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 2.5rem;
+  pointer-events: none;
+  background: linear-gradient(to right, transparent, white);
+}
+
+/* Mobile document/student card — hidden on sm+ where table takes over */
+.mobile-card {
+  @apply rounded-xl border border-slate-200 bg-white p-4 shadow-sm;
 }
 
 /* Institutional motion — presence, not noise */

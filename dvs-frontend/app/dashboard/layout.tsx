@@ -13,7 +13,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
       <BackendStatusBanner />
       <DashboardRoleGuard>
         <DashboardMobileNav />
-        <div className="flex min-h-[calc(100vh-73px)]">
+        <div className="flex min-h-[calc(100vh-var(--ddvs-dash-top))]">
           <DashboardSidebarGate />
           <div className="min-w-0 flex-1">{children}</div>
         </div>

@@ -350,7 +350,7 @@ function AdminPageContent() {
           </div>
 
           {/* Grouped tab nav */}
-          <div className="flex items-center gap-0.5 border-t border-slate-100 overflow-x-auto pb-0 scrollbar-none">
+          <div className="scroll-fade-x flex items-center gap-0.5 border-t border-slate-100">
 
             {/* Group: Institutions */}
             {([

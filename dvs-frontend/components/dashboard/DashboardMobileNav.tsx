@@ -27,7 +27,7 @@ export default function DashboardMobileNav() {
   return (
     <nav
       aria-label="Dashboard sections"
-      className="flex gap-2 overflow-x-auto border-b border-slate-200 bg-white px-3 py-2 lg:hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      className="scroll-fade-x flex gap-2 border-b border-slate-200 bg-white px-3 py-2 lg:hidden"
     >
       {items.map((item) => {
         const active = isDashboardNavActive(pathname, item.href);

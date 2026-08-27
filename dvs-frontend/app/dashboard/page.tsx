@@ -225,37 +225,61 @@ export default function DashboardPage() {
                 actionHref={canIssue ? "/dashboard/documents/new" : "/dashboard/documents"}
               />
             ) : (
-              <div className="mt-4 overflow-x-auto">
-                <table className="min-w-full text-left text-sm">
-                  <thead className="border-b border-slate-200 text-slate-500">
-                    <tr>
-                      <th className="py-3 pr-4 font-medium">Document ID</th>
-                      <th className="py-3 pr-4 font-medium">Holder</th>
-                      <th className="py-3 pr-4 font-medium">Type</th>
-                      <th className="py-3 pr-4 font-medium">Grade</th>
-                      <th className="py-3 pr-4 font-medium">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {recentDocuments.map((item) => (
-                      <tr key={item.id} className="border-b border-slate-100 last:border-b-0">
-                        <td className="py-3 pr-4 font-mono text-xs text-slate-700">{item.public_document_id}</td>
-                        <td className="py-3 pr-4 text-slate-800">{item.holder_name}</td>
-                        <td className="py-3 pr-4 text-slate-800">{item.document_type}</td>
-                        <td className="py-3 pr-4 text-slate-800">{item.grade_class ?? <span className="text-slate-400">-</span>}</td>
-                        <td className="py-3 pr-4">
-                          <StatusBadge status={
-                            item.status === "active" ? "VALID" :
-                            item.status === "pending_approval" ? "PENDING_APPROVAL" :
-                            item.status === "disputed" ? "DISPUTED" :
-                            item.status === "expired" ? "EXPIRED" : "REVOKED"
-                          } />
-                        </td>
+              <>
+                {/* ── Mobile cards (< sm) ── */}
+                <div className="mt-4 space-y-3 sm:hidden">
+                  {recentDocuments.map((item) => (
+                    <div key={item.id} className="mobile-card">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-mono text-[11px] text-slate-500 break-all">{item.public_document_id}</p>
+                          <p className="mt-1 text-sm font-semibold text-slate-900">{item.holder_name}</p>
+                          <p className="mt-0.5 text-xs text-slate-500">{item.document_type}{item.grade_class ? ` · ${item.grade_class}` : ""}</p>
+                        </div>
+                        <StatusBadge status={
+                          item.status === "active" ? "VALID" :
+                          item.status === "pending_approval" ? "PENDING_APPROVAL" :
+                          item.status === "disputed" ? "DISPUTED" :
+                          item.status === "expired" ? "EXPIRED" : "REVOKED"
+                        } />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* ── Desktop table (sm+) ── */}
+                <div className="mt-4 hidden overflow-x-auto sm:block">
+                  <table className="min-w-full text-left text-sm">
+                    <thead className="border-b border-slate-200 text-slate-500">
+                      <tr>
+                        <th className="py-3 pr-4 font-medium">Document ID</th>
+                        <th className="py-3 pr-4 font-medium">Holder</th>
+                        <th className="py-3 pr-4 font-medium">Type</th>
+                        <th className="py-3 pr-4 font-medium">Grade</th>
+                        <th className="py-3 pr-4 font-medium">Status</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody>
+                      {recentDocuments.map((item) => (
+                        <tr key={item.id} className="border-b border-slate-100 last:border-b-0">
+                          <td className="py-3 pr-4 font-mono text-xs text-slate-700">{item.public_document_id}</td>
+                          <td className="py-3 pr-4 text-slate-800">{item.holder_name}</td>
+                          <td className="py-3 pr-4 text-slate-800">{item.document_type}</td>
+                          <td className="py-3 pr-4 text-slate-800">{item.grade_class ?? <span className="text-slate-400">-</span>}</td>
+                          <td className="py-3 pr-4">
+                            <StatusBadge status={
+                              item.status === "active" ? "VALID" :
+                              item.status === "pending_approval" ? "PENDING_APPROVAL" :
+                              item.status === "disputed" ? "DISPUTED" :
+                              item.status === "expired" ? "EXPIRED" : "REVOKED"
+                            } />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </div>
         )}

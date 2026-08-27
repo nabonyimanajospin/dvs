@@ -20,7 +20,7 @@ export default function DashboardSidebar() {
 
   return (
     <aside className="hidden w-60 shrink-0 border-r border-slate-100 bg-white lg:block">
-      <div className="sticky top-[73px] flex max-h-[calc(100vh-73px)] flex-col overflow-y-auto px-3 py-5">
+      <div className="sticky top-[var(--ddvs-dash-top)] flex max-h-[calc(100vh-var(--ddvs-dash-top))] flex-col overflow-y-auto px-3 py-5">
 
         {/* Section label */}
         <p className="mb-3 px-3 text-[10px] font-bold uppercase tracking-widest text-slate-400">
