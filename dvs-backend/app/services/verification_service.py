@@ -152,7 +152,9 @@ def _find_recent_verification_log(
     requester_ip: str,
     checked_at: datetime,
 ) -> VerificationLog | None:
-    cutoff = checked_at - DUPLICATE_VERIFICATION_WINDOW
+    # Ensure naive UTC datetime comparison for SQL column compatibility
+    naive_checked_at = checked_at.replace(tzinfo=None) if checked_at.tzinfo else checked_at
+    cutoff = naive_checked_at - DUPLICATE_VERIFICATION_WINDOW
     recent_log = (
         db.query(VerificationLog)
         .filter(
@@ -527,7 +529,7 @@ def verify_document_and_log(
         outcome=outcome,
         requester_ip=requester_ip,
         user_agent=user_agent,
-        checked_at=checked_at,
+        checked_at=checked_at.replace(tzinfo=None) if checked_at.tzinfo else checked_at,
     ))
     db.commit()
 
