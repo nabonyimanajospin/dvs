@@ -2,7 +2,8 @@
 ### Planned Enhancements Beyond Current Prototype
 **Correct project name:** Digital Document Verification System (DDVS)
 **Project:** Digital Document Verification System (DDVS)
-**Status:** Living document — updated as the system evolves
+**Status:** Living document — updated as the system evolves  
+**Audit status:** see [docs/SYSTEM-AUDIT.md](./docs/SYSTEM-AUDIT.md) for E1–H9 finding-by-finding status.
 
 ---
 
@@ -59,11 +60,14 @@ That is the direction of all improvements below.
 
 ### Immediate priorities (next)
 
+These are still open. Items already in the product are marked in the summary table below — do not treat them as “to build”.
+
 1. **Production email** — real SMTP in `.env`; test all notification flows
-2. **CI/CD** — GitHub Actions with Postgres for migration tests
+2. **Same-origin production hosting (H6)** — `https://verify.rw/api/` via Nginx; smoke-test cookies on staff, admin, student
 3. **Employer API** — programmatic verify with API keys (not started)
-4. **Monetization MVP** — subscription/billing placeholder exists in admin UI only
+4. **Refresh reuse detection (H9 remaining)** — server-side refresh sessions / family revoke (rotation on use is in place)
 5. **CAPTCHA** on public OTP requests
+6. **KMS/HSM (H7)** — move institution signing keys off `SIGNING_KEY_PASSWORD` before national-trust claims
 
 See phased backlog below for detail. Items marked ✅ in tables below may still describe future polish — check the codebase or README for ground truth.
 
@@ -837,8 +841,8 @@ Required before national rollout.
 | C2 | Academic records management | C | High | Medium | ✅ Done |
 | C3 | Document registration linked to student | C | High | Low | ✅ Done |
 | C4 | Bulk import failed rows CSV export | C | Medium | Low | ⬜ Pending |
-| D1 | Landing page trust signals + marquee | D | High | Low | ⬜ Pending |
-| D2 | Public institution directory | D | High | Very Low | ⬜ Pending |
+| D1 | Landing page trust signals + marquee | D | High | Low | ✅ Done (landing live; polish ongoing) |
+| D2 | Public institution directory | D | High | Very Low | ✅ Done (`/institutions`) |
 | E1 | PDF diagonal watermark | E | High | Very Low | ✅ Done |
 | E2 | Document holder photo | E | High | Low | ⬜ Pending |
 | E3 | Two-person document approval | E | High | Medium | ✅ Done |
@@ -846,15 +850,15 @@ Required before national rollout.
 | E5 | Institution type system (flexibility for all institution types) | E | High | Medium | ✅ Done |
 | E6 | Institution branding (logo, website, allow_public_pdf) | E | High | Low | ✅ Done |
 | E7 | Verification confidence indicators | E | High | Low | ✅ Done |
-| E8 | Airtight date/year input validation across all pages | E | High | Low | ⬜ Pending |
+| E8 | Airtight date/year input validation across all pages | E | High | Low | ✅ Mostly done (create/edit/bulk share schema; spot-check remaining forms) |
 | F1 | Email: registration received | F | High | Very Low | ✅ Done |
 | F2 | Email: registration rejected | F | High | Low | ✅ Done |
 | F3 | Email: document revoked to holder | F | High | Low | ✅ Done |
 | F4 | Email: document disputed to institution | F | Medium | Very Low | ✅ Done |
 | F5 | Email: new user welcome + password link | F | Medium | Medium | ✅ Done |
 | G1 | Student / document holder portal | G | High | High | ✅ Done |
-| H1 | Monetization structure + payments | H | High | High | ⬜ Pending |
-| H2 | Third-party API + webhooks | H | High | Medium | ⬜ Pending |
+| H1 | Monetization structure + payments | H | High | High | ✅ Partial (Stripe + plans live; quota enforcement when billing on; cash/bank still manual) |
+| H2 | Third-party API + webhooks | H | High | Medium | ✅ Partial (Stripe webhook done; employer verify API keys not started) |
 | H3 | Analytics dashboard with charts | H | Medium | Medium | ⬜ Pending |
 | H4 | SMS / offline verification | H | Medium | Medium | ⬜ Pending |
 | I1 | Government integration (NIDA, REB) | I | High | Very High | ⬜ Pending |
@@ -866,10 +870,10 @@ Required before national rollout.
 | J1 | Scheduled audit chain verification job | J | High | Low | ⬜ Pending |
 | J2 | Key vault / HSM for signing keys | J | High | High | ⬜ Pending |
 | J3 | Transcript + certificate consistency soft warning | J | Medium | Low | ⬜ Pending |
-| J4 | Admin alert dashboard (failed logins, tampered docs today) | J | High | Low | ⬜ Pending |
+| J4 | Admin alert dashboard (failed logins, tampered docs today) | J | High | Low | ✅ Partial (security alerts exist; expand coverage) |
 | J5 | JWT in httpOnly cookies (replace localStorage) | J | High | Medium | ✅ Done |
 | J6 | Confirmation dialog component (replace inline confirm panels) | J | Medium | Low | ⬜ Pending |
-| J7 | GitHub Actions CI/CD pipeline | J | Medium | Medium | ⬜ Pending |
+| J7 | GitHub Actions CI/CD pipeline | J | Medium | Medium | ✅ Done (`.github/workflows/ci.yml`) |
 | J8 | Docker health checks and auto-migration on startup | J | Medium | Low | ✅ Done |
 | J9 | Nginx rate limiting and gzip at proxy level | J | Medium | Low | ✅ Done |
 | J10 | SMTP connection diagnostics UI | J | Medium | Low | ⬜ Pending |

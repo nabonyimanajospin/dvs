@@ -1,4 +1,4 @@
-# DDVS Frontend (Next.js 14)
+# DDVS Frontend (Next.js 16 / React 19)
 
 Public verification site, institution portal, student portal, and super-admin console.
 
@@ -28,7 +28,8 @@ Production build: `npm run build` then `npm start`.
 |----------|---------|
 | `NEXT_PUBLIC_API_BASE_URL` | `http://localhost:8000/api/v1` |
 
-Cookies (`access_token`, `refresh_token`, `csrf_token`) are httpOnly; the client uses `credentials: "include"`.
+Cookies: `access_token` and `refresh_token` are **httpOnly** (JavaScript cannot read them).  
+`csrf_token` is **not** httpOnly — the browser must read it to send the `X-CSRF-Token` header (double-submit CSRF). All API calls use `credentials: "include"`.
 
 ---
 
@@ -90,6 +91,8 @@ Middleware + `DashboardAuthProvider` + `DashboardRoleGuard`.
 | `/dashboard/audit-logs` | Audit trail |
 | `/dashboard/users` | Admin — team users |
 | `/dashboard/settings` | Admin — branding, **logo upload**, capabilities |
+| `/dashboard/billing` | Admin — Plan & Billing |
+| `/dashboard/support` | Admin — messages to platform support |
 | `/dashboard/terms` | Legal agreement |
 | `/dashboard/change-password` | Password change |
 
@@ -112,7 +115,7 @@ Navigation is driven by `DASHBOARD_NAV_ITEMS` in `lib/permissions.ts` — audito
 
 ## Conventions
 
-- **Auth:** httpOnly cookies; no tokens in `localStorage`
+- **Auth:** httpOnly access/refresh cookies; readable `csrf_token`; no tokens in `localStorage`
 - **Permissions:** `lib/permissions.ts` — single source for route rules and sidebar
 - **Forms:** Zod schemas in `lib/schemas/` where validated
 - **API:** `lib/api.ts` — `apiFetch` / `apiFetchWithAuth`; asset URLs via `lib/assets.ts` (`BACKEND_ORIGIN` + `/assets/logos/…`)

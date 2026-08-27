@@ -1,6 +1,5 @@
 import logging
 import re
-import secrets
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import JSONResponse
@@ -10,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_student_email
 from app.core.config import settings
+from app.core.cookies import clear_student_session_cookies, set_student_session_cookies
 from app.core.database import get_db
 from app.core.responses import success_response
 from app.core.security import create_access_token
@@ -49,25 +49,9 @@ class StudentPortalVerifyRequest(BaseModel):
     code: str
 
 
-def _secure_flag() -> bool:
-    return bool(settings.ENV and settings.ENV.lower() == "production")
-
-
-def _cookie_response(content: dict, student_token: str) -> JSONResponse:
+def _student_cookie_response(content: dict, student_token: str) -> JSONResponse:
     resp = JSONResponse(content=content)
-    secure = _secure_flag()
-    resp.set_cookie(
-        "student_access_token",
-        student_token,
-        httponly=True,
-        samesite="lax",
-        secure=secure,
-        max_age=30 * 24 * 3600,  # 30 days session for students
-        path="/",
-    )
-    # Non-httpOnly CSRF token for double-submit cookie pattern
-    csrf = secrets.token_urlsafe(32)
-    resp.set_cookie("csrf_token", csrf, httponly=False, samesite="lax", secure=secure, path="/")
+    set_student_session_cookies(resp, student_token)
     return resp
 
 
@@ -141,7 +125,7 @@ def verify_student_login_otp(
                 detail="No student profile found for this email. Contact your institution to link your profile.",
             )
         token = create_access_token(subject=f"holder:{email}", expires_minutes=30 * 24 * 60)
-        return _cookie_response(
+        return _student_cookie_response(
             content={
                 "status": "success",
                 "data": {
@@ -167,7 +151,7 @@ def verify_student_login_otp(
         for s in students
     ]
 
-    return _cookie_response(
+    return _student_cookie_response(
         content={
             "status": "success",
             "data": {
@@ -320,8 +304,6 @@ def dispute_student_document(
 
 @router.post("/logout")
 def logout_student():
-    secure = settings.ENV.lower() == "production"
     resp = JSONResponse(content={"status": "success", "message": "Logged out successfully"})
-    resp.delete_cookie("student_access_token", path="/", httponly=True, samesite="lax", secure=secure)
-    resp.delete_cookie("csrf_token", path="/", httponly=False, samesite="lax", secure=secure)
+    clear_student_session_cookies(resp)
     return resp

@@ -11,26 +11,12 @@ from fastapi.testclient import TestClient
 from app.api.v1.endpoints import auth as auth_endpoints
 from app.main import app
 from app.middleware.csrf import validate_csrf
-
-
-class FakeQuery:
-    def __init__(self, user, joined=False):
-        self.user = user
-        self.joined = joined
-
-    def outerjoin(self, *_args, **_kwargs):
-        return FakeQuery(self.user, joined=True)
-
-    def filter(self, *_args, **_kwargs):
-        return self
-
-    def first(self):
-        return (self.user, None) if self.joined else None
+from tests.conftest import make_login_db
 
 
 def override_get_db_with(user):
     def _override():
-        yield SimpleNamespace(query=lambda *a, **k: FakeQuery(user))
+        yield make_login_db(user)
     return _override
 
 

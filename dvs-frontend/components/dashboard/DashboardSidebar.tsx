@@ -4,25 +4,15 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import DashboardOverflowMenu from "@/components/dashboard/DashboardOverflowMenu";
-import { DASHBOARD_NAV_ITEMS } from "@/lib/permissions";
+import { getDashboardNavItems, isDashboardNavActive } from "@/lib/permissions";
 import { useInstitutionSettings } from "@/lib/hooks/useInstitutionSettings";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
-
-function isActive(pathname: string, href: string): boolean {
-  if (href === "/dashboard") return pathname === "/dashboard";
-  return pathname === href || pathname.startsWith(`${href}/`);
-}
 
 export default function DashboardSidebar() {
   const pathname = usePathname();
   const { user } = useDashboardAuth();
   const { holderLabelPlural } = useInstitutionSettings();
-  const items = DASHBOARD_NAV_ITEMS.filter((item) => item.roles.includes(user.role)).map(
-    (item) =>
-      item.href === "/dashboard/students"
-        ? { ...item, label: holderLabelPlural }
-        : item,
-  );
+  const items = getDashboardNavItems(user.role, holderLabelPlural);
 
   const initials = user.email
     ? user.email.slice(0, 2).toUpperCase()
@@ -40,7 +30,7 @@ export default function DashboardSidebar() {
         {/* Nav items */}
         <nav className="space-y-0.5">
           {items.map((item) => {
-            const active = isActive(pathname, item.href);
+            const active = isDashboardNavActive(pathname, item.href);
             return (
               <Link
                 key={item.href}

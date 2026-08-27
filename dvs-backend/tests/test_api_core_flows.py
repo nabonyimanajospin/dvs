@@ -22,34 +22,12 @@ from app.api.v1.endpoints import institutions as institution_endpoints
 from app.api.v1.endpoints import verification as verification_endpoints
 from app.main import app
 from app.models.enums import UserRole, InstitutionStatus
-
-
-class FakeQuery:
-    def __init__(self, user, joined=False):
-        self.user = user
-        self.joined = joined
-
-    def outerjoin(self, *_args, **_kwargs):
-        return FakeQuery(self.user, joined=True)
-
-    def filter(self, *_args, **_kwargs):
-        return self
-
-    def first(self):
-        return (self.user, None) if self.joined else None
-
-
-class FakeDB:
-    def __init__(self, user):
-        self.user = user
-
-    def query(self, *_args, **_kwargs):
-        return FakeQuery(self.user)
+from tests.conftest import make_login_db
 
 
 def override_get_db_with(user):
     def _override():
-        yield FakeDB(user)
+        yield make_login_db(user)
 
     return _override
 
@@ -84,7 +62,8 @@ def test_auth_login_success_returns_token_envelope(client, monkeypatch):
     body = response.json()
     assert response.status_code == 200
     assert body["success"] is True
-    assert body["data"]["access_token"].startswith("token-for-")
+    assert "access_token" not in body["data"]
+    assert "access_token" in response.cookies
     assert body["data"]["token_type"] == "bearer"
     assert body["request_id"] == "login-success"
 
@@ -193,6 +172,8 @@ def test_document_create_success_returns_envelope(client, monkeypatch):
             grade_class="First Class Honors",
             status=SimpleNamespace(value="active"),
             qr_code_path="AUCA-DEG-2026-ABC123DEF456.png",
+            file_object_key=None,
+            stamped_pdf_key=None,
             created_at=SimpleNamespace(isoformat=lambda: "2026-04-22T12:00:00"),
         ),
     )
@@ -373,6 +354,7 @@ def test_documents_list_returns_envelope_for_authorized_user(client, monkeypatch
         status=SimpleNamespace(value="active"),
         created_at=SimpleNamespace(isoformat=lambda: "2026-04-22T11:00:00"),
         stamped_pdf_key=None,
+        file_object_key=None,
     )
     query = MagicMock()
     query.filter.return_value = query

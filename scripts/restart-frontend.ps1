@@ -12,6 +12,7 @@ foreach ($port in 3000, 3001, 3002) {
     Get-NetTCPConnection -LocalPort $port -ErrorAction SilentlyContinue |
         Select-Object -ExpandProperty OwningProcess -Unique |
         ForEach-Object {
+            cmd /c "taskkill /F /T /PID $_ >nul 2>&1"
             Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue
         }
 }

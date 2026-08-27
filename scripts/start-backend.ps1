@@ -17,18 +17,26 @@ if (-not (Test-Path $VenvPython)) {
 
 $portInUse = Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue
 if ($portInUse) {
-    try {
-        $health = Invoke-RestMethod -Uri "http://127.0.0.1:8000/health" -TimeoutSec 3
-        if (-not ($health.status -eq "ok" -and ("$($health.app)" -match "DVS"))) {
-            throw "Port 8000 is not DDVS"
+    $isDdvs = $false
+    for ($retry = 1; $retry -le 3; $retry++) {
+        try {
+            $health = Invoke-RestMethod -Uri "http://127.0.0.1:8000/health" -TimeoutSec 4 -ErrorAction Stop
+            if ($health.status -eq "ok" -and ("$($health.app)" -match "DVS|DDVS")) {
+                $isDdvs = $true
+                break
+            }
+        } catch {
+            if ($retry -lt 3) { Start-Sleep -Milliseconds 1200 }
         }
+    }
+    if ($isDdvs) {
         Write-Host "Backend is ALREADY RUNNING on port 8000." -ForegroundColor Green
         Write-Host "  API docs: http://localhost:8000/docs" -ForegroundColor Gray
         Write-Host "No need to start backend again. Run frontend only:" -ForegroundColor Yellow
         Write-Host '  .\scripts\start-frontend.ps1' -ForegroundColor Cyan
         Read-Host "Press Enter to close"
         exit 0
-    } catch {
+    } else {
         Write-Host "Port 8000 is in use, but it is NOT the DDVS backend." -ForegroundColor Red
         Write-Host "Run: .\scripts\stop-all.ps1   then start again." -ForegroundColor Yellow
         Read-Host "Press Enter to close"

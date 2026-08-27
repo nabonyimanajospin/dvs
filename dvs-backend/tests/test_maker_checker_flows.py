@@ -101,6 +101,7 @@ def _make_pending_doc(institution_id):
         evidence_type="full_transcript",
         last_modified_at=None,
         last_modified_by=None,
+        created_by=None,
         qr_code_path="pending",
         signature=None,
         stamped_pdf_key=None,

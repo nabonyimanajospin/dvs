@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
-import { canRegisterDocuments } from "@/lib/services/auth";
+import { downloadFailedRowsCsv } from "@/lib/csv-download";
+import { hasPermission } from "@/lib/permissions";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
 import {
   bulkImportStudents,
@@ -13,25 +14,10 @@ import {
 } from "@/lib/services/students";
 import { showToast } from "@/lib/toast";
 
-function downloadFailedRowsCsv(failed: { row: number; error: string }[]) {
-  const header = "row,error";
-  const body = failed.map((item) => {
-    const err = item.error.replace(/"/g, '""');
-    return `${item.row},"${err}"`;
-  });
-  const blob = new Blob([[header, ...body].join("\n")], { type: "text/csv;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = "ddvs_student_import_errors.csv";
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
 export default function BulkImportStudentsPage() {
   const fileRef = useRef<HTMLInputElement>(null);
   const { user: currentUser } = useDashboardAuth();
-  const accessDenied = !canRegisterDocuments(currentUser.role);
+  const accessDenied = !hasPermission(currentUser.role, "manage_students");
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<BulkStudentResult | null>(null);
   const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
@@ -163,7 +149,7 @@ export default function BulkImportStudentsPage() {
                   <button
                     type="button"
                     className="btn btn-outline text-xs"
-                    onClick={() => downloadFailedRowsCsv(result.failed)}
+                    onClick={() => downloadFailedRowsCsv(result.failed, "ddvs_student_import_errors.csv")}
                   >
                     Download error report (CSV)
                   </button>

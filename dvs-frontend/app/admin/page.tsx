@@ -321,17 +321,20 @@ function AdminPageContent() {
   }
 
   return (
-    <div className="container-page">
-      <div className="mx-auto max-w-6xl space-y-4">
-        <Link href="/" className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-brand-700 transition-colors">
-          <span>←</span> Back to Public Site
-        </Link>
-
-        <div className="card">
-          <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="min-h-screen">
+      {/* Sticky Top Admin Header & Navbar — Permanently pinned below root site header on scroll */}
+      <div className="sticky top-[3.25rem] sm:top-[4.5625rem] z-40 border-b border-slate-200 bg-white/95 backdrop-blur-md shadow-sm transition-all">
+        <div className="mx-auto max-w-6xl px-4 py-3 sm:px-6 lg:px-8">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="text-xl font-bold text-slate-900">DDVS Admin Console</h1>
-              <p className="mt-1 text-sm text-slate-500">Manage institutions, users, and platform activity.</p>
+              <div className="flex items-center gap-2">
+                <Link href="/" className="text-xs font-medium text-slate-500 hover:text-brand-700 transition-colors">
+                  ← Back to Public Site
+                </Link>
+                <span className="text-slate-300">|</span>
+                <h1 className="text-lg font-bold text-slate-900">DDVS Admin Console</h1>
+              </div>
+              <p className="mt-0.5 text-xs text-slate-500 hidden sm:block">Manage institutions, users, and platform activity.</p>
             </div>
             {currentUser && (
               <div className="flex items-center gap-3">
@@ -347,16 +350,16 @@ function AdminPageContent() {
             )}
           </div>
 
-          <div className="mt-5 flex flex-wrap gap-1 border-b border-slate-200">
+          <div className="mt-3 flex flex-wrap gap-1 border-t border-slate-100 pt-2 overflow-x-auto">
             {TABS.map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => switchTab(tab.id)}
-                className={`px-4 py-2 text-sm font-medium transition-colors rounded-t-lg border-b-2 -mb-px ${
+                className={`px-3 py-1.5 text-sm font-medium transition-colors rounded-md shrink-0 ${
                   activeTab === tab.id
-                    ? "border-brand-600 text-brand-700 bg-brand-50"
-                    : "border-transparent text-slate-500 hover:text-slate-700 hover:bg-slate-50"
+                    ? "bg-brand-50 text-brand-700 font-semibold border-b-2 border-brand-600"
+                    : "text-slate-500 hover:text-slate-800 hover:bg-slate-50"
                 }`}
               >
                 {tab.label}
@@ -374,12 +377,15 @@ function AdminPageContent() {
             ))}
           </div>
         </div>
+      </div>
 
-        {loading && (
-          <div className="grid gap-4 sm:grid-cols-3">
-            <CardSkeleton /><CardSkeleton /><CardSkeleton />
-          </div>
-        )}
+      <div className="container-page py-6">
+        <div className="mx-auto max-w-6xl space-y-4">
+          {loading && (
+            <div className="grid gap-4 sm:grid-cols-3">
+              <CardSkeleton /><CardSkeleton /><CardSkeleton />
+            </div>
+          )}
 
         {!loading && (
           <>
@@ -481,8 +487,9 @@ function AdminPageContent() {
           </>
         )}
       </div>
+    </div>
 
-      <ConfirmDialog
+    <ConfirmDialog
         open={!!inlineAction}
         title={
           inlineAction?.type === "suspend" ? "Suspend Institution" :

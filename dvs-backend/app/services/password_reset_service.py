@@ -97,6 +97,9 @@ def reset_password_with_token(db: Session, token: str, new_password: str) -> Non
     user.password_changed_at = _now()
     row.used_at = _now()
 
+    from app.services.refresh_session_service import revoke_user_sessions
+    revoke_user_sessions(db, user.id)
+
     write_audit_log(
         db,
         action="auth.password_reset_completed",

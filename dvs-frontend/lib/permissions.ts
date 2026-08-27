@@ -70,6 +70,20 @@ export function hasPermission(role: UserRole, permission: DashboardPermission): 
   return ROLE_PERMISSIONS[role]?.has(permission) ?? false;
 }
 
+export function isDashboardNavActive(pathname: string, href: string): boolean {
+  if (href === "/dashboard") return pathname === "/dashboard";
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+/** Role-filtered sidebar/mobile items. Holder label is institution-specific. */
+export function getDashboardNavItems(role: UserRole, holderLabelPlural?: string): DashboardNavItem[] {
+  return DASHBOARD_NAV_ITEMS.filter((item) => item.roles.includes(role)).map((item) =>
+    item.href === "/dashboard/students" && holderLabelPlural
+      ? { ...item, label: holderLabelPlural }
+      : item,
+  );
+}
+
 export function requiredPermissionForPath(pathname: string): DashboardPermission | null {
   const match = [...DASHBOARD_ROUTE_RULES]
     .sort((a, b) => b.prefix.length - a.prefix.length)

@@ -3,6 +3,7 @@ from app.models.billing import BillingRecord, InstitutionSubscription, Subscript
 from app.models.document import Document
 from app.models.institution import Institution
 from app.models.logs import AuditLog, VerificationLog
+from app.models.refresh_session import RefreshSession
 from app.models.student import Student
 from app.models.support import PasswordResetToken, SubscriptionReminderLog, SupportMessage
 from app.models.user import User
@@ -13,6 +14,7 @@ __all__ = [
     "Document",
     "Institution",
     "InstitutionSubscription",
+    "RefreshSession",
     "Student",
     "SubscriptionPlan",
     "User",

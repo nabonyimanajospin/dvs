@@ -1,31 +1,39 @@
 /** Plain verdict for public verify screens — easy to read on mobile. */
+export type VerdictTone = "valid" | "invalid" | "caution";
+
+/** One product matrix: VALID / NOT VALID / CHECK STATUS. Used by banner + helpers. */
 export function getVerificationVerdict(status: string): {
   headline: string;
-  tone: "valid" | "invalid" | "warning" | "neutral";
+  tone: VerdictTone;
+  banner: "VALID" | "NOT VALID" | "CHECK STATUS";
 } {
   switch (status) {
     case "VERIFIED":
-      return { headline: "Valid — document is authentic", tone: "valid" };
+      return { headline: "Valid — document is authentic", tone: "valid", banner: "VALID" };
     case "TAMPERED":
-      return { headline: "Invalid — document has been tampered with", tone: "invalid" };
+      return { headline: "Invalid — document has been tampered with", tone: "invalid", banner: "NOT VALID" };
     case "REVOKED":
-      return { headline: "Invalid — document was revoked", tone: "invalid" };
+      return { headline: "Invalid — document was revoked", tone: "invalid", banner: "NOT VALID" };
     case "NOT_FOUND":
-      return { headline: "Invalid — not found on DDVS", tone: "invalid" };
+      return { headline: "Invalid — not found on DDVS", tone: "invalid", banner: "NOT VALID" };
+    case "ISSUER_SUSPENDED":
+      return { headline: "Invalid — issuing institution is suspended", tone: "invalid", banner: "NOT VALID" };
     case "EXPIRED":
-      return { headline: "Invalid — document has expired", tone: "invalid" };
+      return { headline: "Check status — validity period has ended", tone: "caution", banner: "CHECK STATUS" };
     case "DISPUTED":
-      return { headline: "Under review — contact the issuer", tone: "warning" };
+      return { headline: "Check status — under review by the issuer", tone: "caution", banner: "CHECK STATUS" };
     case "RATE_LIMITED":
-      return { headline: "Please wait and try again", tone: "warning" };
+      return { headline: "Check status — too many requests, try again shortly", tone: "caution", banner: "CHECK STATUS" };
+    case "STORAGE_UNAVAILABLE":
+      return { headline: "Check status — storage temporarily unavailable", tone: "caution", banner: "CHECK STATUS" };
     default:
-      return { headline: "Verification result", tone: "neutral" };
+      return { headline: "Check status — review the details below", tone: "caution", banner: "CHECK STATUS" };
   }
 }
 
 export const VERDICT_STYLES = {
   valid: "bg-emerald-600 text-white",
   invalid: "bg-red-600 text-white",
+  caution: "bg-amber-500 text-white",
   warning: "bg-amber-500 text-white",
-  neutral: "bg-slate-600 text-white",
 } as const;

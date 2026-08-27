@@ -16,6 +16,7 @@ import {
   type CurrentUser,
 } from "@/lib/services/auth";
 import { hasPermission } from "@/lib/permissions";
+import { subscribeToStudentAuth, notifyStudentAuthChanged } from "@/lib/student-auth";
 import { resolveStudentSession, logoutStudent } from "@/lib/services/student_portal";
 
 export default function NavLinks() {
@@ -101,10 +102,7 @@ export default function NavLinks() {
       }
     };
     void syncStudentState();
-    window.addEventListener("student-auth-changed", syncStudentState);
-    return () => {
-      window.removeEventListener("student-auth-changed", syncStudentState);
-    };
+    return subscribeToStudentAuth(syncStudentState);
   }, [pathname]);
 
   // Close dropdown when clicking outside
@@ -140,7 +138,7 @@ export default function NavLinks() {
       setStudentEmail(null);
       router.push("/student/login");
       router.refresh();
-      window.dispatchEvent(new Event("student-auth-changed"));
+      notifyStudentAuthChanged();
     })();
   }
 
@@ -327,7 +325,7 @@ export default function NavLinks() {
             </Link>
           )}
 
-          {user.role === "institution_admin" && (
+          {hasPermission(user.role, "manage_users") && (
             <Link href="/dashboard/users" className="text-slate-700 hover:text-brand-700" onClick={closeMobile}>
               Users
             </Link>

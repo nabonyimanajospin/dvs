@@ -1,5 +1,4 @@
 import json
-import secrets
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -12,12 +11,12 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.core.config import settings
+from app.core.cookies import clear_staff_session_cookies, set_staff_session_cookies
 from app.core.database import get_db
 from app.core.responses import success_response
 from app.core.security import (
     ALGORITHM,
     create_access_token,
-    create_refresh_token,
     hash_password,
     verify_password,
 )
@@ -61,35 +60,9 @@ class RefreshRequest(BaseModel):
     refresh_token: str = ""
 
 
-def _secure_flag() -> bool:
-    return bool(settings.ENV and settings.ENV.lower() == "production")
-
-
-def _cookie_response(content: dict, access_token: str, refresh_token: str | None = None) -> JSONResponse:
+def _staff_cookie_response(content: dict, access_token: str, refresh_token: str | None = None) -> JSONResponse:
     resp = JSONResponse(content=content)
-    secure = _secure_flag()
-    resp.set_cookie(
-        "access_token",
-        access_token,
-        httponly=True,
-        samesite="lax",
-        secure=secure,
-        max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
-        path="/",
-    )
-    if refresh_token:
-        resp.set_cookie(
-            "refresh_token",
-            refresh_token,
-            httponly=True,
-            samesite="lax",
-            secure=secure,
-            max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 24 * 3600,
-            path="/",
-        )
-    # Non-httpOnly CSRF token for double-submit cookie pattern
-    csrf = secrets.token_urlsafe(32)
-    resp.set_cookie("csrf_token", csrf, httponly=False, samesite="lax", secure=secure, path="/")
+    set_staff_session_cookies(resp, access_token, refresh_token)
     return resp
 
 
@@ -165,8 +138,10 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
             )
 
     _login_limiter.record_success(limiter_key)
+    from app.services.refresh_session_service import issue_refresh_token
+
     access_token = create_access_token(str(user.id))
-    refresh_token = create_refresh_token(str(user.id))
+    refresh_token = issue_refresh_token(db, user.id)
 
     logger.info(
         "auth.login: user=%s ip=%s duration_ms=%.3f",
@@ -207,13 +182,15 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         data=data,
         request_id=getattr(request.state, "request_id", None),
     )
-    return _cookie_response(content, access_token, refresh_token)
+    return _staff_cookie_response(content, access_token, refresh_token)
 
 
 @router.post("/refresh")
 def refresh_token(payload: RefreshRequest, request: Request, db: Session = Depends(get_db)):
+    from app.api.deps import token_issued_before_password_change
+    from app.services.refresh_session_service import rotate_refresh_token
+
     credentials_exception = HTTPException(status_code=401, detail="Invalid or expired refresh token")
-    # Accept token from body (legacy) or httpOnly cookie (preferred)
     token = payload.refresh_token or request.cookies.get("refresh_token") or ""
     if not token:
         raise credentials_exception
@@ -229,30 +206,45 @@ def refresh_token(payload: RefreshRequest, request: Request, db: Session = Depen
     if not user or not user.is_active:
         raise credentials_exception
 
+    if token_issued_before_password_change(data, user):
+        raise credentials_exception
+
     if user.institution_id:
         inst = db.query(Institution).filter(Institution.id == user.institution_id).first()
         if inst and inst.status == InstitutionStatus.suspended:
             raise HTTPException(status_code=403, detail="Institution is suspended")
+
+    try:
+        new_refresh = rotate_refresh_token(db, user.id, data.get("jti"))
+    except ValueError:
+        raise credentials_exception
 
     access_token = create_access_token(str(user.id))
     content = success_response(
         data={"token_type": "bearer"},
         request_id=getattr(request.state, "request_id", None),
     )
-    return _cookie_response(content, access_token)
+    return _staff_cookie_response(content, access_token, new_refresh)
 
 
 @router.post("/logout")
-def logout(request: Request):
-    secure = _secure_flag()
+def logout(request: Request, db: Session = Depends(get_db)):
+    from app.services.refresh_session_service import revoke_presented_refresh
+
+    presented = request.cookies.get("refresh_token") or ""
+    if presented:
+        try:
+            data = jwt.decode(presented, settings.SECRET_KEY, algorithms=[ALGORITHM])
+            if data.get("type") == "refresh":
+                revoke_presented_refresh(db, data.get("jti"))
+        except JWTError:
+            pass
     content = success_response(
         data={"status": "logged_out"},
         request_id=getattr(request.state, "request_id", None),
     )
     resp = JSONResponse(content=content)
-    resp.delete_cookie("access_token", path="/", httponly=True, samesite="lax", secure=secure)
-    resp.delete_cookie("refresh_token", path="/", httponly=True, samesite="lax", secure=secure)
-    resp.delete_cookie("csrf_token", path="/", httponly=False, samesite="lax", secure=secure)
+    clear_staff_session_cookies(resp)
     return resp
 
 
@@ -269,10 +261,13 @@ def change_password(
         raise HTTPException(status_code=400, detail="New password must be different from current password")
 
     from datetime import datetime, timezone
+    from app.services.refresh_session_service import revoke_user_sessions
+
     user.password_hash = hash_password(payload.new_password)
     user.password_changed_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(user)
+    revoke_user_sessions(db, user.id)
     return success_response(
         data={
             "status": "password_changed",

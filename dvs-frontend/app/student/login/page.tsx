@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import SubmitButton from "@/components/form/SubmitButton";
 import TextField from "@/components/form/TextField";
 import { requestStudentOtp, verifyStudentOtp, resolveStudentSession, logoutStudent } from "@/lib/services/student_portal";
+import { notifyStudentAuthChanged } from "@/lib/student-auth";
 import { showToast } from "@/lib/toast";
 
 export default function StudentLoginPage() {
@@ -64,7 +65,7 @@ export default function StudentLoginPage() {
       await verifyStudentOtp(email, code);
       showToast("Signed in successfully.", "success");
       // Trigger a window event so header re-renders
-      window.dispatchEvent(new Event("student-auth-changed"));
+      notifyStudentAuthChanged();
       router.replace("/student/dashboard");
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Verification failed";
@@ -81,7 +82,7 @@ export default function StudentLoginPage() {
       await logoutStudent();
       setIsAlreadyLoggedIn(false);
       showToast("Logged out successfully.", "success");
-      window.dispatchEvent(new Event("student-auth-changed"));
+      notifyStudentAuthChanged();
     } catch {
       showToast("Logout failed.", "error");
     } finally {

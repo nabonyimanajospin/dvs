@@ -25,7 +25,7 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={`${fontSans.variable} ${fontDisplay.variable}`}>
-      <body className={`${fontSans.className} overflow-x-hidden`}>
+      <body className={`${fontSans.className} overflow-x-clip`}>
         <header className="sticky top-0 z-50 border-b border-slate-200 bg-white md:bg-white/95 md:backdrop-blur-[2px]">
           <div className="relative mx-auto max-w-6xl px-4 py-2 sm:px-6 sm:py-3 lg:px-8">
             <div className="flex items-center justify-between gap-3 min-w-0">
@@ -35,7 +35,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             </div>
           </div>
         </header>
-        <main className="min-h-screen overflow-x-hidden">{children}</main>
+        <main className="min-h-screen">{children}</main>
         <Toast />
       </body>
     </html>

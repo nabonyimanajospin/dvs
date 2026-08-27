@@ -1,5 +1,6 @@
 
 from uuid import UUID
+from datetime import datetime, timezone
 
 from fastapi import Depends, HTTPException, Request, status
 from jose import JWTError, jwt
@@ -13,12 +14,27 @@ from app.models.institution import Institution
 from app.models.user import User
 
 
-def _extract_token_from_request(request: Request) -> str | None:
+def extract_bearer_or_cookie(request: Request, cookie_name: str) -> str | None:
     auth = request.headers.get("Authorization")
     if auth and auth.lower().startswith("bearer "):
         return auth.split(" ", 1)[1]
-    # fall back to cookie (httpOnly cookie set by /auth/login)
-    return request.cookies.get("access_token")
+    return request.cookies.get(cookie_name)
+
+
+def token_issued_before_password_change(payload: dict, user: User) -> bool:
+    """True when this JWT is older than the last password change (must reject)."""
+    changed_at = getattr(user, "password_changed_at", None)
+    if changed_at is None:
+        return False
+    iat = payload.get("iat")
+    if iat is None:
+        return True
+    try:
+        issued_at = datetime.fromtimestamp(int(iat), tz=timezone.utc)
+    except (TypeError, ValueError, OSError):
+        return True
+    changed_aware = changed_at if changed_at.tzinfo else changed_at.replace(tzinfo=timezone.utc)
+    return issued_at < changed_aware
 
 
 def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
@@ -26,7 +42,7 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Could not validate credentials",
     )
-    token = _extract_token_from_request(request)
+    token = extract_bearer_or_cookie(request, "access_token")
     if not token:
         raise credentials_exception
     try:
@@ -49,21 +65,8 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
     if not user or not user.is_active:
         raise credentials_exception
 
-    # Invalidate tokens issued before the last password change/reset.
-    changed_at = getattr(user, "password_changed_at", None)
-    if changed_at is not None:
-        from datetime import datetime, timezone
-
-        iat = payload.get("iat")
-        if iat is None:
-            raise credentials_exception
-        try:
-            issued_at = datetime.fromtimestamp(int(iat), tz=timezone.utc)
-        except (TypeError, ValueError, OSError) as exc:
-            raise credentials_exception from exc
-        changed_aware = changed_at if changed_at.tzinfo else changed_at.replace(tzinfo=timezone.utc)
-        if issued_at < changed_aware:
-            raise credentials_exception
+    if token_issued_before_password_change(payload, user):
+        raise credentials_exception
 
     return user
 
@@ -170,12 +173,7 @@ def get_current_student_email(request: Request, db: Session = Depends(get_db)) -
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Could not validate student credentials",
     )
-    token = None
-    auth = request.headers.get("Authorization")
-    if auth and auth.lower().startswith("bearer "):
-        token = auth.split(" ", 1)[1]
-    else:
-        token = request.cookies.get("student_access_token")
+    token = extract_bearer_or_cookie(request, "student_access_token")
 
     if not token:
         raise credentials_exception

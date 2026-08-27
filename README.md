@@ -22,7 +22,7 @@ dvs-project/
 ├── DEPLOYMENT.md     Production Docker / Nginx guide
 ├── SECURITY.md       Production security checklist
 ├── CONTRIBUTING.md   Dev setup and PR guidelines
-├── docs/TROUBLESHOOTING.md   Common local-dev fixes
+├── docs/SYSTEM-AUDIT.md  Finding-by-finding audit status
 ├── TechStack.md      Architecture & engineering standards
 └── Future-Improvements.md   Roadmap (living document)
 ```
@@ -107,6 +107,7 @@ Same URLs: frontend **3000**, backend **8000**.
 - **3-step document wizard:** holder → details → PDF & confirm
 - Students/participants, bulk import, pending approvals, audit logs, verification analytics
 - **Settings:** capability flags, evidence types, **logo upload** (PNG/JPEG/WebP) or URL
+- **Plan & Billing** and **Support** tabs for institution admins
 - **Onboarding checklist** for new institution admins (logo → participant → first document)
 - Terms agreement + forced password change gates
 
@@ -170,6 +171,7 @@ npm run build
 
 | Document | Purpose |
 |----------|---------|
+| [docs/SYSTEM-AUDIT.md](./docs/SYSTEM-AUDIT.md) | Finding-by-finding audit status (E/M/H) |
 | [SECURITY.md](./SECURITY.md) | Production security checklist |
 | [CONTRIBUTING.md](./CONTRIBUTING.md) | Dev setup and PR guidelines |
 | [docs/TROUBLESHOOTING.md](./docs/TROUBLESHOOTING.md) | Local dev fixes |

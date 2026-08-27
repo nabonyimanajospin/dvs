@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
+import { downloadFailedRowsCsv } from "@/lib/csv-download";
 import { canRegisterDocuments } from "@/lib/services/auth";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
 import { bulkRegisterDocuments, getBulkTemplateUrl, type BulkResult } from "@/lib/services/documents";
@@ -15,21 +16,6 @@ function countCsvDataRows(text: string): number {
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   if (lines.length <= 1) return 0;
   return lines.length - 1;
-}
-
-function downloadFailedRowsCsv(failed: { row: number; error: string }[]) {
-  const header = "row,error";
-  const body = failed.map((item) => {
-    const err = item.error.replace(/"/g, '""');
-    return `${item.row},"${err}"`;
-  });
-  const blob = new Blob([[header, ...body].join("\n")], { type: "text/csv;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = "ddvs_bulk_errors.csv";
-  a.click();
-  URL.revokeObjectURL(url);
 }
 
 function ProgressPanel({
@@ -400,7 +386,7 @@ export default function BulkRegisterPage() {
                 <button
                   type="button"
                   className="btn btn-outline text-sm"
-                  onClick={() => downloadFailedRowsCsv(result.failed)}
+                  onClick={() => downloadFailedRowsCsv(result.failed, "ddvs_bulk_errors.csv")}
                 >
                   Download errors CSV
                 </button>

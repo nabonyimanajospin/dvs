@@ -39,20 +39,23 @@ const nextConfig = {
 
   async headers() {
     const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1";
-    const apiOrigin = new URL(apiBase).origin;
-    const connectSources = new Set([
-      "'self'",
-      apiOrigin,
-      "http://localhost:8000",
-      "http://127.0.0.1:8000",
-    ]);
+    let apiOrigin = "http://127.0.0.1:8000";
+    try {
+      apiOrigin = new URL(apiBase).origin;
+    } catch {
+      /* keep default */
+    }
+    const connectSources = new Set(["'self'", apiOrigin, "http://localhost:8000", "http://127.0.0.1:8000"]);
     if (process.env.NODE_ENV !== "production") {
-      // LAN / phone testing without restarting after IP env changes
-      connectSources.add("http://192.168.0.0/16");
-      connectSources.add("http://10.0.0.0/8");
-      connectSources.add("http://172.16.0.0/12");
       connectSources.add("ws://localhost:3000");
       connectSources.add("ws://127.0.0.1:3000");
+      // Exact LAN origins only — browsers do not treat CIDR (192.168.0.0/16) as a subnet.
+      for (const extra of (process.env.DDVS_CSP_CONNECT_ORIGINS || "").split(",")) {
+        const origin = extra.trim();
+        if (origin.startsWith("http://") || origin.startsWith("https://") || origin.startsWith("ws://")) {
+          connectSources.add(origin.replace(/\/$/, ""));
+        }
+      }
     }
     const csp = [
       "default-src 'self'",

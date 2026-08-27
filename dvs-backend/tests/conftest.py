@@ -38,3 +38,36 @@ try:
     _ec.create_engine = _patched_create_engine
 except Exception:
     pass
+
+
+def make_login_db(user):
+    """Minimal DB stub for auth login tests (supports refresh session persistence)."""
+
+    class FakeQuery:
+        def __init__(self, user_obj, joined=False):
+            self.user_obj = user_obj
+            self.joined = joined
+
+        def outerjoin(self, *_args, **_kwargs):
+            return FakeQuery(self.user_obj, joined=True)
+
+        def filter(self, *_args, **_kwargs):
+            return self
+
+        def first(self):
+            return (self.user_obj, None) if self.joined else None
+
+    class FakeDB:
+        def __init__(self, user_obj):
+            self.user_obj = user_obj
+
+        def query(self, *_args, **_kwargs):
+            return FakeQuery(self.user_obj)
+
+        def add(self, _obj):
+            return None
+
+        def commit(self):
+            return None
+
+    return FakeDB(user)

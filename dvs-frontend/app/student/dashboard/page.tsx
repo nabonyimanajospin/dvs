@@ -6,8 +6,8 @@ import { useRouter } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { CardSkeleton, TableSkeleton } from "@/components/Skeleton";
-import { resolveBackendOrigin } from "@/lib/api";
-import { getStudentDocuments, resolveStudentSession, disputeStudentDocument, logoutStudent, type StudentMeResponse, type StudentDocument } from "@/lib/services/student_portal";
+import { getStudentDocuments, resolveStudentSession, disputeStudentDocument, logoutStudent, studentDocumentPdfUrl, type StudentMeResponse, type StudentDocument } from "@/lib/services/student_portal";
+import { notifyStudentAuthChanged } from "@/lib/student-auth";
 import { showToast } from "@/lib/toast";
 
 export default function StudentDashboardPage() {
@@ -53,7 +53,7 @@ export default function StudentDashboardPage() {
     try {
       await logoutStudent();
       showToast("Signed out successfully", "success");
-      window.dispatchEvent(new Event("student-auth-changed"));
+      notifyStudentAuthChanged();
       router.replace("/student/login");
     } catch {
       showToast("Sign out failed", "error");
@@ -247,7 +247,7 @@ export default function StudentDashboardPage() {
                         </Link>
                         {d.has_pdf && d.status !== "pending_approval" && (
                           <a
-                            href={`${resolveBackendOrigin()}/api/v1/student-portal/documents/${encodeURIComponent(d.public_document_id)}/pdf`}
+                            href={studentDocumentPdfUrl(d.public_document_id)}
                             target="_blank"
                             rel="noreferrer"
                             className="btn btn-primary text-xs inline-block"

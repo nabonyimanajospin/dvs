@@ -1,11 +1,6 @@
-import { apiFetch, apiFetchWithAuth } from "@/lib/api";
-
-type ApiEnvelope<T> = {
-  success: boolean;
-  data: T;
-  error?: { message: string; code: string } | null;
-  request_id?: string | null;
-};
+import { apiFetch, apiFetchWithAuth, resolveApiBase } from "@/lib/api";
+import type { ApiEnvelope } from "@/lib/api-types";
+import { notifyStudentAuthChanged } from "@/lib/student-auth";
 
 export type StudentProfile = {
   id: string;
@@ -76,7 +71,7 @@ export async function verifyStudentOtp(email: string, code: string): Promise<Stu
   }
 
   studentCache = { email: res.data.email, profiles: res.data.profiles };
-  window.dispatchEvent(new Event("student-auth-changed"));
+  notifyStudentAuthChanged();
   return res.data;
 }
 
@@ -121,5 +116,11 @@ export async function logoutStudent(): Promise<boolean> {
     method: "POST",
   });
   clearStudentCache();
+  notifyStudentAuthChanged();
   return res.success;
+}
+
+/** Same-origin PDF download for student credentials (uses auth cookies). */
+export function studentDocumentPdfUrl(publicDocumentId: string): string {
+  return `${resolveApiBase()}/student-portal/documents/${encodeURIComponent(publicDocumentId)}/pdf`;
 }

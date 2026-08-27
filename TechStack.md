@@ -15,7 +15,7 @@ It is designed for a system that is:
 User-facing experience must remain simple:
 - One place to register issued documents
 - One place to verify by QR or document ID
-- Clear VALID or INVALID decision with controlled metadata
+- Clear VALID, NOT VALID, or CHECK STATUS decision with controlled metadata
 
 Security and fraud detection run behind the scenes:
 - Strong identity and role controls
@@ -26,10 +26,10 @@ Security and fraud detection run behind the scenes:
 ## 3. Architecture Overview
 
 ### 3.1 Frontend (Web)
-- Framework: Next.js 14 (TypeScript, App Router)
+- Framework: Next.js 16.3 (TypeScript, App Router) + React 19
 - UI: Tailwind CSS
 - Validation: Zod (forms; expanding coverage)
-- API calls: `fetch` via `lib/services/*` with httpOnly cookie auth
+- API calls: `fetch` via `lib/services/*` with httpOnly cookie auth (`csrf_token` is readable by JS)
 - Planned: TanStack Query when client cache complexity warrants it
 
 Why:
@@ -253,7 +253,7 @@ Core screens:
 ## Phase 1 (Now) - Lean Production Launch
 Implemented in current codebase:
 - Next.js frontend + FastAPI backend + PostgreSQL
-- RBAC (four roles) + httpOnly cookie auth + CSRF
+- RBAC (four roles) + httpOnly cookie auth + double-submit CSRF (`csrf_token` readable by JS)
 - PDF stamping, QR, per-institution Ed25519 signing
 - Maker–checker approval flow
 - Student model, bulk import, academic records
@@ -261,7 +261,8 @@ Implemented in current codebase:
 - Public + file upload verification
 - Audit logs with hash chain; super-admin security panel
 - Rate limiting (Redis optional, in-memory fallback)
-- Docker Compose (dev + prod), Nginx guide, Sentry hooks
+- Docker Compose (dev + prod), Nginx same-origin `/api/` proxy, Sentry hooks
+- GitHub Actions CI (migrations, pytest, lint, frontend build, Docker images)
 
 Success criteria:
 - One institution can run complete registration and verification flow
@@ -270,11 +271,12 @@ Success criteria:
 
 ## Phase 2 - Scale and Hardening
 Add when usage grows:
-- Redis caching and advanced rate-limits
+- Redis caching and advanced rate-limits (Redis optional today)
 - Background jobs for heavy tasks
 - 2FA for privileged accounts
 - Advanced anomaly detection rules
-- CI/CD automation
+- KMS/HSM for institution signing keys (H7)
+- Server-side refresh sessions with reuse detection (H9)
 
 ## Phase 3 - National/Regulator Alignment
 Add with formal partnerships:

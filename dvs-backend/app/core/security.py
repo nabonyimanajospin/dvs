@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from uuid import uuid4
 
 from jose import jwt
 from passlib.context import CryptContext
@@ -43,7 +44,7 @@ def create_access_token(subject: str, expires_minutes: int | None = None) -> str
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=ALGORITHM)
 
 
-def create_refresh_token(subject: str) -> str:
+def create_refresh_token(subject: str, jti: str | None = None) -> str:
     now = datetime.now(timezone.utc)
     expire = now + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
     payload: dict[str, Any] = {
@@ -51,5 +52,6 @@ def create_refresh_token(subject: str) -> str:
         "type": "refresh",
         "iat": now,
         "exp": expire,
+        "jti": jti or str(uuid4()),
     }
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=ALGORITHM)

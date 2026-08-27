@@ -41,7 +41,7 @@ const RESULTS = [
   },
   {
     status: "EXPIRED",
-    meaning: "The credential was genuine but its validity window has ended.",
+    meaning: "The credential was genuine but its validity window has ended. Public verify shows CHECK STATUS — do not treat it as currently valid.",
   },
   {
     status: "TAMPERED",

@@ -338,6 +338,7 @@ def test_verify_tampered_file_hash_returns_tampered():
         file_sha256="abc123",
         file_object_key="some_key",
         file_hash_check_failed_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        file_hash_checked_at=datetime.now(timezone.utc).replace(tzinfo=None),
     )
     db = _make_db(doc)
     # Don't patch _stored_file_hash_is_valid — the failed_at timestamp makes it return False

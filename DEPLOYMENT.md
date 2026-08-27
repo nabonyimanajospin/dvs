@@ -20,9 +20,10 @@ The DDVS production stack is composed of:
 
 Ensure the target deployment server has the following configured:
 * **Docker Engine** (version 20.10+) and **Docker Compose V2**.
-* **Domain Names**:
-  * Frontend: `verify.rw` (and `www.verify.rw`)
-  * Backend API: `api.verify.rw`
+* **Domain Names** (prefer same-origin for cookies — H6):
+  * Public site: `verify.rw` (and `www.verify.rw`)
+  * API: `https://verify.rw/api/` proxied to the backend (recommended)
+  * Optional extra hostname: `api.verify.rw` (only if you also set shared cookie Domain and retest)
 * **SSL Certificates**: TLS 1.3 certificates (e.g., Let's Encrypt / Certbot certificates configured on host `/etc/letsencrypt`).
 * **SMTP Gateway**: An official email dispatch gateway (AWS SES, Mailgun, SendGrid) to send OTP and notice emails.
 
@@ -40,10 +41,11 @@ ENV=production
 SECRET_KEY=generate-a-strong-64-character-random-hex-key-here
 SIGNING_KEY_PASSWORD=strong-master-passphrase-to-encrypt-institution-keys
 
-# Database configuration
+# Database configuration — copy from .env.production.example and fill real secrets.
+# Compose interpolates ${POSTGRES_PASSWORD}; do not paste the word POSTGRES_PASSWORD into DATABASE_URL.
 POSTGRES_USER=dvs_db_admin
 POSTGRES_PASSWORD=use-a-highly-secure-password-here
-DATABASE_URL=postgresql+psycopg://dvs_db_admin:POSTGRES_PASSWORD@postgres:5432/dvs
+DATABASE_URL=postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/dvs
 
 # Super Admin Initial Credentials (Only used during first startup initialization)
 SUPER_ADMIN_EMAIL=admin@verify.rw
@@ -77,7 +79,10 @@ LOGO_DIR=/app/storage/logos
 # MINIO_BUCKET=dvs-storage
 
 # Frontend (build-time / runtime)
-NEXT_PUBLIC_API_BASE_URL=https://api.verify.rw/api/v1
+# Prefer same-origin so cookies/CSRF stay on verify.rw (H6). Nginx proxies /api/ to the backend.
+NEXT_PUBLIC_API_BASE_URL=https://verify.rw/api/v1
+# Optional dedicated API host still works if you set Domain=.verify.rw cookies and retest all portals:
+# NEXT_PUBLIC_API_BASE_URL=https://api.verify.rw/api/v1
 ```
 
 ---
@@ -85,6 +90,37 @@ NEXT_PUBLIC_API_BASE_URL=https://api.verify.rw/api/v1
 ## 4. Deployment Steps
 
 DDVS uses Docker Compose for orchestrating containers. Follow these steps to build and start the system:
+
+### Step 0: TLS bootstrap (required before HTTPS vhosts)
+
+`docker-compose.prod.yml` mounts `/etc/letsencrypt`. Those files **do not exist** until Certbot has issued certificates. If you start Nginx with the production SSL config first, Nginx will fail to boot.
+
+1. Point DNS for `verify.rw`, `www.verify.rw`, and (optional) `api.verify.rw` at the server.
+2. Issue certificates **before** enabling the SSL server blocks. Temporarily mount the HTTP-only config as Nginx `default.conf`:
+
+```yaml
+# in docker-compose.prod.yml nginx volumes, first boot only:
+- ./infra/nginx/nginx.http-bootstrap.conf:/etc/nginx/conf.d/default.conf:ro
+- certbot_webroot:/var/www/certbot
+```
+
+Then run Certbot against that HTTP server, for example:
+
+```bash
+certbot certonly --webroot -w /var/www/certbot \
+  -d verify.rw -d www.verify.rw -d api.verify.rw
+```
+
+Or use `certbot certonly --standalone` on port 80 with compose Nginx stopped, then start the full stack.
+
+3. Switch the volume back to `infra/nginx/nginx.conf` and confirm these files exist:
+
+```text
+/etc/letsencrypt/live/verify.rw/fullchain.pem
+/etc/letsencrypt/live/verify.rw/privkey.pem
+```
+
+HTTP port 80 now redirects to HTTPS for both the public site and `api.verify.rw`. ACME renewals use `/.well-known/acme-challenge/`.
 
 ### Step 1: Deploy with Docker Compose
 Run the production compose file to build and spawn services:

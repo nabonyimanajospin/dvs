@@ -1,6 +1,7 @@
 import { apiFetch, apiFetchWithAuth, resolveApiBase } from "@/lib/api";
 import { clearAccessToken, notifyAuthStateChanged } from "@/lib/auth";
 import type { ApiEnvelope } from "@/lib/api-types";
+import { hasPermission } from "@/lib/permissions";
 
 type LoginResult = {
   access_token?: string;
@@ -101,7 +102,7 @@ export async function refreshCurrentUser(): Promise<CurrentUser | null> {
 }
 
 export function canRegisterDocuments(role: UserRole): boolean {
-  return role === "institution_admin" || role === "registrar";
+  return hasPermission(role, "register_documents");
 }
 
 export function isSuperAdmin(role: UserRole): boolean {

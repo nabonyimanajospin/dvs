@@ -11,13 +11,18 @@ function Test-PortListening([int]$Port) {
 }
 
 function Test-DdvsBackend() {
-    try {
-        $res = Invoke-RestMethod -Uri "http://127.0.0.1:8000/health" -TimeoutSec 3
-        # Must be DDVS JSON health — not another app that merely listens on 8000.
-        return ($res.status -eq "ok" -and ("$($res.app)" -match "DVS"))
-    } catch {
-        return $false
+    for ($retry = 1; $retry -le 3; $retry++) {
+        try {
+            $res = Invoke-RestMethod -Uri "http://127.0.0.1:8000/health" -TimeoutSec 4 -ErrorAction Stop
+            # Must be DDVS JSON health — not another app that merely listens on 8000.
+            if ($res.status -eq "ok" -and ("$($res.app)" -match "DVS|DDVS")) {
+                return $true
+            }
+        } catch {
+            if ($retry -lt 3) { Start-Sleep -Milliseconds 1200 }
+        }
     }
+    return $false
 }
 
 function Open-DdvsWindow([string]$ScriptPath, [string]$Title) {
