@@ -92,7 +92,7 @@ def _seed_demo_data() -> None:
 
         logger = logging.getLogger("dvs.seed")
 
-        # 1. Check or create the Rwanda TVET Board (RTB) institution
+        # 1. Check or create demo approved institutions
         rtb = db.query(Institution).filter(Institution.code == "RTB").first()
         if not rtb:
             rtb = Institution(
@@ -114,6 +114,63 @@ def _seed_demo_data() -> None:
 
         if not rtb.terms_agreed_at:
             rtb.terms_agreed_at = datetime.now(timezone.utc).replace(tzinfo=None)
+
+        # Additional approved demo institutions
+        ur = db.query(Institution).filter(Institution.code == "UR").first()
+        if not ur:
+            ur = Institution(
+                name="University of Rwanda",
+                code="UR",
+                official_email="info@ur.ac.rw",
+                status=InstitutionStatus.approved,
+                has_students=True,
+                has_courses=True,
+                has_grades=True,
+                holder_label="Student",
+                default_evidence_type="full_transcript",
+                website="https://ur.ac.rw",
+                logo_url=None,
+                allow_public_pdf=True,
+            )
+            db.add(ur)
+
+        cmua = db.query(Institution).filter(Institution.code == "CMUA").first()
+        if not cmua:
+            cmua = Institution(
+                name="Carnegie Mellon University Africa",
+                code="CMUA",
+                official_email="africa-info@andrew.cmu.edu",
+                status=InstitutionStatus.approved,
+                has_students=True,
+                has_courses=True,
+                has_grades=False,
+                holder_label="Student",
+                default_evidence_type="completion",
+                website="https://www.africa.engineering.cmu.edu",
+                logo_url=None,
+                allow_public_pdf=True,
+            )
+            db.add(cmua)
+
+        alu = db.query(Institution).filter(Institution.code == "ALU").first()
+        if not alu:
+            alu = Institution(
+                name="African Leadership University",
+                code="ALU",
+                official_email="info@alueducation.com",
+                status=InstitutionStatus.approved,
+                has_students=True,
+                has_courses=True,
+                has_grades=False,
+                holder_label="Student",
+                default_evidence_type="completion",
+                website="https://www.alueducation.com",
+                logo_url=None,
+                allow_public_pdf=True,
+            )
+            db.add(alu)
+
+        db.flush()
 
         # Generate Ed25519 signing keys for RTB if not present
         from app.services.signing import ensure_institution_signing_keys, sign_document_for_institution
@@ -267,6 +324,8 @@ def _seed_demo_data() -> None:
                 pass
             
         db.commit()
+        from app.services.stats_cache import invalidate_public_institutions
+        invalidate_public_institutions()
         logger.debug("Demo seed check completed (RTB sample data).")
     except Exception as e:
         db.rollback()

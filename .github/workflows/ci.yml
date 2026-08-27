@@ -16,8 +16,8 @@ jobs:
         image: postgres:16
         env:
           POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: dvs_test
+          POSTGRES_PASSWORD: jospin123
+          POSTGRES_DB: dvs
         ports:
           - 5432:5432
         options: >-
@@ -45,13 +45,13 @@ jobs:
     - name: Run database migrations
       working-directory: ./dvs-backend
       env:
-        DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/dvs_test
+        DATABASE_URL: postgresql+psycopg://postgres:jospin123@localhost:5432/dvs
       run: alembic upgrade head
 
     - name: Run Backend Tests
       working-directory: ./dvs-backend
       env:
-        DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/dvs_test
+        DATABASE_URL: postgresql+psycopg://postgres:jospin123@localhost:5432/dvs
         SECRET_KEY: test_secret_key_123
         SUPER_ADMIN_EMAIL: admin@dvs.rw
         SUPER_ADMIN_PASSWORD: Password123!

@@ -100,20 +100,28 @@ def public_stats(db: Session = Depends(get_db)):
 @router.get("/public/institutions")
 def public_institutions(db: Session = Depends(get_db)):
     """Public list of approved institutions shown on the landing page and /institutions directory."""
+    from sqlalchemy import or_
     from app.models.institution import Institution
     from app.models.enums import InstitutionStatus
     from app.services.stats_cache import get_public_institutions, set_public_institutions
 
+    # Only return cached list if it has items (do not lock in an empty list)
     cached = get_public_institutions()
-    if cached is not None:
+    if cached and len(cached) > 0:
         return _json_with_cache(
             success_response(data=cached),
-            "public, max-age=60, s-maxage=120, stale-while-revalidate=120",
+            "no-cache, no-store, must-revalidate",
         )
 
     rows = (
         db.query(Institution)
-        .filter(Institution.status == InstitutionStatus.approved)
+        .filter(
+            or_(
+                Institution.status == InstitutionStatus.approved,
+                Institution.status == "approved",
+                Institution.status == "APPROVED",
+            )
+        )
         .order_by(Institution.name.asc())
         .all()
     )
@@ -123,14 +131,16 @@ def public_institutions(db: Session = Depends(get_db)):
             "code": r.code,
             "website": r.website,
             "logo_url": r.logo_url,
-            "holder_label": r.holder_label,
+            "holder_label": r.holder_label or "Student",
         }
         for r in rows
     ]
-    set_public_institutions(data)
+    if data:
+        set_public_institutions(data)
+
     return _json_with_cache(
         success_response(data=data),
-        "public, max-age=60, s-maxage=120, stale-while-revalidate=120",
+        "no-cache, no-store, must-revalidate",
     )
 
 

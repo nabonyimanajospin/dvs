@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import InstitutionLogo from "@/components/InstitutionLogo";
 import { apiFetch } from "@/lib/api";
@@ -18,21 +18,29 @@ type ApiEnvelope<T> = { success: boolean; data: T };
 export default function InstitutionsDirectoryPage() {
   const [institutions, setInstitutions] = useState<Institution[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
 
-  useEffect(() => {
-    async function load() {
-      try {
-        const res = await apiFetch<ApiEnvelope<Institution[]>>("/verification/public/institutions");
-        if (res.success) setInstitutions(res.data);
-      } catch {
-        // silently ignore
-      } finally {
-        setLoading(false);
+  const loadInstitutions = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await apiFetch<ApiEnvelope<Institution[]>>("/verification/public/institutions");
+      if (res.success) {
+        setInstitutions(res.data);
+      } else {
+        setError("Could not load approved institutions.");
       }
+    } catch {
+      setError("Unable to connect to the DDVS server. Please verify the backend is running.");
+    } finally {
+      setLoading(false);
     }
-    void load();
   }, []);
+
+  useEffect(() => {
+    void loadInstitutions();
+  }, [loadInstitutions]);
 
   const filtered = search.trim()
     ? institutions.filter(
@@ -52,43 +60,63 @@ export default function InstitutionsDirectoryPage() {
         </div>
 
         <div className="text-center">
-          <h1 className="text-3xl font-extrabold text-brand-900">Trusted Institutions</h1>
-          <p className="mt-2 text-slate-500 max-w-xl mx-auto">
-            Every institution listed here has been reviewed and approved by the DDVS admin team.
-            Their documents carry a verified digital seal.
+          <h1 className="text-3xl font-extrabold text-brand-900">Approved Institutions</h1>
+          <p className="mt-2 text-slate-500 max-w-xl mx-auto text-sm leading-relaxed">
+            Every institution listed here has been officially reviewed and granted authority by DDVS to issue tamper-evident credentials.
           </p>
         </div>
 
         <div className="relative">
           <input
             type="text"
-            className="input pl-10 w-full"
-            placeholder="Search by name or code..."
+            className="input w-full"
+            placeholder="Search institution by name or code (e.g. RTB, UR)..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
-          
         </div>
 
         {loading && (
           <div className="grid gap-4 sm:grid-cols-2">
-            {[...Array(6)].map((_, i) => (
-              <div key={i} className="h-20 rounded-2xl bg-slate-100 animate-pulse" />
+            {[...Array(4)].map((_, i) => (
+              <div key={i} className="h-24 rounded-2xl bg-slate-100 animate-pulse" />
             ))}
           </div>
         )}
 
-        {!loading && filtered.length === 0 && (
-          <div className="card text-center text-slate-500 py-12">
-            {search.trim()
-              ? `No institutions found matching "${search}".`
-              : "No approved institutions yet."}
+        {error && !loading && (
+          <div className="card text-center py-8 space-y-3 border-amber-200 bg-amber-50/50">
+            <p className="text-sm font-semibold text-amber-900">{error}</p>
+            <button
+              onClick={() => void loadInstitutions()}
+              className="btn btn-outline text-xs text-amber-800 border-amber-300 hover:bg-amber-100"
+            >
+              Retry Loading
+            </button>
           </div>
         )}
 
-        {!loading && filtered.length > 0 && (
+        {!loading && !error && filtered.length === 0 && (
+          <div className="card text-center text-slate-500 py-12 space-y-4">
+            <p className="text-sm">
+              {search.trim()
+                ? `No institutions found matching "${search}".`
+                : "No approved institutions are currently listed."}
+            </p>
+            <div>
+              <Link href="/register" className="btn btn-primary text-xs">
+                Register An Institution
+              </Link>
+            </div>
+          </div>
+        )}
+
+        {!loading && !error && filtered.length > 0 && (
           <>
-            <p className="text-xs text-slate-400">{filtered.length} institution{filtered.length !== 1 ? "s" : ""} listed</p>
+            <div className="flex items-center justify-between text-xs text-slate-400 px-1">
+              <span>{filtered.length} approved institution{filtered.length !== 1 ? "s" : ""}</span>
+              <span>Registry Status: Active</span>
+            </div>
             <div className="grid gap-4 sm:grid-cols-2">
               {filtered.map((inst) => (
                 <div
@@ -101,7 +129,7 @@ export default function InstitutionsDirectoryPage() {
                     code={inst.code}
                     variant="card"
                     size="md"
-                    className="transition-all duration-200 group-hover:border-brand-200"
+                    className="transition-all duration-200 group-hover:border-brand-200 shrink-0"
                   />
                   <div className="min-w-0 flex-1">
                     {inst.website ? (
@@ -119,10 +147,10 @@ export default function InstitutionsDirectoryPage() {
                     <p className="font-mono text-xs text-slate-400 mt-0.5">{inst.code}</p>
                     <div className="mt-1 flex flex-wrap gap-1.5">
                       <span className="inline-block rounded-full bg-green-50 border border-green-200 px-2 py-0.5 text-[10px] font-semibold text-green-700">
-                        ✓ Verified
+                        ✓ Approved Issuer
                       </span>
                       <span className="inline-block rounded-full bg-brand-50 px-2 py-0.5 text-[10px] font-semibold text-brand-700">
-                        {inst.holder_label}
+                        {inst.holder_label || "Student"}
                       </span>
                     </div>
                   </div>
@@ -132,12 +160,14 @@ export default function InstitutionsDirectoryPage() {
           </>
         )}
 
-        <div className="text-center pt-4">
-          <Link href="/register" className="btn btn-primary">
-            Register Your Institution
+        <div className="text-center pt-6 border-t border-slate-200">
+          <p className="text-xs text-slate-500 mb-3">Are you an educational or professional body looking to issue verifiable credentials?</p>
+          <Link href="/register" className="btn btn-primary text-xs">
+            Apply to Join the Registry →
           </Link>
         </div>
       </div>
     </div>
   );
 }
+

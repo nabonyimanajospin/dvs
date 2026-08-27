@@ -161,7 +161,10 @@ export default function VerifyIndexPage() {
               e.preventDefault();
               const normalized = documentId.trim().replace(/^['"]+|['"]+$/g, "");
               if (normalized) {
+                setFileError(null);
                 router.push(`/verify/${encodeURIComponent(normalized)}`);
+              } else {
+                setFileError("Please enter a Document ID (e.g. RTB-DIP-2026-000001) to verify.");
               }
             }}
             className="space-y-4"
@@ -177,13 +180,36 @@ export default function VerifyIndexPage() {
                 className="input font-mono flex-1"
                 placeholder="e.g. RTB-DIP-2026-000001"
                 value={documentId}
-                onChange={(e) => setDocumentId(e.target.value)}
+                onChange={(e) => {
+                  setDocumentId(e.target.value);
+                  if (fileError) setFileError(null);
+                }}
               />
               <button
                 className="btn btn-primary whitespace-nowrap sm:shrink-0"
                 type="submit"
               >
                 Verify
+              </button>
+            </div>
+
+            {fileError && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 font-medium">
+                {fileError}
+              </div>
+            )}
+
+            <div className="pt-1">
+              <p className="text-xs text-slate-500 mb-1.5 font-medium">Quick Demo:</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setDocumentId("RTB-DIP-2026-000001");
+                  router.push("/verify/RTB-DIP-2026-000001");
+                }}
+                className="rounded-md border border-brand-200 bg-brand-50 px-3 py-1.5 text-xs font-mono font-medium text-brand-700 hover:bg-brand-100 transition-colors"
+              >
+                Try sample ID: RTB-DIP-2026-000001 →
               </button>
             </div>
           </form>
