@@ -1,10 +1,116 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import PageHeader from "@/components/PageHeader";
 import { TableSkeleton } from "@/components/Skeleton";
 import { getAdminSupportMessages, markSupportMessageRead, type SupportMessage } from "@/lib/services/support";
 import { showToast } from "@/lib/toast";
+
+function ReplyDropdown({ email, subject }: { email: string; subject: string }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  const reSubject = encodeURIComponent("Re: " + subject);
+  const mailtoUrl = `mailto:${email}?subject=${reSubject}`;
+  const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(email)}&su=${reSubject}`;
+  const outlookUrl = `https://outlook.office.com/mail/deeplink/compose?to=${encodeURIComponent(email)}&subject=${reSubject}`;
+
+  useEffect(() => {
+    function handleClickOutside(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  async function handleDefaultReply() {
+    try {
+      await navigator.clipboard.writeText(email);
+      showToast(`Copied ${email} to clipboard! Opening email app...`, "success");
+    } catch {
+      showToast(`Replying to ${email}...`, "info");
+    }
+    window.location.href = mailtoUrl;
+  }
+
+  async function handleCopyEmail() {
+    try {
+      await navigator.clipboard.writeText(email);
+      showToast(`Copied email address: ${email}`, "success");
+    } catch {
+      showToast(`Email: ${email}`, "info");
+    }
+    setOpen(false);
+  }
+
+  return (
+    <div className="relative shrink-0" ref={ref}>
+      <div className="flex items-center gap-0.5">
+        <button
+          type="button"
+          onClick={() => void handleDefaultReply()}
+          className="btn btn-primary text-xs py-1.5 px-3 rounded-r-none border-r border-brand-800"
+          title="Open email app and copy address to clipboard"
+        >
+          <svg className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor" aria-hidden>
+            <path d="M3 4a2 2 0 00-2 2v1.161l8.441 4.221a1.25 1.25 0 001.118 0L19 7.162V6a2 2 0 00-2-2H3z" />
+            <path d="M19 8.839l-7.77 3.885a2.75 2.75 0 01-2.46 0L1 8.839V14a2 2 0 002 2h14a2 2 0 002-2V8.839z" />
+          </svg>
+          Reply by Email
+        </button>
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          className="btn btn-primary text-xs py-1.5 px-2 rounded-l-none"
+          aria-label="More reply options"
+          aria-expanded={open}
+        >
+          <svg className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-180" : ""}`} viewBox="0 0 20 20" fill="currentColor" aria-hidden>
+            <path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" />
+          </svg>
+        </button>
+      </div>
+
+      {open && (
+        <div className="absolute right-0 top-full mt-1 z-50 w-56 rounded-xl border border-slate-200 bg-white py-1 shadow-lg text-xs">
+          <a
+            href={gmailUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => setOpen(false)}
+            className="flex items-center gap-2.5 px-3 py-2 text-slate-700 hover:bg-slate-50 transition-colors"
+          >
+            <span className="font-bold text-red-600">G</span>
+            <span>Reply with Gmail Web ↗</span>
+          </a>
+          <a
+            href={outlookUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => setOpen(false)}
+            className="flex items-center gap-2.5 px-3 py-2 text-slate-700 hover:bg-slate-50 transition-colors"
+          >
+            <span className="font-bold text-blue-600">O</span>
+            <span>Reply with Outlook Web ↗</span>
+          </a>
+          <button
+            type="button"
+            onClick={() => void handleCopyEmail()}
+            className="flex w-full items-center gap-2.5 px-3 py-2 text-slate-700 hover:bg-slate-50 transition-colors border-t border-slate-100"
+          >
+            <svg className="h-3.5 w-3.5 text-slate-400" viewBox="0 0 20 20" fill="currentColor" aria-hidden>
+              <path d="M8 3a1 1 0 011-1h2a1 1 0 110 2H9a1 1 0 01-1-1z" />
+              <path d="M6 3a2 2 0 00-2 2v11a2 2 0 002 2h8a2 2 0 002-2V5a2 2 0 00-2-2 3 3 0 01-3 3H9a3 3 0 01-3-3z" />
+            </svg>
+            <span>Copy Email Address</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function AdminSupportTab() {
   const [messages, setMessages] = useState<SupportMessage[]>([]);
@@ -138,16 +244,7 @@ export default function AdminSupportTab() {
                   <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Subject</p>
                   <h3 className="text-base font-bold text-slate-900 mt-0.5">{selected.subject}</h3>
                 </div>
-                <a
-                  href={`mailto:${selected.sender_email}?subject=${encodeURIComponent("Re: " + selected.subject)}`}
-                  className="btn btn-primary text-xs py-1.5 px-3 shrink-0"
-                >
-                  <svg className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor" aria-hidden>
-                    <path d="M3 4a2 2 0 00-2 2v1.161l8.441 4.221a1.25 1.25 0 001.118 0L19 7.162V6a2 2 0 00-2-2H3z" />
-                    <path d="M19 8.839l-7.77 3.885a2.75 2.75 0 01-2.46 0L1 8.839V14a2 2 0 002 2h14a2 2 0 002-2V8.839z" />
-                  </svg>
-                  Reply by Email
-                </a>
+                <ReplyDropdown email={selected.sender_email} subject={selected.subject} />
               </div>
 
               <div className="grid grid-cols-2 gap-3 rounded-lg border border-slate-100 bg-slate-50 p-3 text-xs">
