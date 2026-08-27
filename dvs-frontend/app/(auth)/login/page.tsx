@@ -26,6 +26,8 @@ function LoginPageContent() {
   const [loggedInUser, setLoggedInUser] = useState<CurrentUser | null>(null);
 
   useEffect(() => {
+    router.prefetch("/dashboard");
+    router.prefetch("/admin");
     async function redirectIfAuthenticated() {
       const user = await resolveCurrentUser();
       if (user) {
@@ -76,17 +78,20 @@ function LoginPageContent() {
         setLoading(false);
         return;
       }
-      showToast("Login successful. Redirecting...", "success");
+      showToast("Signed in successfully.", "success");
       notifyAuthStateChanged();
-      router.replace(nextPath ?? getDefaultRouteForRole(user.role));
+      const target = nextPath ?? getDefaultRouteForRole(user.role);
+      router.replace(target);
+      router.refresh();
+      // Keep loading = true while router transition completes
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Login failed";
       setFormError(msg);
       showToast(msg, "error");
-    } finally {
       setLoading(false);
     }
   }
+
 
   if (loggedInUser) {
     return (

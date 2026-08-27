@@ -18,6 +18,7 @@ export default function AdminLoginPage() {
   const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
+    router.prefetch("/admin");
     async function redirectIfAuthenticated() {
       const user = await resolveCurrentUser();
       if (user && user.role === "super_admin") {
@@ -32,8 +33,6 @@ export default function AdminLoginPage() {
     setFormError(null);
     setLoading(true);
     try {
-      // loginUser() already returns the user object and seeds the auth cache —
-      // no need for an extra getCurrentUser() / /auth/me call here.
       const result = await loginUser(email, password);
       const user = result.user;
       if (!user || user.role !== "super_admin") {
@@ -52,11 +51,12 @@ export default function AdminLoginPage() {
       }
       notifyAuthStateChanged();
       router.replace("/admin");
+      router.refresh();
+      // Keep loading = true while router transition completes
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Login failed";
       setFormError(msg);
       showToast(msg, "error");
-    } finally {
       setLoading(false);
     }
   }

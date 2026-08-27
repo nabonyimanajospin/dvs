@@ -40,6 +40,10 @@ export default function NavLinks() {
     pathname === "/register" ||
     pathname === "/institutions" ||
     pathname === "/trust" ||
+    pathname === "/login" ||
+    pathname === "/dvs-admin" ||
+    pathname === "/forgot-password" ||
+    pathname === "/reset-password" ||
     pathname.startsWith("/student/");
 
   useEffect(() => {
@@ -116,16 +120,30 @@ export default function NavLinks() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  function handleLogout() {
+  async function handleLogout() {
     const wasAdmin = user?.role === "super_admin";
+    const targetRoute = wasAdmin ? "/dvs-admin" : "/login";
+
+    // 1. Immediately drop local user state & clear auth cache
     setUser(null);
     clearAuthCache();
+
+    // 2. Await backend logout so the HTTP-only cookie is destroyed FIRST
+    try {
+      await apiFetch("/auth/logout", {
+        method: "POST",
+        credentials: "include" as RequestCredentials,
+      });
+    } catch {
+      /* non-blocking */
+    }
+
+    // 3. Clear tokens & notify event listeners only AFTER cookie is gone
     clearAccessToken();
-    router.replace(wasAdmin ? "/dvs-admin" : "/login");
-    void apiFetch("/auth/logout", {
-      method: "POST",
-      credentials: "include" as RequestCredentials,
-    }).catch(() => {});
+
+    // 4. Force router replace + refresh to target route
+    router.replace(targetRoute);
+    router.refresh();
   }
 
   function handleStudentLogout() {
