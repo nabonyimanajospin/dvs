@@ -47,6 +47,32 @@ const STATUS_BADGE: Record<string, "VALID" | "REVOKED" | "DISPUTED"> = {
   pending: "DISPUTED",
 };
 
+function roleBadgeClass(role: string): string {
+  if (role === "super_admin") return "badge badge-purple";
+  if (role === "institution_admin") return "badge badge-blue";
+  if (role === "registrar") return "badge badge-slate";
+  if (role === "auditor") return "badge badge-amber";
+  return "badge badge-slate";
+}
+
+function roleLabel(role: string): string {
+  return role.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function initials(name: string): string {
+  return name
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase() ?? "")
+    .join("");
+}
+
+function avatarHue(name: string): number {
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) hash = name.charCodeAt(i) + ((hash << 5) - hash);
+  return Math.abs(hash) % 360;
+}
+
 function InstitutionDetailPageContent({ params }: { params: { institutionId: string } }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -56,18 +82,14 @@ function InstitutionDetailPageContent({ params }: { params: { institutionId: str
   const [detail, setDetail] = useState<InstitutionDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [togglingId, setTogglingId] = useState<string | null>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [menuNotice, setMenuNotice] = useState<string | null>(null);
-
-  function handleMenuAction(label: string) {
-    setMenuOpen(false);
-    setMenuNotice(`${label} is not yet available. This feature is coming soon.`);
-  }
 
   async function load() {
     setLoading(true);
     const user = await resolveCurrentUser();
-    if (!user || !isSuperAdmin(user.role)) { router.replace("/admin"); return; }
+    if (!user || !isSuperAdmin(user.role)) {
+      router.replace("/admin");
+      return;
+    }
     try {
       const res = await apiFetchWithAuth<ApiEnvelope<InstitutionDetail>>(`/admin/institutions/${institutionId}`);
       if (res.success) setDetail(res.data);
@@ -78,208 +100,296 @@ function InstitutionDetailPageContent({ params }: { params: { institutionId: str
     }
   }
 
-  useEffect(() => { void load(); }, [institutionId]);
+  useEffect(() => {
+    void load();
+  }, [institutionId]);
 
   async function handleToggleUser(userId: string, email: string, isActive: boolean) {
     setTogglingId(userId);
     try {
-      const res = await apiFetchWithAuth<ApiEnvelope<{ status: string }>>(`/admin/users/${userId}/toggle`, { method: "POST" });
+      const res = await apiFetchWithAuth<ApiEnvelope<{ status: string }>>(`/admin/users/${userId}/toggle`, {
+        method: "POST",
+      });
       if (res.success) {
         showToast(isActive ? `${email} disabled.` : `${email} enabled.`, "success");
         await load();
       }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Failed.", "error");
+      showToast(err instanceof Error ? err.message : "Failed to toggle user status.", "error");
     } finally {
       setTogglingId(null);
     }
   }
 
-  const ROLE_COLORS: Record<string, string> = {
-    institution_admin: "bg-brand-100 text-brand-800",
-    registrar: "bg-blue-100 text-blue-800",
-    auditor: "bg-purple-100 text-purple-800",
-  };
-
-  const HamburgerMenu = (
-    <div className="fixed top-4 right-4 z-30">
-      <button
-        type="button"
-        onClick={() => setMenuOpen((v) => !v)}
-        onBlur={() => setTimeout(() => setMenuOpen(false), 150)}
-        className="flex h-9 w-9 flex-col items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white shadow-md hover:bg-slate-50 transition-colors"
-        aria-label="Institution menu"
-      >
-        <span className="block h-0.5 w-4 rounded bg-slate-600" />
-        <span className="block h-0.5 w-4 rounded bg-slate-600" />
-        <span className="block h-0.5 w-4 rounded bg-slate-600" />
-      </button>
-      {menuOpen && (
-        <div className="absolute right-0 mt-2 w-52 rounded-xl border border-slate-200 bg-white shadow-lg overflow-hidden">
-          <div className="px-3 py-2 border-b border-slate-100">
-            <p className="text-[10px] font-semibold uppercase tracking-widest text-slate-400">Institution</p>
-          </div>
-          {([
-            { label: "Settings" },
-            { label: "Payments" },
-          ] as const).map(({ label }) => (
-            <button
-              key={label}
-              type="button"
-              onMouseDown={() => handleMenuAction(label)}
-              className="flex w-full items-center gap-3 px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50 transition-colors"
-            >
-              <span>{label}</span>
-            </button>
-          ))}
+  if (loading) {
+    return (
+      <div className="container-page">
+        <div className="mx-auto max-w-4xl space-y-6">
+          <CardSkeleton />
+          <CardSkeleton />
         </div>
-      )}
-    </div>
-  );
-
-  if (loading) return (
-    <div className="container-page">
-      <div className="mx-auto max-w-4xl space-y-6">
-        <CardSkeleton /><CardSkeleton />
       </div>
-    </div>
-  );
+    );
+  }
 
-  if (!detail) return (
-    <div className="container-page">
-      <div className="card mx-auto max-w-md text-center">
-        <p className="text-sm text-red-700">Institution not found.</p>
-        <Link href="/admin" className="btn btn-outline mt-4">Back to Admin</Link>
+  if (!detail) {
+    return (
+      <div className="container-page">
+        <div className="card mx-auto max-w-md text-center">
+          <p className="text-sm font-semibold text-red-700">Institution not found.</p>
+          <p className="mt-1 text-xs text-slate-500">The institution may have been deleted or the link is invalid.</p>
+          <Link href="/admin" className="btn btn-outline mt-4 text-xs">
+            Back to Admin Console
+          </Link>
+        </div>
       </div>
-    </div>
-  );
+    );
+  }
+
+  const hue = avatarHue(detail.name);
 
   return (
     <div className="container-page">
-      {HamburgerMenu}
-      {menuNotice && (
-        <div className="fixed bottom-6 left-1/2 z-40 -translate-x-1/2 rounded-xl border border-slate-200 bg-white px-5 py-3 shadow-lg text-sm text-slate-700 flex items-center gap-3">
-          
-          <span>{menuNotice}</span>
-          <button type="button" onClick={() => setMenuNotice(null)} className="ml-2 text-slate-400 hover:text-slate-700 text-base leading-none">✕</button>
-        </div>
-      )}
-      <div className="mx-auto max-w-4xl space-y-4">
-        <Link href={backHref} className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-brand-700 transition-colors">
-          <span>←</span> Back to Admin Console
+      <div className="mx-auto max-w-4xl space-y-5">
+        <Link
+          href={backHref}
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-brand-700 transition-colors"
+        >
+          <span>←</span> Back to Admin Console ({fromTab})
         </Link>
 
-        {/* Header */}
+        {/* Header Card */}
         <div className="card">
           <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <PageHeader
-                title={detail.name}
-                subtitle={`${detail.code} · ${detail.official_email}`}
-              />
-              <div className="mt-2 flex items-center gap-3">
-                <StatusBadge status={STATUS_BADGE[detail.status] ?? "DISPUTED"} />
-                {detail.website && (
-                  <a href={detail.website} target="_blank" rel="noreferrer" className="text-xs text-brand-700 underline">{detail.website}</a>
-                )}
+            <div className="flex items-start gap-3.5 min-w-0">
+              <div
+                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-white font-bold text-base shadow-sm"
+                style={{ backgroundColor: `hsl(${hue}, 55%, 42%)` }}
+                aria-hidden
+              >
+                {initials(detail.name)}
+              </div>
+              <div className="min-w-0">
+                <PageHeader title={detail.name} subtitle={`${detail.code} · ${detail.official_email}`} />
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <StatusBadge status={STATUS_BADGE[detail.status] ?? "DISPUTED"} />
+                  {detail.website && (
+                    <a
+                      href={detail.website}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-xs text-brand-700 underline hover:text-brand-900"
+                    >
+                      {detail.website} ↗
+                    </a>
+                  )}
+                </div>
               </div>
             </div>
-            <Link href={backHref} className="btn btn-outline text-sm">← Back to Admin</Link>
+            <Link href={backHref} className="btn btn-outline text-xs shrink-0">
+              Back
+            </Link>
           </div>
-          <div className="mt-4 grid grid-cols-2 gap-3 text-xs text-slate-500 sm:grid-cols-4">
+
+          {/* Details Grid */}
+          <div className="mt-6 grid grid-cols-2 gap-4 rounded-xl border border-slate-100 bg-slate-50 p-4 text-xs sm:grid-cols-4">
             <div>
-              <span className="font-medium text-slate-700">Holder Label:</span> {detail.holder_label}
+              <p className="font-bold uppercase tracking-wider text-[10px] text-slate-400">Holder Label</p>
+              <p className="mt-1 font-semibold text-slate-800">{detail.holder_label}</p>
             </div>
             <div>
-              <span className="font-medium text-slate-700">Registered:</span> {new Date(detail.created_at).toLocaleDateString()}
+              <p className="font-bold uppercase tracking-wider text-[10px] text-slate-400">Registered</p>
+              <p className="mt-1 font-semibold text-slate-800">{new Date(detail.created_at).toLocaleDateString()}</p>
             </div>
             <div>
-              <span className="font-medium text-slate-700">Terms Agreed:</span>{" "}
-              {detail.terms_agreed_at ? new Date(detail.terms_agreed_at).toLocaleDateString() : <span className="text-red-500">Not agreed</span>}
+              <p className="font-bold uppercase tracking-wider text-[10px] text-slate-400">Terms Agreed</p>
+              <p className="mt-1 font-semibold text-slate-800">
+                {detail.terms_agreed_at ? (
+                  <span className="text-emerald-700">{new Date(detail.terms_agreed_at).toLocaleDateString()}</span>
+                ) : (
+                  <span className="text-red-600">Not agreed</span>
+                )}
+              </p>
             </div>
             <div>
-              <span className="font-medium text-slate-700">Signing Key:</span>{" "}
-              {detail.signing_key_created_at ? "Generated" : <span className="text-red-500">Not set</span>}
+              <p className="font-bold uppercase tracking-wider text-[10px] text-slate-400">Signing Key</p>
+              <p className="mt-1 font-semibold text-slate-800">
+                {detail.signing_key_created_at ? (
+                  <span className="text-emerald-700">Generated</span>
+                ) : (
+                  <span className="text-amber-600">Pending initial key</span>
+                )}
+              </p>
             </div>
           </div>
         </div>
 
         {/* Stats */}
         <div className="grid gap-4 sm:grid-cols-3">
-          <div className="card text-center">
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Total Documents</p>
-            <p className="mt-2 text-3xl font-bold text-brand-900">{detail.stats.documents}</p>
-            <div className="mt-1 flex justify-center gap-3 text-xs">
-              <span className="text-green-600">{detail.stats.active_documents} active</span>
-              <span className="text-red-600">{detail.stats.revoked_documents} revoked</span>
+          <div className="stat-card">
+            <p className="text-[0.65rem] font-bold uppercase tracking-widest text-slate-400">Total Documents</p>
+            <p className="mt-2 text-3xl font-bold text-slate-900 tabular-nums">{detail.stats.documents}</p>
+            <div className="mt-2 flex flex-wrap gap-2 text-xs">
+              <span className="text-emerald-700 font-semibold">{detail.stats.active_documents} active</span>
+              {detail.stats.revoked_documents > 0 && (
+                <span className="text-red-600 font-semibold">{detail.stats.revoked_documents} revoked</span>
+              )}
               {detail.stats.disputed_documents > 0 && (
-                <span className="text-orange-600">{detail.stats.disputed_documents} disputed</span>
+                <span className="text-orange-600 font-semibold">{detail.stats.disputed_documents} disputed</span>
               )}
             </div>
           </div>
-          <div className="card text-center">
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Students / Participants</p>
-            <p className="mt-2 text-3xl font-bold text-brand-900">{detail.stats.students}</p>
+          <div className="stat-card">
+            <p className="text-[0.65rem] font-bold uppercase tracking-widest text-slate-400">Holders / Profiles</p>
+            <p className="mt-2 text-3xl font-bold text-slate-900 tabular-nums">{detail.stats.students}</p>
+            <p className="mt-1 text-xs text-slate-400">registered in system</p>
           </div>
-          <div className="card text-center">
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">User Accounts</p>
-            <p className="mt-2 text-3xl font-bold text-brand-900">{detail.stats.users}</p>
+          <div className="stat-card">
+            <p className="text-[0.65rem] font-bold uppercase tracking-widest text-slate-400">User Accounts</p>
+            <p className="mt-2 text-3xl font-bold text-slate-900 tabular-nums">{detail.stats.users}</p>
+            <p className="mt-1 text-xs text-slate-400">staff access credentials</p>
           </div>
         </div>
 
         {/* Users */}
         <div className="card">
-          <PageHeader
-            title="Institution Users"
-            subtitle="All user accounts belonging to this institution."
-          />
+          <PageHeader title="Institution Users" subtitle="User accounts assigned to manage this institution." />
+
           {detail.users.length === 0 ? (
-            <p className="mt-4 text-sm text-slate-500">No users yet. Approve the institution first to auto-create the admin account.</p>
-          ) : (
-            <div className="mt-4 overflow-x-auto">
-              <table className="min-w-full text-left text-sm">
-                <thead className="border-b border-slate-200 text-slate-500">
-                  <tr>
-                    <th className="py-3 pr-4 font-medium">Email</th>
-                    <th className="py-3 pr-4 font-medium">Role</th>
-                    <th className="py-3 pr-4 font-medium">Status</th>
-                    <th className="py-3 pr-4 font-medium">Joined</th>
-                    <th className="py-3 pr-4 font-medium">Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {detail.users.map((u) => (
-                    <tr key={u.id} className="border-b border-slate-100 last:border-b-0">
-                      <td className="py-3 pr-4 text-slate-800">{u.email}</td>
-                      <td className="py-3 pr-4">
-                        <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${ROLE_COLORS[u.role] ?? "bg-slate-100 text-slate-700"}`}>
-                          {u.role.replace("_", " ")}
-                        </span>
-                      </td>
-                      <td className="py-3 pr-4">
-                        <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${u.is_active ? "bg-green-100 text-green-800" : "bg-red-100 text-red-700"}`}>
-                          {u.is_active ? "Active" : "Disabled"}
-                        </span>
-                      </td>
-                      <td className="py-3 pr-4 text-slate-500">{new Date(u.created_at).toLocaleDateString()}</td>
-                      <td className="py-3 pr-4">
-                        <button
-                          type="button"
-                          className={`btn text-xs ${u.is_active ? "btn-outline border-red-300 text-red-600 hover:bg-red-50" : "btn-outline border-green-300 text-green-600 hover:bg-green-50"}`}
-                          disabled={togglingId === u.id}
-                          onClick={() => void handleToggleUser(u.id, u.email, u.is_active)}
-                        >
-                          {togglingId === u.id ? "..." : u.is_active ? "Disable" : "Enable"}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="flex flex-col items-center py-10 text-center">
+              <div
+                className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-400"
+                aria-hidden
+              >
+                <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0zM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632z"
+                  />
+                </svg>
+              </div>
+              <p className="mt-3 text-sm font-semibold text-slate-700">No user accounts yet</p>
+              <p className="mt-1 text-xs text-slate-400">
+                Approving this institution will allow provisioning staff accounts from the Admin Console.
+              </p>
             </div>
+          ) : (
+            <>
+              {/* Mobile card stack (< sm) */}
+              <div className="mt-4 space-y-3 sm:hidden">
+                {detail.users.map((u) => (
+                  <div key={u.id} className="mobile-card">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-900 text-sm truncate">{u.email}</p>
+                        <div className="mt-1 flex items-center gap-2">
+                          <span className={roleBadgeClass(u.role)}>{roleLabel(u.role)}</span>
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${
+                              u.is_active
+                                ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
+                                : "bg-red-50 text-red-700 ring-1 ring-red-200"
+                            }`}
+                          >
+                            {u.is_active ? "Active" : "Disabled"}
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className={`rounded-md border px-3 py-1.5 text-xs font-semibold transition-colors shrink-0 ${
+                          u.is_active
+                            ? "border-red-300 text-red-600 hover:bg-red-50"
+                            : "border-emerald-300 text-emerald-600 hover:bg-emerald-50"
+                        }`}
+                        disabled={togglingId === u.id}
+                        onClick={() => void handleToggleUser(u.id, u.email, u.is_active)}
+                      >
+                        {togglingId === u.id ? "…" : u.is_active ? "Disable" : "Enable"}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop table (sm+) */}
+              <div className="mt-4 hidden overflow-x-auto sm:block">
+                <table className="min-w-full text-left text-sm">
+                  <thead>
+                    <tr>
+                      <th>Email</th>
+                      <th>Role</th>
+                      <th>Status</th>
+                      <th>Joined</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {detail.users.map((u) => (
+                      <tr key={u.id}>
+                        <td className="font-medium text-slate-800 max-w-[240px] truncate" title={u.email}>
+                          {u.email}
+                        </td>
+                        <td>
+                          <span className={roleBadgeClass(u.role)}>{roleLabel(u.role)}</span>
+                        </td>
+                        <td>
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${
+                              u.is_active
+                                ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
+                                : "bg-red-50 text-red-700 ring-1 ring-red-200"
+                            }`}
+                          >
+                            <span
+                              className={`h-1.5 w-1.5 rounded-full ${u.is_active ? "bg-emerald-500" : "bg-red-400"}`}
+                              aria-hidden
+                            />
+                            {u.is_active ? "Active" : "Disabled"}
+                          </span>
+                        </td>
+                        <td className="text-slate-500 text-xs whitespace-nowrap">
+                          {new Date(u.created_at).toLocaleDateString()}
+                        </td>
+                        <td>
+                          {togglingId === u.id ? (
+                            <span className="inline-flex items-center gap-1.5 text-xs text-slate-400">
+                              <svg className="h-3.5 w-3.5 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden>
+                                <circle
+                                  className="opacity-25"
+                                  cx="12"
+                                  cy="12"
+                                  r="10"
+                                  stroke="currentColor"
+                                  strokeWidth="4"
+                                />
+                                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
+                              </svg>
+                              Updating…
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              className={`rounded-md border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                                u.is_active
+                                  ? "border-red-300 text-red-600 hover:bg-red-50"
+                                  : "border-emerald-300 text-emerald-600 hover:bg-emerald-50"
+                              }`}
+                              onClick={() => void handleToggleUser(u.id, u.email, u.is_active)}
+                            >
+                              {u.is_active ? "Disable" : "Enable"}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </div>
-
       </div>
     </div>
   );

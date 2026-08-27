@@ -241,7 +241,72 @@ export default function AdminBillingTab() {
           />
         </div>
 
-        <div className="mt-4 overflow-x-auto">
+        {/* Mobile cards (< sm) */}
+        <div className="mt-4 space-y-3 sm:hidden">
+          {filtered.map((row) => (
+            <div key={row.institution_id} className="mobile-card space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="font-semibold text-slate-900 text-sm">{row.institution_name}</p>
+                  <p className="font-mono text-xs text-slate-400">{row.institution_code}</p>
+                </div>
+                <span className="badge badge-slate text-[10px]">
+                  {row.institution_status}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 text-xs border-t border-slate-100 pt-2">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Current Plan</p>
+                  <p className="font-semibold text-slate-800">{row.plan_name}</p>
+                  {row.is_comped && (
+                    <span className="inline-block rounded-full bg-emerald-50 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700">
+                      COMPED
+                    </span>
+                  )}
+                </div>
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Effective Price</p>
+                  <p className="font-semibold text-slate-900">
+                    {formatMoney(row.effective_price_monthly_cents, row.currency || "USD")}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Usage</p>
+                  <p className="text-slate-700">{row.usage.documents_this_month} docs/mo</p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Period</p>
+                  <p className="text-slate-700">{row.period_end ? `${row.days_remaining ?? 0} days left` : "Complimentary"}</p>
+                </div>
+              </div>
+
+              <div className="pt-1">
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                  Change Plan
+                </label>
+                <select
+                  className="input py-1.5 text-xs w-full"
+                  value={row.plan_slug}
+                  disabled={savingId === row.institution_id}
+                  onChange={(e) => void handlePlanChange(row.institution_id, e.target.value)}
+                >
+                  {data.plans.map((p) => (
+                    <option key={p.slug} value={p.slug}>
+                      {p.name} ({formatMoney(p.list_price_monthly_cents, p.currency)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          ))}
+          {filtered.length === 0 && (
+            <p className="py-8 text-center text-xs text-slate-500">No institutions match your search.</p>
+          )}
+        </div>
+
+        {/* Desktop table (sm+) */}
+        <div className="mt-4 hidden overflow-x-auto sm:block">
           <table className="min-w-full text-left text-sm">
             <thead className="border-b border-slate-200 text-slate-500">
               <tr>
