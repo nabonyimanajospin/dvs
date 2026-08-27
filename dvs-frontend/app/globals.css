@@ -149,14 +149,31 @@ tbody td {
 
 /* Badges */
 .badge {
-  @apply inline-flex items-center rounded px-2 py-0.5 text-xs font-semibold;
+  @apply inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-semibold;
 }
 
-.badge-green  { @apply bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200; }
-.badge-red    { @apply bg-red-50 text-red-800 ring-1 ring-red-200; }
-.badge-amber  { @apply bg-amber-50 text-amber-800 ring-1 ring-amber-200; }
-.badge-slate  { @apply bg-slate-100 text-slate-700 ring-1 ring-slate-200; }
-.badge-blue   { @apply bg-brand-50 text-brand-800 ring-1 ring-brand-200; }
+/* Semantic status badges */
+.badge-green   { @apply bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200; }
+.badge-red     { @apply bg-red-50 text-red-800 ring-1 ring-red-200; }
+.badge-amber   { @apply bg-amber-50 text-amber-800 ring-1 ring-amber-200; }
+.badge-slate   { @apply bg-slate-100 text-slate-700 ring-1 ring-slate-200; }
+.badge-blue    { @apply bg-brand-50 text-brand-800 ring-1 ring-brand-200; }
+.badge-purple  { @apply bg-purple-50 text-purple-800 ring-1 ring-purple-200; }
+.badge-orange  { @apply bg-orange-50 text-orange-800 ring-1 ring-orange-200; }
+
+/* Role-specific badge aliases */
+.badge-role-super_admin       { @apply badge badge-purple; }
+.badge-role-institution_admin { @apply badge badge-blue; }
+.badge-role-registrar         { @apply badge badge-slate; }
+.badge-role-auditor           { @apply badge badge-amber; }
+.badge-role-student           { @apply badge badge-green; }
+
+/* Audit action category badges */
+.badge-action-issue    { @apply badge badge-green; }   /* DOCUMENT_ISSUED, DOCUMENT_APPROVED */
+.badge-action-auth     { @apply badge badge-slate; }   /* LOGIN, LOGOUT */
+.badge-action-warn     { @apply badge badge-amber; }   /* LOGIN_FAILED, PASSWORD_RESET */
+.badge-action-danger   { @apply badge badge-red; }     /* INSTITUTION_SUSPENDED, DOCUMENT_REVOKED */
+.badge-action-admin    { @apply badge badge-blue; }    /* INSTITUTION_APPROVED, USER_CREATED */
 
 /* Alerts */
 .alert {
@@ -170,6 +187,19 @@ tbody td {
 /* Portal stat card */
 .stat-card {
   @apply relative overflow-hidden rounded-lg border border-slate-200 bg-white p-5 shadow-sm;
+}
+
+/* Admin chain verification panel */
+.chain-ok     { @apply rounded-xl border border-emerald-200 bg-emerald-50 p-4; }
+.chain-fail   { @apply rounded-xl border border-red-200 bg-red-50 p-4; }
+.chain-idle   { @apply rounded-xl border border-slate-200 bg-slate-50 p-4; }
+
+/* Danger-grade action buttons — used for suspend / reject / delete in admin tables */
+.btn-danger-outline {
+  @apply inline-flex cursor-pointer items-center justify-center gap-2 rounded-md border
+         border-red-300 bg-white px-5 py-2.5 text-sm font-semibold text-red-600 tracking-wide
+         transition-colors duration-150 hover:bg-red-50 hover:border-red-400
+         disabled:opacity-50 disabled:cursor-not-allowed select-none;
 }
 
 /* Institutional motion — presence, not noise */

@@ -12,7 +12,6 @@ import AdminInstitutionsTab from "@/components/admin/AdminInstitutionsTab";
 import AdminManageUsersTab from "@/components/admin/AdminManageUsersTab";
 import AdminOverviewTab, { type AdminStats } from "@/components/admin/AdminOverviewTab";
 import AdminSupportTab from "@/components/admin/AdminSupportTab";
-import AdminOverflowMenu from "@/components/admin/AdminOverflowMenu";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { CardSkeleton } from "@/components/Skeleton";
 import { useAdminAuth } from "@/lib/admin-auth";
@@ -322,57 +321,131 @@ function AdminPageContent() {
 
   return (
     <div className="min-h-screen">
-      {/* Sticky Top Admin Header & Navbar — Permanently pinned below root site header on scroll */}
-      <div className="sticky top-[3.25rem] sm:top-[4.5625rem] z-40 border-b border-slate-200 bg-white/95 backdrop-blur-md shadow-sm transition-all">
-        <div className="mx-auto max-w-6xl px-4 py-3 sm:px-6 lg:px-8">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <Link href="/" className="text-xs font-medium text-slate-500 hover:text-brand-700 transition-colors">
-                  ← Back to Public Site
-                </Link>
-                <span className="text-slate-300">|</span>
-                <h1 className="text-lg font-bold text-slate-900">DDVS Admin Console</h1>
-              </div>
-              <p className="mt-0.5 text-xs text-slate-500 hidden sm:block">Manage institutions, users, and platform activity.</p>
+      {/* Sticky Admin Header */}
+      <div className="sticky top-[3.25rem] sm:top-[4.5625rem] z-40 border-b border-slate-200 bg-white/95 backdrop-blur-md shadow-sm">
+        <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+
+          {/* Top identity row */}
+          <div className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Link href="/" className="text-xs font-medium text-slate-400 hover:text-brand-700 transition-colors shrink-0">
+                ← Site
+              </Link>
+              <span className="text-slate-200" aria-hidden>|</span>
+              <h1 className="text-sm font-bold text-slate-900 truncate">DDVS Admin Console</h1>
             </div>
             {currentUser && (
-              <div className="flex items-center gap-3">
-                <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium uppercase tracking-wide text-slate-600">
-                  {currentUser.role.replace("_", " ")}
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="badge badge-purple hidden sm:inline-flex">
+                  {currentUser.role.replace(/_/g, " ")}
                 </span>
-                <Link href="/verify" className="text-sm text-brand-700 underline">Public Verify</Link>
-                <AdminOverflowMenu
-                  onSelectBilling={() => switchTab("billing")}
-                  onSelectSupport={() => switchTab("support")}
-                />
+                <Link
+                  href="/verify"
+                  className="rounded-md border border-slate-200 px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-brand-700 transition-colors"
+                >
+                  Public Verify ↗
+                </Link>
               </div>
             )}
           </div>
 
-          <div className="mt-3 flex flex-wrap gap-1 border-t border-slate-100 pt-2 overflow-x-auto">
-            {TABS.map((tab) => (
+          {/* Grouped tab nav */}
+          <div className="flex items-center gap-0.5 border-t border-slate-100 overflow-x-auto pb-0 scrollbar-none">
+
+            {/* Group: Institutions */}
+            {([
+              { id: "overview" as Tab, label: "Overview" },
+              { id: "pending" as Tab, label: "Pending" },
+              { id: "approved" as Tab, label: "Approved" },
+              { id: "suspended" as Tab, label: "Suspended" },
+            ] as const).map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => switchTab(tab.id)}
-                className={`px-3 py-1.5 text-sm font-medium transition-colors rounded-md shrink-0 ${
+                className={`relative flex shrink-0 items-center gap-1.5 px-3 py-2.5 text-xs font-medium transition-colors whitespace-nowrap ${
                   activeTab === tab.id
-                    ? "bg-brand-50 text-brand-700 font-semibold border-b-2 border-brand-600"
-                    : "text-slate-500 hover:text-slate-800 hover:bg-slate-50"
+                    ? "border-b-2 border-brand-600 text-brand-700"
+                    : "border-b-2 border-transparent text-slate-500 hover:text-slate-800"
                 }`}
               >
                 {tab.label}
                 {tab.id === "pending" && pendingInstitutions.length > 0 && (
-                  <span className="ml-2 rounded-full bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-700">
+                  <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-700">
                     {pendingInstitutions.length}
                   </span>
                 )}
+              </button>
+            ))}
+
+            {/* Divider */}
+            <span className="mx-1 h-4 w-px shrink-0 bg-slate-200" aria-hidden />
+
+            {/* Group: Operations */}
+            {([
+              { id: "disputes" as Tab, label: "Disputes" },
+              { id: "audit" as Tab, label: "Audit Log" },
+            ] as const).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => switchTab(tab.id)}
+                className={`relative flex shrink-0 items-center gap-1.5 px-3 py-2.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                  activeTab === tab.id
+                    ? "border-b-2 border-brand-600 text-brand-700"
+                    : "border-b-2 border-transparent text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                {tab.label}
                 {tab.id === "disputes" && disputesTotal > 0 && (
-                  <span className="ml-2 rounded-full bg-orange-100 px-1.5 py-0.5 text-xs font-semibold text-orange-700">
+                  <span className="rounded-full bg-orange-100 px-1.5 py-0.5 text-[10px] font-bold text-orange-700">
                     {disputesTotal}
                   </span>
                 )}
+              </button>
+            ))}
+
+            {/* Divider */}
+            <span className="mx-1 h-4 w-px shrink-0 bg-slate-200" aria-hidden />
+
+            {/* Group: Team */}
+            {([
+              { id: "manage_users" as Tab, label: "All Users" },
+              { id: "users" as Tab, label: "Create User" },
+            ] as const).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => switchTab(tab.id)}
+                className={`relative flex shrink-0 items-center gap-1.5 px-3 py-2.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                  activeTab === tab.id
+                    ? "border-b-2 border-brand-600 text-brand-700"
+                    : "border-b-2 border-transparent text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+
+            {/* Divider */}
+            <span className="mx-1 h-4 w-px shrink-0 bg-slate-200" aria-hidden />
+
+            {/* Group: Platform */}
+            {([
+              { id: "billing" as Tab, label: "Billing" },
+              { id: "support" as Tab, label: "Messages" },
+            ] as const).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => switchTab(tab.id)}
+                className={`relative flex shrink-0 items-center gap-1.5 px-3 py-2.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                  activeTab === tab.id
+                    ? "border-b-2 border-brand-600 text-brand-700"
+                    : "border-b-2 border-transparent text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                {tab.label}
               </button>
             ))}
           </div>

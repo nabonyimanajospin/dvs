@@ -3,12 +3,193 @@
 import PageHeader from "@/components/PageHeader";
 import type { SecurityAlerts } from "@/lib/services/admin";
 
-type AdminStats = {
+export type AdminStats = {
   institutions: { total: number; pending: number; approved: number; suspended: number };
   documents: { total: number; active: number; revoked: number; disputed: number; pending_approval: number };
   verifications: { total: number; verified: number; not_found: number };
   recent_verifications: { document_id: string; outcome: string; ip: string; checked_at: string }[];
 };
+
+// ─── helpers ─────────────────────────────────────────────────────────────────
+
+function relativeTime(iso: string): string {
+  const diff = Date.now() - new Date(iso).getTime();
+  if (diff < 60_000) return "just now";
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
+  return new Date(iso).toLocaleDateString();
+}
+
+function maskIp(ip: string): string {
+  // Mask last octet for privacy display: 192.168.1.42 → 192.168.1.x
+  const parts = ip.split(".");
+  if (parts.length === 4) return `${parts.slice(0, 3).join(".")}.x`;
+  return ip;
+}
+
+function outcomeClass(outcome: string): string {
+  if (outcome === "VERIFIED") return "badge badge-green";
+  if (outcome === "REVOKED") return "badge badge-red";
+  if (outcome === "NOT_FOUND") return "badge badge-slate";
+  return "badge badge-amber";
+}
+
+function auditActionClass(action: string): string {
+  const a = action.toUpperCase();
+  if (a.includes("ISSUED") || a.includes("APPROVED") || a.includes("SIGNED")) return "badge-action-issue";
+  if (a.includes("SUSPENDED") || a.includes("REVOKED") || a.includes("REJECTED") || a.includes("DELETED")) return "badge-action-danger";
+  if (a.includes("FAILED") || a.includes("RESET") || a.includes("BLOCK")) return "badge-action-warn";
+  if (a.includes("LOGIN") || a.includes("LOGOUT")) return "badge-action-auth";
+  return "badge-action-admin";
+}
+
+// ─── StatCard ────────────────────────────────────────────────────────────────
+
+type StatSegment = { label: string; value: number; colorClass: string };
+
+function StatCard({
+  label,
+  total,
+  segments,
+}: {
+  label: string;
+  total: number;
+  segments: StatSegment[];
+}) {
+  const nonZero = segments.filter((s) => s.value > 0);
+  return (
+    <div className="stat-card">
+      <p className="text-[0.65rem] font-bold uppercase tracking-[0.1em] text-slate-400">{label}</p>
+      <p className="mt-2 text-3xl font-bold text-slate-900 tabular-nums">{total.toLocaleString()}</p>
+
+      {/* Progress bar breakdown */}
+      {total > 0 && (
+        <div className="mt-3 flex h-1.5 w-full overflow-hidden rounded-full bg-slate-100" aria-hidden>
+          {segments.map((s) =>
+            s.value > 0 ? (
+              <div
+                key={s.label}
+                className={`h-full ${s.colorClass}`}
+                style={{ width: `${(s.value / total) * 100}%` }}
+              />
+            ) : null
+          )}
+        </div>
+      )}
+
+      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+        {nonZero.map((s) => (
+          <span key={s.label} className="text-xs text-slate-500">
+            <span className={`font-semibold ${s.colorClass.replace("bg-", "text-").replace("-500", "-700").replace("-400", "-600")}`}>
+              {s.value}
+            </span>{" "}
+            {s.label}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ─── ChainVerificationPanel ──────────────────────────────────────────────────
+
+function ChainVerificationPanel({
+  chainStatus,
+  verifyingChain,
+  onVerifyChain,
+}: {
+  chainStatus: { status: string; checked: number; message: string } | null;
+  verifyingChain: boolean;
+  onVerifyChain: () => void;
+}) {
+  const isOk = chainStatus?.status === "ok";
+  const panelClass = chainStatus ? (isOk ? "chain-ok" : "chain-fail") : "chain-idle";
+
+  return (
+    <div className={`${panelClass} flex flex-wrap items-start justify-between gap-4`}>
+      <div className="flex items-start gap-3">
+        {/* Trust icon */}
+        <div className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
+          chainStatus
+            ? isOk
+              ? "bg-emerald-100 text-emerald-700"
+              : "bg-red-100 text-red-700"
+            : "bg-slate-100 text-slate-500"
+        }`} aria-hidden>
+          {verifyingChain ? (
+            // Spinner
+            <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
+              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
+            </svg>
+          ) : chainStatus ? (
+            isOk ? (
+              // Shield check
+              <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden>
+                <path fillRule="evenodd" d="M10 1a9 9 0 00-7.071 14.547l2.122-2.122A6.5 6.5 0 1116.5 10H19A9 9 0 0010 1zM7.293 11.707a1 1 0 011.414-1.414L10 11.586l3.293-3.293a1 1 0 011.414 1.414l-4 4a1 1 0 01-1.414 0l-2-2z" clipRule="evenodd" />
+              </svg>
+            ) : (
+              // Warning
+              <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden>
+                <path fillRule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495zM10 5a.75.75 0 01.75.75v3.5a.75.75 0 01-1.5 0v-3.5A.75.75 0 0110 5zm0 9a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd" />
+              </svg>
+            )
+          ) : (
+            // Lock icon when idle
+            <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden>
+              <path fillRule="evenodd" d="M10 1a4.5 4.5 0 00-4.5 4.5V9H5a2 2 0 00-2 2v6a2 2 0 002 2h10a2 2 0 002-2v-6a2 2 0 00-2-2h-.5V5.5A4.5 4.5 0 0010 1zm3 8V5.5a3 3 0 10-6 0V9h6z" clipRule="evenodd" />
+            </svg>
+          )}
+        </div>
+
+        <div>
+          <p className={`text-sm font-semibold ${chainStatus ? (isOk ? "text-emerald-900" : "text-red-900") : "text-slate-700"}`}>
+            Audit Log Chain Integrity
+          </p>
+          {chainStatus ? (
+            <>
+              <p className={`mt-0.5 text-sm ${isOk ? "text-emerald-800" : "text-red-800"}`}>
+                {chainStatus.message}
+              </p>
+              <p className={`mt-1 font-mono text-xs ${isOk ? "text-emerald-700" : "text-red-700"}`}>
+                {chainStatus.checked.toLocaleString()} entries verified ·{" "}
+                <span className={`font-bold ${isOk ? "" : "underline"}`}>
+                  {chainStatus.status === "ok" ? "INTEGRITY OK" : "TAMPER DETECTED"}
+                </span>
+              </p>
+            </>
+          ) : (
+            <p className="mt-0.5 text-sm text-slate-500">
+              Run a verification to confirm no audit records have been tampered with.
+            </p>
+          )}
+        </div>
+      </div>
+
+      <button
+        type="button"
+        className="btn btn-outline text-sm shrink-0"
+        onClick={onVerifyChain}
+        disabled={verifyingChain}
+        aria-label="Re-run cryptographic audit chain verification"
+      >
+        {verifyingChain ? (
+          <span className="flex items-center gap-1.5">
+            <svg className="h-3.5 w-3.5 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden>
+              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
+            </svg>
+            Verifying…
+          </span>
+        ) : (
+          "Re-verify Chain"
+        )}
+      </button>
+    </div>
+  );
+}
+
+// ─── SecurityPanel ───────────────────────────────────────────────────────────
 
 type AdminSecurityPanelProps = {
   alerts: SecurityAlerts;
@@ -17,66 +198,79 @@ type AdminSecurityPanelProps = {
 };
 
 export function AdminSecurityPanel({ alerts, verifyingChain, onVerifyChain }: AdminSecurityPanelProps) {
+  const metrics = [
+    {
+      label: "Failed Logins",
+      value: alerts.failed_logins_today,
+      sub: "Today (UTC)",
+      urgent: alerts.failed_logins_today > 10,
+      warn: alerts.failed_logins_today > 0,
+    },
+    {
+      label: "Login Blocks",
+      value: alerts.login_blocks_today,
+      sub: "Brute-force protection",
+      urgent: alerts.login_blocks_today > 0,
+      warn: false,
+    },
+    {
+      label: "Tampered Checks",
+      value: alerts.tampered_verifications_today,
+      sub: "Verification outcomes",
+      urgent: alerts.tampered_verifications_today > 0,
+      warn: false,
+    },
+    {
+      label: "Invalid Lookups",
+      value: alerts.not_found_verifications_today,
+      sub: "Possible probing",
+      urgent: false,
+      warn: alerts.not_found_verifications_today > 50,
+    },
+  ];
+
   return (
-    <div className="card">
+    <div className="card space-y-4">
       <PageHeader
         title="Security & Integrity"
-        subtitle="Today's platform security signals and audit log chain status."
+        subtitle="Platform security signals refreshed on each page load."
       />
-      <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Failed Logins</p>
-          <p className={`mt-2 text-2xl font-bold ${alerts.failed_logins_today > 0 ? "text-amber-700" : "text-slate-900"}`}>
-            {alerts.failed_logins_today}
-          </p>
-          <p className="mt-1 text-xs text-slate-500">Today (UTC)</p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Login Blocks</p>
-          <p className={`mt-2 text-2xl font-bold ${alerts.login_blocks_today > 0 ? "text-red-700" : "text-slate-900"}`}>
-            {alerts.login_blocks_today}
-          </p>
-          <p className="mt-1 text-xs text-slate-500">Brute-force protection</p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Tampered Checks</p>
-          <p className={`mt-2 text-2xl font-bold ${alerts.tampered_verifications_today > 0 ? "text-red-700" : "text-green-700"}`}>
-            {alerts.tampered_verifications_today}
-          </p>
-          <p className="mt-1 text-xs text-slate-500">Verification outcomes</p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Invalid Lookups</p>
-          <p className="mt-2 text-2xl font-bold text-slate-900">{alerts.not_found_verifications_today}</p>
-          <p className="mt-1 text-xs text-slate-500">Possible probing</p>
-        </div>
+
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {metrics.map((m) => (
+          <div
+            key={m.label}
+            className={`rounded-lg border p-4 ${
+              m.urgent
+                ? "border-red-200 bg-red-50"
+                : m.warn
+                ? "border-amber-200 bg-amber-50"
+                : "border-slate-200 bg-slate-50"
+            }`}
+          >
+            <p className="text-[0.65rem] font-bold uppercase tracking-[0.1em] text-slate-400">{m.label}</p>
+            <p
+              className={`mt-2 text-2xl font-bold tabular-nums ${
+                m.urgent ? "text-red-700" : m.warn ? "text-amber-700" : "text-slate-900"
+              }`}
+            >
+              {m.value.toLocaleString()}
+            </p>
+            <p className="mt-1 text-xs text-slate-500">{m.sub}</p>
+          </div>
+        ))}
       </div>
-      <div className={`mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 ${
-        alerts.audit_chain.status === "ok"
-          ? "border-green-200 bg-green-50"
-          : "border-red-200 bg-red-50"
-      }`}>
-        <div>
-          <p className="text-sm font-semibold text-slate-900">Audit Log Chain</p>
-          <p className={`mt-1 text-sm ${
-            alerts.audit_chain.status === "ok" ? "text-green-800" : "text-red-800"
-          }`}>
-            {alerts.audit_chain.status === "ok" ? "OK —" : "Failed —"} {alerts.audit_chain.message}
-            {alerts.audit_chain.checked > 0 && ` (${alerts.audit_chain.checked} entries)`}
-          </p>
-        </div>
-        <button
-          type="button"
-          className="btn btn-outline text-sm"
-          onClick={onVerifyChain}
-          disabled={verifyingChain}
-        >
-          {verifyingChain ? "Re-checking..." : "Re-check Chain"}
-        </button>
-      </div>
+
+      <ChainVerificationPanel
+        chainStatus={alerts.audit_chain}
+        verifyingChain={verifyingChain}
+        onVerifyChain={onVerifyChain}
+      />
     </div>
   );
 }
+
+// ─── AdminOverviewTab ─────────────────────────────────────────────────────────
 
 type AdminOverviewTabProps = {
   stats: AdminStats | null;
@@ -100,63 +294,63 @@ export default function AdminOverviewTab({
           onVerifyChain={onVerifyChain}
         />
       )}
+
       {stats && (
         <div className="grid gap-4 sm:grid-cols-3">
-          <div className="card">
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Institutions</p>
-            <p className="mt-2 text-3xl font-bold text-brand-900">{stats.institutions.total}</p>
-            <div className="mt-2 flex gap-3 text-xs text-slate-500">
-              <span className="text-green-600">{stats.institutions.approved} approved</span>
-              <span className="text-amber-600">{stats.institutions.pending} pending</span>
-              <span className="text-red-600">{stats.institutions.suspended} suspended</span>
-            </div>
-          </div>
-          <div className="card">
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Documents</p>
-            <p className="mt-2 text-3xl font-bold text-brand-900">{stats.documents.total}</p>
-            <div className="mt-2 flex flex-wrap gap-3 text-xs text-slate-500">
-              <span className="text-green-600">{stats.documents.active} active</span>
-              <span className="text-red-600">{stats.documents.revoked} revoked</span>
-              {(stats.documents.disputed ?? 0) > 0 && <span className="text-orange-600">{stats.documents.disputed} disputed</span>}
-              {(stats.documents.pending_approval ?? 0) > 0 && <span className="text-blue-600">{stats.documents.pending_approval} pending</span>}
-            </div>
-          </div>
-          <div className="card">
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Verifications</p>
-            <p className="mt-2 text-3xl font-bold text-brand-900">{stats.verifications.total}</p>
-            <div className="mt-2 flex gap-3 text-xs text-slate-500">
-              <span className="text-green-600">{stats.verifications.verified} verified</span>
-              <span className="text-slate-500">{stats.verifications.not_found} not found</span>
-            </div>
-          </div>
+          <StatCard
+            label="Institutions"
+            total={stats.institutions.total}
+            segments={[
+              { label: "approved", value: stats.institutions.approved, colorClass: "bg-emerald-500" },
+              { label: "pending", value: stats.institutions.pending, colorClass: "bg-amber-400" },
+              { label: "suspended", value: stats.institutions.suspended, colorClass: "bg-red-400" },
+            ]}
+          />
+          <StatCard
+            label="Documents"
+            total={stats.documents.total}
+            segments={[
+              { label: "active", value: stats.documents.active, colorClass: "bg-emerald-500" },
+              { label: "pending", value: stats.documents.pending_approval ?? 0, colorClass: "bg-brand-400" },
+              { label: "disputed", value: stats.documents.disputed ?? 0, colorClass: "bg-orange-400" },
+              { label: "revoked", value: stats.documents.revoked, colorClass: "bg-red-400" },
+            ]}
+          />
+          <StatCard
+            label="Verifications"
+            total={stats.verifications.total}
+            segments={[
+              { label: "verified", value: stats.verifications.verified, colorClass: "bg-emerald-500" },
+              { label: "not found", value: stats.verifications.not_found, colorClass: "bg-slate-300" },
+            ]}
+          />
         </div>
       )}
+
       {stats && stats.recent_verifications.length > 0 && (
         <div className="card">
           <PageHeader title="Recent Verifications" subtitle="Last 10 verification attempts on the platform." />
           <div className="mt-4 overflow-x-auto">
             <table className="min-w-full text-sm">
-              <thead className="border-b border-slate-200 text-slate-500">
+              <thead>
                 <tr>
-                  <th className="py-3 pr-4 text-left font-medium">Document ID</th>
-                  <th className="py-3 pr-4 text-left font-medium">Outcome</th>
-                  <th className="py-3 pr-4 text-left font-medium">IP</th>
-                  <th className="py-3 pr-4 text-left font-medium">Time</th>
+                  <th>Document ID</th>
+                  <th>Outcome</th>
+                  <th>IP</th>
+                  <th>When</th>
                 </tr>
               </thead>
               <tbody>
                 {stats.recent_verifications.map((v, i) => (
-                  <tr key={i} className="border-b border-slate-100 last:border-b-0">
-                    <td className="py-3 pr-4 font-mono text-xs">{v.document_id}</td>
-                    <td className="py-3 pr-4">
-                      <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${
-                        v.outcome === "VERIFIED" ? "bg-green-100 text-green-800" :
-                        v.outcome === "NOT_FOUND" ? "bg-slate-100 text-slate-700" :
-                        "bg-red-100 text-red-800"
-                      }`}>{v.outcome}</span>
+                  <tr key={i}>
+                    <td className="font-mono text-xs text-slate-700">{v.document_id}</td>
+                    <td>
+                      <span className={outcomeClass(v.outcome)}>{v.outcome}</span>
                     </td>
-                    <td className="py-3 pr-4 text-slate-500">{v.ip}</td>
-                    <td className="py-3 pr-4 text-slate-500">{new Date(v.checked_at).toLocaleString()}</td>
+                    <td className="font-mono text-xs text-slate-500" title={v.ip}>{maskIp(v.ip)}</td>
+                    <td className="text-slate-500" title={new Date(v.checked_at).toLocaleString()}>
+                      {relativeTime(v.checked_at)}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -164,8 +358,18 @@ export default function AdminOverviewTab({
           </div>
         </div>
       )}
+
+      {stats && stats.recent_verifications.length === 0 && (
+        <div className="card flex flex-col items-center py-12 text-center">
+          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-400" aria-hidden>
+            <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+              <path strokeLinecap="round" strokeLinejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 15.803m10.607 0A7.5 7.5 0 0 1 5.196 15.803" />
+            </svg>
+          </div>
+          <p className="mt-3 text-sm font-medium text-slate-600">No verifications yet</p>
+          <p className="mt-1 text-xs text-slate-400">Verification attempts will appear here once members of the public start checking documents.</p>
+        </div>
+      )}
     </div>
   );
 }
-
-export type { AdminStats };

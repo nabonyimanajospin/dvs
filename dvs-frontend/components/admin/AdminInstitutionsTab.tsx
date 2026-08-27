@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 
-import AdminOverflowMenu from "@/components/admin/AdminOverflowMenu";
 import PageHeader from "@/components/PageHeader";
 import StatusBadge from "@/components/StatusBadge";
 import type { InstitutionRecord } from "@/lib/services/admin";
@@ -23,26 +22,86 @@ type AdminInstitutionsTabProps = {
   onOpenBilling: () => void;
 };
 
-const COPY: Record<
-  InstitutionTabVariant,
-  { title: string; subtitle: string; empty: string }
-> = {
+const COPY: Record<InstitutionTabVariant, { title: string; subtitle: string; emptyTitle: string; emptyDesc: string; emptyIcon: string }> = {
   pending: {
     title: "Pending Institutions",
-    subtitle: "Institutions waiting for your approval.",
-    empty: "No pending institutions right now.",
+    subtitle: "Institutions waiting for your review. Approve or reject each application.",
+    emptyTitle: "All caught up",
+    emptyDesc: "There are no pending institution applications at this time.",
+    emptyIcon: "check",
   },
   approved: {
     title: "Approved Institutions",
-    subtitle: "Institutions currently trusted to issue verified documents.",
-    empty: "No approved institutions yet.",
+    subtitle: "Institutions currently trusted to issue verified documents on DDVS.",
+    emptyTitle: "No institutions yet",
+    emptyDesc: "Once you approve an institution, it will appear here.",
+    emptyIcon: "building",
   },
   suspended: {
     title: "Suspended Institutions",
-    subtitle: "Suspended institutions. Reactivate or permanently delete them.",
-    empty: "No suspended institutions.",
+    subtitle: "Suspended institutions — reactivate or permanently delete them.",
+    emptyTitle: "No suspended institutions",
+    emptyDesc: "All institutions are in good standing.",
+    emptyIcon: "check",
   },
 };
+
+// Generate deterministic initials from institution name
+function initials(name: string): string {
+  return name
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase() ?? "")
+    .join("");
+}
+
+// Deterministic hue from institution name for avatar background
+function avatarHue(name: string): number {
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) hash = name.charCodeAt(i) + ((hash << 5) - hash);
+  return Math.abs(hash) % 360;
+}
+
+function EmptyState({ variant }: { variant: InstitutionTabVariant }) {
+  const copy = COPY[variant];
+  const isGood = variant !== "approved";
+
+  return (
+    <div className="flex flex-col items-center py-14 text-center">
+      <div
+        className={`flex h-14 w-14 items-center justify-center rounded-full ${
+          isGood ? "bg-emerald-50 text-emerald-500" : "bg-slate-100 text-slate-400"
+        }`}
+        aria-hidden
+      >
+        {copy.emptyIcon === "check" ? (
+          <svg className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z" />
+          </svg>
+        ) : (
+          <svg className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 21h16.5M4.5 3h15M5.25 3v18m13.5-18v18M9 6.75h1.5m-1.5 3h1.5m-1.5 3h1.5m3-6H15m-1.5 3H15m-1.5 3H15M9 21v-3.375c0-.621.504-1.125 1.125-1.125h3.75c.621 0 1.125.504 1.125 1.125V21" />
+          </svg>
+        )}
+      </div>
+      <p className="mt-3 text-sm font-semibold text-slate-700">{copy.emptyTitle}</p>
+      <p className="mt-1 max-w-xs text-xs text-slate-400">{copy.emptyDesc}</p>
+    </div>
+  );
+}
+
+function InstitutionAvatar({ name }: { name: string }) {
+  const hue = avatarHue(name);
+  return (
+    <div
+      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white text-xs font-bold shadow-sm"
+      style={{ backgroundColor: `hsl(${hue}, 55%, 42%)` }}
+      aria-hidden
+    >
+      {initials(name)}
+    </div>
+  );
+}
 
 export default function AdminInstitutionsTab({
   variant,
@@ -52,137 +111,147 @@ export default function AdminInstitutionsTab({
   onOpenBilling,
 }: AdminInstitutionsTabProps) {
   const copy = COPY[variant];
-  const from = variant === "pending" ? "pending" : variant;
+  const from = variant;
 
   return (
     <div className="card">
-      <PageHeader title={copy.title} subtitle={copy.subtitle} />
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <PageHeader title={copy.title} subtitle={copy.subtitle} />
+        {institutions.length > 0 && (
+          <span className="badge badge-slate shrink-0">{institutions.length}</span>
+        )}
+      </div>
+
       {institutions.length === 0 ? (
-        <p className="mt-4 text-sm text-slate-500">{copy.empty}</p>
+        <EmptyState variant={variant} />
       ) : (
         <div className="mt-4 overflow-x-auto">
           <table className="min-w-full text-left text-sm">
-            <thead className="border-b border-slate-200 text-slate-500">
+            <thead>
               <tr>
-                <th className="py-3 pr-4 font-medium">Institution</th>
-                <th className="py-3 pr-4 font-medium">Email</th>
-                {variant !== "suspended" && (
-                  <th className="py-3 pr-4 font-medium">
-                    {variant === "pending" ? "Created" : "Status"}
-                  </th>
-                )}
-                <th className="py-3 pr-4 font-medium">Action</th>
-                <th className="py-3 font-medium" />
+                <th className="pl-1">Institution</th>
+                <th>Contact</th>
+                {variant !== "suspended" && <th>{variant === "pending" ? "Applied" : "Status"}</th>}
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody>
               {institutions.map((item) => (
-                <tr key={item.id} className="border-b border-slate-100 last:border-b-0">
-                  <td className="py-3 pr-4">
-                    <Link
-                      href={`/admin/institutions/${item.id}?from=${from}`}
-                      className="font-medium text-brand-700 underline hover:text-brand-900"
-                    >
-                      {item.name}
-                    </Link>
-                    <div className="font-mono text-xs text-slate-400">{item.code}</div>
+                <tr key={item.id}>
+                  {/* Avatar + name */}
+                  <td className="pl-1">
+                    <div className="flex items-center gap-3">
+                      <InstitutionAvatar name={item.name} />
+                      <div className="min-w-0">
+                        <Link
+                          href={`/admin/institutions/${item.id}?from=${from}`}
+                          className="font-semibold text-brand-700 hover:text-brand-900 hover:underline"
+                        >
+                          {item.name}
+                        </Link>
+                        <div className="font-mono text-[10px] text-slate-400">{item.code}</div>
+                      </div>
+                    </div>
                   </td>
-                  <td className="py-3 pr-4 text-slate-700">{item.official_email}</td>
+
+                  {/* Contact email */}
+                  <td className="text-slate-600 text-xs">{item.official_email}</td>
+
+                  {/* Date or status */}
                   {variant === "pending" && (
-                    <td className="py-3 pr-4 text-slate-500">
+                    <td className="text-slate-500 text-xs whitespace-nowrap">
                       {new Date(item.created_at).toLocaleDateString()}
                     </td>
                   )}
                   {variant === "approved" && (
-                    <td className="py-3 pr-4">
+                    <td>
                       <StatusBadge status="VALID" />
                     </td>
                   )}
-                  <td className="py-3 pr-4">
-                    {variant === "pending" && (
-                      <div className="flex gap-2">
-                        <button
-                          className="btn btn-primary text-sm"
-                          type="button"
-                          onClick={() => onApprove(item.id)}
-                        >
-                          Approve
-                        </button>
-                        <button
-                          className="btn btn-outline text-sm"
-                          type="button"
-                          onClick={() =>
-                            onSelectAction({
-                              type: "reject",
-                              institutionId: item.id,
-                              institutionName: item.name,
-                            })
-                          }
-                        >
-                          Reject
-                        </button>
-                      </div>
-                    )}
-                    {variant === "approved" && (
-                      <div className="flex gap-2">
-                        <Link
-                          href={`/admin/institutions/${item.id}?from=approved`}
-                          className="btn btn-outline text-sm"
-                        >
-                          View
-                        </Link>
-                        <button
-                          className="btn btn-outline text-sm"
-                          type="button"
-                          onClick={() =>
-                            onSelectAction({
-                              type: "suspend",
-                              institutionId: item.id,
-                              institutionName: item.name,
-                            })
-                          }
-                        >
-                          Suspend
-                        </button>
-                      </div>
-                    )}
-                    {variant === "suspended" && (
-                      <div className="flex gap-2">
-                        <button
-                          className="btn btn-primary text-sm"
-                          type="button"
-                          onClick={() =>
-                            onSelectAction({
-                              type: "reactivate",
-                              institutionId: item.id,
-                              institutionName: item.name,
-                            })
-                          }
-                        >
-                          Reactivate
-                        </button>
-                        <button
-                          className="btn btn-outline border-red-300 text-sm text-red-600 hover:bg-red-50"
-                          type="button"
-                          onClick={() =>
-                            onSelectAction({
-                              type: "delete",
-                              institutionId: item.id,
-                              institutionName: item.name,
-                            })
-                          }
-                        >
-                          Delete
-                        </button>
-                      </div>
-                    )}
-                  </td>
-                  <td className="py-3">
-                    <AdminOverflowMenu
-                      compact
-                      billingLabel="View in Billing"
-                      onSelectBilling={onOpenBilling}
-                    />
+
+                  {/* Action buttons */}
+                  <td>
+                    <div className="flex flex-wrap gap-2">
+                      {variant === "pending" && (
+                        <>
+                          <button
+                            className="btn btn-primary text-xs py-1.5 px-3"
+                            type="button"
+                            onClick={() => onApprove(item.id)}
+                          >
+                            Approve
+                          </button>
+                          <button
+                            className="btn-danger-outline text-xs py-1.5 px-3"
+                            type="button"
+                            onClick={() =>
+                              onSelectAction({
+                                type: "reject",
+                                institutionId: item.id,
+                                institutionName: item.name,
+                              })
+                            }
+                          >
+                            Reject
+                          </button>
+                        </>
+                      )}
+
+                      {variant === "approved" && (
+                        <>
+                          <Link
+                            href={`/admin/institutions/${item.id}?from=approved`}
+                            className="btn btn-outline text-xs py-1.5 px-3"
+                          >
+                            View
+                          </Link>
+                          <button
+                            className="btn-danger-outline text-xs py-1.5 px-3"
+                            type="button"
+                            onClick={() =>
+                              onSelectAction({
+                                type: "suspend",
+                                institutionId: item.id,
+                                institutionName: item.name,
+                              })
+                            }
+                          >
+                            Suspend
+                          </button>
+                        </>
+                      )}
+
+                      {variant === "suspended" && (
+                        <>
+                          <button
+                            className="btn btn-primary text-xs py-1.5 px-3"
+                            type="button"
+                            onClick={() =>
+                              onSelectAction({
+                                type: "reactivate",
+                                institutionId: item.id,
+                                institutionName: item.name,
+                              })
+                            }
+                          >
+                            Reactivate
+                          </button>
+                          <button
+                            className="btn-danger-outline text-xs py-1.5 px-3"
+                            type="button"
+                            onClick={() =>
+                              onSelectAction({
+                                type: "delete",
+                                institutionId: item.id,
+                                institutionName: item.name,
+                              })
+                            }
+                          >
+                            Delete
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}

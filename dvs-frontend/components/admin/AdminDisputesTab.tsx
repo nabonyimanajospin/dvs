@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 
 import PageHeader from "@/components/PageHeader";
@@ -27,6 +28,94 @@ type AdminDisputesTabProps = {
   onPageChange: (offset: number) => void;
 };
 
+function relativeTime(iso: string): string {
+  const diff = Date.now() - new Date(iso).getTime();
+  if (diff < 60_000) return "just now";
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
+  return new Date(iso).toLocaleDateString();
+}
+
+// Local inline confirmation so the user must explicitly confirm per-row resolve
+function ResolveButton({
+  id,
+  resolving,
+  onConfirm,
+}: {
+  id: string;
+  resolving: boolean;
+  onConfirm: () => void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+
+  if (resolving) {
+    return (
+      <button className="btn btn-primary text-xs py-1.5 px-3 opacity-70 cursor-not-allowed" disabled>
+        <svg className="h-3 w-3 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden>
+          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
+        </svg>
+        Resolving…
+      </button>
+    );
+  }
+
+  if (confirming) {
+    return (
+      <div className="flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
+        <span className="text-xs font-medium text-amber-800">Confirm resolve?</span>
+        <button
+          type="button"
+          className="rounded bg-amber-600 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-amber-700"
+          onClick={() => { setConfirming(false); onConfirm(); }}
+        >
+          Yes
+        </button>
+        <button
+          type="button"
+          className="text-[10px] text-amber-700 underline hover:text-amber-900"
+          onClick={() => setConfirming(false)}
+        >
+          No
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      className="btn btn-primary text-xs py-1.5 px-3"
+      onClick={() => setConfirming(true)}
+    >
+      Resolve
+    </button>
+  );
+}
+
+function ExpandableReason({ reason }: { reason: string | null }) {
+  const [expanded, setExpanded] = useState(false);
+  if (!reason) return <span className="text-slate-300">—</span>;
+  const isLong = reason.length > 60;
+
+  return (
+    <div className="max-w-[200px]">
+      <p className={`text-xs text-slate-600 ${!expanded && isLong ? "line-clamp-2" : ""}`}>
+        {reason}
+      </p>
+      {isLong && (
+        <button
+          type="button"
+          className="mt-0.5 text-[10px] text-brand-600 underline hover:text-brand-800"
+          onClick={() => setExpanded((v) => !v)}
+        >
+          {expanded ? "Show less" : "Show more"}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export default function AdminDisputesTab({
   disputes,
   disputesTotal,
@@ -37,68 +126,92 @@ export default function AdminDisputesTab({
   onResolve,
   onPageChange,
 }: AdminDisputesTabProps) {
+  const currentPage = Math.floor(disputesOffset / disputesLimit) + 1;
+  const totalPages = Math.max(1, Math.ceil(disputesTotal / disputesLimit));
+
   return (
     <div className="card">
-      <PageHeader
-        title="Disputed Documents"
-        subtitle="Documents flagged as disputed by holders or verifiers on DDVS."
-      />
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <PageHeader
+          title="Disputed Documents"
+          subtitle="Documents flagged as disputed by holders or verifiers. Review and resolve each case."
+        />
+        {disputesTotal > 0 && (
+          <span className="badge badge-orange shrink-0">{disputesTotal} open</span>
+        )}
+      </div>
+
       {loading && (
         <div className="mt-4">
           <TableSkeleton rows={3} />
         </div>
       )}
+
+      {/* ✅ Celebratory empty state — no disputes is a good thing */}
       {!loading && disputes.length === 0 && (
-        <p className="mt-4 text-sm text-slate-500">No disputed documents on the platform.</p>
+        <div className="flex flex-col items-center py-14 text-center">
+          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-50 text-emerald-500" aria-hidden>
+            <svg className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75 11.25 15 15 9.75m-3-7.036A11.959 11.959 0 0 1 3.598 6 11.99 11.99 0 0 0 3 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z" />
+            </svg>
+          </div>
+          <p className="mt-3 text-sm font-semibold text-slate-700">No active disputes</p>
+          <p className="mt-1 max-w-xs text-xs text-slate-400">
+            All documents are in good standing. Disputes raised by holders or verifiers will appear here for resolution.
+          </p>
+        </div>
       )}
+
       {!loading && disputes.length > 0 && (
         <>
           <div className="mt-4 overflow-x-auto">
             <table className="min-w-full text-left text-sm">
-              <thead className="border-b border-slate-200 text-slate-500">
+              <thead>
                 <tr>
-                  <th className="py-3 pr-4 font-medium">Document ID</th>
-                  <th className="py-3 pr-4 font-medium">Holder</th>
-                  <th className="py-3 pr-4 font-medium">Type</th>
-                  <th className="py-3 pr-4 font-medium">Institution</th>
-                  <th className="py-3 pr-4 font-medium">Dispute Reason</th>
-                  <th className="py-3 pr-4 font-medium">Action</th>
+                  <th>Document ID</th>
+                  <th>Holder</th>
+                  <th>Type</th>
+                  <th>Institution</th>
+                  <th>Dispute reason</th>
+                  <th>Flagged</th>
+                  <th>Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {disputes.map((d) => (
-                  <tr key={d.public_document_id} className="border-b border-slate-100 last:border-b-0">
-                    <td className="py-3 pr-4 font-mono text-xs text-slate-700">{d.public_document_id}</td>
-                    <td className="py-3 pr-4 text-slate-800">{d.holder_name}</td>
-                    <td className="py-3 pr-4 text-slate-600">{d.document_type}</td>
-                    <td className="py-3 pr-4">
+                  <tr key={d.public_document_id} className="align-top">
+                    <td className="font-mono text-xs text-slate-700 whitespace-nowrap">{d.public_document_id}</td>
+                    <td className="font-medium text-slate-800">{d.holder_name}</td>
+                    <td className="text-slate-600 text-xs whitespace-nowrap">{d.document_type}</td>
+                    <td>
                       <Link
                         href={`/admin/institutions/${d.institution_id}`}
-                        className="text-brand-700 underline text-xs"
+                        className="text-xs text-brand-700 underline hover:text-brand-900"
                       >
                         {d.institution_name}
                       </Link>
                     </td>
-                    <td className="py-3 pr-4 text-slate-500 text-xs max-w-xs truncate">
-                      {d.revoke_reason ?? <span className="text-slate-400">—</span>}
+                    <td>
+                      <ExpandableReason reason={d.revoke_reason} />
                     </td>
-                    <td className="py-3 pr-4">
-                      <div className="flex gap-2">
+                    <td className="text-slate-500 text-xs whitespace-nowrap" title={d.created_at ? new Date(d.created_at).toLocaleString() : undefined}>
+                      {d.created_at ? relativeTime(d.created_at) : "—"}
+                    </td>
+                    <td>
+                      <div className="flex flex-wrap gap-2">
                         <Link
                           href={`/verify/${encodeURIComponent(d.public_document_id)}`}
                           target="_blank"
-                          className="btn btn-outline text-xs"
+                          rel="noopener noreferrer"
+                          className="btn btn-outline text-xs py-1.5 px-3"
                         >
-                          Inspect
+                          Inspect ↗
                         </Link>
-                        <button
-                          type="button"
-                          className="btn btn-primary text-xs"
-                          disabled={resolvingId === d.public_document_id}
-                          onClick={() => onResolve(d.public_document_id)}
-                        >
-                          {resolvingId === d.public_document_id ? "..." : "Resolve"}
-                        </button>
+                        <ResolveButton
+                          id={d.public_document_id}
+                          resolving={resolvingId === d.public_document_id}
+                          onConfirm={() => onResolve(d.public_document_id)}
+                        />
                       </div>
                     </td>
                   </tr>
@@ -106,21 +219,23 @@ export default function AdminDisputesTab({
               </tbody>
             </table>
           </div>
-          <div className="mt-3 flex items-center justify-between text-sm text-slate-500">
+
+          {/* Pagination */}
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 text-sm text-slate-500">
             <span>
-              {disputesTotal} total · showing {disputesOffset + 1}–
-              {Math.min(disputesOffset + disputesLimit, disputesTotal)}
+              Page {currentPage} of {totalPages} ·{" "}
+              <span className="font-medium text-slate-700">{disputesTotal} disputes</span>
             </span>
             <div className="flex gap-2">
               <button
-                className="btn btn-outline text-xs"
+                className="btn btn-outline text-xs py-1.5 px-3"
                 disabled={disputesOffset === 0}
                 onClick={() => onPageChange(Math.max(0, disputesOffset - disputesLimit))}
               >
-                ← Previous
+                ← Prev
               </button>
               <button
-                className="btn btn-outline text-xs"
+                className="btn btn-outline text-xs py-1.5 px-3"
                 disabled={disputesOffset + disputesLimit >= disputesTotal}
                 onClick={() => onPageChange(disputesOffset + disputesLimit)}
               >
