@@ -387,25 +387,44 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* ── APPROVED INSTITUTIONS ────────────────────────────────────────── */}
+      {/* ── APPROVED INSTITUTIONS (Rotating Marquee Ticker) ──────────────── */}
       {liveInstitutions.length > 0 && (
-        <section className="border-t border-slate-200 bg-white">
-          <div className="mx-auto max-w-6xl px-6 py-20 sm:px-8 lg:px-10">
-            <div className="max-w-2xl">
-              <p className="text-[0.65rem] font-semibold uppercase tracking-[0.18em] text-brand-700">
-                Registry
-              </p>
-              <h2 className="font-display mt-3 text-3xl font-semibold text-[var(--ddvs-ink)]">
-                Approved institutions
-              </h2>
-              <p className="mt-4 text-base leading-relaxed text-slate-600">
-                Only reviewed organisations may issue documents on DDVS.
-              </p>
+        <section className="border-t border-slate-200 bg-slate-50/50 py-10 sm:py-12 overflow-hidden">
+          <div className="mx-auto max-w-6xl px-6 sm:px-8 lg:px-10">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+              <div>
+                <p className="text-[0.65rem] font-semibold uppercase tracking-[0.18em] text-brand-700">
+                  Registry
+                </p>
+                <h2 className="font-display mt-1 text-2xl font-semibold text-[var(--ddvs-ink)] sm:text-3xl">
+                  Approved institutions
+                </h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  Only reviewed and verified organisations may issue credentials on DDVS.
+                </p>
+              </div>
+              <Link
+                href="/institutions"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700 hover:text-brand-900 transition-colors shrink-0"
+              >
+                View all approved institutions ↗
+              </Link>
             </div>
+          </div>
 
-            <ul className="mt-12 divide-y divide-slate-200 border-y border-slate-200">
-              {liveInstitutions.map((inst) => (
-                <li key={inst.code} className="flex items-center gap-4 py-4">
+          {/* Rotating Marquee Strip */}
+          <div className="relative mt-6 py-2 overflow-hidden">
+            {/* Left & Right gradient fade hints */}
+            <div className="pointer-events-none absolute left-0 top-0 bottom-0 z-10 w-16 bg-gradient-to-r from-slate-50 to-transparent" />
+            <div className="pointer-events-none absolute right-0 top-0 bottom-0 z-10 w-16 bg-gradient-to-l from-slate-50 to-transparent" />
+
+            <div className="animate-marquee-slow flex gap-4">
+              {/* Multiply items to ensure an infinite seamless loop */}
+              {[...liveInstitutions, ...liveInstitutions, ...liveInstitutions, ...liveInstitutions].map((inst, idx) => (
+                <div
+                  key={`${inst.code}-${idx}`}
+                  className="flex min-w-[260px] max-w-[300px] shrink-0 items-center gap-3 rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm transition-all hover:border-brand-300 hover:shadow-md"
+                >
                   <InstitutionLogo
                     logoUrl={inst.logo_url}
                     name={inst.name}
@@ -419,29 +438,23 @@ export default function HomePage() {
                         href={inst.website}
                         target="_blank"
                         rel="noreferrer"
-                        className="block truncate text-sm font-semibold text-[var(--ddvs-ink)] hover:text-brand-800"
+                        className="block truncate text-xs font-bold text-slate-900 hover:text-brand-700 transition-colors"
+                        title={inst.name}
                       >
                         {inst.name}
                       </a>
                     ) : (
-                      <p className="truncate text-sm font-semibold text-[var(--ddvs-ink)]">{inst.name}</p>
+                      <p className="truncate text-xs font-bold text-slate-900" title={inst.name}>{inst.name}</p>
                     )}
-                    <p className="font-mono text-xs text-slate-500">{inst.code}</p>
+                    <div className="mt-1 flex items-center justify-between gap-1">
+                      <span className="font-mono text-[10px] text-slate-400">{inst.code}</span>
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[9px] font-semibold text-slate-600 uppercase tracking-wide">
+                        {inst.holder_label}
+                      </span>
+                    </div>
                   </div>
-                  <span className="hidden text-xs font-medium uppercase tracking-wider text-slate-500 sm:inline">
-                    {inst.holder_label}
-                  </span>
-                </li>
+                </div>
               ))}
-            </ul>
-
-            <div className="mt-8">
-              <Link
-                href="/institutions"
-                className="text-sm font-semibold text-brand-800 underline-offset-4 hover:underline"
-              >
-                View all approved institutions
-              </Link>
             </div>
           </div>
         </section>
