@@ -2,10 +2,9 @@ FROM node:20-alpine
 
 WORKDIR /app
 
-ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 
-# Install dependencies
+# Install dependencies (including devDependencies needed for Next.js build & typecheck)
 COPY package.json package-lock.json ./
 RUN npm ci
 
@@ -14,6 +13,7 @@ COPY . .
 
 ARG NEXT_PUBLIC_API_BASE_URL=http://localhost:8000/api/v1
 ENV NEXT_PUBLIC_API_BASE_URL=$NEXT_PUBLIC_API_BASE_URL
+ENV NODE_ENV=production
 
 RUN npm run build
 
