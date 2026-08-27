@@ -29,7 +29,7 @@ COPY alembic ./alembic
 COPY alembic.ini .
 COPY .env.example ./.env.example
 COPY entrypoint.sh ./entrypoint.sh
-RUN chmod +x ./entrypoint.sh
+RUN sed -i 's/\r$//' ./entrypoint.sh && chmod +x ./entrypoint.sh
 
 # Change ownership of /app
 RUN chown -R appuser:appgroup /app
