@@ -21,8 +21,25 @@ export type DocumentListItem = {
   status: "active" | "revoked" | "expired" | "disputed" | "pending_approval";
   created_at: string;
   stamped_pdf_key: string | null;
+  student_id?: string | null;
   has_source_file?: boolean;
 };
+
+export async function linkDocumentStudent(publicDocumentId: string, studentId: string | null): Promise<DocumentListItem> {
+  const res = await apiFetchWithAuth<ApiEnvelope<DocumentListItem>>(
+    `/documents/${encodeURIComponent(publicDocumentId)}/student`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ student_id: studentId }),
+    }
+  );
+  if (!res.success) throw new Error(res.error?.message || "Failed to link student to document");
+  return res.data;
+}
+
+
+
 
 export type DocumentListPage = {
   total: number;

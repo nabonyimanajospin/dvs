@@ -254,7 +254,19 @@ export default function DocumentsPage() {
                   <Fragment key={item.id}>
                     <tr className="border-b border-slate-100 last:border-b-0">
                       <td className="py-3 pr-4 font-mono text-xs text-slate-700">{item.public_document_id}</td>
-                      <td className="py-3 pr-4 text-slate-800">{item.holder_name}</td>
+                      <td className="py-3 pr-4 text-slate-800">
+                        {item.student_id ? (
+                          <Link
+                            href={`/dashboard/students/${item.student_id}`}
+                            className="font-medium text-brand-700 hover:underline flex items-center gap-1"
+                            title="View Student Profile"
+                          >
+                            <span>👤</span> {item.holder_name}
+                          </Link>
+                        ) : (
+                          <span>{item.holder_name}</span>
+                        )}
+                      </td>
                       <td className="py-3 pr-4 text-slate-800">{item.document_type}</td>
                       <td className="py-3 pr-4 text-slate-800">{item.issue_year}</td>
                       <td className="py-3 pr-4 text-slate-600">{item.grade_class || <span className="text-slate-400">—</span>}</td>
