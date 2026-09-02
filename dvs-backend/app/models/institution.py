@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, Enum, String, Text, Uuid
+from sqlalchemy import Boolean, DateTime, Enum, Integer, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -15,6 +15,11 @@ class Institution(Base):
     name: Mapped[str] = mapped_column(String(200), unique=True, nullable=False)
     code: Mapped[str] = mapped_column(String(20), unique=True, nullable=False)
     official_email: Mapped[str] = mapped_column(String(200), unique=True, nullable=False)
+    registration_number: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    phone_number: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    physical_address: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    applicant_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    applicant_role: Mapped[str | None] = mapped_column(String(100), nullable=True)
     pending_password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
     signing_private_key_pem: Mapped[str | None] = mapped_column(Text, nullable=True)
     signing_public_key_pem: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -39,7 +44,36 @@ class Institution(Base):
     website: Mapped[str | None] = mapped_column(String(255), nullable=True)
     allow_public_pdf: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
+    # Phase One Trial & Billing Extensions (Additive)
+    trial_start_date: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    trial_end_date: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    trial_doc_quota: Mapped[int] = mapped_column(Integer, default=150, nullable=False)
+    docs_issued_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    selected_tier: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    billing_status: Mapped[str] = mapped_column(String(30), default="trial", nullable=False)
+    paid_status: Mapped[str] = mapped_column(String(30), default="unpaid", nullable=False)
+    payment_method: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    momo_transaction_reference: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    last_payment_date: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    trial_paused: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+    # Self-reported payment claim tracking (Additive)
+    payment_claim_reference: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    payment_claim_payer_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    payment_claim_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    payment_claim_submitted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    payment_confirmed_by_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    payment_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # 4-Item Verification Checklist & Admin Decision Note (Additive)
+    reg_num_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    phone_independently_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    web_presence_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    email_domain_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    verification_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    more_info_request_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), nullable=False
     )
+

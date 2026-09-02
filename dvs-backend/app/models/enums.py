@@ -3,6 +3,7 @@ from enum import Enum
 
 class InstitutionStatus(str, Enum):
     pending = "pending"
+    needs_info = "needs_info"
     approved = "approved"
     suspended = "suspended"
 

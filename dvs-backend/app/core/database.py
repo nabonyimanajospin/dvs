@@ -57,8 +57,68 @@ except Exception as e:
     except Exception:
         pass
         
-    # Auto-generate tables on SQLite fallback
+def ensure_db_schema_columns(bind_engine) -> None:
+    """Safely auto-add missing table columns on PostgreSQL or SQLite without losing existing data."""
+    try:
+        from sqlalchemy import inspect, text
+        inspector = inspect(bind_engine)
+        if "institutions" not in inspector.get_table_names():
+            return
+
+        columns = {col["name"]: col for col in inspector.get_columns("institutions")}
+        is_postgres = bind_engine.dialect.name == "postgresql"
+
+        missing_cols = [
+            ("trial_start_date", "TIMESTAMP WITH TIME ZONE" if is_postgres else "DATETIME"),
+            ("trial_end_date", "TIMESTAMP WITH TIME ZONE" if is_postgres else "DATETIME"),
+            ("trial_doc_quota", "INTEGER DEFAULT 150"),
+            ("docs_issued_count", "INTEGER DEFAULT 0"),
+            ("selected_tier", "VARCHAR(50) DEFAULT 'institutional'"),
+            ("billing_status", "VARCHAR(50) DEFAULT 'trial'"),
+            ("paid_status", "VARCHAR(50) DEFAULT 'unpaid'"),
+            ("payment_method", "VARCHAR(50)"),
+            ("momo_transaction_reference", "VARCHAR(100)"),
+            ("last_payment_date", "TIMESTAMP WITH TIME ZONE" if is_postgres else "DATETIME"),
+            ("trial_paused", "BOOLEAN DEFAULT FALSE"),
+            ("payment_claim_reference", "VARCHAR(100)"),
+            ("payment_claim_payer_name", "VARCHAR(200)"),
+            ("payment_claim_note", "TEXT"),
+            ("payment_claim_submitted_at", "TIMESTAMP WITH TIME ZONE" if is_postgres else "DATETIME"),
+            ("payment_confirmed_by_id", "UUID" if is_postgres else "VARCHAR(36)"),
+            ("payment_confirmed_at", "TIMESTAMP WITH TIME ZONE" if is_postgres else "DATETIME"),
+            ("payment_rejection_reason", "TEXT"),
+            ("reg_num_verified", "BOOLEAN DEFAULT FALSE"),
+            ("phone_independently_verified", "BOOLEAN DEFAULT FALSE"),
+            ("web_presence_verified", "BOOLEAN DEFAULT FALSE"),
+            ("email_domain_verified", "BOOLEAN DEFAULT FALSE"),
+            ("verification_notes", "TEXT"),
+            ("more_info_request_note", "TEXT"),
+            ("registration_number", "VARCHAR(100)"),
+            ("phone_number", "VARCHAR(50)"),
+            ("physical_address", "VARCHAR(255)"),
+            ("applicant_name", "VARCHAR(150)"),
+            ("applicant_role", "VARCHAR(100)"),
+        ]
+
+        with bind_engine.connect() as conn:
+            for col_name, col_type in missing_cols:
+                if col_name not in columns:
+                    try:
+                        conn.execute(text(f"ALTER TABLE institutions ADD COLUMN {col_name} {col_type};"))
+                        conn.commit()
+                        logger.info(f"Added missing database column 'institutions.{col_name}'")
+                    except Exception as col_err:
+                        logger.warning(f"Could not add column 'institutions.{col_name}': {col_err}")
+    except Exception as exc:
+        logger.warning("Database column schema auto-sync warning: %s", exc)
+
+
+# Auto-generate tables and sync missing columns
+try:
     Base.metadata.create_all(bind=engine)
+    ensure_db_schema_columns(engine)
+except Exception as e:
+    logger.warning("Database startup table/column sync warning: %s", e)
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
