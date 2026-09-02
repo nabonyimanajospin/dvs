@@ -17,8 +17,11 @@ class SubscriptionPlan(Base):
     description: Mapped[str] = mapped_column(Text, default="", nullable=False)
     # Catalog list price (cents). Effective charge may still be 0 while early access / charges off.
     price_monthly_cents: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    currency: Mapped[str] = mapped_column(String(3), default="USD", nullable=False)
+    price_annual_rwf: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    overage_per_doc_rwf: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), default="RWF", nullable=False)
     document_limit_monthly: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
     user_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # Structured marketing / entitlement bullets for pricing cards
     features: Mapped[list] = mapped_column(JSONB_Type, default=list, nullable=False)
