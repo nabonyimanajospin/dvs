@@ -140,8 +140,12 @@ def create_document_record(
         raise HTTPException(status_code=403, detail="Institution is not approved")
 
     from app.services.billing_service import assert_can_issue_document
+    from app.services.trial_service import check_issuance_permitted, atomic_increment_document_count
 
     assert_can_issue_document(db, actor.institution_id)
+    if actor.institution:
+        check_issuance_permitted(actor.institution)
+
 
     # Validate issue_year
     current_year = datetime.now(timezone.utc).year
@@ -307,6 +311,8 @@ def create_document_record(
         )
 
     db.add(row)
+    if actor.institution and status == DocumentStatus.active:
+        atomic_increment_document_count(db, actor.institution)
     write_audit_log(
         db,
         action="document.create",
@@ -440,6 +446,9 @@ def approve_document_record(
     )
 
     row.status = DocumentStatus.active
+    if actor.institution:
+        from app.services.trial_service import atomic_increment_document_count
+        atomic_increment_document_count(db, actor.institution)
 
     row.last_modified_at = datetime.now(timezone.utc).replace(tzinfo=None)
     row.last_modified_by = actor.id

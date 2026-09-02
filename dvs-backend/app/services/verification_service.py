@@ -318,9 +318,8 @@ def verify_document_and_log(
         return {
             "status": OUTCOME_NOT_FOUND,
             "reason": (
-                "This Document ID does not exist in the system. "
-                "Possible reasons: the document was never registered on this platform, "
-                "the issuing institution is not registered, or the document may be forged."
+                "This Document ID was not found on DDVS. "
+                "This document has not been registered or saved on this platform."
             ),
             "public_document_id": public_document_id,
         }
@@ -355,7 +354,8 @@ def verify_document_and_log(
         return {
             "status": OUTCOME_NOT_FOUND,
             "reason": (
-                "This document is a draft pending institutional approval and is not yet active."
+                "This document is currently pending administrative approval by the issuing institution "
+                "and has not yet been officially released or signed."
             ),
             "public_document_id": public_document_id,
         }

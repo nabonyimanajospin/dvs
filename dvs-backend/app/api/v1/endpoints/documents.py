@@ -692,3 +692,67 @@ def approve_document(
         },
         request_id=getattr(request.state, "request_id", None),
     )
+
+
+class LinkStudentRequest(BaseModel):
+    student_id: str | None = None
+
+
+@router.patch("/{public_document_id:path}/student", response_model=ApiResponse[DocumentOut])
+def link_document_to_student(
+    public_document_id: str,
+    body: LinkStudentRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
+):
+    from uuid import UUID
+    from app.models.student import Student
+    from app.services.audit_service import log_action
+
+    row = db.query(Document).filter_by(
+        public_document_id=public_document_id,
+        institution_id=actor.institution_id,
+    ).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    if body.student_id and body.student_id.strip():
+        try:
+            student_uuid = UUID(body.student_id.strip())
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid student ID format")
+        student = db.query(Student).filter_by(id=student_uuid, institution_id=actor.institution_id).first()
+        if not student:
+            raise HTTPException(status_code=404, detail="Student not found in your institution")
+        row.student_id = student.id
+        if student.full_name:
+            row.holder_name = student.full_name
+        log_action(db, actor, "document_link_student", "Document", str(row.id), {"public_id": public_document_id, "student_id": str(student.id)})
+    else:
+        row.student_id = None
+        log_action(db, actor, "document_unlink_student", "Document", str(row.id), {"public_id": public_document_id})
+
+    db.commit()
+    db.refresh(row)
+
+    from urllib.parse import quote
+    return success_response(
+        data={
+            "id": str(row.id),
+            "public_document_id": row.public_document_id,
+            "holder_name": row.holder_name,
+            "document_type": row.document_type,
+            "department": row.department,
+            "issue_year": row.issue_year,
+            "grade_class": row.grade_class,
+            "status": row.status.value,
+            "student_id": str(row.student_id) if row.student_id else None,
+            "qr_code_path": row.qr_code_path,
+            "has_source_file": bool(row.file_object_key),
+            "qr_public_url": f"/api/v1/verification/{quote(row.public_document_id, safe='')}/qr",
+            "stamped_pdf_url": stamped_asset_url(row.stamped_pdf_key) if getattr(row, "stamped_pdf_key", None) else None,
+            "created_at": row.created_at.isoformat(),
+        },
+        request_id=getattr(request.state, "request_id", None),
+    )
