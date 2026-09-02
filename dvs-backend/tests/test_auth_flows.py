@@ -16,6 +16,7 @@ from app.api import deps as deps_module
 from app.api.v1.endpoints import auth as auth_endpoints
 from app.core.security import hash_password, create_refresh_token
 from app.models.enums import InstitutionStatus, UserRole
+from app.models.institution import Institution
 
 
 @pytest.fixture
@@ -193,3 +194,43 @@ def test_login_blocked_when_institution_suspended_via_join(client):
     )
     assert response.status_code == 403
     assert "suspended" in response.json()["error"]["message"].lower()
+
+
+def test_login_blocks_needs_info_institution_with_403(client):
+    """
+    Empirical Assertion: An institution in needs_info status attempting to log in
+    MUST receive HTTP 403 Forbidden with a direct message explaining action required.
+    """
+    inst = SimpleNamespace(
+        id=uuid4(),
+        status=InstitutionStatus.needs_info,
+        official_email="applicant@unapproved.ac.rw",
+    )
+
+    class _FakeNoUserQuery:
+        def outerjoin(self, *a, **kw): return self
+        def filter(self, *a, **kw): return self
+        def first(self): return None  # No active User account exists prior to superadmin approval
+
+    class _FakeInstQuery:
+        def filter(self, *a, **kw): return self
+        def first(self): return inst
+
+    class _FakeDB:
+        def query(self, model, *a, **kw):
+            if model == Institution:
+                return _FakeInstQuery()
+            return _FakeNoUserQuery()
+
+    def _db_override():
+        yield _FakeDB()
+
+    app.dependency_overrides[auth_endpoints.get_db] = _db_override
+
+    response = client.post(
+        "/api/v1/auth/login",
+        json={"email": "applicant@unapproved.ac.rw", "password": "AnyPassword123!"},
+    )
+    assert response.status_code == 403
+    assert response.json()["success"] is False
+    assert "additional information" in response.json()["error"]["message"].lower()

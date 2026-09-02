@@ -99,13 +99,15 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
 
     if not user:
         institution = db.query(Institution).filter(Institution.official_email == normalized_email).first()
-        if institution and institution.status == InstitutionStatus.pending:
+        if institution and institution.status in (InstitutionStatus.pending, InstitutionStatus.needs_info):
+            detail_msg = (
+                "Your application requires additional information. Please check your email for administrative notes."
+                if institution.status == InstitutionStatus.needs_info
+                else "Your submission to join is under review. Our admin team will contact you once approval is complete."
+            )
             raise HTTPException(
                 status_code=403,
-                detail=(
-                    "Your submission to join is under review. "
-                    "Our admin team will contact you once approval is complete."
-                ),
+                detail=detail_msg,
             )
 
     verify_start = time.monotonic()

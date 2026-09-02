@@ -63,6 +63,21 @@ def send_institution_approved(institution_name: str, to_email: str) -> None:
     _send_email(to_email, subject, body)
 
 
+def send_institution_more_info_requested(institution_name: str, to_email: str, message: str) -> None:
+    subject = "DDVS Registration Update: Action Required"
+    body = f"""
+    <p>Dear {institution_name} team,</p>
+    <p>Our platform administrators have reviewed your registration request for the Digital Document Verification System (DDVS) and require additional information:</p>
+    <blockquote style="background-color: #f8fafc; border-left: 4px solid #0284c7; padding: 12px; margin: 16px 0;">
+      {message}
+    </blockquote>
+    <p>Please reply to this email or contact support at <a href="mailto:{settings.SUPPORT_EMAIL}">{settings.SUPPORT_EMAIL}</a> to update your application.</p>
+    <br>
+    <p>DDVS Team</p>
+    """
+    _send_email(to_email, subject, body)
+
+
 def send_institution_suspended(institution_name: str, to_email: str) -> None:
     subject = "Your institution account has been suspended on DDVS"
     body = f"""

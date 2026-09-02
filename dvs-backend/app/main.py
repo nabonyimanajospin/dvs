@@ -355,16 +355,19 @@ async def lifespan(app: FastAPI):
             process_subscription_reminders_and_expiry,
         )
         from app.services.verification_service import _backfill_stamped_pdf_hashes
-        from app.models.institution import Institution
+        from app.services.trial_service import seed_default_pricing_tiers, evaluate_all_institution_trials
 
         seed_subscription_plans(db)
+        seed_default_pricing_tiers(db)
         _ensure_admin_users_for_approved_institutions(db)
         heal_institution_admin_password_flags(db)
         for inst in db.query(Institution).all():
             ensure_institution_subscription(db, inst.id)
         db.commit()
         process_subscription_reminders_and_expiry(db)
+        evaluate_all_institution_trials(db)
         _backfill_stamped_pdf_hashes(db)
+
     except Exception as e:
         import logging
         logging.getLogger(__name__).error("Startup database initialization/healing failed: %s", e)
