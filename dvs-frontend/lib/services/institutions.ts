@@ -45,6 +45,11 @@ export async function requestInstitution(payload: {
   code: string;
   official_email: string;
   password: string;
+  registration_number?: string;
+  phone_number?: string;
+  physical_address?: string;
+  applicant_name?: string;
+  applicant_role?: string;
 }): Promise<InstitutionRequestResult> {
   const res = await apiFetch<ApiEnvelope<InstitutionRequestResult>>("/institutions/request", {
     method: "POST",
