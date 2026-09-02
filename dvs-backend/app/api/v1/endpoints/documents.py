@@ -708,7 +708,7 @@ def link_document_to_student(
 ):
     from uuid import UUID
     from app.models.student import Student
-    from app.services.audit_service import log_action
+    from app.services.audit import write_audit_log
 
     row = db.query(Document).filter_by(
         public_document_id=public_document_id,
@@ -728,10 +728,26 @@ def link_document_to_student(
         row.student_id = student.id
         if student.full_name:
             row.holder_name = student.full_name
-        log_action(db, actor, "document_link_student", "Document", str(row.id), {"public_id": public_document_id, "student_id": str(student.id)})
+        write_audit_log(
+            db,
+            action="document.link_student",
+            target_type="document",
+            target_id=str(row.id),
+            actor_user_id=actor.id,
+            actor_role=actor.role.value if hasattr(actor.role, "value") else str(actor.role),
+            metadata={"public_id": public_document_id, "student_id": str(student.id)},
+        )
     else:
         row.student_id = None
-        log_action(db, actor, "document_unlink_student", "Document", str(row.id), {"public_id": public_document_id})
+        write_audit_log(
+            db,
+            action="document.unlink_student",
+            target_type="document",
+            target_id=str(row.id),
+            actor_user_id=actor.id,
+            actor_role=actor.role.value if hasattr(actor.role, "value") else str(actor.role),
+            metadata={"public_id": public_document_id},
+        )
 
     db.commit()
     db.refresh(row)

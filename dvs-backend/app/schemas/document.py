@@ -53,6 +53,7 @@ class DocumentOut(BaseModel):
     stamped_pdf_url: str | None = None
     has_source_file: bool | None = None
     verification_pin: str | None = None
+    student_id: str | None = None
     created_at: datetime
 
 
