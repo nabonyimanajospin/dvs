@@ -8,9 +8,11 @@ import AdminAuditTab from "@/components/admin/AdminAuditTab";
 import AdminBillingTab from "@/components/admin/AdminBillingTab";
 import AdminCreateUserTab from "@/components/admin/AdminCreateUserTab";
 import AdminDisputesTab, { type DisputeItem } from "@/components/admin/AdminDisputesTab";
+import AdminDocumentsTab from "@/components/admin/AdminDocumentsTab";
 import AdminInstitutionsTab from "@/components/admin/AdminInstitutionsTab";
 import AdminManageUsersTab from "@/components/admin/AdminManageUsersTab";
 import AdminOverviewTab, { type AdminStats } from "@/components/admin/AdminOverviewTab";
+import AdminSecurityTab from "@/components/admin/AdminSecurityTab";
 import AdminSupportTab from "@/components/admin/AdminSupportTab";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { CardSkeleton } from "@/components/Skeleton";
@@ -28,6 +30,7 @@ import {
   listSuspendedInstitutions,
   reactivateInstitution,
   rejectInstitution,
+  requestMoreInfoInstitution,
   suspendInstitution,
   verifyAuditChain,
   type AuditLogRecord,
@@ -38,14 +41,12 @@ import type { UserRole } from "@/lib/services/auth";
 import { showToast } from "@/lib/toast";
 
 type Stats = AdminStats;
-type Tab = "overview" | "pending" | "approved" | "suspended" | "audit" | "users" | "manage_users" | "disputes" | "billing" | "support";
+type Tab = "overview" | "pending" | "approved" | "suspended" | "disputes" | "support" | "audit" | "manage_users" | "users" | "billing" | "documents" | "security";
 
-const VALID_TABS: Tab[] = [
-  "overview", "pending", "approved", "suspended", "disputes", "audit", "manage_users", "users", "billing", "support",
-];
+const VALID_TABS: Tab[] = ["overview", "pending", "approved", "suspended", "disputes", "support", "audit", "manage_users", "users", "billing", "documents", "security"];
 
 type InlineAction = {
-  type: "suspend" | "reactivate" | "delete" | "reject";
+  type: "suspend" | "reactivate" | "delete" | "reject" | "request_info";
   institutionId: string;
   institutionName: string;
 } | null;
@@ -260,14 +261,57 @@ function AdminPageContent() {
     }
   }
 
-  async function handleApprove(institutionId: string) {
+  const [approvalModal, setApprovalModal] = useState<InstitutionRecord | null>(null);
+  const [requestInfoModal, setRequestInfoModal] = useState<InstitutionRecord | null>(null);
+  const [requestInfoMessage, setRequestInfoMessage] = useState("");
+  const [checklist, setChecklist] = useState({
+    reg_num_verified: false,
+    phone_independently_verified: false,
+    web_presence_verified: false,
+    email_domain_verified: false,
+    verification_notes: "",
+  });
+
+  async function handleApproveSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!approvalModal) return;
     try {
-      await approveInstitution(institutionId);
-      showToast("Institution approved successfully.", "success");
+      await approveInstitution(approvalModal.id, checklist);
+      showToast(`Institution ${approvalModal.name} approved with verified checklist.`, "success");
+      setApprovalModal(null);
+      setChecklist({
+        reg_num_verified: false,
+        phone_independently_verified: false,
+        web_presence_verified: false,
+        email_domain_verified: false,
+        verification_notes: "",
+      });
       await loadAdminData();
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to approve.", "error");
     }
+  }
+
+  async function handleRequestInfoSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!requestInfoModal || !requestInfoMessage.trim()) {
+      showToast("Please enter a message explaining what info is needed.", "error");
+      return;
+    }
+    try {
+      await requestMoreInfoInstitution(requestInfoModal.id, requestInfoMessage.trim());
+      showToast(`Information request sent to ${requestInfoModal.name}.`, "info");
+      setRequestInfoModal(null);
+      setRequestInfoMessage("");
+      await loadAdminData();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to request info.", "error");
+    }
+  }
+
+  function handleApprove(institutionId: string) {
+    const inst = pendingInstitutions.find((i) => i.id === institutionId);
+    if (inst) setApprovalModal(inst);
   }
 
   async function handleConfirmAction() {
@@ -336,8 +380,8 @@ function AdminPageContent() {
             </div>
             {currentUser && (
               <div className="flex items-center gap-2 shrink-0">
-                <span className="badge badge-purple hidden sm:inline-flex">
-                  {currentUser.role.replace(/_/g, " ")}
+                <span className="badge badge-purple hidden sm:inline-flex items-center gap-1 font-mono text-[11px]">
+                  👤 {currentUser.email || "superadmin@dvs.rw"} (SUPER ADMIN)
                 </span>
                 <Link
                   href="/verify"
@@ -383,6 +427,7 @@ function AdminPageContent() {
 
             {/* Group: Operations */}
             {([
+              { id: "documents" as Tab, label: "Global Documents" },
               { id: "disputes" as Tab, label: "Disputes" },
               { id: "audit" as Tab, label: "Audit Log" },
             ] as const).map((tab) => (
@@ -432,6 +477,7 @@ function AdminPageContent() {
 
             {/* Group: Platform */}
             {([
+              { id: "security" as Tab, label: "Security & MFA" },
               { id: "billing" as Tab, label: "Billing" },
               { id: "support" as Tab, label: "Messages" },
             ] as const).map((tab) => (
@@ -500,6 +546,15 @@ function AdminPageContent() {
                 onOpenBilling={() => switchTab("billing")}
               />
             )}
+
+            {activeTab === "documents" && (
+              <AdminDocumentsTab />
+            )}
+
+            {activeTab === "security" && (
+              <AdminSecurityTab />
+            )}
+
 
             {activeTab === "audit" && (
               <AdminAuditTab
@@ -589,6 +644,133 @@ function AdminPageContent() {
         onConfirm={() => void handleConfirmAction()}
         onCancel={() => setInlineAction(null)}
       />
+
+    {/* Verification Checklist Modal */}
+    {approvalModal && (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+        <form onSubmit={(e) => void handleApproveSubmit(e)} className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl space-y-4 border border-slate-200">
+          <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+            <div>
+              <h3 className="text-lg font-bold text-slate-900">Administrative Verification Checklist</h3>
+              <p className="text-xs text-slate-500">
+                Institution: <strong>{approvalModal.name}</strong> ({approvalModal.code})
+              </p>
+            </div>
+            <button type="button" onClick={() => setApprovalModal(null)} className="text-slate-400 hover:text-slate-600 font-bold">✕</button>
+          </div>
+
+          <div className="space-y-3.5 text-xs text-slate-700 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+            <p className="font-semibold text-slate-900">Verify and check off all four requirements before approving:</p>
+
+            <label className="flex items-start gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                className="mt-0.5 rounded border-slate-300 accent-brand-600 h-4 w-4"
+                checked={checklist.reg_num_verified}
+                onChange={(e) => setChecklist({ ...checklist, reg_num_verified: e.target.checked })}
+              />
+              <span><strong>Registration Number Verified:</strong> Checked independently against MINEDUC / RDB / RTB records.</span>
+            </label>
+
+            <label className="flex items-start gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                className="mt-0.5 rounded border-slate-300 accent-brand-600 h-4 w-4"
+                checked={checklist.phone_independently_verified}
+                onChange={(e) => setChecklist({ ...checklist, phone_independently_verified: e.target.checked })}
+              />
+              <span><strong>Independently-Found Phone Verified:</strong> Called an independently-found phone number and confirmed with official representative.</span>
+            </label>
+
+            <label className="flex items-start gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                className="mt-0.5 rounded border-slate-300 accent-brand-600 h-4 w-4"
+                checked={checklist.web_presence_verified}
+                onChange={(e) => setChecklist({ ...checklist, web_presence_verified: e.target.checked })}
+              />
+              <span><strong>Public Web Presence Verified:</strong> Consistent public website / portal matching submitted application.</span>
+            </label>
+
+            <label className="flex items-start gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                className="mt-0.5 rounded border-slate-300 accent-brand-600 h-4 w-4"
+                checked={checklist.email_domain_verified}
+                onChange={(e) => setChecklist({ ...checklist, email_domain_verified: e.target.checked })}
+              />
+              <span><strong>Email Domain Matches Institution:</strong> Official domain ({approvalModal.official_email}) matches institution identity.</span>
+            </label>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Superadmin Verification Notes
+            </label>
+            <textarea
+              rows={2}
+              className="input text-xs w-full"
+              placeholder="e.g. Verified via MINEDUC registry portal. Called Registrar at +250 788 123 456."
+              value={checklist.verification_notes}
+              onChange={(e) => setChecklist({ ...checklist, verification_notes: e.target.value })}
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            <button type="button" onClick={() => setApprovalModal(null)} className="btn btn-outline text-xs py-2">
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary text-xs py-2">
+              Confirm Approval & Grant Access →
+            </button>
+          </div>
+        </form>
+      </div>
+    )}
+
+    {/* Request Additional Information Modal */}
+    {requestInfoModal && (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+        <form onSubmit={(e) => void handleRequestInfoSubmit(e)} className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-4 border border-slate-200">
+          <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+            <div>
+              <h3 className="text-lg font-bold text-slate-900">Request Additional Information</h3>
+              <p className="text-xs text-slate-500">
+                Institution: <strong>{requestInfoModal.name}</strong>
+              </p>
+            </div>
+            <button type="button" onClick={() => setRequestInfoModal(null)} className="text-slate-400 hover:text-slate-600 font-bold">✕</button>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Message to Institution (Required) *
+            </label>
+            <textarea
+              rows={4}
+              required
+              className="input text-xs w-full"
+              placeholder="e.g. Please provide your RTB accreditation certificate and proof of official campus address."
+              value={requestInfoMessage}
+              onChange={(e) => setRequestInfoMessage(e.target.value)}
+            />
+          </div>
+
+          <p className="text-[11px] text-slate-500">
+            The institution will be notified by email with this message and moved to the <strong>Needs Info</strong> state without being rejected.
+          </p>
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            <button type="button" onClick={() => setRequestInfoModal(null)} className="btn btn-outline text-xs py-2">
+              Cancel
+            </button>
+            <button type="submit" className="btn bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold py-2">
+              Send Request & Set Needs Info →
+            </button>
+          </div>
+        </form>
+      </div>
+    )}
     </div>
   );
 }
