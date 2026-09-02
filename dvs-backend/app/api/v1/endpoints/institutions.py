@@ -60,17 +60,53 @@ def request_institution(payload: InstitutionCreate, request: Request, db: Sessio
     )
 
 
+class AgreeTermsPayload(BaseModel):
+    selected_tier: str | None = Field(default="starter", description="Selected tier key: starter, growth, institutional")
+
+
+@router.get("/pricing-tiers")
+def get_pricing_tiers(db: Session = Depends(get_db)):
+    """Return active pricing tiers from database with both monthly and annual breakdowns."""
+    from app.core.billing_config import INITIAL_PRICING_TIERS
+    from app.services.trial_service import seed_default_pricing_tiers
+    tiers = seed_default_pricing_tiers(db)
+    items = []
+    for t in tiers:
+        match_cfg = next((c for c in INITIAL_PRICING_TIERS if c["tier_key"] == t.slug), {})
+        items.append({
+            "id": str(t.id),
+            "tier_key": t.slug,
+            "name": t.name,
+            "description": t.description,
+            "price_rwf_monthly": match_cfg.get("price_rwf_monthly", int(t.price_annual_rwf / 12)),
+            "price_rwf_annual": t.price_annual_rwf,
+            "doc_quota_monthly": match_cfg.get("doc_quota_monthly", int((t.document_limit_monthly or 1200) / 12)),
+            "doc_quota_annual": t.document_limit_monthly or 1200,
+            "overage_per_doc_rwf": t.overage_per_doc_rwf,
+        })
+    return success_response(data={"items": items})
+
+
+
 @router.post("/agree-terms")
 def agree_terms(
     request: Request,
+    payload: AgreeTermsPayload | None = None,
     db: Session = Depends(get_db),
     actor: User = Depends(require_active_roles(UserRole.institution_admin)),
 ):
     from app.models.institution import Institution
+    from app.services.trial_service import initialize_institution_trial
+
     inst = db.query(Institution).filter(Institution.id == actor.institution_id).first()
     if not inst:
         from fastapi import HTTPException
         raise HTTPException(status_code=404, detail="Institution not found")
+
+    selected_tier = (payload.selected_tier if payload and payload.selected_tier else "starter").lower()
+
+    if not inst.trial_start_date:
+        initialize_institution_trial(db, inst, selected_tier, actor)
 
     if inst.terms_agreed_at:
         return success_response(
@@ -91,7 +127,7 @@ def agree_terms(
         target_id=str(inst.id),
         actor_user_id=actor.id,
         actor_role=actor.role.value,
-        metadata={"ip": client_ip},
+        metadata={"ip": client_ip, "selected_tier": selected_tier},
     )
     db.commit()
     return success_response(
@@ -101,6 +137,57 @@ def agree_terms(
         },
         request_id=getattr(request.state, "request_id", None),
     )
+
+
+class ClaimPaymentSchema(BaseModel):
+    selected_tier: str = "starter"
+    selected_interval: str = "monthly"
+    momo_reference: str
+    payer_name: str | None = None
+    note: str | None = None
+
+
+@router.post("/claim-payment")
+def claim_payment(
+    payload: ClaimPaymentSchema,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+):
+    """Allow institution admin to self-report a MoMo payment reference."""
+    if not actor.institution_id:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=400, detail="User has no associated institution")
+
+    inst = db.query(Institution).filter(Institution.id == actor.institution_id).first()
+    if not inst:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail="Institution not found")
+
+    from app.services.trial_service import submit_payment_claim
+    updated_inst = submit_payment_claim(
+        db=db,
+        institution=inst,
+        selected_tier=payload.selected_tier,
+        selected_interval=payload.selected_interval,
+        momo_reference=payload.momo_reference,
+        payer_name=payload.payer_name,
+        note=payload.note,
+        actor_user_id=actor.id,
+        actor_role=actor.role.value if getattr(actor, "role", None) else None,
+    )
+
+    return success_response(
+        data={
+            "status": "payment_claimed",
+            "message": "Thanks — we've received your payment notice and will confirm shortly.",
+            "payment_claim_reference": updated_inst.payment_claim_reference,
+            "paid_status": updated_inst.paid_status,
+        },
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
 
 
 @router.get("/users")

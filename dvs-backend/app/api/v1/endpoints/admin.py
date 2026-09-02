@@ -621,16 +621,55 @@ def reject_institution(
     )
 
 
+class ApproveInstitutionPayload(BaseModel):
+    reg_num_verified: bool = False
+    phone_independently_verified: bool = False
+    web_presence_verified: bool = False
+    email_domain_verified: bool = False
+    verification_notes: str | None = None
+
+
+class RequestInfoPayload(BaseModel):
+    message: str
+
+
 @router.post("/institutions/{institution_id}/approve", response_model=ApiResponse[StatusResponse])
 def approve_institution(
     institution_id: UUID,
     request: Request,
+    payload: ApproveInstitutionPayload | None = None,
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.super_admin)),
 ):
-    approve_institution_service(db=db, institution_id=institution_id, actor=actor)
+    p = payload or ApproveInstitutionPayload()
+    approve_institution_service(
+        db=db,
+        institution_id=institution_id,
+        actor=actor,
+        reg_num_verified=p.reg_num_verified,
+        phone_independently_verified=p.phone_independently_verified,
+        web_presence_verified=p.web_presence_verified,
+        email_domain_verified=p.email_domain_verified,
+        verification_notes=p.verification_notes,
+    )
     return success_response(
         data={"status": "approved", "institution_id": str(institution_id)},
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.post("/institutions/{institution_id}/request-more-info", response_model=ApiResponse[StatusResponse])
+def request_more_info_institution(
+    institution_id: UUID,
+    payload: RequestInfoPayload,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    from app.services.admin_service import request_more_info_institution as request_info_service
+    request_info_service(db=db, institution_id=institution_id, actor=actor, message=payload.message)
+    return success_response(
+        data={"status": "needs_info", "institution_id": str(institution_id)},
         request_id=getattr(request.state, "request_id", None),
     )
 
@@ -786,3 +825,83 @@ def admin_mark_support_read(
         data=data,
         request_id=getattr(request.state, "request_id", None),
     )
+
+
+@router.get("/documents")
+def admin_list_all_documents(
+    request: Request,
+    limit: int = 50,
+    offset: int = 0,
+    search: str | None = None,
+    institution_id: str | None = None,
+    status: str | None = None,
+    document_type: str | None = None,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    from sqlalchemy import or_
+    from uuid import UUID
+
+    query = db.query(Document, InstitutionModel).join(
+        InstitutionModel, Document.institution_id == InstitutionModel.id
+    )
+
+    if institution_id:
+        try:
+            inst_uuid = UUID(institution_id.strip())
+            query = query.filter(Document.institution_id == inst_uuid)
+        except ValueError:
+            pass
+
+    if status and status.strip():
+        try:
+            status_enum = DocumentStatus(status.strip())
+            query = query.filter(Document.status == status_enum)
+        except ValueError:
+            pass
+
+    if document_type and document_type.strip():
+        query = query.filter(Document.document_type == document_type.strip().upper())
+
+    if search and search.strip():
+        term = f"%{search.strip()}%"
+        query = query.filter(
+            or_(
+                Document.public_document_id.ilike(term),
+                Document.holder_name.ilike(term),
+                Document.department.ilike(term),
+                InstitutionModel.name.ilike(term),
+            )
+        )
+
+    total = query.count()
+    rows = query.order_by(Document.created_at.desc()).offset(offset).limit(limit).all()
+
+    items = []
+    for doc, inst in rows:
+        items.append({
+            "id": str(doc.id),
+            "public_document_id": doc.public_document_id,
+            "institution_id": str(doc.institution_id),
+            "institution_name": inst.name,
+            "holder_name": doc.holder_name,
+            "document_type": doc.document_type,
+            "department": doc.department,
+            "issue_year": doc.issue_year,
+            "grade_class": doc.grade_class,
+            "status": doc.status.value,
+            "student_id": str(doc.student_id) if doc.student_id else None,
+            "has_source_file": bool(doc.file_object_key),
+            "created_at": doc.created_at.isoformat(),
+        })
+
+    return success_response(
+        data={
+            "items": items,
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+        },
+        request_id=getattr(request.state, "request_id", None),
+    )
+

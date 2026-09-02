@@ -54,6 +54,11 @@ def create_institution_request(db: Session, payload: InstitutionCreate) -> Insti
         code=sanitize_text(payload.code).upper(),
         official_email=payload.official_email.lower(),
         pending_password_hash=hash_password(payload.password),
+        registration_number=sanitize_text(payload.registration_number) if payload.registration_number else None,
+        phone_number=sanitize_text(payload.phone_number) if payload.phone_number else None,
+        physical_address=sanitize_text(payload.physical_address) if payload.physical_address else None,
+        applicant_name=sanitize_text(payload.applicant_name) if payload.applicant_name else None,
+        applicant_role=sanitize_text(payload.applicant_role) if payload.applicant_role else None,
     )
     db.add(row)
     db.commit()

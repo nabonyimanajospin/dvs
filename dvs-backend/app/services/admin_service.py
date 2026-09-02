@@ -68,14 +68,37 @@ def reject_institution(db: Session, institution_id: UUID, actor: User, reason: s
         logger.error("Failed to send institution rejected email to %s: %s", email, exc)
 
 
-def approve_institution(db: Session, institution_id: UUID, actor: User) -> Institution:
+def approve_institution(
+    db: Session,
+    institution_id: UUID,
+    actor: User,
+    reg_num_verified: bool = False,
+    phone_independently_verified: bool = False,
+    web_presence_verified: bool = False,
+    email_domain_verified: bool = False,
+    verification_notes: str | None = None,
+) -> Institution:
     row = db.query(Institution).filter(Institution.id == institution_id).first()
     if not row:
         raise HTTPException(status_code=404, detail="Institution not found")
-    if row.status != InstitutionStatus.pending:
-        raise HTTPException(status_code=400, detail="Only pending institutions can be approved")
+    if row.status not in (InstitutionStatus.pending, InstitutionStatus.needs_info):
+        raise HTTPException(status_code=400, detail="Only pending or needs_info institutions can be approved")
+
+    # Soft gate check: If any checklist item is unchecked, mandatory note explaining rationale is required
+    all_checked = reg_num_verified and phone_independently_verified and web_presence_verified and email_domain_verified
+    if not all_checked and (not verification_notes or len(verification_notes.strip()) < 5):
+        raise HTTPException(
+            status_code=400,
+            detail="A mandatory verification note is required when approving an institution with unchecked checklist items.",
+        )
 
     row.status = InstitutionStatus.approved
+    row.reg_num_verified = reg_num_verified
+    row.phone_independently_verified = phone_independently_verified
+    row.web_presence_verified = web_presence_verified
+    row.email_domain_verified = email_domain_verified
+    row.verification_notes = verification_notes.strip() if verification_notes else None
+
     ensure_institution_signing_keys(db, row)
     ensure_institution_subscription(db, row.id)
 
@@ -108,6 +131,15 @@ def approve_institution(db: Session, institution_id: UUID, actor: User) -> Insti
         target_id=str(institution_id),
         actor_user_id=actor.id,
         actor_role=actor.role.value,
+        metadata={
+            "checklist": {
+                "reg_num_verified": reg_num_verified,
+                "phone_independently_verified": phone_independently_verified,
+                "web_presence_verified": web_presence_verified,
+                "email_domain_verified": email_domain_verified,
+            },
+            "notes": verification_notes.strip() if verification_notes else "",
+        },
     )
     db.commit()
     _bump_institution_directory_caches()
@@ -115,6 +147,80 @@ def approve_institution(db: Session, institution_id: UUID, actor: User) -> Insti
         send_institution_approved(row.name, row.official_email)
     except Exception as exc:
         logger.error("Failed to send institution approved email to %s: %s", row.official_email, exc)
+    return row
+
+
+def request_more_info_institution(
+    db: Session,
+    institution_id: UUID,
+    actor: User,
+    message: str,
+) -> Institution:
+    row = db.query(Institution).filter(Institution.id == institution_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Institution not found")
+    if row.status not in (InstitutionStatus.pending, InstitutionStatus.needs_info):
+        raise HTTPException(status_code=400, detail="Only pending institutions can be set to needs_info")
+    if not message or not message.strip():
+        raise HTTPException(status_code=400, detail="A message explaining what information is needed is required")
+
+    row.status = InstitutionStatus.needs_info
+    row.more_info_request_note = message.strip()
+
+    write_audit_log(
+        db,
+        action="institution.request_info",
+        target_type="institution",
+        target_id=str(institution_id),
+        actor_user_id=actor.id,
+        actor_role=actor.role.value,
+        metadata={"message": message.strip()},
+    )
+    db.commit()
+    _bump_institution_directory_caches()
+    try:
+        from app.services.email_service import send_institution_more_info_requested
+        send_institution_more_info_requested(row.name, row.official_email, message.strip())
+    except Exception as exc:
+        logger.error("Failed to send institution more info requested email to %s: %s", row.official_email, exc)
+    return row
+
+
+def extend_trial_days(
+    db: Session,
+    institution_id: UUID,
+    actor: User,
+    extra_days: int,
+    reason: str,
+) -> Institution:
+    """Extend institution free trial by N days with mandatory justification reason."""
+    if extra_days <= 0 or extra_days > 365:
+        raise HTTPException(status_code=400, detail="Extra trial days must be between 1 and 365")
+    if not reason or not reason.strip():
+        raise HTTPException(status_code=400, detail="A reason for the trial extension is required")
+
+    row = db.query(Institution).filter(Institution.id == institution_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Institution not found")
+
+    from datetime import timedelta
+    now = datetime.now(timezone.utc)
+    base_date = row.trial_end_date if (row.trial_end_date and row.trial_end_date > now) else now
+    row.trial_end_date = base_date + timedelta(days=extra_days)
+    if row.billing_status == "trial_expired":
+        row.billing_status = "trial"
+
+    write_audit_log(
+        db,
+        action="billing_trial_extended",
+        target_type="Institution",
+        target_id=str(institution_id),
+        actor_user_id=actor.id,
+        actor_role=actor.role.value,
+        metadata={"extra_days": extra_days, "reason": reason.strip(), "new_end_date": row.trial_end_date.isoformat()},
+    )
+    db.commit()
+    db.refresh(row)
     return row
 
 
