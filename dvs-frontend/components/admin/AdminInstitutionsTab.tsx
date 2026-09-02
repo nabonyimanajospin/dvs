@@ -8,7 +8,7 @@ import type { InstitutionRecord } from "@/lib/services/admin";
 
 export type InstitutionTabVariant = "pending" | "approved" | "suspended";
 
-type InlineActionType = "suspend" | "reactivate" | "delete" | "reject";
+type InlineActionType = "suspend" | "reactivate" | "delete" | "reject" | "request_info";
 
 type AdminInstitutionsTabProps = {
   variant: InstitutionTabVariant;
@@ -154,13 +154,32 @@ export default function AdminInstitutionsTab({
                     </div>
                   </td>
 
-                  {/* Contact email */}
-                  <td className="text-slate-600 text-xs">{item.official_email}</td>
+                  {/* Contact email & applicant details */}
+                  <td className="text-slate-600 text-xs">
+                    <div>{item.official_email}</div>
+                    {item.phone_number && (
+                      <div className="text-[11px] text-slate-500 font-mono mt-0.5">📞 {item.phone_number}</div>
+                    )}
+                    {item.applicant_name && (
+                      <div className="text-[11px] text-slate-600 mt-0.5">
+                        👤 {item.applicant_name} {item.applicant_role ? `(${item.applicant_role})` : ""}
+                      </div>
+                    )}
+                  </td>
 
-                  {/* Date or status */}
+                  {/* Registration No. & Date */}
                   {variant === "pending" && (
-                    <td className="text-slate-500 text-xs whitespace-nowrap">
-                      {new Date(item.created_at).toLocaleDateString()}
+                    <td className="text-slate-600 text-xs">
+                      {item.registration_number ? (
+                        <div className="font-mono text-[11px] bg-slate-100 text-slate-800 px-1.5 py-0.5 rounded inline-block font-semibold">
+                          {item.registration_number}
+                        </div>
+                      ) : (
+                        <div className="text-slate-400 italic text-[11px]">Legacy / Unspecified</div>
+                      )}
+                      <div className="text-[10px] text-slate-400 mt-1">
+                        Submitted: {new Date(item.created_at).toLocaleDateString()}
+                      </div>
                     </td>
                   )}
                   {variant === "approved" && (
@@ -180,6 +199,19 @@ export default function AdminInstitutionsTab({
                             onClick={() => onApprove(item.id)}
                           >
                             Approve
+                          </button>
+                          <button
+                            className="btn btn-outline text-xs py-1.5 px-3 border-amber-300 text-amber-900 bg-amber-50 hover:bg-amber-100"
+                            type="button"
+                            onClick={() =>
+                              onSelectAction({
+                                type: "request_info" as InlineActionType,
+                                institutionId: item.id,
+                                institutionName: item.name,
+                              })
+                            }
+                          >
+                            Request Info
                           </button>
                           <button
                             className="btn-danger-outline text-xs py-1.5 px-3"

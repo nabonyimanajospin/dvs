@@ -13,7 +13,12 @@ export type InstitutionRecord = {
   name: string;
   code: string;
   official_email: string;
-  status: "pending" | "approved" | "suspended";
+  status: "pending" | "approved" | "suspended" | "needs_info";
+  registration_number?: string | null;
+  phone_number?: string | null;
+  physical_address?: string | null;
+  applicant_name?: string | null;
+  applicant_role?: string | null;
   created_at: string;
 };
 
@@ -60,9 +65,30 @@ export async function listSuspendedInstitutions(): Promise<InstitutionRecord[]> 
   return res.data;
 }
 
-export async function approveInstitution(institutionId: string): Promise<void> {
-  const res = await apiFetchWithAuth<ApiEnvelope<{ status: string }>>(`/admin/institutions/${institutionId}/approve`, { method: "POST" });
+export type VerificationChecklistPayload = {
+  reg_num_verified?: boolean;
+  phone_independently_verified?: boolean;
+  web_presence_verified?: boolean;
+  email_domain_verified?: boolean;
+  verification_notes?: string;
+};
+
+export async function approveInstitution(institutionId: string, checklist?: VerificationChecklistPayload): Promise<void> {
+  const res = await apiFetchWithAuth<ApiEnvelope<{ status: string }>>(`/admin/institutions/${institutionId}/approve`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(checklist || {}),
+  });
   if (!res.success) throw new Error(res.error?.message || "Failed to approve institution");
+}
+
+export async function requestMoreInfoInstitution(institutionId: string, message: string): Promise<void> {
+  const res = await apiFetchWithAuth<ApiEnvelope<{ status: string }>>(`/admin/institutions/${institutionId}/request-more-info`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message }),
+  });
+  if (!res.success) throw new Error(res.error?.message || "Failed to request more info");
 }
 
 export async function rejectInstitution(institutionId: string, reason: string = ""): Promise<void> {
@@ -129,4 +155,121 @@ export async function verifyAuditChain(): Promise<SecurityAlerts["audit_chain"]>
   const res = await apiFetchWithAuth<ApiEnvelope<SecurityAlerts["audit_chain"]>>("/admin/audit-logs/verify-chain");
   if (!res.success) throw new Error(res.error?.message || "Chain verification failed");
   return res.data;
+}
+
+export type AdminGlobalDocumentItem = {
+  id: string;
+  public_document_id: string;
+  institution_id: string;
+  institution_name: string;
+  holder_name: string;
+  document_type: string;
+  department: string;
+  issue_year: number;
+  grade_class: string | null;
+  status: string;
+  student_id: string | null;
+  has_source_file: boolean;
+  created_at: string;
+};
+
+export type AdminGlobalDocumentsPage = {
+  total: number;
+  limit: number;
+  offset: number;
+  items: AdminGlobalDocumentItem[];
+};
+
+export async function listAdminGlobalDocuments(options: {
+  search?: string;
+  institution_id?: string;
+  status?: string;
+  document_type?: string;
+  limit?: number;
+  offset?: number;
+} = {}): Promise<AdminGlobalDocumentsPage> {
+  const params = new URLSearchParams();
+  if (options.search?.trim()) params.set("search", options.search.trim());
+  if (options.institution_id) params.set("institution_id", options.institution_id);
+  if (options.status) params.set("status", options.status);
+  if (options.document_type) params.set("document_type", options.document_type);
+  params.set("limit", String(options.limit ?? 50));
+  params.set("offset", String(options.offset ?? 0));
+
+  const res = await apiFetchWithAuth<ApiEnvelope<AdminGlobalDocumentsPage>>(`/admin/documents?${params.toString()}`);
+  if (!res.success) throw new Error(res.error?.message || "Failed to load global documents");
+  return res.data;
+}
+
+export type AdminPaymentInstitutionItem = {
+  id: string;
+  name: string;
+  code: string;
+  official_email: string;
+  status: string;
+  billing_status: string;
+  paid_status: string;
+  selected_tier: string;
+  trial_start_date: string | null;
+  trial_end_date: string | null;
+  days_remaining: number | null;
+  trial_doc_quota: number;
+  docs_issued_count: number;
+  payment_method: string | null;
+  momo_transaction_reference: string | null;
+  payment_claim_reference?: string | null;
+  payment_claim_payer_name?: string | null;
+  payment_claim_note?: string | null;
+  payment_claim_submitted_at?: string | null;
+  payment_rejection_reason?: string | null;
+  last_payment_date: string | null;
+  trial_paused: boolean;
+  created_at: string;
+};
+
+export async function listAdminInstitutionPayments(): Promise<AdminPaymentInstitutionItem[]> {
+  const res = await apiFetchWithAuth<ApiEnvelope<{ items: AdminPaymentInstitutionItem[]; total: number }>>("/admin/payments/institutions");
+  if (!res.success) throw new Error(res.error?.message || "Failed to load payment institutions");
+  return res.data.items;
+}
+
+export async function confirmAdminPayment(payload: {
+  institution_id: string;
+  momo_transaction_reference: string;
+  payment_method?: string;
+  notes?: string;
+}): Promise<void> {
+  const res = await apiFetchWithAuth<ApiEnvelope<unknown>>("/admin/payments/confirm", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.success) throw new Error(res.error?.message || "Failed to confirm payment");
+}
+
+export async function pauseAdminTrial(institution_id: string): Promise<void> {
+  const res = await apiFetchWithAuth<ApiEnvelope<unknown>>("/admin/payments/pause-trial", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ institution_id }),
+  });
+  if (!res.success) throw new Error(res.error?.message || "Failed to pause trial");
+}
+
+export async function resumeAdminTrial(institutionId: string): Promise<void> {
+  const res = await apiFetchWithAuth<ApiEnvelope<unknown>>("/admin/payments/resume-trial", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ institution_id: institutionId }),
+  });
+  if (!res.success) throw new Error(res.error?.message || "Failed to resume trial");
+}
+
+export async function extendAdminTrial(institutionId: string, extraDays: number, reason: string): Promise<void> {
+  const res = await apiFetchWithAuth<ApiEnvelope<unknown>>("/admin/payments/extend-trial", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ institution_id: institutionId, extra_days: extraDays, reason }),
+  });
+  if (!res.success) throw new Error(res.error?.message || "Failed to extend trial");
 }
