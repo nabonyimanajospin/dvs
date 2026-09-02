@@ -100,12 +100,35 @@ def _canonical_document_payload(
     return payload.encode()
 
 
+def _get_institution_key_password(institution: Institution) -> bytes:
+    """Derive a unique per-institution encryption key using PBKDF2 with institution.id as salt."""
+    import hashlib
+    from app.core.config import settings
+    master = settings.SIGNING_KEY_PASSWORD.encode()
+    salt = str(institution.id).encode()
+    return hashlib.pbkdf2_hmac("sha256", master, salt, iterations=100_000)
+
+
+def _load_institution_private_key(institution: Institution) -> Ed25519PrivateKey:
+    """Load private key using per-institution derived key, falling back to master key for legacy records."""
+    try:
+        return load_pem_private_key(
+            institution.signing_private_key_pem.encode(),
+            password=_get_institution_key_password(institution),
+        )
+    except Exception:
+        return load_pem_private_key(
+            institution.signing_private_key_pem.encode(),
+            password=_get_key_password(),
+        )
+
+
 def ensure_institution_signing_keys(db: Session, institution: Institution) -> None:
     if institution.signing_private_key_pem and institution.signing_public_key_pem:
         return
 
     private_key = Ed25519PrivateKey.generate()
-    password = _get_key_password()
+    password = _get_institution_key_password(institution)
     institution.signing_private_key_pem = private_key.private_bytes(
         Encoding.PEM,
         PrivateFormat.PKCS8,
@@ -131,10 +154,7 @@ def sign_document_for_institution(
     metadata_hash: str | None = None,
 ) -> str:
     ensure_institution_signing_keys(db, institution)
-    private_key = load_pem_private_key(
-        institution.signing_private_key_pem.encode(),
-        password=_get_key_password(),
-    )
+    private_key = _load_institution_private_key(institution)
     signature = private_key.sign(
         _canonical_document_payload(
             public_document_id=public_document_id,
