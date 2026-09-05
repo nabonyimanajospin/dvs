@@ -19,19 +19,20 @@ def _feat(*labels: str) -> list[dict]:
     return [{"key": f"f{i}", "label": label, "included": True} for i, label in enumerate(labels)]
 
 
-# Catalog list prices (USD cents). Effective charge is $0 while early access / charges off.
-# Placeholder amounts — replace after commercial analysis: $0 / $5 / $10 / $20 / $100.
+# Catalog list prices. Effective charge is $0 while early access / charges off.
 DEFAULT_PLANS = [
     {
         "slug": "free",
         "name": "Free",
         "description": "Early access for every institution. The platform is free right now.",
         "price_monthly_cents": 0,
-        "currency": "USD",
-        "document_limit_monthly": 50,
+        "price_annual_rwf": 0,
+        "overage_per_doc_rwf": 0,
+        "currency": "RWF",
+        "document_limit_monthly": 150,
         "user_limit": 5,
         "features": _feat(
-            "Up to 50 documents / month",
+            "Up to 150 documents (Trial)",
             "Up to 5 team users",
             "Public QR verification",
             "Stamped PDF + digital signature",
@@ -50,13 +51,15 @@ DEFAULT_PLANS = [
     {
         "slug": "starter",
         "name": "Starter",
-        "description": "For smaller institutions getting started with digital credentials.",
-        "price_monthly_cents": 500,  # $5
-        "currency": "USD",
-        "document_limit_monthly": 250,
+        "description": "Ideal for small institutes or specialized departments.",
+        "price_monthly_cents": 0,  # Legacy field
+        "price_annual_rwf": 150000,
+        "overage_per_doc_rwf": 80,
+        "currency": "RWF",
+        "document_limit_monthly": 100,
         "user_limit": 10,
         "features": _feat(
-            "Up to 250 documents / month",
+            "100 docs/mo · 1,200 docs/yr",
             "Up to 10 team users",
             "Public QR verification",
             "Stamped PDF + digital signature",
@@ -65,8 +68,8 @@ DEFAULT_PLANS = [
         ),
         "badge": None,
         "cta_label": "Choose Starter",
-        "billing_interval": "month",
-        "period_days": 30,
+        "billing_interval": "year",
+        "period_days": 365,
         "trial_days": 0,
         "is_public": True,
         "is_active": True,
@@ -74,15 +77,17 @@ DEFAULT_PLANS = [
         "sort_order": 1,
     },
     {
-        "slug": "professional",
-        "name": "Professional",
-        "description": "For growing registrars with higher monthly issuance volume.",
-        "price_monthly_cents": 1000,  # $10
-        "currency": "USD",
-        "document_limit_monthly": 750,
+        "slug": "growth",
+        "name": "Growth",
+        "description": "Designed for mid-sized colleges and technical institutes.",
+        "price_monthly_cents": 0,  # Legacy field
+        "price_annual_rwf": 500000,
+        "overage_per_doc_rwf": 65,
+        "currency": "RWF",
+        "document_limit_monthly": 500,
         "user_limit": 25,
         "features": _feat(
-            "Up to 750 documents / month",
+            "Up to 6,000 documents / year",
             "Up to 25 team users",
             "Bulk CSV + PDF registration",
             "Verification analytics",
@@ -90,9 +95,9 @@ DEFAULT_PLANS = [
             "Priority email support",
         ),
         "badge": "Most popular",
-        "cta_label": "Choose Professional",
-        "billing_interval": "month",
-        "period_days": 30,
+        "cta_label": "Choose Growth",
+        "billing_interval": "year",
+        "period_days": 365,
         "trial_days": 0,
         "is_public": True,
         "is_active": True,
@@ -100,56 +105,32 @@ DEFAULT_PLANS = [
         "sort_order": 2,
     },
     {
-        "slug": "business",
-        "name": "Business",
-        "description": "For multi-department institutions with heavier verification traffic.",
-        "price_monthly_cents": 2000,  # $20
-        "currency": "USD",
-        "document_limit_monthly": 2500,
-        "user_limit": 60,
+        "slug": "institutional",
+        "name": "Institutional",
+        "description": "Full national-scale university or TVET capacity.",
+        "price_monthly_cents": 0,  # Legacy field
+        "price_annual_rwf": 2250000,
+        "overage_per_doc_rwf": 55,
+        "currency": "RWF",
+        "document_limit_monthly": 3000,
+        "user_limit": 100,
         "features": _feat(
-            "Up to 2,500 documents / month",
-            "Up to 60 team users",
+            "Up to 36,000 documents / year",
+            "Up to 100 team users",
             "Bulk CSV + PDF registration",
             "Verification analytics",
             "Dispute workflow",
             "Priority support",
         ),
         "badge": None,
-        "cta_label": "Choose Business",
-        "billing_interval": "month",
-        "period_days": 30,
+        "cta_label": "Choose Institutional",
+        "billing_interval": "year",
+        "period_days": 365,
         "trial_days": 0,
         "is_public": True,
         "is_active": True,
         "is_selectable": True,
         "sort_order": 3,
-    },
-    {
-        "slug": "enterprise",
-        "name": "Enterprise",
-        "description": "For large institutions — custom limits and dedicated support.",
-        "price_monthly_cents": 10000,  # $100
-        "currency": "USD",
-        "document_limit_monthly": None,
-        "user_limit": None,
-        "features": _feat(
-            "Unlimited documents",
-            "Unlimited team users",
-            "Custom onboarding",
-            "Dedicated support",
-            "SLA options",
-            "Custom reporting",
-        ),
-        "badge": "Large institutions",
-        "cta_label": "Contact DDVS",
-        "billing_interval": "month",
-        "period_days": 30,
-        "trial_days": 0,
-        "is_public": True,
-        "is_active": True,
-        "is_selectable": False,
-        "sort_order": 4,
     },
 ]
 
@@ -157,6 +138,8 @@ _PLAN_UPSERT_FIELDS = (
     "name",
     "description",
     "price_monthly_cents",
+    "price_annual_rwf",
+    "overage_per_doc_rwf",
     "currency",
     "document_limit_monthly",
     "user_limit",
@@ -184,17 +167,21 @@ def seed_subscription_plans(db: Session) -> None:
         else:
             db.add(SubscriptionPlan(**spec))
 
-    # Legacy slug from early billing seed → map to professional
-    legacy = db.query(SubscriptionPlan).filter(SubscriptionPlan.slug == "standard").first()
-    if legacy:
-        pro = db.query(SubscriptionPlan).filter(SubscriptionPlan.slug == "professional").first()
+    # Legacy slug from early billing seed
+    legacy = db.query(SubscriptionPlan).filter(SubscriptionPlan.slug.in_(["standard", "professional", "business", "enterprise"])).all()
+    for leg in legacy:
+        if leg.slug in ["standard", "professional"]:
+            pro = db.query(SubscriptionPlan).filter(SubscriptionPlan.slug == "growth").first()
+        else:
+            pro = db.query(SubscriptionPlan).filter(SubscriptionPlan.slug == "institutional").first()
+        
         if pro:
             db.query(InstitutionSubscription).filter(
-                InstitutionSubscription.plan_id == legacy.id
+                InstitutionSubscription.plan_id == leg.id
             ).update({InstitutionSubscription.plan_id: pro.id}, synchronize_session=False)
-        legacy.is_active = False
-        legacy.is_public = False
-        legacy.is_selectable = False
+        leg.is_active = False
+        leg.is_public = False
+        leg.is_selectable = False
 
     db.commit()
 
@@ -353,14 +340,26 @@ def _days_remaining(period_end: datetime | None) -> int | None:
     return max(0, delta.days)
 
 
+def _effective_price_rwf(plan: SubscriptionPlan, is_comped: bool) -> int:
+    """Return the effective RWF annual price (0 if comped or billing off)."""
+    if is_comped or not settings.BILLING_CHARGES_ENABLED:
+        return 0
+    return plan.price_annual_rwf
+
+
 def _effective_price_cents(plan: SubscriptionPlan, is_comped: bool) -> int:
+    """Legacy USD-cents field — kept for compatibility; always 0 for RWF plans."""
     if is_comped or not settings.BILLING_CHARGES_ENABLED:
         return 0
     return plan.price_monthly_cents
 
 
 def _plan_to_dict(plan: SubscriptionPlan, *, is_comped: bool = True) -> dict:
-    effective = _effective_price_cents(plan, is_comped)
+    effective_rwf = _effective_price_rwf(plan, is_comped)
+    # Monthly RWF = annual / 10  (annual = 10 months paid, 2 months free)
+    price_annual_rwf = plan.price_annual_rwf or 0
+    price_monthly_rwf = plan.price_annual_rwf // 10 if plan.price_annual_rwf else 0
+    effective_monthly_rwf = effective_rwf // 10 if effective_rwf else 0
     features = plan.features if isinstance(plan.features, list) else []
     return {
         "slug": plan.slug,
@@ -372,9 +371,16 @@ def _plan_to_dict(plan: SubscriptionPlan, *, is_comped: bool = True) -> dict:
         "billing_interval": plan.billing_interval,
         "period_days": plan.period_days,
         "trial_days": plan.trial_days,
+        # Legacy cents fields (always 0 for RWF plans)
         "price_monthly_cents": plan.price_monthly_cents,
         "list_price_monthly_cents": plan.price_monthly_cents,
-        "effective_price_monthly_cents": effective,
+        "effective_price_monthly_cents": _effective_price_cents(plan, is_comped),
+        # RWF pricing (the real prices)
+        "price_annual_rwf": price_annual_rwf,
+        "price_monthly_rwf": price_monthly_rwf,
+        "effective_annual_rwf": effective_rwf,
+        "effective_monthly_rwf": effective_monthly_rwf,
+        "overage_per_doc_rwf": plan.overage_per_doc_rwf or 0,
         "currency": plan.currency,
         "document_limit_monthly": plan.document_limit_monthly,
         "user_limit": plan.user_limit,
@@ -421,11 +427,17 @@ def get_institution_billing(db: Session, institution_id: UUID) -> dict:
     from app.services.payment_service import payment_public_config
 
     payment_cfg = payment_public_config()
+    
+    inst = db.query(Institution).filter(Institution.id == institution_id).first()
 
     return {
         "billing_enabled": settings.BILLING_CHARGES_ENABLED,
         "charges_apply": settings.BILLING_CHARGES_ENABLED and not sub.is_comped,
         "is_free_now": free_now,
+        "institution": {
+            "name": inst.name if inst else "Unknown",
+            "code": inst.code if inst else "UNK",
+        },
         **payment_cfg,
         "subscription": {
             "status": sub.status.value,
@@ -440,8 +452,9 @@ def get_institution_billing(db: Session, institution_id: UUID) -> dict:
         "plan": _plan_to_dict(plan, is_comped=sub.is_comped),
         "effective_price_monthly_cents": effective_cents,
         "display_message": (
-            "DDVS is free for your institution right now. No payment is required during early access. "
-            "The plans below show future pricing structure only — you are not being charged."
+            "Your institution is on a free trial: up to 150 documents or 90 days, whichever comes first. "
+            "When either limit is reached, you will need to choose a paid plan to continue issuing documents. "
+            "Verification of already-issued documents is always free."
             if free_now
             else "Billing is active for your institution."
         ),
