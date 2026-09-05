@@ -20,6 +20,12 @@ export type BillingPlan = {
   price_monthly_cents: number;
   list_price_monthly_cents: number;
   effective_price_monthly_cents: number;
+  // RWF pricing (the real prices)
+  price_annual_rwf: number;
+  price_monthly_rwf: number;
+  effective_annual_rwf: number;
+  effective_monthly_rwf: number;
+  overage_per_doc_rwf: number;
   currency: string;
   document_limit_monthly: number | null;
   user_limit: number | null;
@@ -37,6 +43,10 @@ export type InstitutionBilling = {
   publishable_key: string | null;
   accepted_methods: string[];
   manual_payment_instructions: string;
+  institution?: {
+    name: string;
+    code: string;
+  };
   subscription: {
     status: string;
     is_comped: boolean;
@@ -108,14 +118,21 @@ export type AdminBillingOverview = {
   }[];
 };
 
-/** Format catalog/list money. Cents → major units. */
-export function formatMoney(cents: number, currency: string): string {
-  if (cents === 0) return "$0";
-  const amount = cents / 100;
-  if (currency === "USD") {
-    return `$${amount.toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
+/** Format a whole-number RWF amount (not cents) for display. */
+export function formatRwf(amount: number): string {
+  if (amount === 0) return "Free";
+  return `${amount.toLocaleString()} RWF`;
+}
+
+/** Format catalog/list money. For RWF plans amount is a whole integer (not cents). */
+export function formatMoney(amount: number, currency: string): string {
+  if (amount === 0) return currency === "RWF" ? "Free" : "$0";
+  if (currency === "RWF") {
+    return `${amount.toLocaleString()} RWF`;
   }
-  return `${amount.toLocaleString()} ${currency}`;
+  // Legacy USD-cents path
+  const dollars = amount / 100;
+  return `$${dollars.toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
 }
 
 export function formatPaymentMethod(method: string): string {
@@ -128,6 +145,8 @@ export function formatPaymentMethod(method: string): string {
       return "Bank transfer";
     case "mobile_money":
       return "Mobile money";
+    case "momo_personal":
+      return "MoMo Pay";
     case "stripe":
       return "Card (Stripe)";
     default:
@@ -135,9 +154,9 @@ export function formatPaymentMethod(method: string): string {
   }
 }
 
-export function formatPriceLine(cents: number, currency: string, interval = "month"): string {
-  const money = formatMoney(cents, currency);
-  if (cents === 0) return `${money} / ${interval}`;
+export function formatPriceLine(amount: number, currency: string, interval = "month"): string {
+  const money = formatMoney(amount, currency);
+  if (amount === 0) return money;
   return `${money} / ${interval}`;
 }
 

@@ -7,16 +7,14 @@ import PageHeader from "@/components/PageHeader";
 import { CardSkeleton } from "@/components/Skeleton";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
 import {
-  confirmBillingPayment,
   formatMoney,
   formatPaymentMethod,
-  formatPriceLine,
   getInstitutionBilling,
-  subscribeInstitutionPlan,
   type BillingPlan,
   type InstitutionBilling,
 } from "@/lib/services/billing";
 import { showToast } from "@/lib/toast";
+import PricingSelectionModal from "@/components/billing/PricingSelectionModal";
 
 function UsageBar({ used, limit, label }: { used: number; limit: number | null; label: string }) {
   const pct = limit ? Math.min(100, Math.round((used / limit) * 100)) : 0;
@@ -54,26 +52,24 @@ function CheckIcon() {
 function PlanCard({
   plan,
   currentSlug,
-  freeNow,
-  cardReady,
-  manualReady,
   onSelect,
   selecting,
 }: {
   plan: BillingPlan;
   currentSlug: string;
-  freeNow: boolean;
-  cardReady: boolean;
-  manualReady: boolean;
   onSelect?: (slug: string) => void;
   selecting?: string | null;
 }) {
   const isCurrent = plan.slug === currentSlug;
-  const listPrice = plan.list_price_monthly_cents ?? plan.price_monthly_cents;
-  const canSelect = !isCurrent && plan.slug !== "enterprise" && plan.slug !== "free" && onSelect;
+  const isFreePlan = plan.slug === "free";
+  const isEnterprise = plan.slug === "enterprise";
+  const canSelect = !isCurrent && !isFreePlan && !isEnterprise && onSelect;
   const isSelecting = selecting === plan.slug;
-  const payWithCard = cardReady && !freeNow && listPrice > 0;
-  const payManual = manualReady && !cardReady && !freeNow && listPrice > 0;
+
+  // Use RWF prices (the real prices); fall back gracefully if backend hasn't populated them yet
+  const monthlyRwf = plan.price_monthly_rwf ?? 0;
+  const annualRwf = plan.price_annual_rwf ?? 0;
+  const overage = plan.overage_per_doc_rwf ?? 0;
 
   return (
     <div
@@ -81,6 +77,7 @@ function PlanCard({
         isCurrent ? "border-brand-400 ring-2 ring-brand-100" : "border-slate-200"
       }`}
     >
+      {/* Badge row */}
       <div className="min-h-[1.25rem]">
         {plan.badge ? (
           <p className="text-[10px] font-bold uppercase tracking-widest text-brand-600">{plan.badge}</p>
@@ -90,25 +87,35 @@ function PlanCard({
       </div>
       <h3 className="mt-1 text-lg font-bold text-slate-900">{plan.name}</h3>
 
+      {/* Price display */}
       <div className="mt-4">
-        <p className="text-3xl font-extrabold tracking-tight text-slate-900">
-          {freeNow ? "$0" : formatMoney(plan.effective_price_monthly_cents, plan.currency)}
-        </p>
-        <p className="mt-1 text-xs text-slate-500">
-          {freeNow ? (
-            <>
-              Free now
-              {listPrice > 0 && (
-                <>
-                  {" "}
-                  · list {formatPriceLine(listPrice, plan.currency, plan.billing_interval || "month")} later
-                </>
-              )}
-            </>
-          ) : (
-            formatPriceLine(plan.effective_price_monthly_cents, plan.currency, plan.billing_interval || "month")
-          )}
-        </p>
+        {isFreePlan ? (
+          <>
+            <p className="text-3xl font-extrabold tracking-tight text-emerald-600">Trial</p>
+            <p className="mt-1 text-xs text-slate-500">90 days · 150 documents max</p>
+          </>
+        ) : isEnterprise ? (
+          <>
+            <p className="text-3xl font-extrabold tracking-tight text-slate-900">Custom</p>
+            <p className="mt-1 text-xs text-slate-500">Contact us for pricing</p>
+          </>
+        ) : (
+          <>
+            <p className="text-3xl font-extrabold tracking-tight text-slate-900">
+              {monthlyRwf.toLocaleString()} RWF
+            </p>
+            <p className="mt-0.5 text-xs text-slate-500">per month</p>
+            {annualRwf > 0 && (
+              <p className="mt-1 text-xs font-semibold text-brand-700">
+                {annualRwf.toLocaleString()} RWF / year{" "}
+                <span className="text-emerald-600">(2 months free)</span>
+              </p>
+            )}
+            {overage > 0 && (
+              <p className="mt-1 text-[10px] text-slate-400">{overage} RWF per extra doc</p>
+            )}
+          </>
+        )}
       </div>
 
       <p className="mt-3 text-sm text-slate-600 leading-relaxed">{plan.description}</p>
@@ -122,43 +129,37 @@ function PlanCard({
         ))}
       </ul>
 
-      <button
-        type="button"
-        disabled={isCurrent || (!canSelect && plan.slug !== "enterprise") || isSelecting}
-        onClick={() => canSelect && onSelect?.(plan.slug)}
-        className={`mt-6 w-full rounded-xl px-4 py-2.5 text-sm font-semibold ${
-          isCurrent
-            ? "bg-brand-700 text-white"
-            : canSelect
-              ? "border border-brand-300 bg-brand-50 text-brand-800 hover:bg-brand-100"
-              : "border border-slate-200 bg-slate-50 text-slate-500"
-        }`}
-      >
-        {isCurrent
-          ? "Current plan"
-          : isSelecting
-            ? payWithCard
-              ? "Opening secure checkout…"
-              : payManual
-                ? "Loading instructions…"
-                : "Activating…"
-            : plan.slug === "enterprise"
-              ? "Contact DDVS admin"
-              : canSelect
-                ? payWithCard
-                  ? `Pay ${formatMoney(listPrice, plan.currency)} — card`
-                  : payManual
-                    ? `Pay ${formatMoney(listPrice, plan.currency)} — offline`
-                    : freeNow
-                      ? `Activate ${plan.name} (preview — $0 now)`
-                      : plan.cta_label
-                : freeNow
-                  ? "Available when billing opens"
-                  : plan.cta_label}
-      </button>
+      {/* CTA button */}
+      {isEnterprise ? (
+        <button
+          type="button"
+          disabled
+          className="mt-6 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm font-semibold text-slate-500"
+        >
+          Contact DDVS admin
+        </button>
+      ) : isCurrent ? (
+        <button
+          type="button"
+          disabled
+          className="mt-6 w-full rounded-xl bg-brand-700 px-4 py-2.5 text-sm font-semibold text-white"
+        >
+          Current plan
+        </button>
+      ) : isFreePlan ? null : (
+        <button
+          type="button"
+          disabled={isSelecting}
+          onClick={() => canSelect && onSelect?.(plan.slug)}
+          className="mt-6 w-full rounded-xl border-2 border-emerald-500 bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-60"
+        >
+          {isSelecting ? "Opening payment…" : `Pay via MoMo — ${plan.name}`}
+        </button>
+      )}
     </div>
   );
 }
+
 
 function InstitutionBillingPageContent() {
   const router = useRouter();
@@ -186,52 +187,16 @@ function InstitutionBillingPageContent() {
   useEffect(() => {
     if (user.role !== "institution_admin") return;
     const payment = searchParams.get("payment");
-    const sessionId = searchParams.get("session_id");
-    if (payment === "success" && sessionId) {
-      void (async () => {
-        try {
-          const billing = await confirmBillingPayment(sessionId);
-          setData(billing);
-          showToast(`Payment received — your plan is now ${billing.plan.name}.`, "success");
-        } catch (err) {
-          showToast(err instanceof Error ? err.message : "Confirming payment… refresh if plan unchanged.", "info");
-          await loadBilling();
-        } finally {
-          router.replace("/dashboard/billing");
-        }
-      })();
-    } else if (payment === "cancelled") {
+    if (payment === "cancelled") {
       showToast("Payment cancelled — no charge was made.", "info");
       router.replace("/dashboard/billing");
     }
   }, [user.role, searchParams, router]);
 
-  async function handleSelectPlan(slug: string) {
-    setSelecting(slug);
-    try {
-      const result = await subscribeInstitutionPlan(slug);
-      if (result.mode === "card" && result.checkout_url) {
-        window.location.href = result.checkout_url;
-        return;
-      }
-      if (result.mode === "manual") {
-        showToast(
-          result.message ||
-            result.manual_payment_instructions ||
-            "Contact DDVS to complete payment. Your plan activates after payment is confirmed.",
-          "info",
-        );
-        return;
-      }
-      if (result.billing) {
-        setData(result.billing);
-        showToast(`Your plan is now ${result.billing.plan.name}. Limits apply immediately.`, "success");
-      }
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not change plan", "error");
-    } finally {
-      setSelecting(null);
-    }
+  const [selectedPlanSlug, setSelectedPlanSlug] = useState<string | null>(null);
+
+  function handleSelectPlan(slug: string) {
+    setSelectedPlanSlug(slug);
   }
 
   if (user.role !== "institution_admin") {
@@ -259,75 +224,40 @@ function InstitutionBillingPageContent() {
 
   if (!data) return null;
 
-  const freeNow = data.is_free_now ?? data.effective_price_monthly_cents === 0;
-  const cardReady = data.card_payments_ready ?? false;
-  const manualReady = data.manual_payments_ready ?? false;
-  const billingLive = data.billing_enabled && !freeNow;
+  const isOnTrial = data.subscription.is_comped || data.is_free_now;
 
   return (
     <div className="container-page">
-      <div className="mx-auto max-w-6xl space-y-6">
+      <div className="mx-auto max-w-5xl space-y-6">
         <Link href="/dashboard" className="text-sm text-slate-500 hover:text-brand-700">
           ← Dashboard
         </Link>
 
         <PageHeader
-          title="Plan & Billing"
-          subtitle={
-            cardReady
-              ? "Pay securely by debit or credit card. Cash, bank transfer, and mobile money are also accepted."
-              : manualReady
-                ? "Billing is active. Pay by card (when enabled), cash, bank transfer, or mobile money."
-                : "Choose how your institution will scale. Early access is free until card billing is switched on."
-          }
+          title={`${data.institution?.name || "Institution"} — Plan & Billing`}
+          subtitle="Manage your subscription plan. Pay via MoMo when ready to upgrade."
         />
 
-        {cardReady ? (
-          <div className="rounded-2xl border border-brand-200 bg-brand-50 px-5 py-4 text-sm text-brand-900">
-            <p className="font-semibold">Card payments enabled</p>
-            <p className="mt-1 text-brand-800/90">
-              Checkout is powered by Stripe — Visa, Mastercard, and other major cards accepted. You are charged in{" "}
-              {data.plan.currency || "USD"}.
+        {/* Trial / Current Plan Status Banner */}
+        <div className={`rounded-2xl border px-5 py-4 text-sm ${isOnTrial ? "border-amber-200 bg-amber-50 text-amber-950" : "border-emerald-200 bg-emerald-50 text-emerald-900"}`}>
+          <p className="font-semibold">
+            {isOnTrial ? `On Trial — ${data.plan.name}` : `Active — ${data.plan.name}`}
+          </p>
+          <p className="mt-1 text-sm opacity-90">{data.display_message}</p>
+          {data.subscription.expires && data.subscription.days_remaining !== null && (
+            <p className="mt-2 text-xs font-semibold">
+              ⏳ {data.subscription.days_remaining} days remaining
             </p>
-            {manualReady && data.manual_payment_instructions && (
-              <p className="mt-2 text-brand-800/80">{data.manual_payment_instructions}</p>
-            )}
-          </div>
-        ) : manualReady ? (
-          <div className="rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-950">
-            <p className="font-semibold">Offline payments accepted</p>
-            <p className="mt-1 text-amber-900/90">
-              {data.manual_payment_instructions ||
-                "Pay by cash, bank transfer, or mobile money. An administrator will activate your plan after confirming payment."}
-            </p>
-            {data.accepted_methods.length > 0 && (
-              <p className="mt-2 text-xs font-medium text-amber-800">
-                Accepted: {data.accepted_methods.map(formatPaymentMethod).join(" · ")}
-              </p>
-            )}
-          </div>
-        ) : (
-          <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-4 text-sm text-emerald-900">
-            <p className="font-semibold">DDVS is free for institutions right now</p>
-            <p className="mt-1 text-emerald-800/90">{data.display_message}</p>
-            {data.subscription.comp_reason && (
-              <p className="mt-2 text-xs font-medium text-emerald-700">{data.subscription.comp_reason}</p>
-            )}
-          </div>
-        )}
+          )}
+        </div>
 
+        {/* Usage */}
         <div className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 sm:grid-cols-2">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Your plan</p>
             <p className="mt-1 text-xl font-bold text-slate-900">{data.plan.name}</p>
             <p className="mt-1 text-sm text-slate-600">
               Status: <span className="font-medium text-slate-800">{data.subscription.status}</span>
-              {" · "}
-              {data.subscription.expires
-                ? `${data.subscription.days_remaining ?? 0} days remaining`
-                : cardReady
-                  ? "Renews each billing period"
-                  : "No expiry while complimentary"}
             </p>
           </div>
           <div className="space-y-3">
@@ -341,28 +271,20 @@ function InstitutionBillingPageContent() {
           </div>
         </div>
 
+        {/* Plan cards */}
         <div>
-          <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
-            <div>
-              <h2 className="text-lg font-bold text-slate-900">Plans</h2>
-              <p className="text-sm text-slate-500">
-                {cardReady
-                  ? "Select a plan — pay by card or follow offline payment instructions."
-                  : billingLive
-                    ? "Select a plan — offline payment instructions will be shown."
-                    : "Future list prices: $0 · $5 · $10 · $20 · $100 / month. Charged amount today: $0."}
-              </p>
-            </div>
+          <div className="mb-4">
+            <h2 className="text-lg font-bold text-slate-900">Available Plans</h2>
+            <p className="text-sm text-slate-500">
+              All plans billed in RWF. Annual billing gives you 2 months free. Click "Pay via MoMo" to report your payment — your account will be unlocked after admin confirms.
+            </p>
           </div>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {data.available_plans.map((plan) => (
               <PlanCard
                 key={plan.slug}
                 plan={plan}
                 currentSlug={data.plan.slug}
-                freeNow={freeNow}
-                cardReady={cardReady}
-                manualReady={manualReady}
                 onSelect={handleSelectPlan}
                 selecting={selecting}
               />
@@ -370,6 +292,19 @@ function InstitutionBillingPageContent() {
           </div>
         </div>
 
+        {/* MoMo Payment Modal */}
+        {selectedPlanSlug && (
+          <PricingSelectionModal
+            isOpen={!!selectedPlanSlug}
+            onClose={() => setSelectedPlanSlug(null)}
+            defaultTier={selectedPlanSlug}
+            onSuccessClaim={() => {
+              void loadBilling();
+            }}
+          />
+        )}
+
+        {/* Billing history — only show if there are records */}
         {data.billing_history.length > 0 && (
           <div className="rounded-2xl border border-slate-200 bg-white p-5">
             <p className="text-sm font-semibold text-slate-700 mb-2">Billing history</p>
@@ -396,6 +331,7 @@ function InstitutionBillingPageContent() {
     </div>
   );
 }
+
 
 export default function InstitutionBillingPage() {
   return (

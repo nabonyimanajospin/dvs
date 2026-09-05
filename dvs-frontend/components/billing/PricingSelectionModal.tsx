@@ -193,7 +193,14 @@ export default function PricingSelectionModal({
                   </div>
 
                   <div className="mt-4 border-t border-slate-100 pt-3 text-[11px] text-slate-600 space-y-1 bg-slate-50/60 p-2 rounded-lg">
-                    <div>Quota: <strong>{quota.toLocaleString()} docs/{selectedInterval === "annual" ? "yr" : "mo"}</strong></div>
+                    <div>
+                      Quota:{" "}
+                      <strong>
+                        {(tier.doc_quota_monthly || Math.round(tier.doc_quota_annual / 12)).toLocaleString()} docs/mo
+                        {" · "}
+                        {tier.doc_quota_annual.toLocaleString()}/yr
+                      </strong>
+                    </div>
                     <div>Overage: <strong>{tier.overage_per_doc_rwf} RWF / extra doc</strong></div>
                   </div>
                 </div>
@@ -213,7 +220,7 @@ export default function PricingSelectionModal({
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-slate-700">Card Payment (Mastercard / Visa)</span>
                   <span className="text-[10px] font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full">
-                    Coming soon — pay via MoMo below
+                    In development — pay via MoMo below
                   </span>
                 </div>
                 <div className="mt-3 flex items-center gap-2 text-slate-400">
@@ -225,7 +232,7 @@ export default function PricingSelectionModal({
                 disabled
                 className="mt-4 btn btn-outline text-xs py-1.5 text-slate-400 border-slate-200 cursor-not-allowed w-full"
               >
-                Pay via Card (Coming Soon)
+                Pay via Card (In Development)
               </button>
             </div>
 
