@@ -488,6 +488,7 @@ async def bulk_register_documents(
     pdf_zip: UploadFile = File(..., description="ZIP archive of PDFs named to match csv pdf_filename"),
     terms_agreed: str = Form(default="false"),
     dry_run: str = Form(default="false"),
+    create_missing_students: str = Form(default="false"),
     db: Session = Depends(get_db),
     actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
 ):
@@ -524,6 +525,7 @@ async def bulk_register_documents(
         failed=failed,
         pdfs=pdfs,
         dry_run=dry_run.lower() == "true",
+        create_missing_students=create_missing_students.lower() == "true",
     )
     return success_response(data=data, request_id=request_id)
 

@@ -32,13 +32,15 @@ MAX_BULK_ROWS = 200
 MAX_ZIP_BYTES = 100 * 1024 * 1024  # 100 MB
 
 
-def bulk_result(total: int, registered: list[dict], failed: list[dict]) -> dict:
+def bulk_result(total: int, registered: list[dict], failed: list[dict], matched_students: int = 0, new_students: int = 0) -> dict:
     return {
         "total": total,
         "registered_count": len(registered),
         "failed_count": len(failed),
         "registered": registered,
         "failed": failed,
+        "matched_students": matched_students,
+        "new_students": new_students,
     }
 
 
@@ -274,9 +276,12 @@ def register_bulk_documents(
     pdfs: dict[str, bytes],
     *,
     dry_run: bool,
+    create_missing_students: bool = True,
 ) -> dict:
     registered: list[dict] = []
     emails_to_send: list[dict] = []
+    matched_students = 0
+    new_students = 0
 
     for parsed in parsed_rows:
         pdf_bytes = pdfs.get(parsed["pdf_key"])
@@ -298,7 +303,12 @@ def register_bulk_documents(
                     Student.student_number == parsed["student_number"],
                     Student.institution_id == actor.institution_id,
                 ).first()
-                if not student:
+                if student:
+                    matched_students += 1
+                elif not create_missing_students:
+                    raise HTTPException(status_code=400, detail="Student profile missing and create_missing_students is false")
+                else:
+                    new_students += 1
                     student = Student(
                         institution_id=actor.institution_id,
                         student_number=parsed["student_number"],
@@ -392,4 +402,4 @@ def register_bulk_documents(
     elif dry_run:
         db.rollback()
 
-    return bulk_result(total_rows, registered, sorted(failed, key=lambda x: x["row"]))
+    return bulk_result(total_rows, registered, sorted(failed, key=lambda x: x["row"]), matched_students, new_students)
