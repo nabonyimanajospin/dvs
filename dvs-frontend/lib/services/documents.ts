@@ -67,6 +67,8 @@ export type BulkResult = {
   failed_count: number;
   registered: BulkRegisteredItem[];
   failed: { row: number; error: string }[];
+  matched_students: number;
+  new_students: number;
 };
 
 export async function registerDocument(form: FormData): Promise<RegisterDocumentResult> {
@@ -109,12 +111,14 @@ export async function bulkRegisterDocuments(
   pdfZip: File,
   termsAgreed = false,
   dryRun = false,
+  createMissingStudents = true,
 ): Promise<BulkResult> {
   const form = new FormData();
   form.append("csv_file", csvFile);
   form.append("pdf_zip", pdfZip);
   form.append("terms_agreed", termsAgreed ? "true" : "false");
   form.append("dry_run", dryRun ? "true" : "false");
+  form.append("create_missing_students", createMissingStudents ? "true" : "false");
   const res = await apiFetchWithAuth<ApiEnvelope<BulkResult>>("/documents/bulk", {
     method: "POST",
     body: form,

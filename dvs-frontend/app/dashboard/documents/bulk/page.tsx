@@ -17,9 +17,12 @@ export default function BulkDocumentIssuancePage() {
   const [csvFile, setCsvFile] = useState<File | null>(null);
   const [zipFile, setZipFile] = useState<File | null>(null);
   const [termsAgreed, setTermsAgreed] = useState(false);
-  const [dryRun, setDryRun] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<BulkResult | null>(null);
+  const [previewResult, setPreviewResult] = useState<BulkResult | null>(null);
+  const [finalResult, setFinalResult] = useState<BulkResult | null>(null);
+  
+  // Options for Match Preview
+  const [createMissing, setCreateMissing] = useState(true);
 
   if (accessDenied) {
     return (
@@ -33,35 +36,49 @@ export default function BulkDocumentIssuancePage() {
     );
   }
 
-  async function handleSubmit(e: FormEvent) {
+  async function handlePreview(e: FormEvent) {
     e.preventDefault();
     if (!csvFile) {
       showToast("Please select a CSV file to import.", "error");
       return;
     }
+    setLoading(true);
+    setPreviewResult(null);
+    setFinalResult(null);
+    try {
+      const zipToUpload = zipFile || new File([], "empty.zip", { type: "application/zip" });
+      const res = await bulkRegisterDocuments(csvFile, zipToUpload, termsAgreed, true, true);
+      setPreviewResult(res);
+      showToast(`Preview completed: ${res.registered_count} valid, ${res.failed_count} errors.`, "info");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Preview failed.", "error");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleConfirm() {
+    if (!csvFile) return;
     if (!termsAgreed) {
       showToast("You must confirm terms agreement before bulk registering documents.", "error");
       return;
     }
 
     setLoading(true);
-    setResult(null);
+    setFinalResult(null);
     try {
-      // Create empty file if no zip selected
       const zipToUpload = zipFile || new File([], "empty.zip", { type: "application/zip" });
-      const res = await bulkRegisterDocuments(csvFile, zipToUpload, termsAgreed, dryRun);
-      setResult(res);
-      if (dryRun) {
-        showToast(`Dry run completed: ${res.registered_count} valid, ${res.failed_count} errors.`, "info");
-      } else {
-        showToast(`Bulk registration complete: ${res.registered_count} created successfully.`, "success");
-      }
+      const res = await bulkRegisterDocuments(csvFile, zipToUpload, termsAgreed, false, createMissing);
+      setFinalResult(res);
+      showToast(`Bulk registration complete: ${res.registered_count} created successfully.`, "success");
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Bulk import failed.", "error");
     } finally {
       setLoading(false);
     }
   }
+
+  const activeResult = finalResult || previewResult;
 
   return (
     <div className="container-page">
@@ -84,7 +101,7 @@ export default function BulkDocumentIssuancePage() {
         />
 
         {/* Upload Card */}
-        <form className="card space-y-6" onSubmit={handleSubmit}>
+        <form className="card space-y-6" onSubmit={handlePreview}>
           <div className="rounded-lg border border-brand-200 bg-brand-50/50 p-4">
             <h3 className="text-sm font-semibold text-brand-900">Import Instructions</h3>
             <ul className="mt-2 list-disc pl-5 text-xs text-brand-800 space-y-1">
@@ -129,45 +146,94 @@ export default function BulkDocumentIssuancePage() {
               />
               <span>I confirm that these document records are authorized for issuance. *</span>
             </label>
+          </div>
 
-            <label className="flex items-center gap-2 cursor-pointer text-sm text-slate-700">
-              <input
-                type="checkbox"
-                className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
-                checked={dryRun}
-                onChange={(e) => setDryRun(e.target.checked)}
+          {!previewResult && !finalResult && (
+            <div className="flex justify-end gap-3">
+              <SubmitButton
+                label="Preview Import"
+                loadingLabel="Processing..."
+                isLoading={loading}
               />
-              <span>Dry Run (Validate only, do not save)</span>
-            </label>
-          </div>
-
-          <div className="flex justify-end gap-3">
-            <SubmitButton
-              label={dryRun ? "Validate CSV Data" : "Start Bulk Registration"}
-              loadingLabel="Processing..."
-              isLoading={loading}
-            />
-          </div>
+            </div>
+          )}
         </form>
 
+        {/* Match Preview Section */}
+        {previewResult && !finalResult && (
+          <div className="card space-y-6 border-brand-200">
+            <h2 className="text-lg font-bold text-slate-900">Match Preview</h2>
+            <div className="rounded-lg bg-blue-50 p-4 border border-blue-100">
+              <p className="text-sm text-blue-900 font-medium">
+                Matched {previewResult.matched_students} profiles. {previewResult.new_students} profiles missing.
+              </p>
+              
+              {previewResult.new_students > 0 && (
+                <div className="mt-4 space-y-3">
+                  <p className="text-xs font-semibold text-blue-800">How should we handle missing profiles?</p>
+                  <label className="flex items-center gap-2 cursor-pointer text-sm text-blue-900">
+                    <input
+                      type="radio"
+                      name="createMissing"
+                      className="text-brand-600 focus:ring-brand-500"
+                      checked={createMissing === true}
+                      onChange={() => setCreateMissing(true)}
+                    />
+                    <span>Create them automatically</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer text-sm text-blue-900">
+                    <input
+                      type="radio"
+                      name="createMissing"
+                      className="text-brand-600 focus:ring-brand-500"
+                      checked={createMissing === false}
+                      onChange={() => setCreateMissing(false)}
+                    />
+                    <span>Skip documents with missing profiles</span>
+                  </label>
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-3">
+              <button
+                type="button"
+                className="btn btn-outline"
+                onClick={() => setPreviewResult(null)}
+                disabled={loading}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={handleConfirm}
+                disabled={loading || !termsAgreed}
+              >
+                {loading ? "Processing..." : "Confirm & Register"}
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Results Overview */}
-        {result && (
+        {activeResult && (
           <div className="card space-y-6">
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-bold text-slate-900">
-                Import Results {dryRun && <span className="text-xs text-amber-600 font-normal bg-amber-50 px-2 py-0.5 rounded border border-amber-200 ml-2">Dry Run Mode</span>}
+                Import Results {!finalResult && <span className="text-xs text-amber-600 font-normal bg-amber-50 px-2 py-0.5 rounded border border-amber-200 ml-2">Preview Mode</span>}
               </h2>
               <div className="flex items-center gap-3 text-sm">
-                <span className="font-medium text-emerald-700">✅ {result.registered_count} Success</span>
-                <span className="font-medium text-red-700">❌ {result.failed_count} Failed</span>
-                <span className="text-slate-500">Total: {result.total}</span>
+                <span className="font-medium text-emerald-700">✅ {activeResult.registered_count} Success</span>
+                <span className="font-medium text-red-700">❌ {activeResult.failed_count} Failed</span>
+                <span className="text-slate-500">Total: {activeResult.total}</span>
               </div>
             </div>
 
             {/* Error Table */}
-            {result.failed.length > 0 && (
+            {activeResult.failed.length > 0 && (
               <div>
-                <h3 className="text-sm font-semibold text-red-800 mb-2">Errors & Issues ({result.failed.length})</h3>
+                <h3 className="text-sm font-semibold text-red-800 mb-2">Errors & Issues ({activeResult.failed.length})</h3>
                 <div className="overflow-x-auto rounded-lg border border-red-200 bg-red-50/50">
                   <table className="min-w-full text-left text-xs">
                     <thead className="border-b border-red-200 bg-red-100/50 text-red-900">
@@ -177,7 +243,7 @@ export default function BulkDocumentIssuancePage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {result.failed.map((f, i) => (
+                      {activeResult.failed.map((f, i) => (
                         <tr key={i} className="border-b border-red-100 last:border-0">
                           <td className="py-2 px-3 font-mono font-bold text-red-800">#{f.row}</td>
                           <td className="py-2 px-3 text-red-700">{f.error}</td>
@@ -190,9 +256,9 @@ export default function BulkDocumentIssuancePage() {
             )}
 
             {/* Registered Items Table */}
-            {result.registered.length > 0 && (
+            {activeResult.registered.length > 0 && (
               <div>
-                <h3 className="text-sm font-semibold text-slate-800 mb-2">Registered Documents ({result.registered.length})</h3>
+                <h3 className="text-sm font-semibold text-slate-800 mb-2">Registered Documents ({activeResult.registered.length})</h3>
                 <div className="overflow-x-auto rounded-lg border border-slate-200">
                   <table className="min-w-full text-left text-xs">
                     <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
@@ -206,17 +272,17 @@ export default function BulkDocumentIssuancePage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {result.registered.map((item) => (
+                      {activeResult.registered.map((item) => (
                         <tr key={item.public_document_id || item.row} className="border-b border-slate-100 last:border-0">
                           <td className="py-2 px-3 text-slate-500 font-mono">#{item.row}</td>
                           <td className="py-2 px-3 font-mono font-semibold text-slate-900">{item.public_document_id || "N/A"}</td>
                           <td className="py-2 px-3 font-medium text-slate-800">{item.holder_name}</td>
                           <td className="py-2 px-3 text-slate-600">{item.document_type}</td>
                           <td className="py-2 px-3">
-                            <StatusBadge status={item.status === "active" ? "VERIFIED" : "PENDING_APPROVAL"} />
+                            <StatusBadge status={item.status === "active" ? "ACTIVE" : "PENDING_APPROVAL"} />
                           </td>
                           <td className="py-2 px-3">
-                            {item.public_document_id && (
+                            {item.public_document_id && finalResult && (
                               <Link
                                 href={`/verify?id=${item.public_document_id}`}
                                 target="_blank"
