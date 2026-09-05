@@ -1,6 +1,7 @@
 type Status =
   | "VERIFIED"
   | "VALID"
+  | "ACTIVE"
   | "NOT_FOUND"
   | "INVALID"
   | "REVOKED"
@@ -65,16 +66,17 @@ const config: Record<
   Status,
   { className: string; label: string; Icon: React.FC }
 > = {
-  VERIFIED:         { className: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200",    label: "Verified",          Icon: CheckIcon },
-  VALID:            { className: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200",    label: "Valid",             Icon: CheckIcon },
+  VERIFIED:         { className: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200",    label: "Active",            Icon: CheckIcon },
+  VALID:            { className: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200",    label: "Active",            Icon: CheckIcon },
+  ACTIVE:           { className: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200",    label: "Active",            Icon: CheckIcon },
   NOT_FOUND:        { className: "bg-slate-100 text-slate-500 ring-1 ring-slate-200",         label: "Not Found",         Icon: SearchIcon },
   INVALID:          { className: "bg-red-50 text-red-700 ring-1 ring-red-200",               label: "Invalid",           Icon: XIcon },
   REVOKED:          { className: "bg-red-50 text-red-700 ring-1 ring-red-200",               label: "Revoked",           Icon: XIcon },
-  EXPIRED:          { className: "bg-amber-50 text-amber-700 ring-1 ring-amber-200",          label: "Expired",           Icon: ClockIcon },
+  EXPIRED:          { className: "bg-slate-50 text-slate-500 ring-1 ring-slate-200",          label: "Expired",           Icon: ClockIcon },
   DISPUTED:         { className: "bg-orange-50 text-orange-700 ring-1 ring-orange-200",       label: "Disputed",          Icon: AlertIcon },
   TAMPERED:         { className: "bg-red-100 text-red-800 ring-2 ring-red-300 font-bold",     label: "Tampered",        Icon: AlertIcon },
   RATE_LIMITED:     { className: "bg-slate-100 text-slate-600 ring-1 ring-slate-200",         label: "Rate Limited",      Icon: ClockIcon },
-  PENDING_APPROVAL: { className: "bg-blue-50 text-blue-700 ring-1 ring-blue-200",             label: "Pending Approval",  Icon: EditIcon },
+  PENDING_APPROVAL: { className: "bg-amber-50 text-amber-700 ring-1 ring-amber-200",          label: "Awaiting Approval", Icon: EditIcon },
 };
 
 export default function StatusBadge({ status }: StatusBadgeProps) {
