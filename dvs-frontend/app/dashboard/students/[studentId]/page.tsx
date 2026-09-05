@@ -7,12 +7,10 @@ import SubmitButton from "@/components/form/SubmitButton";
 import TextField from "@/components/form/TextField";
 import StatusBadge from "@/components/StatusBadge";
 import {
-  getStudent,
+  getStudentWorkspace,
   updateStudent,
-  addAcademicRecord,
-  deleteAcademicRecord,
   bulkSaveAcademicRecords,
-  type Student,
+  type StudentWorkspaceOut,
   type AcademicRecordCreate,
 } from "@/lib/services/students";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
@@ -26,16 +24,16 @@ const LEVELS = ["Undergraduate", "Postgraduate", "Doctoral", "Diploma", "Certifi
 
 type TabType = "overview" | "transcript" | "credentials" | "audit";
 
-export default function StudentDetailPage({ params }: { params: { studentId: string } }) {
-  const { studentId } = params;
+import { use } from "react";
+
+export default function StudentDetailPage({ params }: { params: Promise<{ studentId: string }> }) {
+  const { studentId } = use(params);
   const { user: currentUser } = useDashboardAuth();
-  const [student, setStudent] = useState<Student | null>(null);
-  const [documents, setDocuments] = useState<DocumentListItem[]>([]);
+  const [workspace, setWorkspace] = useState<StudentWorkspaceOut | null>(null);
   const [unlinkedDocs, setUnlinkedDocs] = useState<DocumentListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [addingRecord, setAddingRecord] = useState(false);
-  const [activeTab, setActiveTab] = useState<TabType>("overview");
 
   // Modal State for linking existing unlinked document
   const [showLinkModal, setShowLinkModal] = useState(false);
@@ -63,15 +61,14 @@ export default function StudentDetailPage({ params }: { params: { studentId: str
   async function load() {
     setLoading(true);
     try {
-      const [s, docsPage, allDocsPage] = await Promise.all([
-        getStudent(studentId),
-        listDocumentPage({ student_id: studentId, limit: 100 }).catch(() => ({ items: [] })),
+      const [ws, allDocsPage] = await Promise.all([
+        getStudentWorkspace(studentId),
         listDocumentPage({ limit: 100 }).catch(() => ({ items: [] })),
       ]);
-      setStudent(s);
-      setDocuments(docsPage.items);
-      // filter documents that have no student_id
+      setWorkspace(ws);
       setUnlinkedDocs(allDocsPage.items.filter((d) => !d.student_id));
+      
+      const s = ws.profile;
 
       setForm({
         student_number: s.student_number,
@@ -121,7 +118,8 @@ export default function StudentDetailPage({ params }: { params: { studentId: str
         enrollment_year: enrollmentYear,
         graduation_year: graduationYear,
       });
-      setStudent(updated);
+      // reload workspace to get updated profile
+      await load();
       showToast("Student profile updated successfully.", "success");
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to update student.", "error");
@@ -182,7 +180,7 @@ export default function StudentDetailPage({ params }: { params: { studentId: str
     );
   }
 
-  if (!student) {
+  if (!workspace) {
     return (
       <div className="container-page">
         <div className="card mx-auto max-w-md text-center">
@@ -193,15 +191,19 @@ export default function StudentDetailPage({ params }: { params: { studentId: str
     );
   }
 
+  const profile = workspace.profile;
+  const docs = workspace.issued_documents;
+  const records = workspace.academic_records;
+
   return (
     <div className="container-page">
-      <div className="mx-auto max-w-5xl space-y-6">
+      <div className="mx-auto max-w-5xl space-y-8">
 
-        {/* Student Top Header Card */}
+        {/* Workspace Top Header Card */}
         <div className="card">
           <PageHeader
-            title={student.full_name}
-            subtitle={`Student ID: ${student.student_number} · ${student.program || "General Student"} · ${student.department || "N/A"}`}
+            title={profile.full_name}
+            subtitle={`Student ID: ${profile.student_number} · ${profile.program || "General Student"} · ${profile.department || "N/A"}`}
             action={
               <div className="flex flex-wrap items-center gap-2">
                 <Link href="/dashboard/students" className="btn btn-outline text-xs">← Students List</Link>
@@ -229,55 +231,21 @@ export default function StudentDetailPage({ params }: { params: { studentId: str
           <div className="mt-4 grid gap-3 sm:grid-cols-3">
             <div className="rounded-lg border border-brand-100 bg-brand-50/60 p-3">
               <span className="text-xs font-bold uppercase tracking-widest text-brand-700">Level & Program</span>
-              <p className="mt-1 text-sm font-semibold text-slate-900">{student.level || "Standard"} — {student.program || "Unassigned"}</p>
+              <p className="mt-1 text-sm font-semibold text-slate-900">{profile.level || "Standard"} — {profile.program || "Unassigned"}</p>
             </div>
             <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
               <span className="text-xs font-bold uppercase tracking-widest text-slate-500">Academic Records</span>
-              <p className="mt-1 text-sm font-semibold text-slate-900">{student.academic_records.length} courses logged</p>
+              <p className="mt-1 text-sm font-semibold text-slate-900">{records.length} courses logged</p>
             </div>
             <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
               <span className="text-xs font-bold uppercase tracking-widest text-slate-500">Issued Credentials</span>
-              <p className="mt-1 text-sm font-semibold text-slate-900">{documents.length} verified documents</p>
+              <p className="mt-1 text-sm font-semibold text-slate-900">{docs.length} verified documents</p>
             </div>
-          </div>
-
-          {/* Structured Navigation Tabs */}
-          <div className="mt-6 flex border-b border-slate-200 space-x-4">
-            <button
-              onClick={() => setActiveTab("overview")}
-              className={`pb-3 text-sm font-semibold border-b-2 transition-colors ${
-                activeTab === "overview"
-                  ? "border-brand-600 text-brand-700"
-                  : "border-transparent text-slate-500 hover:text-slate-700"
-              }`}
-            >
-              👤 Bio & Profile
-            </button>
-            <button
-              onClick={() => setActiveTab("transcript")}
-              className={`pb-3 text-sm font-semibold border-b-2 transition-colors ${
-                activeTab === "transcript"
-                  ? "border-brand-600 text-brand-700"
-                  : "border-transparent text-slate-500 hover:text-slate-700"
-              }`}
-            >
-              🎓 Academic Transcript ({student.academic_records.length})
-            </button>
-            <button
-              onClick={() => setActiveTab("credentials")}
-              className={`pb-3 text-sm font-semibold border-b-2 transition-colors ${
-                activeTab === "credentials"
-                  ? "border-brand-600 text-brand-700"
-                  : "border-transparent text-slate-500 hover:text-slate-700"
-              }`}
-            >
-              📜 Issued Credentials ({documents.length})
-            </button>
           </div>
         </div>
 
-        {/* Tab 1: Bio & Profile */}
-        {activeTab === "overview" && (
+        {/* Section 1: Bio & Profile */}
+
           <div className="card">
             <h2 className="text-base font-semibold text-slate-900 mb-4">Student Profile & Personal Metadata</h2>
             {canWrite ? (
@@ -319,15 +287,15 @@ export default function StudentDetailPage({ params }: { params: { studentId: str
             ) : (
               <dl className="grid gap-4 text-sm sm:grid-cols-2">
                 {[
-                  ["Student Number", student.student_number],
-                  ["Program", student.program],
-                  ["Department", student.department],
-                  ["Level", student.level],
-                  ["National ID", student.national_id],
-                  ["Enrollment Year", student.enrollment_year],
-                  ["Graduation Year", student.graduation_year],
-                  ["Email", student.email],
-                  ["Phone", student.phone],
+                  ["Student Number", profile.student_number],
+                  ["Program", profile.program],
+                  ["Department", profile.department],
+                  ["Level", profile.level],
+                  ["National ID", profile.national_id],
+                  ["Enrollment Year", profile.enrollment_year],
+                  ["Graduation Year", profile.graduation_year],
+                  ["Email", profile.email],
+                  ["Phone", profile.phone],
                 ].map(([label, value]) =>
                   value ? (
                     <div key={String(label)} className="rounded border border-slate-100 p-3 bg-slate-50/50">
@@ -339,17 +307,15 @@ export default function StudentDetailPage({ params }: { params: { studentId: str
               </dl>
             )}
           </div>
-        )}
 
-        {/* Tab 2: Academic Transcript */}
-        {activeTab === "transcript" && (
+        {/* Section 2: Academic Transcript */}
           <div className="card space-y-4">
             <div>
               <h2 className="text-base font-semibold text-slate-900">Academic Records & Grades</h2>
               <p className="text-sm text-slate-500">Manage course grades and credits for transcript verification.</p>
             </div>
             <GradeSpreadsheet
-              initialRecords={student.academic_records.map((r) => ({
+              initialRecords={records.map((r) => ({
                 course_code: r.course_code ?? undefined,
                 course_name: r.course_name,
                 credits: r.credits ?? undefined,
@@ -363,15 +329,14 @@ export default function StudentDetailPage({ params }: { params: { studentId: str
               readOnly={!canWrite}
             />
           </div>
-        )}
 
-        {/* Tab 3: Issued Credentials */}
-        {activeTab === "credentials" && (
+        {/* Section 3: Issued Credentials */}
+
           <div className="card space-y-4">
             <div className="flex items-center justify-between flex-wrap gap-3">
               <div>
                 <h2 className="text-base font-semibold text-slate-900">Issued Certificates & Credentials</h2>
-                <p className="text-sm text-slate-500">Official documents linked to {student.full_name}.</p>
+                <p className="text-sm text-slate-500">Official documents linked to {profile.full_name}.</p>
               </div>
               {canWrite && (
                 <button
@@ -383,8 +348,8 @@ export default function StudentDetailPage({ params }: { params: { studentId: str
               )}
             </div>
 
-            {documents.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-slate-200 p-8 text-center">
+            {docs.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-slate-200 p-8 text-center bg-slate-50/50">
                 <p className="text-sm text-slate-500">No credentials linked to this student yet.</p>
                 {canWrite && (
                   <div className="mt-3 flex justify-center gap-3">
@@ -411,7 +376,8 @@ export default function StudentDetailPage({ params }: { params: { studentId: str
                     </tr>
                   </thead>
                   <tbody>
-                    {documents.map((doc) => (
+                    {docs.map((doc) => (
+
                       <tr key={doc.id} className="border-b border-slate-100 hover:bg-slate-50/50">
                         <td className="py-2.5 px-3 font-mono text-xs font-semibold text-slate-900">{doc.public_document_id}</td>
                         <td className="py-2.5 px-3 text-slate-800">{doc.document_type}</td>
@@ -435,9 +401,9 @@ export default function StudentDetailPage({ params }: { params: { studentId: str
                             >
                               Verify
                             </Link>
-                            {doc.stamped_pdf_key && (
+                            {doc.pdf_url && (
                               <a
-                                href={`${resolveApiBase()}/documents/${encodeURIComponent(doc.public_document_id)}/download`}
+                                href={doc.pdf_url}
                                 className="text-xs font-semibold text-slate-600 underline"
                                 target="_blank"
                                 rel="noreferrer"
@@ -463,16 +429,16 @@ export default function StudentDetailPage({ params }: { params: { studentId: str
               </div>
             )}
           </div>
-        )}
 
         {/* Modal: Link Unlinked Document */}
         {showLinkModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
             <div className="card w-full max-w-lg space-y-4">
               <div className="flex items-center justify-between">
-                <h3 className="text-base font-bold text-slate-900">Link Document to {student.full_name}</h3>
+                <h3 className="text-base font-bold text-slate-900">Link Document to {profile.full_name}</h3>
                 <button onClick={() => setShowLinkModal(false)} className="text-slate-400 hover:text-slate-600">✕</button>
               </div>
+
 
               <form onSubmit={handleLinkDocumentSubmit} className="space-y-4">
                 <p className="text-xs text-slate-600">

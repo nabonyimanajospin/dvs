@@ -53,7 +53,7 @@ export default function StudentsPage() {
         <section className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
           <PageHeader
             title={`${holderLabelPlural} Registry`}
-            subtitle={`Find a ${holderLabel.toLowerCase()}, check their profile, then issue a credential from the same workflow.`}
+            subtitle={`Find a ${holderLabel.toLowerCase()}, check their workspace, then issue a credential from the same workflow.`}
             action={
               canWrite ? (
                 <div className="flex flex-wrap items-center gap-2">
@@ -71,14 +71,14 @@ export default function StudentsPage() {
               <p className="mt-1 text-sm leading-6 text-slate-600">This keeps documents, transcript rows, and verification history connected to one person.</p>
             </div>
             <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-              <p className="text-xs font-bold uppercase tracking-widest text-slate-500">After profile</p>
+              <p className="text-xs font-bold uppercase tracking-widest text-slate-500">After workspace</p>
               <p className="mt-2 text-sm font-semibold text-slate-900">Issue from the row</p>
               <p className="mt-1 text-sm leading-6 text-slate-600">Use the Issue document button beside the holder to open the wizard already linked.</p>
             </div>
             <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
               <p className="text-xs font-bold uppercase tracking-widest text-slate-500">Need records</p>
               <p className="mt-2 text-sm font-semibold text-slate-900">Open the workspace</p>
-              <p className="mt-1 text-sm leading-6 text-slate-600">The profile page now groups details, transcript, and issued credentials together.</p>
+              <p className="mt-1 text-sm leading-6 text-slate-600">The workspace now groups details, transcript, and issued credentials together.</p>
             </div>
           </div>
 
@@ -101,7 +101,7 @@ export default function StudentsPage() {
           {!loading && students.length === 0 && (
             <EmptyState
               title={`No ${holderLabelPlural.toLowerCase()} registered yet`}
-              message={`Register your first ${holderLabel.toLowerCase()} so future documents can be issued and found from one profile.`}
+              message={`Register your first ${holderLabel.toLowerCase()} so future documents can be issued and found from one workspace.`}
               actionLabel={canWrite ? `Register ${holderLabel}` : undefined}
               actionHref={canWrite ? "/dashboard/students/new" : undefined}
             />

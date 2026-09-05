@@ -42,6 +42,40 @@ export type StudentListItem = {
   created_at: string;
 };
 
+export type StudentWorkspaceProfile = {
+  id: string;
+  student_number: string;
+  full_name: string;
+  national_id: string | null;
+  email: string | null;
+  phone: string | null;
+  date_of_birth: string | null;
+  program: string | null;
+  department: string | null;
+  level: string | null;
+  enrollment_year: number | null;
+  graduation_year: number | null;
+};
+
+export type WorkspaceIssuedDocument = {
+  id: string;
+  public_document_id: string;
+  document_type: string;
+  status: string;
+  issue_year: number;
+  grade_class: string | null;
+  registered_at: string;
+  pdf_url: string | null;
+  department: string;
+};
+
+export type StudentWorkspaceOut = {
+  profile: StudentWorkspaceProfile;
+  academic_records: AcademicRecord[];
+  issued_documents: WorkspaceIssuedDocument[];
+};
+
+
 export type StudentCreate = {
   student_number: string;
   full_name: string;
@@ -95,6 +129,12 @@ export async function listStudents(search?: string): Promise<StudentListItem[]> 
 export async function getStudent(studentId: string): Promise<Student> {
   const res = await apiFetchWithAuth<ApiEnvelope<Student>>(`/students/${studentId}`);
   if (!res.success) throw new Error(res.error?.message || "Failed to load student");
+  return res.data;
+}
+
+export async function getStudentWorkspace(studentId: string): Promise<StudentWorkspaceOut> {
+  const res = await apiFetchWithAuth<ApiEnvelope<StudentWorkspaceOut>>(`/students/${studentId}/workspace`);
+  if (!res.success) throw new Error(res.error?.message || "Failed to load student workspace");
   return res.data;
 }
 

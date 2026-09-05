@@ -71,8 +71,8 @@ export default function RegisterStudentPage() {
     <div className="container-page">
       <div className="card mx-auto max-w-2xl">
         <PageHeader
-          title="Register Holder Profile"
-          subtitle="Create the profile first, then issue documents from the holder workspace."
+          title="Register Holder Workspace"
+          subtitle="Create the workspace first, then issue documents from it."
         />
 
         <div className="mt-4">
@@ -181,7 +181,7 @@ export default function RegisterStudentPage() {
           </div>
 
           <SubmitButton
-            label="Create Profile"
+            label="Create Workspace"
             loadingLabel="Registering..."
             isLoading={loading}
           />
