@@ -131,3 +131,34 @@ class StudentListItem(BaseModel):
     enrollment_year: int | None
     graduation_year: int | None
     created_at: datetime
+
+
+class StudentWorkspaceProfile(BaseModel):
+    id: UUID
+    student_number: str
+    full_name: str
+    national_id: str | None
+    email: str | None
+    phone: str | None
+    date_of_birth: date | None
+    program: str | None
+    department: str | None
+    level: str | None
+    enrollment_year: int | None
+    graduation_year: int | None
+
+class WorkspaceIssuedDocument(BaseModel):
+    id: UUID
+    public_document_id: str
+    document_type: str
+    status: str
+    issue_year: int
+    grade_class: str | None
+    registered_at: datetime
+    pdf_url: str | None
+    department: str
+
+class StudentWorkspaceOut(BaseModel):
+    profile: StudentWorkspaceProfile
+    academic_records: list[AcademicRecordOut]
+    issued_documents: list[WorkspaceIssuedDocument]

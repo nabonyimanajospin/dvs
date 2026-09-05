@@ -19,7 +19,9 @@ from app.schemas.student import (
     StudentCreate,
     StudentListItem,
     StudentOut,
+    StudentWorkspaceOut,
 )
+
 from app.services.audit import write_audit_log
 from app.services.institution_guards import require_institution_feature
 from app.services.text_sanitizer import sanitize_text
@@ -142,7 +144,61 @@ def get_student(
     )
 
 
+@router.get("/{student_id}/workspace", response_model=ApiResponse[StudentWorkspaceOut])
+def get_student_workspace(
+    student_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_compliant_roles(
+        UserRole.institution_admin, UserRole.registrar, UserRole.auditor
+    )),
+):
+    student = _get_student_or_404(db, student_id, actor.institution_id)
+    
+    from app.models.document import Document
+    from app.services.storage import stamped_asset_url
+    
+    docs = db.query(Document).filter(Document.student_id == student.id).order_by(Document.created_at.desc()).all()
+    
+    issued_documents = []
+    for d in docs:
+        issued_documents.append({
+            "id": d.id,
+            "public_document_id": d.public_document_id,
+            "document_type": d.document_type,
+            "status": d.status.value,
+            "issue_year": d.issue_year,
+            "grade_class": d.grade_class,
+            "registered_at": d.created_at,
+            "pdf_url": stamped_asset_url(d.stamped_pdf_key) if d.stamped_pdf_key else None,
+            "department": d.department,
+        })
+    
+    return success_response(
+        data={
+            "profile": {
+                "id": student.id,
+                "student_number": student.student_number,
+                "full_name": student.full_name,
+                "national_id": student.national_id,
+                "email": student.email,
+                "phone": student.phone,
+                "date_of_birth": student.date_of_birth,
+                "program": student.program,
+                "department": student.department,
+                "level": student.level,
+                "enrollment_year": student.enrollment_year,
+                "graduation_year": student.graduation_year,
+            },
+            "academic_records": [AcademicRecordOut.model_validate(r) for r in student.academic_records],
+            "issued_documents": issued_documents,
+        },
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
 @router.put("/{student_id}", response_model=ApiResponse[StudentOut])
+
 def update_student(
     student_id: UUID,
     payload: StudentCreate,
