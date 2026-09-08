@@ -8,6 +8,39 @@ from app.core.responses import error_response
 
 logger = logging.getLogger(__name__)
 
+# Sensitive field names whose values must never appear in logs or error responses
+_SENSITIVE_FIELDS = frozenset(
+    {"password", "new_password", "confirm_password", "code", "otp", "token", "reset_token", "pin"}
+)
+
+
+def _safe_errors(errors: list[dict]) -> list[dict]:
+    """Return a sanitized copy of Pydantic validation error details.
+
+    SECURITY (V01): Strips the 'input' and 'ctx' (exception context) values
+    from each error entry so that submitted passwords, OTP codes, reset tokens
+    and similar sensitive values are never written to production logs or
+    returned verbatim in API responses.  Field location ('loc'), type ('type')
+    and developer message ('msg') are preserved for debugging.
+    """
+    sanitized = []
+    for err in errors:
+        loc = err.get("loc", [])
+        # Mask input for fields with sensitive names
+        last_field = str(loc[-1]) if loc else ""
+        safe_entry: dict = {
+            "type": err.get("type"),
+            "loc": loc,
+            "msg": err.get("msg"),
+            "url": err.get("url"),
+        }
+        if last_field.lower() not in _SENSITIVE_FIELDS:
+            # Non-sensitive field: keep input for developer convenience (dev-only)
+            safe_entry["input"] = err.get("input")
+        # Always omit 'ctx' which may contain full exception objects
+        sanitized.append(safe_entry)
+    return sanitized
+
 
 async def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
     request_id = getattr(request.state, "request_id", None)
@@ -33,24 +66,29 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
 async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
     request_id = getattr(request.state, "request_id", None)
     from app.core.config import settings
-    
+
     payload = error_response(
         message="Validation failed",
         code="VALIDATION_ERROR",
         request_id=request_id,
     )
-    
-    # SECURITY: In production, don't expose field names and validation constraints to prevent enumeration
+
+    # SECURITY (V01): Always sanitize before logging or returning details.
+    # Raw exc.errors() can contain submitted passwords, OTP codes, reset tokens,
+    # etc.  Use _safe_errors() to strip input values before logging.
     if settings.ENV and settings.ENV.lower() == "production":
-        # Don't include details in production; log them instead for debugging
+        # Log only sanitized error shapes — no raw user input in production logs
         logger.warning(
             "Validation error on %s from %s: %s",
             request.url.path,
             request.client.host if request.client else "unknown",
-            exc.errors(),
+            _safe_errors(exc.errors()),
         )
+        # Do not include any field details in the production response
     else:
-        # In development, include details for easier debugging
-        payload["error"]["details"] = exc.errors()
-    
+        # In development, include sanitized details for easier debugging
+        # (input values for non-sensitive fields are included; sensitive ones are masked)
+        payload["error"]["details"] = _safe_errors(exc.errors())
+
     return JSONResponse(status_code=422, content=payload)
+

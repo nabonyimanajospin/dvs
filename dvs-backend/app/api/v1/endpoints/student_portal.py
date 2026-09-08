@@ -49,7 +49,14 @@ class StudentPortalVerifyRequest(BaseModel):
     code: str
 
 
-def _student_cookie_response(content: dict, student_token: str) -> JSONResponse:
+def _student_cookie_response(data: dict, student_token: str) -> JSONResponse:
+    """Return a standard success-envelope JSONResponse with session cookies set.
+
+    SECURITY (A01): Always wraps data in the standard ApiEnvelope so the
+    frontend apiFetch helper receives {"success": true, "data": {...}} and
+    does not mistakenly throw "Verification failed" despite valid cookies.
+    """
+    content = success_response(data=data)
     resp = JSONResponse(content=content)
     set_student_session_cookies(resp, student_token)
     return resp
@@ -126,20 +133,17 @@ def verify_student_login_otp(
             )
         token = create_access_token(subject=f"holder:{email}", expires_minutes=30 * 24 * 60)
         return _student_cookie_response(
-            content={
-                "status": "success",
-                "data": {
-                    "email": email,
-                    "role": "student",
-                    "profiles": [],
-                    "holder_only": True,
-                },
+            data={
+                "email": email,
+                "role": "student",
+                "profiles": [],
+                "holder_only": True,
             },
             student_token=token,
         )
 
     primary = students[0]
-    token = create_access_token(subject=f"student:{primary.id}", expires_minutes=30 * 24 * 60)
+    token = create_access_token(subject=f"student:{email}", expires_minutes=30 * 24 * 60)
     profiles = [
         {
             "id": str(s.id),
@@ -152,13 +156,10 @@ def verify_student_login_otp(
     ]
 
     return _student_cookie_response(
-        content={
-            "status": "success",
-            "data": {
-                "email": email,
-                "role": "student",
-                "profiles": profiles,
-            }
+        data={
+            "email": email,
+            "role": "student",
+            "profiles": profiles,
         },
         student_token=token,
     )

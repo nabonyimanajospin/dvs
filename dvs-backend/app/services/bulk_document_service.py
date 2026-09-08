@@ -44,15 +44,25 @@ def bulk_result(total: int, registered: list[dict], failed: list[dict], matched_
     }
 
 
+def sanitize_csv_cell(value: str) -> str:
+    """Neutralize spreadsheet formula injection characters (=, +, -, @, \\t, \\r)."""
+    if not value:
+        return ""
+    if value.startswith(("=", "+", "-", "@", "\t", "\r")):
+        return "'" + value
+    return value
+
+
 def friendly_bulk_error(detail: object) -> str:
     message = str(detail)
     if "already exists" not in message:
-        return message
+        return sanitize_csv_cell(message)
     parts = message.split("Document ID:")
     existing_id = parts[1].strip() if len(parts) > 1 else ""
     if not existing_id:
         return "Already registered"
-    return f"Already registered - existing ID: {existing_id}"
+    return sanitize_csv_cell(f"Already registered - existing ID: {existing_id}")
+
 
 
 def _normalize_optional_email(value: str | None) -> str | None:

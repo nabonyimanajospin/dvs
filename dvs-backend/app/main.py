@@ -347,8 +347,8 @@ async def lifespan(app: FastAPI):
     _seed_super_admin()
     if _is_development_env() and settings.SEED_DEMO_DATA:
         _seed_demo_data()
-    
-    # Run self-healing and backfill tasks on database startup
+
+    # Run self-healing and subscription seeding tasks on startup
     db: Session = SessionLocal()
     try:
         from app.services.admin_service import _ensure_admin_users_for_approved_institutions, heal_institution_admin_password_flags
@@ -357,7 +357,6 @@ async def lifespan(app: FastAPI):
             ensure_institution_subscription,
             process_subscription_reminders_and_expiry,
         )
-        from app.services.verification_service import _backfill_stamped_pdf_hashes
         from app.services.trial_service import seed_default_pricing_tiers, evaluate_all_institution_trials
 
         seed_subscription_plans(db)
@@ -369,7 +368,15 @@ async def lifespan(app: FastAPI):
         db.commit()
         process_subscription_reminders_and_expiry(db)
         evaluate_all_institution_trials(db)
-        _backfill_stamped_pdf_hashes(db)
+
+        # SECURITY (T02): _backfill_stamped_pdf_hashes has been intentionally removed
+        # from this startup block. That function read the current bytes from object
+        # storage and wrote their SHA-256 as the official canonical hash — meaning a
+        # replaced file between issuance and restart would be permanently promoted as
+        # verified. File hashes MUST be written only at signing time by the credential
+        # issuance pipeline. To run a one-time hash backfill for genuinely trustworthy
+        # legacy records, invoke _backfill_stamped_pdf_hashes(db) manually under
+        # supervision after verifying storage integrity out-of-band.
 
     except Exception as e:
         import logging
@@ -379,8 +386,9 @@ async def lifespan(app: FastAPI):
             raise
     finally:
         db.close()
-        
+
     yield
+
 
 
 app = FastAPI(title=settings.APP_NAME, lifespan=lifespan)
@@ -396,6 +404,9 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["*"],
+    # SESSION ROUTING (A03): Expose X-Session-Type so browser JS can read it after
+    # student OTP login and route token refresh correctly (OTP re-auth vs staff /refresh).
+    expose_headers=["X-Session-Type", "X-Request-ID"],
 )
 
 app.middleware("http")(attach_request_id)

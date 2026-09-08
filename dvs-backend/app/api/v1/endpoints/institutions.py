@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Upl
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, require_active_roles, require_compliant_roles, require_password_changed_roles
+from app.api.deps import require_active_roles, require_compliant_roles, require_password_changed_roles
 from app.core.responses import success_response
 from app.core.database import get_db
 from app.core.config import settings
@@ -153,16 +153,16 @@ def claim_payment(
     payload: ClaimPaymentSchema,
     request: Request,
     db: Session = Depends(get_db),
-    actor: User = Depends(get_current_user),
+    actor: User = Depends(require_active_roles(UserRole.institution_admin)),
 ):
-    """Allow institution admin to self-report a MoMo payment reference."""
-    if not actor.institution_id:
-        from fastapi import HTTPException
-        raise HTTPException(status_code=400, detail="User has no associated institution")
+    """Allow institution admin to self-report a MoMo payment reference.
 
+    SECURITY (A10): Requires institution_admin role via require_active_roles —
+    identical gate to /agree-terms. The previous get_current_user guard allowed
+    any authenticated staff member (maker, checker) to call this endpoint.
+    """
     inst = db.query(Institution).filter(Institution.id == actor.institution_id).first()
     if not inst:
-        from fastapi import HTTPException
         raise HTTPException(status_code=404, detail="Institution not found")
 
     from app.services.trial_service import submit_payment_claim
@@ -175,7 +175,7 @@ def claim_payment(
         payer_name=payload.payer_name,
         note=payload.note,
         actor_user_id=actor.id,
-        actor_role=actor.role.value if getattr(actor, "role", None) else None,
+        actor_role=actor.role.value,
     )
 
     return success_response(

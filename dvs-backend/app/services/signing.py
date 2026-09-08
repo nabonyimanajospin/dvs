@@ -181,6 +181,16 @@ def verify_signature_for_institution(
     file_sha256: str | None = None,
     metadata_hash: str | None = None,
 ) -> bool:
+    """Strictly verify a document signature against the exact canonical payload.
+
+    SECURITY (T01): Hash-stripping fallback has been removed. The signature
+    is verified only against the precise payload built from the supplied
+    file_sha256 and metadata_hash arguments.  Credentials signed without one
+    or both hashes (legacy) will return False here; callers are responsible
+    for distinguishing a legacy/unverified outcome from a current verified one.
+    Do NOT re-introduce the fallback loop — it allowed supplying arbitrary
+    unrelated hashes and still receiving True.
+    """
     if not institution.signing_public_key_pem:
         return False
     try:
@@ -201,25 +211,6 @@ def verify_signature_for_institution(
         )
         return True
     except Exception:
-        # Backward compatibility: try without metadata_hash, then without file_hash
-        for fh, mh in [(file_sha256, None), (None, None)]:
-            try:
-                public_key.verify(
-                    signature,
-                    _canonical_document_payload(
-                        public_document_id=public_document_id,
-                        holder_name=holder_name,
-                        document_type=document_type,
-                        department=department,
-                        issue_year=issue_year,
-                        institution_code=institution.code,
-                        file_sha256=fh,
-                        metadata_hash=mh,
-                    ),
-                )
-                return True
-            except Exception:
-                continue
         return False
 
 

@@ -119,8 +119,12 @@ def validate_metadata(evidence_type: str, metadata: dict) -> dict:
 
 def metadata_canonical_hash(metadata: dict) -> str:
     """Return a stable SHA-256 hex digest of the metadata dict for signature inclusion."""
-    canonical = json.dumps(metadata, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    try:
+        canonical = json.dumps(metadata, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Metadata contains invalid numeric values (NaN or Infinity)") from exc
     return hashlib.sha256(canonical.encode()).hexdigest()
+
 
 
 def compute_membership_status(metadata: dict) -> str:

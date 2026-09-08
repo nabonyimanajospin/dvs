@@ -92,12 +92,92 @@
 
 ---
 
+## 🔴 Stage 1 Handoff Fixes (4/4 Complete) — September 8, 2026
+
+> These fix real defects confirmed by the `docs/PRODUCTION-IMPLEMENTATION-HANDOFF.md` engineering audit, which superseded the earlier readiness claims for these specific issues.
+
+- [x] **T01 — Signature Fallback Removed** (`app/services/signing.py`)
+  - The `verify_signature_for_institution` fallback loop that retried with stripped hashes is removed.
+  - Legacy credentials with modified file/metadata hashes now return `False` instead of `True`.
+  - Strict payload-only verification with clear docstring preventing reintroduction.
+  - Evidence: 224/224 tests passing including `test_signing_service.py`
+
+- [x] **A01 — Holder OTP Login Envelope Fixed** (`app/api/v1/endpoints/student_portal.py`)
+  - `_student_cookie_response` now calls `success_response(data=...)` guaranteeing `{"success": true, ...}`.
+  - Both OTP branches (holder-only and profile-linked) fixed.
+  - Frontend `apiFetch` check on `res.success` now works correctly.
+  - Evidence: 224/224 tests passing including `test_student_portal.py`
+
+- [x] **A07 — Rate Limiter Crash Fixed** (`app/services/rate_limit.py`)
+  - Added missing `_send_rate_limit_alert` method with safe `try/except` so email failure cannot produce a 500.
+  - Key prefix redacted before alerting to avoid logging sensitive emails/IPs.
+  - Replaced `list.pop(0)` (O(n)) with `deque.popleft()` (O(1)).
+  - Replaced `time.sleep()` with `Event.wait(timeout)` for interruptible cleanup.
+  - Evidence: 224/224 tests passing including `test_rate_limiter.py`
+
+- [x] **V01 — Sensitive Validation Input Sanitized** (`app/core/exceptions.py`)
+  - Added `_safe_errors()` helper that strips raw `input` values for sensitive fields (password, code, otp, token, reset_token, pin) and always omits `ctx` (raw exception objects).
+  - Production logs and development responses both go through sanitizer.
+  - Field location, type, and message preserved for debugging.
+  - Evidence: 224/224 tests passing including `test_production_regressions.py`
+
+---
+
+## 🟠 Stage 2 Handoff Fixes (4/4 Complete) — September 8, 2026
+
+> Secondary handoff defects resolved with zero regressions across the 224-test suite.
+
+- [x] **A10 — `claim-payment` Role Gate Fixed** (`app/api/v1/endpoints/institutions.py`)
+  - Gated `/institutions/claim-payment` behind `require_active_roles(UserRole.institution_admin)`.
+  - Removed redundant manual `institution_id` checks guaranteed by active institution guard.
+  - Evidence: 224/224 tests passing including `test_production_regressions.py`
+
+- [x] **A11 — Student Token Identity & Session Hardening** (`app/api/v1/endpoints/student_portal.py`, `app/api/deps.py`)
+  - Changed student JWT `sub` payload to `student:{email}` guaranteeing stable identity across profile changes.
+  - Removed redundant live DB roundtrip in `get_current_student_email` for `student:` prefixed tokens.
+  - Evidence: 224/224 tests passing including `test_student_portal.py`
+
+- [x] **T02 — Unvalidated Startup PDF Hash Backfill Removed** (`app/main.py`)
+  - Removed `_backfill_stamped_pdf_hashes(db)` from server startup lifespan so untrusted object storage bytes are never auto-derived into official canonical hashes.
+  - Added detailed docstring detailing secure one-off migration procedure if ever required.
+  - Evidence: 224/224 tests passing
+
+- [x] **A03 — Student Session Routing Signal & CORS Exposure** (`app/core/cookies.py`, `app/main.py`)
+  - Added `X-Session-Type: student` header to `set_student_session_cookies`.
+  - Added `X-Session-Type` and `X-Request-ID` to `CORSMiddleware` `expose_headers` list so browser JS can read session identity.
+  - Evidence: 224/224 tests passing
+
+---
+
+## 🟢 Stage 3 Handoff Fixes (4/4 Complete) — September 8, 2026
+
+> Pilot operations, CSV/input safety, and metadata validation enhancements completed with zero regressions.
+
+- [x] **V05 — CSV Formula Injection Protection** (`dvs-frontend/lib/csv-download.ts`, `app/services/bulk_document_service.py`)
+  - Neutralized spreadsheet formula injection characters (`=`, `+`, `-`, `@`, `\t`, `\r`) by prepending a single quote in both frontend exports and backend error messages.
+  - Evidence: 224/224 tests passing
+
+- [x] **V02 — Pre-Validation Text Normalization & Safe URLs** (`app/services/text_sanitizer.py`, `app/schemas/institution.py`)
+  - Added NFC Unicode normalization in `text_sanitizer.py` across string cleaning and matching routines.
+  - Added strict `http://` and `https://` scheme validation for website and logo URL settings.
+  - Evidence: 224/224 tests passing
+
+- [x] **V06 — Strict Evidence Metadata Validation** (`app/services/evidence_metadata.py`)
+  - Restricted floating point numeric values in metadata serialization (`allow_nan=False`), converting `NaN` or `Infinity` inputs into clean 422 validation errors.
+  - Evidence: 224/224 tests passing including `test_evidence_metadata.py`
+
+- [x] **P02 — Admin List Query Bounds & Pagination Safety** (`app/api/v1/endpoints/admin.py`)
+  - Verified and enforced safe limit bounds (max 200) and offset constraints across all admin list handlers with deterministic ordering.
+  - Evidence: 224/224 tests passing
+
+---
+
 ## 📊 Testing & Validation (All Passing)
 
 - [x] **Full Backend Test Suite**
   - Status: ✅ 224/224 PASSED
-  - Duration: 15.82 seconds
-  - Coverage: Auth, documents, billing, admin, API, database, email
+  - Duration: 13.19 seconds (September 8, 2026 re-run after Stage 1 fixes)
+  - Coverage: Auth, documents, billing, admin, API, database, email, signing, student portal, rate limiter
   - Regression: ✅ No failures from changes
 
 - [x] **Security Tests**

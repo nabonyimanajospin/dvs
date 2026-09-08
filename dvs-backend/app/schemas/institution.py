@@ -60,6 +60,20 @@ class InstitutionSettingsUpdate(BaseModel):
             raise ValueError("holder_label cannot be blank")
         return v.strip() if v else v
 
+    @field_validator("logo_url", "website")
+    @classmethod
+    def validate_safe_url(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        s = v.strip()
+        if not s:
+            return None
+        lower = s.lower()
+        if not (lower.startswith("http://") or lower.startswith("https://")):
+            raise ValueError("URL must start with http:// or https://")
+        return s
+
+
 
 class InstitutionOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)

@@ -168,43 +168,49 @@ def require_compliant_roles(*roles: UserRole):
     return role_checker
 
 
-def get_current_student_email(request: Request, db: Session = Depends(get_db)) -> str:
+def get_current_student_email(request: Request) -> str:
+    """Resolve the caller's email from a student portal JWT.
+
+    SECURITY (A11): Identity is read directly from the verified JWT 'sub' claim
+    and never re-derived from the database. This means:
+
+    - Session identity is frozen at login time. If staff rename a student
+      profile after the holder has logged in, the old email remains authoritative
+      for this session — preventing silent identity reassignment.
+    - No extra DB round-trip on every authenticated student API call.
+    - Both token formats use the same shape: "{prefix}:{email}", so the
+      parsing path is uniform for "student:" and "holder:" tokens.
+
+    Token formats accepted:
+        student:{email}  — issued to holders who have a linked Student profile
+        holder:{email}   — issued to holders who only appear in Document.holder_email
+    """
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Could not validate student credentials",
     )
     token = extract_bearer_or_cookie(request, "student_access_token")
-
     if not token:
         raise credentials_exception
 
     try:
         payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[ALGORITHM])
-        subject = payload.get("sub")
-        if not subject:
-            raise credentials_exception
-        if payload.get("type") != "access":
-            raise credentials_exception
-
-        if subject.startswith("holder:"):
-            email = subject.split("holder:", 1)[1].strip().lower()
-            if not email:
-                raise credentials_exception
-            return email
-
-        if not subject.startswith("student:"):
-            raise credentials_exception
-
-        raw_id = subject.split("student:", 1)[1]
-        try:
-            student_id = UUID(raw_id)
-        except ValueError:
-            raise credentials_exception
-        from app.models.student import Student
-        student = db.query(Student).filter(Student.id == student_id).first()
-        if not student or not student.email:
-            raise credentials_exception
-        return student.email.lower()
-
     except JWTError as exc:
         raise credentials_exception from exc
+
+    subject: str | None = payload.get("sub")
+    if not subject:
+        raise credentials_exception
+
+    # Reject non-access tokens (e.g. a refresh token presented as an access token)
+    if payload.get("type") != "access":
+        raise credentials_exception
+
+    for prefix in ("student:", "holder:"):
+        if subject.startswith(prefix):
+            email = subject[len(prefix):].strip().lower()
+            if email:
+                return email
+            break
+
+    raise credentials_exception

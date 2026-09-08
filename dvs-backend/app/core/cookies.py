@@ -68,6 +68,16 @@ def clear_staff_session_cookies(response: Response) -> None:
 
 
 def set_student_session_cookies(response: Response, student_token: str) -> None:
+    """Set the student portal session cookie and attach a session-type discriminator header.
+
+    SESSION ROUTING (A03): The 'X-Session-Type: student' header tells the frontend
+    that this session must be renewed via the OTP flow (/student/otp/request) and
+    not via the staff /auth/refresh endpoint.  Without this signal the frontend has
+    no reliable way to distinguish a student session from a staff session when an
+    access token expires, leading to confusing 401 loops.
+
+    Expose this header in the CORS 'expose_headers' list so browser JS can read it.
+    """
     secure = cookies_are_secure()
     samesite = "strict" if secure else "lax"
     response.set_cookie(
@@ -79,7 +89,9 @@ def set_student_session_cookies(response: Response, student_token: str) -> None:
         max_age=30 * 24 * 3600,
         path="/",
     )
+    response.headers["X-Session-Type"] = "student"
     attach_csrf_cookie(response)
+
 
 
 def clear_student_session_cookies(response: Response) -> None:

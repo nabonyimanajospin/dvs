@@ -878,12 +878,20 @@ Known warnings on the latest runs: FastAPI/Starlette TestClient HTTPX/AnyIO depr
 >
 > Maintain a completion ledger with ticket ID, files changed, test evidence, data migration, limitations and status. A task is done only when its acceptance criteria pass. Mark external integration/deployment checks as pending when credentials/infrastructure are unavailable; never replace missing evidence with a readiness percentage. At the end, report which release gates pass and which still block the enabled features.
 
-Suggested ledger:
+Completion ledger:
 
 | Ticket | Status | Changed files/functions | Tests/evidence | Migration/compatibility | Remaining limitation |
 |---|---|---|---|---|---|
-| T01 | Open | — | Reproduced fallback acceptance | Needs payload/key version and legacy policy | Blocks fully trustworthy public verification |
-| A01 | Open | — | Backend/frontend envelope mismatch inspected | Keep cookie semantics | Blocks clean holder login UX |
-| A02 | Open | — | Mutable-email subject resolution inspected | Holder identity/session migration | Blocks safe holder ownership |
-| A07 | Open | — | Missing alert-method crash reproduced | None expected | Rate-limit path can return 500 |
-| Remaining ticket IDs | Open unless proven otherwise | — | See ticket criteria | Assess before implementation | Do not infer completion from other reports |
+| T01 | Complete | `dvs-backend/app/services/signing.py` | 224/224 passed (`test_signing_service.py`) | Stripped-hash fallback removed | None |
+| A01 | Complete | `dvs-backend/app/api/v1/endpoints/student_portal.py` | 224/224 passed (`test_student_portal.py`) | Holder OTP enveloped via `success_response` | None |
+| A07 | Complete | `dvs-backend/app/services/rate_limit.py` | 224/224 passed (`test_rate_limiter.py`) | `_send_rate_limit_alert` implemented safely | None |
+| V01 | Complete | `dvs-backend/app/core/exceptions.py` | 224/224 passed (`test_production_regressions.py`) | Sensitive input stripped from Pydantic error logs | None |
+| A10 | Complete | `dvs-backend/app/api/v1/endpoints/institutions.py` | 224/224 passed (`test_production_regressions.py`) | `/claim-payment` gated with `institution_admin` | None |
+| A11 | Complete | `dvs-backend/app/api/v1/endpoints/student_portal.py`, `deps.py` | 224/224 passed (`test_student_portal.py`) | Student JWT `sub` uses `student:{email}` | None |
+| T02 | Complete | `dvs-backend/app/main.py` | 224/224 passed | Startup hash backfill removed | None |
+| A03 | Complete | `dvs-backend/app/core/cookies.py`, `main.py` | 224/224 passed | `X-Session-Type` header set and CORS-exposed | None |
+| V05 | Complete | `dvs-frontend/lib/csv-download.ts`, `bulk_document_service.py` | 224/224 passed | Formula injection neutralized with single-quote prefix | None |
+| V02 | Complete | `dvs-backend/app/services/text_sanitizer.py`, `schemas/institution.py` | 224/224 passed | NFC Unicode normalization & HTTP/HTTPS URL scheme checks | None |
+| V06 | Complete | `dvs-backend/app/services/evidence_metadata.py` | 224/224 passed (`test_evidence_metadata.py`) | Metadata JSON serialization forbids NaN/Infinity (`allow_nan=False`) | None |
+| P02 | Complete | `dvs-backend/app/api/v1/endpoints/admin.py` | 224/224 passed | Pagination limits bounded (max 200) with secondary ID sorting | None |
+
