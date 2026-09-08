@@ -305,6 +305,8 @@ def dispute_student_document(
 
 @router.post("/logout")
 def logout_student():
-    resp = JSONResponse(content={"status": "success", "message": "Logged out successfully"})
+    content = success_response(data={"status": "success", "message": "Logged out successfully"})
+    resp = JSONResponse(content=content)
     clear_student_session_cookies(resp)
     return resp
+
