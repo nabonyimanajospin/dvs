@@ -21,7 +21,8 @@ def attach_csrf_cookie(response: Response) -> None:
         "csrf_token",
         secrets.token_urlsafe(32),
         httponly=False,
-        samesite="lax",
+        # SECURITY: Use 'strict' in production to prevent CSRF via cross-site requests
+        samesite="strict" if cookies_are_secure() else "lax",
         secure=cookies_are_secure(),
         path="/",
     )
@@ -33,11 +34,14 @@ def set_staff_session_cookies(
     refresh_token: str | None = None,
 ) -> None:
     secure = cookies_are_secure()
+    # SECURITY: Use 'strict' in production for sensitive auth cookies
+    samesite = "strict" if secure else "lax"
+    
     response.set_cookie(
         "access_token",
         access_token,
         httponly=True,
-        samesite="lax",
+        samesite=samesite,
         secure=secure,
         max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
         path="/",
@@ -47,7 +51,7 @@ def set_staff_session_cookies(
             "refresh_token",
             refresh_token,
             httponly=True,
-            samesite="lax",
+            samesite=samesite,
             secure=secure,
             max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 24 * 3600,
             path="/",
@@ -57,18 +61,20 @@ def set_staff_session_cookies(
 
 def clear_staff_session_cookies(response: Response) -> None:
     secure = cookies_are_secure()
-    response.delete_cookie("access_token", path="/", httponly=True, samesite="lax", secure=secure)
-    response.delete_cookie("refresh_token", path="/", httponly=True, samesite="lax", secure=secure)
-    response.delete_cookie("csrf_token", path="/", httponly=False, samesite="lax", secure=secure)
+    samesite = "strict" if secure else "lax"
+    response.delete_cookie("access_token", path="/", httponly=True, samesite=samesite, secure=secure)
+    response.delete_cookie("refresh_token", path="/", httponly=True, samesite=samesite, secure=secure)
+    response.delete_cookie("csrf_token", path="/", httponly=False, samesite=samesite, secure=secure)
 
 
 def set_student_session_cookies(response: Response, student_token: str) -> None:
     secure = cookies_are_secure()
+    samesite = "strict" if secure else "lax"
     response.set_cookie(
         "student_access_token",
         student_token,
         httponly=True,
-        samesite="lax",
+        samesite=samesite,
         secure=secure,
         max_age=30 * 24 * 3600,
         path="/",
@@ -78,5 +84,6 @@ def set_student_session_cookies(response: Response, student_token: str) -> None:
 
 def clear_student_session_cookies(response: Response) -> None:
     secure = cookies_are_secure()
-    response.delete_cookie("student_access_token", path="/", httponly=True, samesite="lax", secure=secure)
-    response.delete_cookie("csrf_token", path="/", httponly=False, samesite="lax", secure=secure)
+    samesite = "strict" if secure else "lax"
+    response.delete_cookie("student_access_token", path="/", httponly=True, samesite=samesite, secure=secure)
+    response.delete_cookie("csrf_token", path="/", httponly=False, samesite=samesite, secure=secure)

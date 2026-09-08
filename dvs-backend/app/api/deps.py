@@ -30,8 +30,8 @@ def token_issued_before_password_change(payload: dict, user: User) -> bool:
     if iat is None:
         return True
     try:
-        issued_at = datetime.fromtimestamp(int(iat), tz=timezone.utc)
-    except (TypeError, ValueError, OSError):
+        issued_at = datetime.fromtimestamp(float(iat), tz=timezone.utc)
+    except (TypeError, ValueError, OSError, OverflowError):
         return True
     changed_aware = changed_at if changed_at.tzinfo else changed_at.replace(tzinfo=timezone.utc)
     return issued_at < changed_aware

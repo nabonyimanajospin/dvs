@@ -38,7 +38,7 @@ def create_access_token(subject: str, expires_minutes: int | None = None) -> str
     payload: dict[str, Any] = {
         "sub": subject,
         "type": "access",
-        "iat": now,
+        "iat": now.timestamp(),
         "exp": expire,
     }
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=ALGORITHM)
@@ -50,7 +50,7 @@ def create_refresh_token(subject: str, jti: str | None = None) -> str:
     payload: dict[str, Any] = {
         "sub": subject,
         "type": "refresh",
-        "iat": now,
+        "iat": now.timestamp(),
         "exp": expire,
         "jti": jti or str(uuid4()),
     }

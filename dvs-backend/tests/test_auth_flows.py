@@ -30,7 +30,8 @@ def client():
 
 def test_refresh_with_valid_token_returns_new_access_token(client):
     user_id = uuid4()
-    refresh_token = create_refresh_token(str(user_id))
+    session_id = uuid4()
+    refresh_token = create_refresh_token(str(user_id), jti=str(session_id))
 
     user = SimpleNamespace(
         id=user_id,
@@ -43,6 +44,11 @@ def test_refresh_with_valid_token_returns_new_access_token(client):
     q = MagicMock()
     q.filter.return_value = q
     q.first.return_value = user
+    from datetime import datetime, timedelta, timezone
+    q.with_for_update.return_value.first.return_value = SimpleNamespace(
+        id=session_id, user_id=user_id, family_id=uuid4(), revoked_at=None,
+        expires_at=datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=1),
+    )
     db = MagicMock()
     db.query.return_value = q
 

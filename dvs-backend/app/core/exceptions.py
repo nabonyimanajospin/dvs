@@ -32,10 +32,25 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
 
 async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
     request_id = getattr(request.state, "request_id", None)
+    from app.core.config import settings
+    
     payload = error_response(
         message="Validation failed",
         code="VALIDATION_ERROR",
         request_id=request_id,
     )
-    payload["error"]["details"] = exc.errors()
+    
+    # SECURITY: In production, don't expose field names and validation constraints to prevent enumeration
+    if settings.ENV and settings.ENV.lower() == "production":
+        # Don't include details in production; log them instead for debugging
+        logger.warning(
+            "Validation error on %s from %s: %s",
+            request.url.path,
+            request.client.host if request.client else "unknown",
+            exc.errors(),
+        )
+    else:
+        # In development, include details for easier debugging
+        payload["error"]["details"] = exc.errors()
+    
     return JSONResponse(status_code=422, content=payload)

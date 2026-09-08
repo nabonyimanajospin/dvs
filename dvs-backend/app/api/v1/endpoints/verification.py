@@ -7,7 +7,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.responses import success_response
 from app.models.document import Document
-from app.models.enums import DocumentStatus
+from app.models.enums import DocumentStatus, InstitutionStatus
 from app.schemas.common import ApiResponse
 from app.schemas.document import VerificationResponse
 from app.services.email_service import send_document_otp_code
@@ -49,6 +49,19 @@ _verify_file_limiter = (
     else InMemoryRateLimiter(max_requests=10, window_seconds=60)
 )
 
+# SECURITY: Rate limit public endpoints to prevent scraping and DoS
+_public_stats_limiter = (
+    RedisRateLimiter(max_requests=30, window_seconds=60)
+    if settings.REDIS_URL
+    else InMemoryRateLimiter(max_requests=30, window_seconds=60)
+)
+
+_public_institutions_limiter = (
+    RedisRateLimiter(max_requests=30, window_seconds=60)
+    if settings.REDIS_URL
+    else InMemoryRateLimiter(max_requests=30, window_seconds=60)
+)
+
 # Simple process-local fallback when Redis is unavailable (public stats only)
 import time as _time
 _stats_mem: dict = {}
@@ -61,8 +74,13 @@ def _json_with_cache(payload: dict, cache_control: str) -> Response:
 
 
 @router.get("/public/stats")
-def public_stats(db: Session = Depends(get_db)):
+def public_stats(request: Request, db: Session = Depends(get_db)):
     """Public aggregate counts shown on the landing page. No auth required."""
+    # SECURITY: Rate limit to prevent scraping
+    client_ip = request.client.host if request.client else "unknown"
+    if not _public_stats_limiter.allow_request(f"stats:{client_ip}"):
+        raise HTTPException(status_code=429, detail="Rate limit exceeded")
+    
     from app.models.institution import Institution
     from app.models.enums import InstitutionStatus, DocumentStatus
     from app.models.logs import VerificationLog
@@ -98,8 +116,13 @@ def public_stats(db: Session = Depends(get_db)):
 
 
 @router.get("/public/institutions")
-def public_institutions(db: Session = Depends(get_db)):
+def public_institutions(request: Request, db: Session = Depends(get_db)):
     """Public list of approved institutions shown on the landing page and /institutions directory."""
+    # SECURITY: Rate limit to prevent scraping
+    client_ip = request.client.host if request.client else "unknown"
+    if not _public_institutions_limiter.allow_request(f"institutions:{client_ip}"):
+        raise HTTPException(status_code=429, detail="Rate limit exceeded")
+    
     from sqlalchemy import or_
     from app.models.institution import Institution
     from app.models.enums import InstitutionStatus
@@ -115,13 +138,7 @@ def public_institutions(db: Session = Depends(get_db)):
 
     rows = (
         db.query(Institution)
-        .filter(
-            or_(
-                Institution.status == InstitutionStatus.approved,
-                Institution.status == "approved",
-                Institution.status == "APPROVED",
-            )
-        )
+        .filter(Institution.status == InstitutionStatus.approved)
         .order_by(Institution.name.asc())
         .all()
     )
@@ -208,6 +225,14 @@ def public_pdf(
         raise HTTPException(status_code=404, detail="No PDF available")
     if row.status != DocumentStatus.active:
         raise HTTPException(status_code=404, detail="No PDF available")
+    if not row.institution or row.institution.status != InstitutionStatus.approved:
+        raise HTTPException(status_code=403, detail="Issuer is not active")
+    from datetime import datetime, timezone
+    expires_at = getattr(row, "expires_at", None)
+    if expires_at:
+        expires_at = expires_at if expires_at.tzinfo else expires_at.replace(tzinfo=timezone.utc)
+        if expires_at <= datetime.now(timezone.utc):
+            raise HTTPException(status_code=403, detail="Document has expired")
     if not getattr(row.institution, "allow_public_pdf", True):
         raise HTTPException(status_code=403, detail="This institution has restricted public PDF access")
     if document_requires_proof_unlock(row) and not validate_proof_access_token(public_document_id, token):
@@ -218,7 +243,12 @@ def public_pdf(
         from app.services.storage import stamped_storage_key
         pdf_bytes = storage().read(stamped_storage_key(row.stamped_pdf_key))
     except Exception:
-        raise HTTPException(status_code=404, detail="File not found")
+        raise HTTPException(status_code=503, detail="Document storage is temporarily unavailable")
+
+    import hashlib
+    expected_hash = getattr(row, "stamped_file_sha256", None)
+    if not expected_hash or hashlib.sha256(pdf_bytes).hexdigest() != expected_hash:
+        raise HTTPException(status_code=409, detail="Official PDF integrity check failed")
 
     from fastapi.responses import Response as _Response
     return _Response(
@@ -413,9 +443,11 @@ async def verify_file(
     if not _verify_file_limiter.allow_request(client_ip):
         raise HTTPException(status_code=429, detail="Too many file verification requests. Try again later.")
 
-    contents = await file.read()
+    contents = await file.read(25 * 1024 * 1024 + 1)
     if len(contents) > 25 * 1024 * 1024:
         raise HTTPException(status_code=413, detail="File is too large. Maximum allowed size is 25 MB.")
+    from app.services.upload_validation import validate_pdf_content
+    validate_pdf_content(contents)
 
     computed_hash = hashlib.sha256(contents).hexdigest()
     user_agent = request.headers.get("user-agent")
@@ -495,4 +527,3 @@ async def verify_file(
         },
         request_id=getattr(request.state, "request_id", None),
     )
-

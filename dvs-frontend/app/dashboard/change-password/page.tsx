@@ -51,7 +51,7 @@ export default function ChangePasswordPage() {
         }),
       });
       if (!res.success) throw new Error(res.error?.message || "Failed to change password");
-      const updated = res.data.user ?? (await refreshUser());
+      const updated = await refreshUser();
       showToast("Password changed successfully.", "success");
       setCurrentPassword("");
       setNewPassword("");

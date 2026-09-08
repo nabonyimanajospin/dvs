@@ -117,13 +117,13 @@ def test_manual_payment_records_and_activates_plan(monkeypatch):
     billing = record_manual_institution_payment(
         db,
         inst.id,
-        "professional",
+        "growth",
         "cash",
         "RCPT-12345",
         actor=admin,
         notes="Paid at office",
     )
-    assert billing["plan"]["slug"] == "professional"
+    assert billing["plan"]["slug"] == "growth"
     assert billing["subscription"]["is_comped"] is False
     assert billing["billing_history"][0]["status"] == "paid"
     assert billing["billing_history"][0]["payment_provider"] == "cash"

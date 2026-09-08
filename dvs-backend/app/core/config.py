@@ -56,7 +56,7 @@ class Settings(BaseSettings):
         "Pay by bank transfer, mobile money, or cash. Send your institution code and payment "
         "reference to support@dvs.rw — an administrator will activate your plan once confirmed."
     )
-    SEED_DEMO_DATA: bool = True
+    SEED_DEMO_DATA: bool = False
     # Feature Flag to enable/disable Phase One Payment & Trial Module
     ENABLE_PAYMENT_TRIAL_MODULE: bool = True
     # When true, restart overwrites the super-admin password from SUPER_ADMIN_PASSWORD.
@@ -73,31 +73,42 @@ def _warn_default_secrets(s: Settings) -> None:
 
     If `ENV` is set to 'production', this will raise to force safe configuration.
     """
-    if s.SECRET_KEY in ("change-me", ""):
-        warnings.warn("SECRET_KEY is using the default value; change before production", UserWarning)
-    if s.SUPER_ADMIN_PASSWORD in ("ChangeThisNow123!", ""):
-        warnings.warn("SUPER_ADMIN_PASSWORD is using the default value; rotate before production", UserWarning)
-    if s.SIGNING_KEY_PASSWORD in ("change-signing-key-password", ""):
-        warnings.warn("SIGNING_KEY_PASSWORD is using the default value; change before production", UserWarning)
-
-    if s.ENV and s.ENV.lower() == "production":
-        missing = []
+    is_prod = s.ENV and s.ENV.lower() == "production"
+    
+    # In production, secrets MUST NOT be default values
+    if is_prod:
         if s.SECRET_KEY in ("change-me", ""):
-            missing.append("SECRET_KEY")
+            raise RuntimeError(
+                "FATAL: SECRET_KEY is using the default value in production. "
+                "Generate a secure random value (32+ chars) and set it in .env"
+            )
         if s.SUPER_ADMIN_PASSWORD in ("ChangeThisNow123!", ""):
-            missing.append("SUPER_ADMIN_PASSWORD")
+            raise RuntimeError(
+                "FATAL: SUPER_ADMIN_PASSWORD is using the default value in production. "
+                "Set a strong, unique password (16+ chars, mixed case, numbers, symbols) in .env"
+            )
         if s.SIGNING_KEY_PASSWORD in ("change-signing-key-password", ""):
-            missing.append("SIGNING_KEY_PASSWORD")
+            raise RuntimeError(
+                "FATAL: SIGNING_KEY_PASSWORD is using the default value in production. "
+                "Generate a secure random value (24+ chars) and set it in .env"
+            )
+        # Production also requires Redis and MinIO
         if not s.REDIS_URL:
-            missing.append("REDIS_URL")
+            raise RuntimeError("FATAL: REDIS_URL is required for production")
         if not s.MINIO_ENDPOINT:
-            missing.append("MINIO_ENDPOINT")
+            raise RuntimeError("FATAL: MINIO_ENDPOINT is required for production")
         if not s.MINIO_ACCESS_KEY:
-            missing.append("MINIO_ACCESS_KEY")
+            raise RuntimeError("FATAL: MINIO_ACCESS_KEY is required for production")
         if not s.MINIO_SECRET_KEY:
-            missing.append("MINIO_SECRET_KEY")
-        if missing:
-            raise RuntimeError(f"Missing or unsafe env vars for production: {', '.join(missing)}")
+            raise RuntimeError("FATAL: MINIO_SECRET_KEY is required for production")
+    else:
+        # In development, emit warnings for convenience
+        if s.SECRET_KEY in ("change-me", ""):
+            warnings.warn("SECRET_KEY is using the default value; change before production", UserWarning)
+        if s.SUPER_ADMIN_PASSWORD in ("ChangeThisNow123!", ""):
+            warnings.warn("SUPER_ADMIN_PASSWORD is using the default value; rotate before production", UserWarning)
+        if s.SIGNING_KEY_PASSWORD in ("change-signing-key-password", ""):
+            warnings.warn("SIGNING_KEY_PASSWORD is using the default value; change before production", UserWarning)
 
 
 _warn_default_secrets(settings)

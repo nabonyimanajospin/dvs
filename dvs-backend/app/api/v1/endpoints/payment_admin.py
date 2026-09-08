@@ -55,7 +55,10 @@ def list_admin_institution_payments(
     for inst in institutions:
         days_remaining = None
         if inst.trial_end_date:
-            diff = (inst.trial_end_date - now).days
+            trial_end = inst.trial_end_date
+            if trial_end.tzinfo is None:
+                trial_end = trial_end.replace(tzinfo=timezone.utc)
+            diff = (trial_end - now).days
             days_remaining = max(0, diff)
 
         items.append({
@@ -120,9 +123,6 @@ def mark_institution_payment_paid(
     inst.payment_method = body.payment_method
     inst.momo_transaction_reference = body.momo_transaction_reference.strip()
 
-    db.commit()
-    db.refresh(inst)
-
     write_audit_log(
         db,
         action="payment_mark_paid",
@@ -140,6 +140,8 @@ def mark_institution_payment_paid(
             "notes": body.notes,
         },
     )
+    db.commit()
+    db.refresh(inst)
 
     return success_response(
         data={

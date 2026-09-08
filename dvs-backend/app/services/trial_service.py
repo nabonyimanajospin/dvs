@@ -75,8 +75,6 @@ def initialize_institution_trial(
     institution.paid_status = "unpaid"
     institution.trial_paused = False
 
-    db.commit()
-    db.refresh(institution)
 
     write_audit_log(
         db,
@@ -92,6 +90,7 @@ def initialize_institution_trial(
             "trial_doc_quota": DEFAULT_TRIAL_DOC_QUOTA,
         },
     )
+    db.commit()
     return institution
 
 
@@ -135,10 +134,6 @@ def check_issuance_permitted(institution: Institution) -> None:
     if is_quota_exceeded or is_date_expired or is_billing_expired:
         if hasattr(institution, "billing_status") and getattr(institution, "billing_status", "trial") == "trial":
             setattr(institution, "billing_status", "expired")
-            try:
-                db.commit()
-            except Exception:
-                db.rollback()
         raise HTTPException(
             status_code=403,
             detail={
@@ -188,12 +183,6 @@ def atomic_increment_document_count(db: Session, institution: Institution) -> No
 
 
 
-def _to_utc(dt: datetime | None) -> datetime | None:
-    if dt is None:
-        return None
-    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
-
-
 def pause_institution_trial(db: Session, actor: User, institution_id: str) -> Institution:
     """Pause institution trial clock (e.g. awaiting internal government approval)."""
     import uuid
@@ -205,8 +194,6 @@ def pause_institution_trial(db: Session, actor: User, institution_id: str) -> In
     old_status = institution.billing_status
     institution.trial_paused = True
     institution.billing_status = "paused"
-    db.commit()
-    db.refresh(institution)
 
     write_audit_log(
         db,
@@ -217,6 +204,7 @@ def pause_institution_trial(db: Session, actor: User, institution_id: str) -> In
         actor_role=actor.role.value if actor and getattr(actor, "role", None) else None,
         metadata={"old_billing_status": old_status, "trial_paused": True},
     )
+    db.commit()
     return institution
 
 
@@ -230,8 +218,6 @@ def resume_institution_trial(db: Session, actor: User, institution_id: str) -> I
 
     institution.trial_paused = False
     institution.billing_status = "trial"
-    db.commit()
-    db.refresh(institution)
 
     write_audit_log(
         db,
@@ -242,6 +228,7 @@ def resume_institution_trial(db: Session, actor: User, institution_id: str) -> I
         actor_role=actor.role.value if actor and getattr(actor, "role", None) else None,
         metadata={"billing_status": "trial", "trial_paused": False},
     )
+    db.commit()
     return institution
 
 
@@ -345,8 +332,6 @@ def submit_payment_claim(
     institution.paid_status = "payment_claimed"
     institution.payment_method = "momo_personal"
 
-    db.commit()
-    db.refresh(institution)
 
     write_audit_log(
         db,
@@ -362,6 +347,7 @@ def submit_payment_claim(
             "paid_status": "payment_claimed",
         },
     )
+    db.commit()
     return institution
 
 
@@ -380,8 +366,6 @@ def reject_payment_claim(
 
     institution.paid_status = "unpaid"
     institution.payment_rejection_reason = rejection_reason.strip() if rejection_reason else "Payment claim could not be verified."
-    db.commit()
-    db.refresh(institution)
 
     write_audit_log(
         db,
@@ -395,5 +379,5 @@ def reject_payment_claim(
             "paid_status": "unpaid",
         },
     )
+    db.commit()
     return institution
-

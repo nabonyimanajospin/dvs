@@ -335,7 +335,7 @@ def test_dynamic_qr_caching(client):
 
 def test_verify_file_by_stamped_hash(client):
     import hashlib
-    contents = b"test-stamped-pdf-data"
+    contents = b"%PDF-test-stamped-pdf-data"
     computed_hash = hashlib.sha256(contents).hexdigest()
 
     doc = SimpleNamespace(
@@ -368,4 +368,3 @@ def test_verify_file_by_stamped_hash(client):
     assert body["success"] is True
     assert body["data"]["status"] == "VERIFIED"
     assert body["data"]["public_document_id"] == doc.public_document_id
-

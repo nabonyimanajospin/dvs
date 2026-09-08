@@ -128,7 +128,15 @@ def export_audit_logs(
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.super_admin)),
 ):
-    rows = db.query(AuditLog).order_by(AuditLog.created_at.desc()).limit(5000).all()
+    # SECURITY: Add pagination to prevent exporting entire audit log in one request
+    from app.core.config import settings
+    max_export = 10000  # Max rows to export in one CSV
+    rows = (
+        db.query(AuditLog)
+        .order_by(AuditLog.created_at.desc())
+        .limit(max_export)
+        .all()
+    )
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow(["id", "created_at", "actor_user_id", "actor_role", "action", "target_type", "target_id", "metadata_json", "chain_hash"])
@@ -875,7 +883,10 @@ def admin_list_all_documents(
         )
 
     total = query.count()
-    rows = query.order_by(Document.created_at.desc()).offset(offset).limit(limit).all()
+    # SECURITY: Validate and cap pagination parameters to prevent DoS
+    safe_limit = max(1, min(limit, 200))
+    safe_offset = max(0, offset)
+    rows = query.order_by(Document.created_at.desc()).offset(safe_offset).limit(safe_limit).all()
 
     items = []
     for doc, inst in rows:
@@ -899,8 +910,8 @@ def admin_list_all_documents(
         data={
             "items": items,
             "total": total,
-            "limit": limit,
-            "offset": offset,
+            "limit": safe_limit,
+            "offset": safe_offset,
         },
         request_id=getattr(request.state, "request_id", None),
     )

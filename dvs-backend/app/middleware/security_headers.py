@@ -7,6 +7,16 @@ async def add_security_headers(request: Request, call_next):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    # Authenticated data, unlock responses, and PDF credentials must not survive
+    # logout in browser/proxy caches. Public aggregate endpoints retain their policy.
+    if (
+        request.method not in {"GET", "HEAD", "OPTIONS"}
+        or request.cookies.get("access_token")
+        or request.cookies.get("student_access_token")
+        or request.headers.get("authorization")
+        or request.url.path.endswith(("/pdf", "/download"))
+    ):
+        response.headers["Cache-Control"] = "no-store"
 
     # Build CSP dynamically so it works in both dev (localhost) and production
     from app.core.config import settings
@@ -19,6 +29,10 @@ async def add_security_headers(request: Request, call_next):
         f" script-src 'self';"
         f" connect-src 'self'{extra_src}"
     )
-    if request.url.scheme == "https":
+    # SECURITY: In production, always enforce HSTS regardless of request scheme
+    # (handles reverse-proxy scenarios where request.url.scheme may not reflect actual TLS)
+    if settings.ENV and settings.ENV.lower() == "production":
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains; preload"
+    elif request.url.scheme == "https":
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return response

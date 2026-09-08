@@ -22,6 +22,7 @@ RUN sed -i 's/\r$//' ./entrypoint.sh && chmod +x ./entrypoint.sh
 # Create non-root user and set permissions
 RUN groupadd -g 10001 appgroup && \
     useradd -u 10001 -g appgroup -m -s /bin/sh appuser && \
+    mkdir -p /app/storage/logos /app/storage/qr /app/storage/stamped && \
     chown -R appuser:appgroup /app
 
 EXPOSE 8000

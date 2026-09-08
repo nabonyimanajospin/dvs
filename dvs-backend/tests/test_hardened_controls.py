@@ -223,7 +223,7 @@ def test_student_bulk_import_partial_success(client):
 
 def test_verify_file_hash_match_on_original_only_returns_tampered(client):
     import hashlib
-    file_content = b"PDF-Mock-Content-For-Testing-Hash"
+    file_content = b"%PDF-Mock-Content-For-Testing-Hash"
     file_hash = hashlib.sha256(file_content).hexdigest()
 
     doc = _make_document(status=DocumentStatus.active)
@@ -251,7 +251,7 @@ def test_verify_file_hash_match_on_original_only_returns_tampered(client):
 
 
 def test_verify_file_hash_mismatch_returns_not_found(client):
-    file_content = b"Some-Other-PDF-Content-No-Match"
+    file_content = b"%PDF-Some-Other-PDF-Content-No-Match"
 
     db = MagicMock()
     q = MagicMock()

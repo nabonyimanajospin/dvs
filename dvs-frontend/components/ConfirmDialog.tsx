@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useId, useRef } from "react";
+
 type ConfirmDialogProps = {
   open: boolean;
   title: string;
@@ -19,19 +21,32 @@ export default function ConfirmDialog({
   onCancel,
   danger = false,
 }: ConfirmDialogProps) {
-  if (!open) return null;
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const messageId = useId();
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (open && !dialog.open) dialog.showModal();
+    if (!open && dialog.open) dialog.close();
+    return () => { if (dialog.open) dialog.close(); };
+  }, [open]);
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4"
-      onClick={onCancel}
+    <dialog
+      ref={dialogRef}
+      aria-labelledby={titleId}
+      aria-describedby={messageId}
+      className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-xl bg-transparent p-0 backdrop:bg-black/40"
+      onCancel={(event) => { event.preventDefault(); onCancel(); }}
+      onClick={(event) => { if (event.target === event.currentTarget) onCancel(); }}
     >
       <div
         className="card w-full max-w-sm space-y-4 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <h3 className="text-lg font-bold text-slate-900">{title}</h3>
-        <p className="text-sm text-slate-600 leading-relaxed">{message}</p>
+        <h3 id={titleId} className="text-lg font-bold text-slate-900">{title}</h3>
+        <p id={messageId} className="text-sm text-slate-600 leading-relaxed">{message}</p>
         <div className="flex justify-end gap-3">
           <button className="btn btn-outline" type="button" onClick={onCancel}>
             Cancel
@@ -45,6 +60,6 @@ export default function ConfirmDialog({
           </button>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

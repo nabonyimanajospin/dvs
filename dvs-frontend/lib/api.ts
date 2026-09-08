@@ -138,10 +138,22 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   return res.json() as Promise<T>;
 }
 
-async function tryRefreshViaCookie(): Promise<boolean> {
+let refreshInFlight: Promise<boolean> | null = null;
+
+function tryRefreshViaCookie(): Promise<boolean> {
+  // Parallel dashboard requests must not reuse the same rotating refresh token.
+  if (!refreshInFlight) {
+    refreshInFlight = refreshViaCookie().finally(() => {
+      refreshInFlight = null;
+    });
+  }
+  return refreshInFlight;
+}
+
+async function refreshViaCookie(): Promise<boolean> {
   try {
     const csrf = getCsrfToken();
-    const res = await fetch(`${resolveApiBase()}/auth/refresh`, {
+    const res = await fetchWithTimeout(`${resolveApiBase()}/auth/refresh`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

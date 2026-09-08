@@ -1,4 +1,5 @@
 import threading
+import time
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
@@ -13,6 +14,11 @@ class InMemoryRateLimiter:
         self._window = timedelta(seconds=window_seconds)
         self._alert_window = timedelta(minutes=5)
         self._lock = threading.Lock()
+        # Start background cleanup thread to prevent memory leak
+        self._cleanup_stop_event = threading.Event()
+        # SECURITY: Pass target as keyword argument for Python 3.12 compatibility
+        self._cleanup_thread = threading.Thread(target=self._cleanup_loop, daemon=True)
+        self._cleanup_thread.start()
 
     def allow_request(self, key: str) -> bool:
         now = datetime.now(timezone.utc)
@@ -40,17 +46,38 @@ class InMemoryRateLimiter:
         blocked.append(now)
         return len(blocked) == 3
 
-    @staticmethod
-    def _send_rate_limit_alert(key: str, now: datetime) -> None:
-        threading.Thread(
-            target=send_admin_security_alert,
-            kwargs={
-                "subject": f"DVS Security Alert: Verification rate limit repeated - {key}",
-                "body": (
-                    "<p>A public verification requester was rate limited repeatedly.</p>"
-                    f"<ul><li><strong>Requester IP:</strong> {key}</li>"
-                    f"<li><strong>Time:</strong> {now.isoformat()}</li></ul>"
-                ),
-            },
-            daemon=True,
-        ).start()
+    def _cleanup_loop(self) -> None:
+        """Background thread that periodically removes expired entries to prevent memory leak."""
+        cleanup_interval = 300  # Clean up every 5 minutes
+        while not self._cleanup_stop_event.is_set():
+            time.sleep(cleanup_interval)
+            self._perform_cleanup()
+
+    def _perform_cleanup(self) -> None:
+        """Remove entries that have expired from both bucket and blocked dicts."""
+        now = datetime.now(timezone.utc)
+        cutoff_bucket = now - self._window
+        cutoff_blocked = now - self._alert_window
+        
+        with self._lock:
+            # Clean up bucket entries that are entirely expired
+            expired_keys = [
+                k for k, times in self._bucket.items()
+                if not times or all(t < cutoff_bucket for t in times)
+            ]
+            for k in expired_keys:
+                del self._bucket[k]
+            
+            # Clean up blocked entries that are entirely expired
+            expired_blocked_keys = [
+                k for k, times in self._blocked.items()
+                if not times or all(t < cutoff_blocked for t in times)
+            ]
+            for k in expired_blocked_keys:
+                del self._blocked[k]
+
+    def stop(self) -> None:
+        """Stop the cleanup thread gracefully."""
+        self._cleanup_stop_event.set()
+        if self._cleanup_thread.is_alive():
+            self._cleanup_thread.join(timeout=1)

@@ -57,6 +57,7 @@ def revoke_family(db: Session, family_id: UUID) -> None:
         db.commit()
     except Exception:
         db.rollback()
+        raise
 
 
 def revoke_user_sessions(db: Session, user_id: UUID) -> None:
@@ -69,6 +70,7 @@ def revoke_user_sessions(db: Session, user_id: UUID) -> None:
         db.commit()
     except Exception:
         db.rollback()
+        raise
 
 
 def revoke_presented_refresh(db: Session, jti: str | None) -> None:
@@ -79,7 +81,7 @@ def revoke_presented_refresh(db: Session, jti: str | None) -> None:
     except ValueError:
         return
     row = _as_session(db.query(RefreshSession).filter(RefreshSession.id == session_id).first())
-    if row and row.revoked_at is None:
+    if row:
         revoke_family(db, row.family_id)
 
 
@@ -87,21 +89,22 @@ def rotate_refresh_token(db: Session, user_id: UUID, jti: str | None) -> str:
     """
     Rotate a refresh token.
 
-    - Missing/legacy JWT (no jti or no row): issue a new family (upgrade path).
+    - Missing, malformed, or unregistered JWT: reject; require a new login.
     - Active row: revoke it and issue a child in the same family.
     - Already-revoked row: reuse — revoke the whole family and raise.
     """
     if not jti:
-        return issue_refresh_token(db, user_id)
+        raise ValueError("refresh_invalid")
 
     try:
         session_id = UUID(jti)
-    except ValueError:
-        return issue_refresh_token(db, user_id)
+    except (ValueError, TypeError, AttributeError):
+        raise ValueError("refresh_invalid")
 
-    row = _as_session(db.query(RefreshSession).filter(RefreshSession.id == session_id).first())
+    # Serialize rotations of the same token until revocation and child insertion commit.
+    row = _as_session(db.query(RefreshSession).filter(RefreshSession.id == session_id).with_for_update().first())
     if row is None:
-        return issue_refresh_token(db, user_id)
+        raise ValueError("refresh_invalid")
 
     if row.user_id != user_id:
         raise ValueError("refresh_reuse")
@@ -115,9 +118,5 @@ def rotate_refresh_token(db: Session, user_id: UUID, jti: str | None) -> str:
         raise ValueError("refresh_expired")
 
     row.revoked_at = _now()
-    try:
-        db.commit()
-    except Exception:
-        db.rollback()
-        raise
+    # issue_refresh_token commits both changes in one transaction.
     return issue_refresh_token(db, user_id, family_id=row.family_id)

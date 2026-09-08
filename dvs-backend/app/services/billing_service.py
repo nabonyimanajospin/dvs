@@ -407,7 +407,7 @@ def get_institution_billing(db: Session, institution_id: UUID) -> dict:
     usage = _usage_counts(db, institution_id)
     plan = sub.plan
     effective_cents = _effective_price_cents(plan, sub.is_comped)
-    free_now = effective_cents == 0
+    free_now = effective_cents == 0 and _effective_price_rwf(plan, sub.is_comped) == 0
 
     records = (
         db.query(BillingRecord)
@@ -573,7 +573,9 @@ def create_institution_plan_checkout(
         )
         return {**checkout, **payment_public_config()}
 
-    if settings.BILLING_CHARGES_ENABLED and plan.price_monthly_cents > 0:
+    if settings.BILLING_CHARGES_ENABLED and (
+        plan.price_monthly_cents > 0 or (plan.price_annual_rwf or 0) > 0
+    ):
         cfg = payment_public_config()
         return {
             "mode": "manual",
@@ -789,6 +791,10 @@ def institution_subscribe_to_plan(
 
     plan = _validate_paid_plan_slug(db, plan_slug)
     sub = ensure_institution_subscription(db, institution_id)
+    if settings.BILLING_CHARGES_ENABLED and (
+        plan.price_monthly_cents > 0 or (plan.price_annual_rwf or 0) > 0
+    ):
+        raise HTTPException(status_code=402, detail="Payment confirmation is required before activating this plan")
     charges_apply = settings.BILLING_CHARGES_ENABLED and plan.price_monthly_cents > 0
     amount_cents = plan.price_monthly_cents if charges_apply else 0
     now = _now()

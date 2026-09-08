@@ -201,7 +201,7 @@ def refresh_token(payload: RefreshRequest, request: Request, db: Session = Depen
         if data.get("type") != "refresh":
             raise credentials_exception
         user_id = UUID(data.get("sub"))
-    except (JWTError, ValueError):
+    except (JWTError, ValueError, TypeError, AttributeError):
         raise credentials_exception
 
     user = db.query(User).filter(User.id == user_id).first()
@@ -263,19 +263,22 @@ def change_password(
         raise HTTPException(status_code=400, detail="New password must be different from current password")
 
     from datetime import datetime, timezone
-    from app.services.refresh_session_service import revoke_user_sessions
+    from app.services.refresh_session_service import revoke_user_sessions, issue_refresh_token
 
     user.password_hash = hash_password(payload.new_password)
     user.password_changed_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(user)
     revoke_user_sessions(db, user.id)
-    return success_response(
+    content = success_response(
         data={
             "status": "password_changed",
             "user": build_current_user_payload(db, user),
         },
         request_id=getattr(request.state, "request_id", None),
+    )
+    return _staff_cookie_response(
+        content, create_access_token(str(user.id)), issue_refresh_token(db, user.id)
     )
 
 

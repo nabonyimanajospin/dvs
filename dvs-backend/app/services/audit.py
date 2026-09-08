@@ -3,6 +3,7 @@ import json
 from uuid import UUID
 
 from sqlalchemy.orm import Session
+from sqlalchemy import text
 
 from app.models.logs import AuditLog
 
@@ -23,6 +24,14 @@ def write_audit_log(
     metadata: dict | None = None,
 ) -> None:
     metadata_json = json.dumps(metadata or {})
+
+    if isinstance(db, Session):
+        if db.get_bind().dialect.name == "postgresql":
+            # One chain writer per transaction, including an initially empty table.
+            db.execute(text("SELECT pg_advisory_xact_lock(734982105)"))
+        # SessionLocal disables autoflush; earlier entries in a bulk operation
+        # must be visible before choosing this entry's predecessor.
+        db.flush()
 
     # Order by autoincrement id (integer) — safe for sequential chaining
     last = db.query(AuditLog).order_by(AuditLog.id.desc()).first()

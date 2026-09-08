@@ -41,6 +41,7 @@ from app.middleware.security_headers import add_security_headers
 from app.middleware.csrf import validate_csrf
 from app.models.enums import UserRole
 from app.models.user import User
+from app.models.institution import Institution
 
 Path(settings.UPLOAD_DIR).mkdir(parents=True, exist_ok=True)
 Path(settings.QR_DIR).mkdir(parents=True, exist_ok=True)
@@ -74,6 +75,8 @@ def _seed_super_admin() -> None:
         db.commit()
     except Exception:
         db.rollback()
+        if settings.ENV.lower() == "production":
+            raise
     finally:
         db.close()
 
@@ -371,6 +374,9 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         import logging
         logging.getLogger(__name__).error("Startup database initialization/healing failed: %s", e)
+        db.rollback()
+        if settings.ENV.lower() == "production":
+            raise
     finally:
         db.close()
         
@@ -383,8 +389,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
     allow_origin_regex=(
-        r"https?://(localhost|127\.0\.0\.1)(:\d+)?"
-        if settings.ENV != "development"
+        None
+        if not _is_development_env()
         else r"https?://(localhost|127\.0\.0\.1|192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(:\d+)?"
     ),
     allow_credentials=True,
@@ -426,7 +432,7 @@ def detailed_health() -> dict:
     if settings.REDIS_URL:
         try:
             import redis as redis_lib
-            r = redis_lib.Redis.from_url(settings.REDIS_URL, socket_connect_timeout=0.5)
+            r = redis_lib.Redis.from_url(settings.REDIS_URL, socket_connect_timeout=0.5, socket_timeout=0.5)
             r.ping()
             checks["redis"] = "ok"
         except Exception:

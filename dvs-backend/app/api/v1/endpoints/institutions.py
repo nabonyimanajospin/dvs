@@ -11,6 +11,7 @@ from app.core.database import get_db
 from app.core.config import settings
 from app.models.enums import UserRole
 from app.models.user import User
+from app.models.institution import Institution
 from app.schemas.common import ApiResponse
 from app.schemas.institution import InstitutionCreate, InstitutionOut, InstitutionSettingsUpdate
 from app.services.audit import write_audit_log

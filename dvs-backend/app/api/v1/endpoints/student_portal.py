@@ -235,7 +235,7 @@ def get_student_documents(
     )
 
 
-@router.get("/documents/{public_document_id}/pdf")
+@router.get("/documents/{public_document_id:path}/pdf")
 def get_student_pdf(
     public_document_id: str,
     email: str = Depends(get_current_student_email),
@@ -271,7 +271,7 @@ def get_student_pdf(
     )
 
 
-@router.post("/documents/{public_document_id}/dispute")
+@router.post("/documents/{public_document_id:path}/dispute")
 def dispute_student_document(
     public_document_id: str,
     email: str = Depends(get_current_student_email),

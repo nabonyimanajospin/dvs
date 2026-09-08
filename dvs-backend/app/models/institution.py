@@ -61,6 +61,7 @@ class Institution(Base):
     payment_claim_reference: Mapped[str | None] = mapped_column(String(100), nullable=True)
     payment_claim_payer_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
     payment_claim_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    payment_rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     payment_claim_submitted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     payment_confirmed_by_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     payment_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -76,4 +77,3 @@ class Institution(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), nullable=False
     )
-

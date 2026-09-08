@@ -65,7 +65,13 @@ def list_documents_for_actor(db: Session, actor: User) -> list[Document]:
 
 
 def _safe_storage_id(document_id: str) -> str:
-    return re.sub(r"[^A-Za-z0-9\-_]", "_", document_id)
+    # Slashes are valid registry IDs. Lossy replacement made A/B and A_B
+    # overwrite the same source/stamped objects, even across institutions.
+    import hashlib
+    safe = re.sub(r"[^A-Za-z0-9\-_]", "_", document_id)
+    if safe != document_id:
+        return f"{safe}.{hashlib.sha256(document_id.encode()).hexdigest()}"
+    return safe
 
 
 def _stamp_pdf_or_raise(

@@ -91,11 +91,17 @@ def load_pdfs_from_zip(zip_bytes: bytes) -> dict[str, bytes]:
         raise HTTPException(status_code=400, detail="Invalid ZIP file.") from exc
 
     pdfs: dict[str, bytes] = {}
+    expanded_bytes = 0
     with zf:
+        if len(zf.infolist()) > MAX_BULK_ROWS * 2:
+            raise HTTPException(status_code=413, detail="ZIP contains too many entries")
         for info in zf.infolist():
             basename = _safe_zip_member_name(info.filename)
             if not basename:
                 continue
+            expanded_bytes += info.file_size
+            if expanded_bytes > MAX_ZIP_BYTES or len(pdfs) >= MAX_BULK_ROWS:
+                raise HTTPException(status_code=413, detail="Expanded ZIP exceeds the bulk upload limit")
             if info.file_size > MAX_PDF_BYTES:
                 raise HTTPException(
                     status_code=413,

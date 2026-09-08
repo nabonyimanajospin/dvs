@@ -1,6 +1,6 @@
 """Billing catalog structure and complimentary period behavior."""
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 from sqlalchemy import create_engine
@@ -28,7 +28,7 @@ def _session():
     return Session()
 
 
-def test_seed_creates_five_usd_plans():
+def test_seed_creates_four_rwf_plans():
     db = _session()
     seed_subscription_plans(db)
     plans = (
@@ -37,11 +37,11 @@ def test_seed_creates_five_usd_plans():
         .order_by(SubscriptionPlan.sort_order.asc())
         .all()
     )
-    assert [p.slug for p in plans] == ["free", "starter", "professional", "business", "enterprise"]
-    assert [p.price_monthly_cents for p in plans] == [0, 500, 1000, 2000, 10000]
-    assert all(p.currency == "USD" for p in plans)
+    assert [p.slug for p in plans] == ["free", "starter", "growth", "institutional"]
+    assert [p.price_annual_rwf for p in plans] == [0, 150000, 500000, 2250000]
+    assert all(p.currency == "RWF" for p in plans)
     assert all(isinstance(p.features, list) and len(p.features) >= 3 for p in plans)
-    assert len(DEFAULT_PLANS) == 5
+    assert len(DEFAULT_PLANS) == 4
     db.close()
 
 
@@ -67,7 +67,7 @@ def test_institution_billing_is_free_with_no_period_expiry():
     assert payload["is_free_now"] is True
     assert payload["effective_price_monthly_cents"] == 0
     assert payload["subscription"]["expires"] is False
-    assert len(payload["available_plans"]) == 5
+    assert len(payload["available_plans"]) == 4
     assert "free" in payload["display_message"].lower()
     db.close()
 
@@ -85,7 +85,8 @@ def test_evaluate_period_clears_expiry_while_complimentary():
     db.add(inst)
     db.commit()
     sub = ensure_institution_subscription(db, inst.id)
-    sub.current_period_end = datetime.utcnow() - timedelta(days=1)
+    # SECURITY: Use timezone-aware datetime instead of deprecated utcnow()
+    sub.current_period_end = datetime.now(timezone.utc) - timedelta(days=1)
     evaluate_subscription_period(db, sub)
     assert sub.current_period_end is None
     assert sub.is_comped is True

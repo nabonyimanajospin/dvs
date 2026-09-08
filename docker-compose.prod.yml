@@ -50,6 +50,8 @@ services:
     build:
       context: ./dvs-backend
     restart: always
+    volumes:
+      - dvs_assets:/app/storage
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/dvs
       VERIFY_BASE_URL: ${VERIFY_BASE_URL}
@@ -73,6 +75,11 @@ services:
       MINIO_SECURE: "false"
       SENTRY_DSN: ${SENTRY_DSN:-}
       ENV: production
+      SEED_DEMO_DATA: "false"
+      BILLING_CHARGES_ENABLED: ${BILLING_CHARGES_ENABLED:-false}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -107,6 +114,7 @@ services:
       - backend
 
 volumes:
+  dvs_assets:
   dvs_pg_data:
   dvs_redis_data:
   dvs_minio_data:

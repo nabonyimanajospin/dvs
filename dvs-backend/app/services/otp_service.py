@@ -39,7 +39,10 @@ def _redis_client() -> Optional["redis.Redis"]:
         client = redis.Redis(connection_pool=_redis_pool)
         client.ping()
         return client
-    except Exception:
+    except Exception as exc:
+        if settings.ENV.lower() == "production":
+            from fastapi import HTTPException
+            raise HTTPException(status_code=503, detail="Verification codes are temporarily unavailable") from exc
         return None
 
 
@@ -97,13 +100,28 @@ def delete_otp_code(public_document_id: str) -> None:
 
 
 def validate_otp_code(public_document_id: str, code: str) -> bool:
-    stored = get_otp_code(public_document_id)
-    if stored is None:
-        return False
-    if not hmac.compare_digest(stored, code.strip()):
-        return False
-    delete_otp_code(public_document_id)
-    return True
+    client = _redis_client()
+    key = _cache_key(public_document_id)
+    candidate = code.strip()
+    if client is not None:
+        # Comparison and deletion must be one operation across all API workers.
+        return bool(client.eval(
+            "if redis.call('GET', KEYS[1]) == ARGV[1] then "
+            "return redis.call('DEL', KEYS[1]) else return 0 end",
+            1, key, candidate,
+        ))
+    with _otp_store_lock:
+        entry = _otp_store.get(key)
+        if not entry:
+            return False
+        stored, expires_at = entry
+        if datetime.now(timezone.utc) >= expires_at:
+            _otp_store.pop(key, None)
+            return False
+        if not hmac.compare_digest(stored.encode(), candidate.encode()):
+            return False
+        del _otp_store[key]
+        return True
 
 
 def issue_proof_access_token(public_document_id: str) -> str:
