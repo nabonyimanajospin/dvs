@@ -18,7 +18,7 @@ from app.services.evidence_metadata import (
 )
 from app.services.file_integrity import sha256_bytes
 from app.services.otp_service import issue_proof_access_token
-from app.services.signing import verify_signature, verify_signature_for_institution
+from app.services.signing import verify_signature, verify_signature_for_institution, snapshot_diverged_fields
 from app.services.storage import stamped_storage_key, storage
 from app.services.verify_cache import get_cached_verification, set_cached_verification, invalidate_verify_cache
 
@@ -466,12 +466,19 @@ def verify_document_and_log(
                 }
             else:
                 outcome = OUTCOME_VERIFIED
+                # Detect fields that changed since the snapshot was frozen at
+                # approval time (T03).  An empty list means nothing diverged,
+                # or the document was approved before this feature existed.
+                # The signature is still valid regardless — diverged fields are
+                # contextual information, not proof of tampering.
+                diverged = snapshot_diverged_fields(row)
                 result = {
                     "status": OUTCOME_VERIFIED,
                     "reason": otp_unlock_instruction if lock_details else None,
                     **_base_doc_data(row, lock_details),
                     "expires_at": row.expires_at.isoformat() if row.expires_at else None,
                     "signature_verified": True,
+                    "snapshot_diverged_fields": diverged,
                 }
                 result["proof_access_token"] = proof_access_token
     elif row.status == DocumentStatus.revoked:

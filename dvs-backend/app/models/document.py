@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Index, String, Text, Uuid
+from sqlalchemy import DateTime, Enum, ForeignKey, Index, Integer, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base, JSONB_Type
@@ -44,6 +44,11 @@ class Document(Base):
     stamped_pdf_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
     stamped_file_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     signature: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # T03 — Immutable credential snapshot frozen at approval time.
+    # snapshot_version=1 means the fields below were certified by the institution.
+    # NULL means the document was approved before this feature was introduced (legacy).
+    credential_snapshot: Mapped[str | None] = mapped_column(Text, nullable=True)
+    snapshot_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
     verification_pin_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     custom_id_agreed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_by: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id"), nullable=False)

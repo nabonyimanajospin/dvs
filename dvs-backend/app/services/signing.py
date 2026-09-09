@@ -30,6 +30,131 @@ KEYS_DIR = Path("./storage/keys")
 PRIVATE_KEY_PATH = KEYS_DIR / "dvs_private.pem"
 PUBLIC_KEY_PATH  = KEYS_DIR / "dvs_public.pem"
 
+# ---------------------------------------------------------------------------
+# T03 — Immutable credential snapshot
+# ---------------------------------------------------------------------------
+
+#: Current snapshot schema version.  Increment ONLY when adding new certified
+#: fields; verification must handle all prior versions gracefully.
+SNAPSHOT_VERSION = 1
+
+#: Fields captured in a v1 snapshot (subset that is signed and certified).
+#: Mutable profile/contact fields (student email, address, …) are deliberately
+#: excluded — they are contextual, not issuer-certified.
+_SNAPSHOT_FIELDS_V1 = (
+    "public_document_id",
+    "holder_name",
+    "document_type",
+    "department",
+    "issue_year",
+    "grade_class",
+    "evidence_type",
+    "expires_at",       # stored as ISO-8601 string or None
+    "stamped_file_sha256",
+    "file_sha256",
+    "metadata_hash",    # pre-computed canonical hash of document_metadata
+    "institution_code",
+)
+
+
+def freeze_credential_snapshot(
+    *,
+    public_document_id: str,
+    holder_name: str,
+    document_type: str,
+    department: str,
+    issue_year: int,
+    grade_class: str | None,
+    evidence_type: str,
+    expires_at: datetime | None,
+    stamped_file_sha256: str | None,
+    file_sha256: str | None,
+    metadata_hash: str | None,
+    institution_code: str,
+) -> str:
+    """Return a deterministic JSON string of the certified credential claims.
+
+    The returned string is stored in ``Document.credential_snapshot`` at
+    approval time.  It must never be mutated afterward — corrections produce a
+    new issuance.
+
+    All string values are stripped/normalised the same way ``_canonical_document_payload``
+    does, so the snapshot is consistent with what was signed.
+    """
+    snapshot = {
+        "v": SNAPSHOT_VERSION,
+        "public_document_id": public_document_id,
+        "holder_name": holder_name.strip(),
+        "document_type": document_type.strip().upper(),
+        "department": department.strip(),
+        "issue_year": int(issue_year),
+        "grade_class": (grade_class.strip() if grade_class else None),
+        "evidence_type": evidence_type.strip(),
+        "expires_at": expires_at.isoformat() if expires_at else None,
+        "stamped_file_sha256": stamped_file_sha256 or None,
+        "file_sha256": file_sha256 or None,
+        "metadata_hash": metadata_hash or None,
+        "institution_code": institution_code.strip().upper(),
+    }
+    return json.dumps(snapshot, sort_keys=True, separators=(",", ":"))
+
+
+def snapshot_diverged_fields(document) -> list[str]:
+    """Compare a live Document row against its frozen snapshot.
+
+    Returns a sorted list of field names whose live values differ from the
+    certified snapshot.  An empty list means nothing diverged (or there is no
+    snapshot, i.e. a legacy document).
+
+    This function is deliberately read-only and never raises — errors return [].
+
+    Args:
+        document: A ``Document`` ORM row (or any object with the expected attrs).
+    """
+    raw = getattr(document, "credential_snapshot", None)
+    if not raw:
+        return []  # legacy document — no snapshot to compare against
+
+    try:
+        snap = json.loads(raw)
+    except (ValueError, TypeError):
+        return []  # corrupt snapshot — treat as unknown, not as diverged
+
+    version = snap.get("v", 0)
+    if version != SNAPSHOT_VERSION:
+        return []  # future schema — we can't compare it here
+
+    institution_code = ""
+    inst = getattr(document, "institution", None)
+    if inst:
+        institution_code = getattr(inst, "code", "") or ""
+
+    expires_at = getattr(document, "expires_at", None)
+    expires_iso = expires_at.isoformat() if expires_at else None
+
+    live = {
+        "public_document_id": document.public_document_id,
+        "holder_name": (document.holder_name or "").strip(),
+        "document_type": (document.document_type or "").strip().upper(),
+        "department": (document.department or "").strip(),
+        "issue_year": int(document.issue_year or 0),
+        "grade_class": (document.grade_class.strip() if document.grade_class else None),
+        "evidence_type": (document.evidence_type or "").strip(),
+        "expires_at": expires_iso,
+        "stamped_file_sha256": document.stamped_file_sha256 or None,
+        "file_sha256": document.file_sha256 or None,
+        "institution_code": institution_code.strip().upper(),
+        # metadata_hash is not on the model row — skip for live comparison
+    }
+
+    diverged = [
+        field
+        for field in live
+        if field in snap and live[field] != snap[field]
+    ]
+    return sorted(diverged)
+
+
 
 def _get_key_password() -> bytes:
     from app.core.config import settings

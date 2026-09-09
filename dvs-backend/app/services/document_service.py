@@ -26,7 +26,7 @@ from app.services.evidence_metadata import metadata_canonical_hash, validate_met
 from app.services.file_integrity import sha256_bytes
 from app.services.pdf_embed import embed_qr_in_pdf
 from app.services.qr import generate_qr_image, generate_qr_bytes
-from app.services.signing import sign_document_for_institution
+from app.services.signing import freeze_credential_snapshot, sign_document_for_institution
 from app.services.storage import storage
 from app.services.text_sanitizer import normalize_for_matching, sanitize_text
 from app.services.institution_guards import require_operational_institution
@@ -450,6 +450,26 @@ def approve_document_record(
         file_sha256=stamped_hash,
         metadata_hash=meta_hash,
     )
+
+    # T03 — Freeze the certified claim set at approval time so that later edits
+    # to student records or document metadata do not silently change what the
+    # signature binds.  The snapshot is stored alongside the signature in the
+    # same DB row and the same commit, so they are always consistent.
+    row.credential_snapshot = freeze_credential_snapshot(
+        public_document_id=row.public_document_id,
+        holder_name=row.holder_name,
+        document_type=row.document_type,
+        department=row.department,
+        issue_year=row.issue_year,
+        grade_class=getattr(row, "grade_class", None),
+        evidence_type=getattr(row, "evidence_type", None) or "full_transcript",
+        expires_at=getattr(row, "expires_at", None),
+        stamped_file_sha256=stamped_hash,
+        file_sha256=getattr(row, "file_sha256", None),
+        metadata_hash=meta_hash,
+        institution_code=actor.institution.code,
+    )
+    row.snapshot_version = 1
 
     row.status = DocumentStatus.active
     if actor.institution:
