@@ -75,8 +75,24 @@ def _normalize_optional_email(value: str | None) -> str | None:
 
 
 def _safe_zip_member_name(name: str) -> str | None:
-    """Return basename for a ZIP member, or None if the path is unsafe / not a PDF."""
-    normalized = name.replace("\\", "/").lstrip("/")
+    """Return basename for a ZIP member, or None if the path is unsafe / not a PDF.
+
+    Guards against:
+    - Directory traversal via ``..`` components
+    - Unix/Windows absolute paths (``/etc/passwd``, ``C:\\secret.pdf``)
+    - Null-byte injection (``evil\x00.pdf``)
+    """
+    # Reject null bytes early — they can confuse path parsers
+    if "\x00" in name:
+        return None
+    # Normalise all backslashes to forward slashes first
+    normalized = name.replace("\\", "/")
+    # Reject any absolute path (starts with one or more '/')
+    if normalized.startswith("/"):
+        return None
+    # Reject Windows drive-letter paths: C:/, D:/, etc.
+    if len(normalized) >= 2 and normalized[1] == ":" and normalized[0].isalpha():
+        return None
     if not normalized or normalized.endswith("/"):
         return None
     parts = Path(normalized).parts
