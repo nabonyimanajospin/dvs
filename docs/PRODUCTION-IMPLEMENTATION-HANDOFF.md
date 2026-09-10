@@ -8,6 +8,12 @@ This file is the current implementation backlog for the repository. It is intent
 
 This document does not claim that the system is production-ready. It is a repository-aligned audit and implementation guide for the next pass.
 
+### Scope and honest non-claims
+
+This document is not a claim of a full line-by-line audit of every single screen, endpoint, and edge case in the entire codebase. The verified basis here is the current workspace state, the existing backend test suite, the frontend lint/build evidence, and targeted source inspection of the areas most relevant to trust, security, identity, billing, document workflow, and deployment readiness.
+
+This file also does not claim that every possible loophole has already been eliminated in production. Some remaining gaps are explicitly listed as backlog items, and the remaining trust-sensitive and deployment-sensitive areas still require additional runtime, integration, and operational proof before any production-readiness claim would be justified.
+
 ---
 
 ## 1. Current verified state

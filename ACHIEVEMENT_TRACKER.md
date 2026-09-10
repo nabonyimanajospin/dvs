@@ -4,6 +4,12 @@
 
 This tracker has been updated to match the verified repository state in the current workspace.
 
+### Scope and honest non-claims
+
+This tracker is not a claim of a full line-by-line audit of every single screen, endpoint, and edge case in the entire codebase. It is a conservative repository-aligned status tracker based on the current workspace state, backend test results, frontend lint/build results, and inspection of the most important implementation areas.
+
+This tracker also does not claim that every possible loophole has already been eliminated in production. It explicitly separates verified work that is already present from the remaining backlog that still needs implementation and proof.
+
 ### Verified evidence
 
 - Backend tests
