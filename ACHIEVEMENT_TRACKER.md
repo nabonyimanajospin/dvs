@@ -37,6 +37,18 @@ The remaining work is concentrated in:
 - document lifecycle discipline,
 - deployment and operations proof.
 
+### Additional observed improvement areas from the continued audit
+
+During the follow-up audit pass, the team also identified these concrete, currently visible improvement areas that should remain explicitly documented:
+
+- Billing placeholders are still used in the live invoice path (`dvs-backend/app/core/billing_config.py`, `dvs-backend/app/services/invoice_service.py`) and should be replaced with verified company billing details before real deployment.
+- Trial milestone notifications in `dvs-backend/app/services/trial_service.py` are still log-only stubs and not yet real notification workflows.
+- Demo seeding in `dvs-backend/app/main.py` is useful for local/test workflows, but it is still environment-sensitive and must remain tightly gated to avoid confusing it with production readiness.
+- Verification and artifact-access policy is still distributed across multiple backend files (`verification.py`, `verification_service.py`, `document_service.py`, `student_portal.py`) rather than centralized behind one authoritative policy.
+- Document identity protection remains partly heuristic-based in `dvs-backend/app/services/document_service.py`, so explicit identity and duplicate handling should be strengthened.
+- Proof-token handling is improved, but URL-based proof material remains a trust-sensitive design area that still deserves production runtime validation.
+- Frontend/build/lint evidence is strong, but it is not a replacement for real deployment, proxy, and runtime configuration proof.
+
 ---
 
 ## Work already present in the current codebase

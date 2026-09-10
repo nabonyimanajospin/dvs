@@ -72,6 +72,55 @@ Do not reopen these items just because they appear in older reports. Re-open onl
 
 ---
 
+## 2.1 Additional observed improvement areas from the remaining audit
+
+These are concrete areas that were still visible in the code during the continued audit, even though they are already reflected at a higher level in the backlog above. They should be treated as explicit documentation notes for the next implementation pass.
+
+### Billing placeholders remain visible in the live production-facing invoice path
+
+- `dvs-backend/app/core/billing_config.py` still contains placeholder values for `COMPANY_NAME_PLACEHOLDER`, `COMPANY_TIN_PLACEHOLDER`, `MOMO_NUMBER_PLACEHOLDER`, and `BANK_ACCOUNT_PLACEHOLDER`.
+- `dvs-backend/app/services/invoice_service.py` uses those placeholders directly in generated invoice output.
+- This is not a code defect, but it is still an operational and trust gap: the invoice and payment instructions are not yet production-complete until those values are replaced with verified company billing details and validated in the real deployment.
+
+### Trial milestone notifications are still implementation stubs
+
+- `dvs-backend/app/services/trial_service.py` contains `[BILLING_NOTIFICATION_STUB]` log lines for milestone alerts, silent-trial detection, and quota-expiry notifications.
+- These are useful progress markers, but they are not yet real notification channels, real operator workflows, or production-grade business alerts.
+- This should remain a deliberate backlog item until those alerts are wired to real, auditable delivery mechanisms.
+
+### Demo/bootstrap seeding is still environment-sensitive and must remain tightly gated
+
+- `dvs-backend/app/main.py` seeds demo institutions, demo users, and a sample diploma document when the environment is development/local/test and `SEED_DEMO_DATA` is enabled.
+- This is a useful local/demo convenience, but it is not a production proof of readiness.
+- The important takeaway is that this bootstrap path must remain disabled outside controlled environments and must never be mistaken for a production deployment contract.
+
+### Verification and artifact-access policy is still fragmented across multiple files
+
+- `dvs-backend/app/api/v1/endpoints/verification.py`, `dvs-backend/app/services/verification_service.py`, `dvs-backend/app/services/document_service.py`, and `dvs-backend/app/api/v1/endpoints/student_portal.py` each participate in proof access, public verification, and holder/document visibility decisions.
+- The code has improved guardrails, but the logic is still spread across several layers rather than one single authoritative artifact-access policy.
+- This is why `T04`, `T05`, and `T06` remain important: the current code is stronger than before, but the trust-sensitive policy still needs stronger centralization and runtime proof.
+
+### Document identity and duplicate protection still rely partly on heuristics
+
+- `dvs-backend/app/services/document_service.py` uses normalized holder name and department matching to detect duplicates and prevent accidental re-registration.
+- That is a useful safeguard, but it is still heuristic-based rather than fully explicit at the credential identity level.
+- This reinforces the need for `D07`: replace name-based duplicate guessing with explicit, institution-scoped identity and a deterministic credential record model.
+
+### Proof-token handling is safer than before, but the design is still worth verifying in production
+
+- `dvs-backend/app/services/otp_service.py` already implements HMAC-signed proof tokens with short-lived expiry and validation.
+- `dvs-backend/app/api/v1/endpoints/verification.py` also uses challenge-scoped OTP storage and token validation paths.
+- However, proof material in URLs is still a trust-sensitive design risk until it is proven to be fully bounded by the same-origin browser model or replaced with a short-lived cookie/session mechanism.
+- This is a concrete remaining improvement area even though the current code is better than earlier versions.
+
+### Frontend and deployment proof remain partial unless real hosting/runtime validation is added
+
+- The workspace currently has passing lint/build checks, but those are local development proofs, not deployment proofs.
+- No fresh production-like deployment, proxy validation, or runtime configuration proof was provided in the workspace during this audit.
+- This is why `O01`–`O08` remain open and should stay open until real hosting, security-state, and dependency evidence are gathered.
+
+---
+
 ## 3. Remaining implementation backlog
 
 The remaining work is documented here by area so the next AI can act deliberately and safely.
