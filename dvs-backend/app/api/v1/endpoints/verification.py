@@ -1,5 +1,6 @@
 import secrets
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response, File, UploadFile
+from fastapi.responses import Response as _FastAPIResponse
 from urllib.parse import quote
 from sqlalchemy.orm import Session
 
@@ -10,9 +11,11 @@ from app.models.document import Document
 from app.models.enums import DocumentStatus, InstitutionStatus
 from app.schemas.common import ApiResponse
 from app.schemas.document import VerificationResponse
+from app.services.artifact_access import check_pdf_access
 from app.services.email_service import send_document_otp_code
 from app.services.otp_service import (
     generate_otp_code,
+    issue_proof_access_token,
     store_otp_code,
     validate_otp_code,
     validate_proof_access_token,
@@ -21,6 +24,11 @@ from app.services.rate_limit import InMemoryRateLimiter
 from app.services.rate_limit_redis import RedisRateLimiter
 from app.services.storage import storage
 from app.services.verification_service import document_requires_proof_unlock, verify_document_and_log
+
+# T06 — Proof-unlock token cookie name.  HttpOnly keeps it out of JS and URLs.
+_PROOF_TOKEN_COOKIE = "dvs_proof_token"
+# Proof tokens share the same TTL as OTP codes.
+_PROOF_TOKEN_COOKIE_TTL = getattr(settings, "OTP_CODE_TTL_SECONDS", 300)
 
 router = APIRouter()
 _qr_cache: dict[str, bytes] = {}
@@ -210,51 +218,38 @@ def get_dynamic_qr(
 @router.get("/{public_document_id:path}/pdf")
 def public_pdf(
     public_document_id: str,
-    token: str | None = None,
+    request: Request,
     db: Session = Depends(get_db),
 ):
-    """Serve the stamped PDF only when public policy and proof access allow it."""
+    """Serve the stamped PDF via the single authoritative artifact-access policy.
+
+    T05: all access checks are delegated to artifact_access.check_pdf_access.
+    T06: proof-access token is read from a secure HttpOnly cookie — never from
+         a query parameter — so it cannot leak via browser history or referrer logs.
+    """
     import re
-    from fastapi import HTTPException
     if not re.match(r"^[A-Za-z0-9\-_/]+$", public_document_id):
         raise HTTPException(status_code=400, detail="Invalid document ID")
-    row = db.query(Document).filter(
-        Document.public_document_id == public_document_id
-    ).first()
-    if not row or not row.stamped_pdf_key:
-        raise HTTPException(status_code=404, detail="No PDF available")
-    if row.status != DocumentStatus.active:
-        raise HTTPException(status_code=404, detail="No PDF available")
-    if not row.institution or row.institution.status != InstitutionStatus.approved:
-        raise HTTPException(status_code=403, detail="Issuer is not active")
-    from datetime import datetime, timezone
-    expires_at = getattr(row, "expires_at", None)
-    if expires_at:
-        expires_at = expires_at if expires_at.tzinfo else expires_at.replace(tzinfo=timezone.utc)
-        if expires_at <= datetime.now(timezone.utc):
-            raise HTTPException(status_code=403, detail="Document has expired")
-    if not getattr(row.institution, "allow_public_pdf", True):
-        raise HTTPException(status_code=403, detail="This institution has restricted public PDF access")
-    if document_requires_proof_unlock(row) and not validate_proof_access_token(public_document_id, token):
-        raise HTTPException(status_code=403, detail="Proof access requires a valid one-time verification code.")
 
-    # Serve through storage abstraction — works for both local and MinIO/S3
-    try:
-        from app.services.storage import stamped_storage_key
-        pdf_bytes = storage().read(stamped_storage_key(row.stamped_pdf_key))
-    except Exception:
-        raise HTTPException(status_code=503, detail="Document storage is temporarily unavailable")
+    # T06: read proof token from HttpOnly cookie, not query string.
+    proof_token = request.cookies.get(_PROOF_TOKEN_COOKIE)
 
-    import hashlib
-    expected_hash = getattr(row, "stamped_file_sha256", None)
-    if not expected_hash or hashlib.sha256(pdf_bytes).hexdigest() != expected_hash:
-        raise HTTPException(status_code=409, detail="Official PDF integrity check failed")
+    pdf_bytes = check_pdf_access(
+        db,
+        public_document_id,
+        proof_access_token=proof_token,
+    )
 
-    from fastapi.responses import Response as _Response
-    return _Response(
+    return _FastAPIResponse(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'inline; filename="{public_document_id}_official.pdf"'},
+        headers={
+            "Content-Disposition": f'inline; filename="{public_document_id}_official.pdf"',
+            # T06: suppress referrer so the proof token cannot leak to the PDF itself
+            # or any embedded resource.
+            "Referrer-Policy": "no-referrer",
+            "Cache-Control": "private, no-store",
+        },
     )
 
 
@@ -311,10 +306,16 @@ def request_document_otp(
 def verify_document_with_pin(
     public_document_id: str,
     request: Request,
+    response: Response,
     pin: str = Body(..., min_length=6, max_length=6, embed=True),
     db: Session = Depends(get_db),
 ):
-    """Unlock proof details with PIN — PIN is never accepted in a query string."""
+    """Unlock proof details with PIN.
+
+    T06: PIN is accepted only in the request body (never in a query string).
+    On successful unlock the proof-access token is set as an HttpOnly cookie
+    so the /pdf route never needs to accept it in the URL.
+    """
     client_ip = request.client.host if request.client else "unknown"
     user_agent = request.headers.get("user-agent")
 
@@ -335,6 +336,22 @@ def verify_document_with_pin(
         user_agent=user_agent,
         pin=pin,
     )
+
+    # T06: deliver proof-access token as a short-lived HttpOnly cookie.
+    # The token is still returned in the JSON body for backward compat with
+    # existing frontend code, but the cookie is the canonical path for /pdf.
+    proof_token = result.get("proof_access_token")
+    if proof_token:
+        response.set_cookie(
+            key=_PROOF_TOKEN_COOKIE,
+            value=proof_token,
+            max_age=_PROOF_TOKEN_COOKIE_TTL,
+            httponly=True,
+            secure=settings.ENV.lower() == "production",
+            samesite="strict",
+            path=f"/api/v1/verification/{quote(public_document_id, safe='')}/pdf",
+        )
+
     return success_response(
         data=result,
         request_id=getattr(request.state, "request_id", None),
@@ -345,11 +362,16 @@ def verify_document_with_pin(
 def verify_document_otp(
     public_document_id: str,
     request: Request,
+    response: Response,
     code: str = Body(..., min_length=6, max_length=6, embed=True),
     challenge_id: str | None = Body(default=None, embed=True),
     db: Session = Depends(get_db),
 ):
+    """Verify a one-time OTP code and unlock proof access.
 
+    T06: on success the proof-access token is set as an HttpOnly cookie scoped
+    to the /pdf path so it never appears in browser URLs or server logs.
+    """
     client_ip = request.client.host if request.client else "unknown"
     user_agent = request.headers.get("user-agent")
 
@@ -369,7 +391,7 @@ def verify_document_otp(
             detail="OTP verification is unavailable for this document.",
         )
 
-    # Use challenge_id-scoped key if provided, fall back to legacy key for backward compat
+    # Use challenge_id-scoped key if provided, fall back to legacy key for backward compat.
     otp_key = f"{public_document_id}:{challenge_id}" if challenge_id else public_document_id
     if not validate_otp_code(otp_key, code):
         raise HTTPException(status_code=400, detail="Invalid or expired verification code.")
@@ -381,6 +403,20 @@ def verify_document_otp(
         user_agent=user_agent,
         otp_unlocked=True,
     )
+
+    # T06: deliver proof-access token as a short-lived HttpOnly cookie.
+    proof_token = result.get("proof_access_token")
+    if proof_token:
+        response.set_cookie(
+            key=_PROOF_TOKEN_COOKIE,
+            value=proof_token,
+            max_age=_PROOF_TOKEN_COOKIE_TTL,
+            httponly=True,
+            secure=settings.ENV.lower() == "production",
+            samesite="strict",
+            path=f"/api/v1/verification/{quote(public_document_id, safe='')}/pdf",
+        )
+
     return success_response(data=result, request_id=getattr(request.state, "request_id", None))
 
 
@@ -428,7 +464,7 @@ def verify_document(
 
 
 @router.post("/verify-file")
-async def verify_file(
+def verify_file(
     request: Request,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
@@ -443,7 +479,7 @@ async def verify_file(
     if not _verify_file_limiter.allow_request(client_ip):
         raise HTTPException(status_code=429, detail="Too many file verification requests. Try again later.")
 
-    contents = await file.read(25 * 1024 * 1024 + 1)
+    contents = file.file.read(25 * 1024 * 1024 + 1)
     if len(contents) > 25 * 1024 * 1024:
         raise HTTPException(status_code=413, detail="File is too large. Maximum allowed size is 25 MB.")
     from app.services.upload_validation import validate_pdf_content

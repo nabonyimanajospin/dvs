@@ -44,6 +44,26 @@ def _invalidate_document_read_caches(public_document_id: str, institution_id) ->
         invalidate_institution_stats(str(institution_id))
 
 
+def _check_state_transition(current: DocumentStatus, target: DocumentStatus) -> None:
+    """
+    D01 — Explicit credential state machine.
+    Enforce valid transitions and prevent illegal jumps (e.g., revoked -> active).
+    """
+    valid_transitions = {
+        DocumentStatus.pending_approval: {DocumentStatus.active},
+        DocumentStatus.active: {DocumentStatus.revoked, DocumentStatus.expired},
+        DocumentStatus.revoked: {DocumentStatus.disputed},
+        DocumentStatus.expired: set(),
+        DocumentStatus.disputed: {DocumentStatus.active, DocumentStatus.revoked},
+    }
+    
+    if target not in valid_transitions.get(current, set()):
+        raise HTTPException(
+            status_code=400, 
+            detail=f"Invalid document state transition from {current.name} to {target.name}."
+        )
+
+
 def _document_institution_id(row) -> str | None:
     institution_id = getattr(row, "institution_id", None)
     if institution_id is not None:
@@ -173,17 +193,29 @@ def create_document_record(
     normalized_holder_name = normalize_for_matching(holder_name)
     normalized_department = normalize_for_matching(department)
 
-    # Check duplicate data — same holder, type, department, year at this institution.
-    # Matching uses the same normalization as the sanitizer so minor formatting differences
-    # do not create duplicate records unexpectedly.
-    existing = db.query(Document).filter(
-        Document.institution_id == actor.institution_id,
-        Document.holder_name.ilike(holder_name),
-        Document.document_type == document_type,
-        Document.department.ilike(department),
-        Document.issue_year == issue_year,
-    ).first()
-    if not existing and (normalized_holder_name or normalized_department):
+    # D07: Explicit credential identity (no name heuristics).
+    # Replace fuzzy name matching with explicit student_id or holder_email scope.
+    existing = None
+    if student_id:
+        existing = db.query(Document).filter(
+            Document.institution_id == actor.institution_id,
+            Document.student_id == student_id,
+            Document.document_type == document_type,
+            Document.department.ilike(department),
+            Document.issue_year == issue_year,
+        ).first()
+    elif holder_email:
+        existing = db.query(Document).filter(
+            Document.institution_id == actor.institution_id,
+            Document.holder_email == holder_email,
+            Document.document_type == document_type,
+            Document.department.ilike(department),
+            Document.issue_year == issue_year,
+        ).first()
+
+    if not existing:
+        # Strict fallback: if no explicit identity is given, we must enforce exact 
+        # (normalized) string matching to prevent accidental re-issuance, but not fuzzy heuristics.
         existing = db.query(Document).filter(
             Document.institution_id == actor.institution_id,
             func.lower(func.trim(Document.holder_name)) == normalized_holder_name,
@@ -191,10 +223,11 @@ def create_document_record(
             func.lower(func.trim(Document.department)) == normalized_department,
             Document.issue_year == issue_year,
         ).first()
+
     if existing:
         raise HTTPException(
             status_code=409,
-            detail=f"A document for '{holder_name}' with the same type, department and year already exists. Document ID: {existing.public_document_id}"
+            detail=f"A document for this student with the same type, department and year already exists. Document ID: {existing.public_document_id}"
         )
 
     uses_custom_id = bool(custom_document_id and custom_document_id.strip())
@@ -255,6 +288,8 @@ def create_document_record(
     # Signature logic if active immediately (institution_admin)
     # PIN generation removed — OTP via email is used instead
     signature = None
+    credential_snapshot = None
+    snapshot_version = None
     qr_path = "pending"
 
     if status == DocumentStatus.active:
@@ -284,6 +319,25 @@ def create_document_record(
             metadata_hash=meta_hash,
         )
 
+        # T03 — Freeze the certified claim set at issuance time so that later edits
+        # to student records or document metadata cannot silently alter what the
+        # signature binds.  Consistent with the approve_document_record path.
+        credential_snapshot = freeze_credential_snapshot(
+            public_document_id=public_id,
+            holder_name=holder_name,
+            document_type=document_type,
+            department=department,
+            issue_year=issue_year,
+            grade_class=grade_class,
+            evidence_type=evidence_type or "full_transcript",
+            expires_at=expires_at,
+            stamped_file_sha256=stamped_hash,
+            file_sha256=file_hash,
+            metadata_hash=meta_hash,
+            institution_code=actor.institution.code,
+        )
+        snapshot_version = 1
+
     row = Document(
         public_document_id=public_id,
         institution_id=actor.institution_id,
@@ -307,6 +361,8 @@ def create_document_record(
         custom_id_agreed_at=custom_id_agreed_at if uses_custom_id else None,
         student_id=student_id,
         signature=signature,
+        credential_snapshot=credential_snapshot,
+        snapshot_version=snapshot_version,
         created_by=actor.id,
     )
 
@@ -384,12 +440,15 @@ def create_document_record(
     return row
 
 
+from fastapi import BackgroundTasks
+
 def approve_document_record(
     db: Session,
     actor: User,
     public_document_id: str,
     *,
     commit: bool = True,
+    background_tasks: BackgroundTasks = None,
 ) -> Document:
     require_operational_institution(actor)
     if actor.role != UserRole.institution_admin:
@@ -405,6 +464,8 @@ def approve_document_record(
 
     if row.status != DocumentStatus.pending_approval:
         raise HTTPException(status_code=400, detail="Document is not pending approval")
+        
+    _check_state_transition(row.status, DocumentStatus.active)
 
     if row.created_by and row.created_by == actor.id:
         raise HTTPException(
@@ -494,7 +555,7 @@ def approve_document_record(
         _invalidate_document_read_caches(
             row.public_document_id, _document_institution_id(row) or actor.institution_id
         )
-        _notify_holder_document_approved(row)
+        _notify_holder_document_approved(row, background_tasks=background_tasks)
     else:
         db.flush()
 
@@ -573,14 +634,13 @@ def attach_source_pdf_to_pending_document(
     return row
 
 
-def _notify_holder_document_approved(row: Document) -> None:
+def _notify_holder_document_approved(row: Document, background_tasks: BackgroundTasks = None) -> None:
     row_student = getattr(row, "student", None)
     row_holder_email = getattr(row, "holder_email", None)
     student_email = getattr(row_student, "email", None) if row_student else None
     target_email = row_holder_email or student_email
     if not target_email:
         return
-    import threading
 
     def _send_approved_notice(**kwargs):
         try:
@@ -588,17 +648,18 @@ def _notify_holder_document_approved(row: Document) -> None:
         except Exception as exc:
             logger.error("Failed to send document approved notice: %s", exc)
 
-    threading.Thread(
-        target=_send_approved_notice,
-        kwargs={
-            "holder_name": row.holder_name,
-            "to_email": target_email,
-            "public_document_id": row.public_document_id,
-            "institution_name": row.institution.name,
-            "document_type": row.document_type,
-        },
-        daemon=True,
-    ).start()
+    kwargs = {
+        "holder_name": row.holder_name,
+        "to_email": target_email,
+        "public_document_id": row.public_document_id,
+        "institution_name": row.institution.name,
+        "document_type": row.document_type,
+    }
+    if background_tasks:
+        background_tasks.add_task(_send_approved_notice, **kwargs)
+    else:
+        import threading
+        threading.Thread(target=_send_approved_notice, kwargs=kwargs, daemon=True).start()
 
 
 MAX_BULK_APPROVE = 50
@@ -695,6 +756,8 @@ def revoke_document_record(db: Session, actor: User, public_document_id: str, re
     if not reason.strip():
         raise HTTPException(status_code=400, detail="Revocation reason is required")
 
+    _check_state_transition(row.status, DocumentStatus.revoked)
+
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     row.status = DocumentStatus.revoked
     row.revoke_reason = reason.strip()
@@ -749,6 +812,9 @@ def resolve_dispute_record(
         raise HTTPException(status_code=404, detail="Document not found")
     if row.status != DocumentStatus.disputed:
         raise HTTPException(status_code=400, detail="Document is not disputed")
+        
+    _check_state_transition(row.status, DocumentStatus.active)
+    
     row.status = DocumentStatus.active
     row.revoke_reason = None
     row.revoked_at = None
@@ -811,6 +877,7 @@ def dispute_document_record(
     if row.status != DocumentStatus.revoked:
         raise HTTPException(status_code=400, detail="Only revoked documents can be disputed")
 
+    _check_state_transition(row.status, DocumentStatus.disputed)
     _validate_dispute_contact_email(row, contact_email)
 
     row.status = DocumentStatus.disputed

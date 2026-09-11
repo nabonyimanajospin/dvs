@@ -32,7 +32,7 @@ from app.services.admin_service import (
     suspend_institution as suspend_institution_service,
     reactivate_institution as reactivate_institution_service,
 )
-from app.services.audit import write_audit_log
+from app.services.audit import write_audit_log, verify_audit_chain as _verify_audit_chain_service
 from app.services.billing_service import admin_assign_plan, get_admin_finance_summary, list_admin_billing, record_manual_institution_payment
 from app.services.support_service import list_admin_support_messages, mark_support_message_read
 from app.services.document_service import resolve_dispute_record
@@ -40,60 +40,6 @@ from app.services.verification_service import OUTCOME_VERIFIED, OUTCOME_NOT_FOUN
 
 router = APIRouter()
 
-
-def _audit_chain_summary(db: Session) -> dict:
-    """Return audit log chain integrity status without exposing broken entry details in alerts."""
-    from app.services.stats_cache import get_audit_chain, set_audit_chain
-
-    cached = get_audit_chain()
-    if cached is not None:
-        return cached
-
-    CHUNK = 500
-    total_checked = 0
-    broken_at = None
-    prev_hash = None
-    offset = 0
-
-    while True:
-        chunk = (
-            db.query(AuditLog)
-            .order_by(AuditLog.id.asc())
-            .offset(offset)
-            .limit(CHUNK)
-            .all()
-        )
-        if not chunk:
-            break
-        for row in chunk:
-            content = f"{prev_hash or 'GENESIS'}|{row.action}|{row.target_id or ''}|{row.metadata_json or ''}"
-            expected = hashlib.sha256(content.encode()).hexdigest()
-            if row.chain_hash != expected:
-                broken_at = row.id
-                break
-            prev_hash = row.chain_hash
-            total_checked += 1
-        if broken_at:
-            break
-        offset += CHUNK
-
-    if total_checked == 0 and not broken_at:
-        result = {"status": "ok", "checked": 0, "message": "No audit log entries found."}
-    elif broken_at:
-        result = {
-            "status": "broken",
-            "checked": total_checked + 1,
-            "broken_at_id": broken_at,
-            "message": "Audit chain integrity check FAILED.",
-        }
-    else:
-        result = {
-            "status": "ok",
-            "checked": total_checked,
-            "message": f"Audit chain verified. All {total_checked} entries are intact.",
-        }
-    set_audit_chain(result)
-    return result
 
 
 def _today_start_utc() -> datetime:
@@ -111,14 +57,20 @@ class CreateInstitutionUserRequest(BaseModel):
 # ── Audit logs ────────────────────────────────────────────────────────────────
 
 @router.get("/audit-logs/verify-chain")
-def verify_audit_chain(
+def verify_audit_chain_endpoint(
     request: Request,
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.super_admin)),
 ):
-    summary = _audit_chain_summary(db)
+    """T07 — Re-compute and verify the complete audit log chain integrity.
+
+    Uses the canonical verify_audit_chain() from audit.py which covers all
+    evidential fields (action, target, actor, role, timestamp, metadata).
+    Only accessible to super_admin.
+    """
+    result = _verify_audit_chain_service(db)
     return success_response(
-        data=summary,
+        data=result,
         request_id=getattr(request.state, "request_id", None),
     )
 
@@ -316,7 +268,7 @@ def get_security_alerts(
         .count()
     )
     disputed_open = db.query(Document).filter(Document.status == DocumentStatus.disputed).count()
-    chain = _audit_chain_summary(db)
+    chain = _verify_audit_chain_service(db)
 
     data = {
         "period_start": day_start.isoformat(),

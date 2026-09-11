@@ -95,7 +95,6 @@ def _student_data(row: Document) -> dict:
     """Return student and academic record data if the document is linked to a student."""
     if not row.student:
         return {
-            "student_id": None,
             "student_number": None,
             "student_program": None,
             "student_department": None,
@@ -107,7 +106,7 @@ def _student_data(row: Document) -> dict:
 
     s = row.student
     return {
-        "student_id": str(s.id),
+        # V07: Removed raw student_id (UUID) to prevent internal system IDs from leaking to verifiers.
         "student_number": s.student_number,
         "student_program": s.program,
         "student_department": s.department,
@@ -223,7 +222,6 @@ def _base_doc_data(row: Document, lock_details: bool = False) -> dict:
 
     if lock_details:
         student_data = {
-            "student_id": None,
             "student_number": None,
             "student_program": None,
             "student_department": None,
@@ -281,6 +279,66 @@ def _base_doc_data(row: Document, lock_details: bool = False) -> dict:
     }
 
 
+def _cached_result_still_authoritative(
+    db: Session, public_document_id: str, cached: dict
+) -> bool:
+    """T04 — Re-check that the cached verification outcome still reflects the real document
+    and institution state.
+
+    Returns True when the cached result can be served safely.
+    Returns False (and invalidates the cache) when the authoritative state has changed.
+    This is deliberately a minimal DB read (only status columns, no joins).
+    """
+    from sqlalchemy import text as _sa_text
+
+    try:
+        # Fetch only the two status fields we need — avoids a full ORM load.
+        row = (
+            db.query(Document.status, Document.institution_id)
+            .filter(Document.public_document_id == public_document_id)
+            .first()
+        )
+    except Exception:
+        # If we can't check, do not serve the cache — force the full path.
+        invalidate_verify_cache(public_document_id)
+        return False
+
+    if row is None:
+        # Document was deleted after caching.
+        invalidate_verify_cache(public_document_id)
+        return False
+
+    doc_status, inst_id = row
+
+    # If the live status doesn't match the cached outcome, the state changed.
+    cached_status = cached.get("status")
+    live_map = {
+        "active": OUTCOME_VERIFIED,
+        "revoked": OUTCOME_REVOKED,
+        "disputed": OUTCOME_DISPUTED,
+        "expired": OUTCOME_EXPIRED,
+        "pending_approval": OUTCOME_NOT_FOUND,
+    }
+    expected_cached_outcome = live_map.get(str(doc_status), None)
+    if expected_cached_outcome and cached_status != expected_cached_outcome:
+        invalidate_verify_cache(public_document_id)
+        return False
+
+    # Also check institution suspension.
+    if inst_id:
+        from app.models.institution import Institution
+        inst_status = (
+            db.query(Institution.status)
+            .filter(Institution.id == inst_id)
+            .scalar()
+        )
+        if str(inst_status) == str(InstitutionStatus.suspended):
+            invalidate_verify_cache(public_document_id)
+            return False
+
+    return True
+
+
 def verify_document_and_log(
     db: Session,
     public_document_id: str,
@@ -289,10 +347,11 @@ def verify_document_and_log(
     pin: str | None = None,
     otp_unlocked: bool = False,
 ) -> dict:
-    # Fast path: return cached result for non-OTP, non-PIN public lookups
+    # T04: Fast-path cache is only served after confirming the authoritative
+    # document and institution state hasn't changed since the result was cached.
     if not pin and not otp_unlocked:
         cached = get_cached_verification(public_document_id)
-        if cached is not None:
+        if cached is not None and _cached_result_still_authoritative(db, public_document_id, cached):
             return cached
 
     checked_at = _now_utc()

@@ -238,8 +238,10 @@ def logout(request: Request, db: Session = Depends(get_db)):
         try:
             data = jwt.decode(presented, settings.SECRET_KEY, algorithms=[ALGORITHM])
             if data.get("type") == "refresh":
-                revoke_presented_refresh(db, data.get("jti"))
-        except JWTError:
+                from uuid import UUID
+                from app.services.refresh_session_service import revoke_user_sessions
+                revoke_user_sessions(db, UUID(data.get("sub")))
+        except (JWTError, ValueError, TypeError):
             pass
     content = success_response(
         data={"status": "logged_out"},

@@ -482,7 +482,7 @@ def download_csv_template():
 
 
 @router.post("/bulk")
-async def bulk_register_documents(
+def bulk_register_documents(
     request: Request,
     csv_file: UploadFile = File(...),
     pdf_zip: UploadFile = File(..., description="ZIP archive of PDFs named to match csv pdf_filename"),
@@ -493,8 +493,8 @@ async def bulk_register_documents(
     actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
 ):
     request_id = getattr(request.state, "request_id", None)
-    csv_text = (await csv_file.read()).decode("utf-8-sig")
-    zip_bytes = await pdf_zip.read()
+    csv_text = csv_file.file.read().decode("utf-8-sig")
+    zip_bytes = pdf_zip.file.read()
 
     if not zip_bytes:
         raise HTTPException(
@@ -667,15 +667,23 @@ def dispute_document(
     )
 
 
+from fastapi import BackgroundTasks
+
 @router.post("/{public_document_id:path}/approve", response_model=ApiResponse[DocumentOut])
 def approve_document(
     public_document_id: str,
     request: Request,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     actor: User = Depends(require_compliant_roles(UserRole.institution_admin)),
 ):
     from urllib.parse import quote
-    row = approve_document_record(db=db, actor=actor, public_document_id=public_document_id)
+    row = approve_document_record(
+        db=db, 
+        actor=actor, 
+        public_document_id=public_document_id,
+        background_tasks=background_tasks
+    )
     return success_response(
         data={
             "id": str(row.id),

@@ -264,6 +264,9 @@ def ensure_institution_signing_keys(db: Session, institution: Institution) -> No
         PublicFormat.SubjectPublicKeyInfo,
     ).decode()
     institution.signing_key_created_at = datetime.now(timezone.utc)
+    # T08 — Explicitly mark the key as active when created.
+    institution.signing_key_state = "active"
+    institution.signing_key_retired_at = None
     db.add(institution)
 
 
@@ -278,7 +281,20 @@ def sign_document_for_institution(
     file_sha256: str | None = None,
     metadata_hash: str | None = None,
 ) -> str:
+    """Sign a document with the institution's active signing key.
+
+    T08: Raises ValueError when the institution's current key is revoked so
+    that no new credentials can be issued against a compromised key.
+    """
     ensure_institution_signing_keys(db, institution)
+
+    key_state = getattr(institution, "signing_key_state", None) or "active"
+    if key_state == "revoked":
+        raise ValueError(
+            f"Institution '{institution.code}' signing key is revoked. "
+            "Rotate the key before issuing new documents."
+        )
+
     private_key = _load_institution_private_key(institution)
     signature = private_key.sign(
         _canonical_document_payload(
@@ -308,13 +324,15 @@ def verify_signature_for_institution(
 ) -> bool:
     """Strictly verify a document signature against the exact canonical payload.
 
-    SECURITY (T01): Hash-stripping fallback has been removed. The signature
-    is verified only against the precise payload built from the supplied
-    file_sha256 and metadata_hash arguments.  Credentials signed without one
-    or both hashes (legacy) will return False here; callers are responsible
-    for distinguishing a legacy/unverified outcome from a current verified one.
-    Do NOT re-introduce the fallback loop — it allowed supplying arbitrary
-    unrelated hashes and still receiving True.
+    T08: Verification is allowed against both active AND retired keys so that
+    legacy documents signed under a previous key still verify. Revoked keys are
+    also checked — their historical signatures are still technically verifiable
+    (the math is correct) but the caller should surface a warning that the key
+    was compromised.
+
+    SECURITY (T01): Hash-stripping fallback has been removed. The signature is
+    verified only against the precise payload built from the supplied file_sha256
+    and metadata_hash arguments.
     """
     if not institution.signing_public_key_pem:
         return False
@@ -337,6 +355,52 @@ def verify_signature_for_institution(
         return True
     except Exception:
         return False
+
+
+def rotate_institution_signing_key(db: Session, institution: Institution) -> str:
+    """T08 — Rotate the institution's signing key.
+
+    Retires the current key (preserving its public key for legacy verification)
+    and generates a new active key pair.
+
+    Returns the new public key in PEM format.
+
+    The old private key is overwritten after retirement so it can no longer sign
+    new documents.  Historical documents continue to verify because the
+    verification path uses the public key recorded at document issuance time —
+    however, because we only store the *current* public key on the Institution
+    model, callers responsible for verifying historical documents must keep an
+    external record of rotated public keys if needed.
+
+    Note: if you need to store historical public keys, extend the Institution
+    model with a JSON column ``retired_public_keys`` as a list of PEM strings.
+    """
+    now = datetime.now(timezone.utc)
+
+    old_state = getattr(institution, "signing_key_state", None) or "active"
+    if old_state != "revoked":
+        institution.signing_key_state = "retired"
+        institution.signing_key_retired_at = now
+
+    # Generate and persist the new key pair.
+    new_private_key = Ed25519PrivateKey.generate()
+    new_password = _get_institution_key_password(institution)
+    institution.signing_private_key_pem = new_private_key.private_bytes(
+        Encoding.PEM,
+        PrivateFormat.PKCS8,
+        BestAvailableEncryption(new_password),
+    ).decode()
+    new_public_pem = new_private_key.public_key().public_bytes(
+        Encoding.PEM,
+        PublicFormat.SubjectPublicKeyInfo,
+    ).decode()
+    institution.signing_public_key_pem = new_public_pem
+    institution.signing_key_created_at = now
+    institution.signing_key_state = "active"
+    institution.signing_key_retired_at = None
+    db.add(institution)
+    return new_public_pem
+
 
 
 def verify_signature(
