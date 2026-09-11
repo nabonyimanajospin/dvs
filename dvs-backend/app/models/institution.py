@@ -24,6 +24,12 @@ class Institution(Base):
     signing_private_key_pem: Mapped[str | None] = mapped_column(Text, nullable=True)
     signing_public_key_pem: Mapped[str | None] = mapped_column(Text, nullable=True)
     signing_key_created_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # T08 — Key lifecycle state.  NULL is treated as "active" for backward compatibility.
+    # Valid values: "active" | "retired" | "revoked"
+    signing_key_state: Mapped[str | None] = mapped_column(String(20), nullable=True, default="active")
+    # Timestamp at which the key was retired or revoked; NULL when still active.
+    signing_key_retired_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
     terms_agreed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     terms_agreed_ip: Mapped[str | None] = mapped_column(String(80), nullable=True)
     status: Mapped[InstitutionStatus] = mapped_column(

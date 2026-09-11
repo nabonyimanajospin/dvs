@@ -19,7 +19,7 @@ class Student(Base):
     full_name: Mapped[str] = mapped_column(String(200), nullable=False)
     national_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
     date_of_birth: Mapped[date | None] = mapped_column(Date, nullable=True)
-    email: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    email: Mapped[str | None] = mapped_column(String(200), nullable=True, index=True)
     phone: Mapped[str | None] = mapped_column(String(30), nullable=True)
     program: Mapped[str | None] = mapped_column(String(200), nullable=True)
     department: Mapped[str | None] = mapped_column(String(120), nullable=True)
