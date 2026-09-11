@@ -25,6 +25,22 @@ def read_upload_bytes(source_file: UploadFile, *, max_bytes: int = MAX_PDF_BYTES
 def validate_pdf_content(content: bytes) -> None:
     if not content.startswith(b"%PDF"):
         raise HTTPException(status_code=400, detail="Uploaded file must be a valid PDF document.")
+        
+    # V04 — PDF parsing sandboxing / memory limits
+    # Prevent zip-bombs or highly malicious PDFs from crashing the worker
+    try:
+        import pypdf
+        import io
+        # Parse strict to reject malformed/suspiciously nested structures
+        reader = pypdf.PdfReader(io.BytesIO(content), strict=True)
+        if len(reader.pages) > 500:
+            raise HTTPException(status_code=413, detail="PDF exceeds maximum allowed pages (500).")
+            
+        # Optional: check if the first page is readable without crashing
+        _ = reader.pages[0]
+    except Exception as e:
+        # Catch any parsing errors, including decompression bombs caught by pypdf
+        raise HTTPException(status_code=400, detail="Failed to safely parse PDF file. It may be corrupt or encrypted.")
 
 
 def validate_logo_content(content: bytes) -> str:

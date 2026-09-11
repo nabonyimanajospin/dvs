@@ -18,7 +18,8 @@ from app.models.student import Student
 from app.models.user import User
 from app.services.document_service import create_document_record
 from app.services.email_service import send_document_registered_student_notice
-from app.services.upload_validation import MAX_PDF_BYTES, validate_pdf_content
+from app.services.storage import storage
+from app.services import upload_validation
 
 REQUIRED_COLUMNS = {
     "holder_name",
@@ -128,10 +129,10 @@ def load_pdfs_from_zip(zip_bytes: bytes) -> dict[str, bytes]:
             expanded_bytes += info.file_size
             if expanded_bytes > MAX_ZIP_BYTES or len(pdfs) >= MAX_BULK_ROWS:
                 raise HTTPException(status_code=413, detail="Expanded ZIP exceeds the bulk upload limit")
-            if info.file_size > MAX_PDF_BYTES:
+            if info.file_size > upload_validation.MAX_PDF_BYTES:
                 raise HTTPException(
                     status_code=413,
-                    detail=f"PDF '{basename}' exceeds the maximum size of {MAX_PDF_BYTES // (1024 * 1024)} MB.",
+                    detail=f"PDF '{basename}' exceeds the maximum size of {upload_validation.MAX_PDF_BYTES // (1024 * 1024)} MB.",
                 )
             key = basename.casefold()
             if key in pdfs:
@@ -141,7 +142,7 @@ def load_pdfs_from_zip(zip_bytes: bytes) -> dict[str, bytes]:
                 )
             data = zf.read(info)
             try:
-                validate_pdf_content(data)
+                upload_validation.validate_pdf_content(data)
             except HTTPException as exc:
                 raise HTTPException(
                     status_code=400,
