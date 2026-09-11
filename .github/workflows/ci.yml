@@ -72,7 +72,7 @@ jobs:
     - name: Run Backend Tests
       working-directory: ./dvs-backend
       env:
-        DATABASE_URL: sqlite:///./test_dvs.db
+        DATABASE_URL: postgresql+psycopg://postgres:jospin123@localhost:5432/dvs
         SECRET_KEY: test_secret_key_123
         SUPER_ADMIN_EMAIL: admin@dvs.rw
         SUPER_ADMIN_PASSWORD: Password123!
