@@ -187,9 +187,13 @@ export async function apiFetchWithAuth<T>(path: string, init?: RequestInit): Pro
   }
 
   if (res.status === 401) {
+    // A03: Read X-Session-Type header to route the 401 correctly.
+    // Staff (institution_admin, registrar, auditor) → /auth/login
+    // Holders (students, institution users) → /student/login
+    const sessionType = res.headers.get("X-Session-Type");
     const refreshed = await tryRefreshViaCookie();
     if (!refreshed) {
-      clearAccessToken();
+      clearAccessToken(sessionType ?? undefined);
       throw new Error("Session expired. Please login again.");
     }
     let retryRes: Response;

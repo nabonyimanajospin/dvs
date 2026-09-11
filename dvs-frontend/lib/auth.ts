@@ -25,7 +25,9 @@ export function getRefreshToken(): string | null {
 export function setRefreshToken(_token: string): void {}
 
 // Clears any legacy localStorage tokens and fires the auth-state event.
-export function clearAccessToken(): void {
+// A03: sessionType from the X-Session-Type response header drives redirect routing.
+// "holder" → /student/login, anything else (staff/undefined) → /auth/login
+export function clearAccessToken(sessionType?: string): void {
   if (typeof window === "undefined") return;
   // Clean up any old localStorage tokens from previous versions
   try {
@@ -34,7 +36,18 @@ export function clearAccessToken(): void {
   } catch {
     // ignore
   }
-  notifyAuthStateChanged();
+
+  // Route 401 logout events by session type (staff vs holder)
+  const isHolder =
+    sessionType === "holder" ||
+    window.location.pathname.startsWith("/student") ||
+    window.location.pathname.startsWith("/verify");
+
+  if (isHolder) {
+    window.dispatchEvent(new Event("student-auth-changed"));
+  } else {
+    notifyAuthStateChanged();
+  }
 }
 
 export function subscribeToAuthState(listener: () => void | Promise<void>): () => void {

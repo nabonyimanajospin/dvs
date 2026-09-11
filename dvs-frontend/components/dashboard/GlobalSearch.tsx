@@ -71,68 +71,117 @@ export default function GlobalSearch() {
 
   return (
     <div className="relative w-full max-w-md" ref={dropdownRef}>
-      <input
-        type="text"
-        placeholder="Search students or credentials..."
-        value={query}
-        onChange={(e) => {
-          setQuery(e.target.value);
-          if (!e.target.value) setIsOpen(false);
-        }}
-        onFocus={() => { if (results) setIsOpen(true); }}
-        className="w-full rounded-md border border-slate-300 px-4 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
-      />
-      {loading && <div className="absolute right-3 top-2.5 text-xs text-slate-400">...</div>}
-      
+      {/* U03: combobox ARIA pattern for accessible search */}
+      <div role="combobox" aria-expanded={isOpen} aria-haspopup="listbox" aria-owns="global-search-listbox">
+        <label htmlFor="global-search-input" className="sr-only">
+          Search students or credentials
+        </label>
+        <input
+          id="global-search-input"
+          type="search"
+          role="searchbox"
+          autoComplete="off"
+          aria-autocomplete="list"
+          aria-controls="global-search-listbox"
+          aria-label="Search students or credentials"
+          placeholder="Search students or credentials..."
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            if (!e.target.value) setIsOpen(false);
+          }}
+          onFocus={() => { if (results) setIsOpen(true); }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") { setIsOpen(false); setQuery(""); }
+          }}
+          className="w-full rounded-md border border-slate-300 px-4 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 pr-8"
+        />
+        {/* U04: Accessible loading indicator */}
+        {loading && (
+          <div className="absolute right-3 top-2.5" aria-live="polite" aria-label="Searching...">
+            <svg className="animate-spin h-4 w-4 text-slate-400" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/>
+              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
+            </svg>
+          </div>
+        )}
+      </div>
+
+      {/* U03: sr-only live region for screen-reader result announcements */}
+      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {!loading && results && isOpen
+          ? `${results.students.length + results.documents.length} results found`
+          : ""}
+      </div>
+
       {isOpen && results && (
-        <div className="absolute top-full mt-1 w-full rounded-md border border-slate-200 bg-white shadow-lg z-50 max-h-96 overflow-y-auto">
+        <ul
+          id="global-search-listbox"
+          role="listbox"
+          aria-label="Search results"
+          className="absolute top-full mt-1 w-full rounded-md border border-slate-200 bg-white shadow-lg z-50 max-h-96 overflow-y-auto"
+        >
           {results.students.length === 0 && results.documents.length === 0 ? (
-            <div className="p-3 text-sm text-slate-500">No results found.</div>
+            <li role="option" aria-selected="false" className="p-3 text-sm text-slate-500">
+              No results found for &ldquo;{query}&rdquo;
+            </li>
           ) : (
             <div className="py-2">
               {results.students.length > 0 && (
                 <div>
-                  <div className="px-3 py-1 text-xs font-bold uppercase tracking-wider text-slate-400 bg-slate-50">
+                  <div className="px-3 py-1 text-xs font-bold uppercase tracking-wider text-slate-400 bg-slate-50" aria-hidden="true">
                     Students
                   </div>
                   {results.students.map((s) => (
-                    <button
+                    <li
                       key={s.id}
-                      onClick={() => {
-                        setIsOpen(false);
-                        router.push(`/dashboard/students/${s.id}`);
-                      }}
-                      className="w-full text-left px-3 py-2 text-sm hover:bg-slate-50 focus:bg-slate-50"
+                      role="option"
+                      aria-selected="false"
                     >
-                      <div className="font-semibold text-slate-900">{s.full_name}</div>
-                      <div className="text-xs text-slate-500">{s.student_number} • {s.program || "No program"}</div>
-                    </button>
+                      <button
+                        onClick={() => {
+                          setIsOpen(false);
+                          router.push(`/dashboard/students/${s.id}`);
+                        }}
+                        className="w-full text-left px-3 py-2 text-sm hover:bg-slate-50 focus:bg-slate-100 focus:outline-none rounded"
+                        aria-label={`Student: ${s.full_name}, ${s.student_number}`}
+                      >
+                        <div className="font-semibold text-slate-900">{s.full_name}</div>
+                        <div className="text-xs text-slate-500">{s.student_number} • {s.program || "No program"}</div>
+                      </button>
+                    </li>
                   ))}
                 </div>
               )}
               {results.documents.length > 0 && (
                 <div>
-                  <div className="px-3 py-1 text-xs font-bold uppercase tracking-wider text-slate-400 bg-slate-50">
+                  <div className="px-3 py-1 text-xs font-bold uppercase tracking-wider text-slate-400 bg-slate-50" aria-hidden="true">
                     Credentials
                   </div>
                   {results.documents.map((d) => (
-                    <button
+                    <li
                       key={d.id}
-                      onClick={() => {
-                        setIsOpen(false);
-                        window.open(`/verify?id=${d.public_document_id}`, '_blank');
-                      }}
-                      className="w-full text-left px-3 py-2 text-sm hover:bg-slate-50 focus:bg-slate-50"
+                      role="option"
+                      aria-selected="false"
                     >
-                      <div className="font-semibold text-slate-900">{d.holder_name || "Unknown"}</div>
-                      <div className="text-xs text-slate-500">{d.document_type} • {d.public_document_id}</div>
-                    </button>
+                      <button
+                        onClick={() => {
+                          setIsOpen(false);
+                          window.open(`/verify?id=${d.public_document_id}`, "_blank", "noopener noreferrer");
+                        }}
+                        className="w-full text-left px-3 py-2 text-sm hover:bg-slate-50 focus:bg-slate-100 focus:outline-none rounded"
+                        aria-label={`Credential for ${d.holder_name || "Unknown"}: ${d.document_type}, ID ${d.public_document_id}`}
+                      >
+                        <div className="font-semibold text-slate-900">{d.holder_name || "Unknown"}</div>
+                        <div className="text-xs text-slate-500">{d.document_type} • {d.public_document_id}</div>
+                      </button>
+                    </li>
                   ))}
                 </div>
               )}
             </div>
           )}
-        </div>
+        </ul>
       )}
     </div>
   );

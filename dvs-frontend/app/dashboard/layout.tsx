@@ -6,27 +6,34 @@ import DashboardMobileNav from "@/components/dashboard/DashboardMobileNav";
 import DashboardSidebarGate from "@/components/dashboard/DashboardSidebarGate";
 import SupportContactGate from "@/components/dashboard/SupportContactGate";
 import GlobalSearch from "@/components/dashboard/GlobalSearch";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { DashboardAuthProvider } from "@/lib/dashboard-auth";
 
 export default function DashboardLayout({ children }: { children: ReactNode }) {
   return (
     <DashboardAuthProvider>
-      <BackendStatusBanner />
-      <DashboardRoleGuard>
-        <DashboardMobileNav />
-        <div className="flex min-h-[calc(100vh-var(--ddvs-dash-top))]">
-          <DashboardSidebarGate />
-          <div className="min-w-0 flex-1 flex flex-col">
-            <header className="sticky top-0 z-40 hidden w-full border-b border-slate-200 bg-white/80 backdrop-blur-md px-6 py-3 lg:flex lg:items-center lg:justify-between">
+      <ErrorBoundary>
+        <BackendStatusBanner />
+        <DashboardRoleGuard>
+          <DashboardMobileNav />
+          <div className="flex min-h-[calc(100vh-var(--ddvs-dash-top))]">
+            <DashboardSidebarGate />
+            <div className="min-w-0 flex-1 flex flex-col">
+              <header className="sticky top-0 z-40 hidden w-full border-b border-slate-200 bg-white/80 backdrop-blur-md px-6 py-3 lg:flex lg:items-center lg:justify-between">
+                <div className="flex-1">
+                  <GlobalSearch />
+                </div>
+              </header>
               <div className="flex-1">
-                <GlobalSearch />
+                <ErrorBoundary>
+                  {children}
+                </ErrorBoundary>
               </div>
-            </header>
-            <div className="flex-1">{children}</div>
+            </div>
           </div>
-        </div>
-        <SupportContactGate />
-      </DashboardRoleGuard>
+          <SupportContactGate />
+        </DashboardRoleGuard>
+      </ErrorBoundary>
     </DashboardAuthProvider>
   );
 }
