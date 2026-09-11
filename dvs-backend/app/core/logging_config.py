@@ -13,7 +13,19 @@ def configure_logging() -> None:
     if settings.ENV.lower() == "production":
         from pythonjsonlogger import jsonlogger
 
-        formatter = jsonlogger.JsonFormatter(
+        class PIIScrubbingFormatter(jsonlogger.JsonFormatter):
+            """
+            V07 — PII scrubbing in logs
+            Ensure sensitive fields like email and raw student IDs never leak into
+            structured aggregation systems like Datadog or ELK.
+            """
+            def add_fields(self, log_record, record, message_dict):
+                super().add_fields(log_record, record, message_dict)
+                for key in ["email", "holder_email", "student_id", "password"]:
+                    if key in log_record and log_record[key]:
+                        log_record[key] = "[REDACTED]"
+
+        formatter = PIIScrubbingFormatter(
             "%(asctime)s %(levelname)s %(name)s %(message)s",
             rename_fields={"asctime": "timestamp", "levelname": "level"},
         )

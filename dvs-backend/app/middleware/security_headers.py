@@ -27,7 +27,8 @@ async def add_security_headers(request: Request, call_next):
         f" img-src 'self' data:{extra_src};"
         f" style-src 'self' 'unsafe-inline';"
         f" script-src 'self';"
-        f" connect-src 'self'{extra_src}"
+        f" connect-src 'self'{extra_src};"
+        f" frame-ancestors 'none';"
     )
     # SECURITY: In production, always enforce HSTS regardless of request scheme
     # (handles reverse-proxy scenarios where request.url.scheme may not reflect actual TLS)

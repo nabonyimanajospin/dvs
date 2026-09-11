@@ -7,7 +7,9 @@ from passlib.context import CryptContext
 
 from app.core.config import settings
 
-pwd_context = CryptContext(schemes=["bcrypt"], bcrypt__rounds=12, deprecated="auto")
+# A05 — Migrate to argon2 to avoid bcrypt's silent 72-byte truncation.
+# bcrypt is retained as a deprecated fallback so existing users can still log in.
+pwd_context = CryptContext(schemes=["argon2", "bcrypt"], deprecated="auto")
 ALGORITHM = "HS256"
 
 
@@ -18,18 +20,22 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     logger = logging.getLogger(__name__)
     start = time.monotonic()
     try:
-        ok = pwd_context.verify(plain_password[:72], hashed_password)
+        # Legacy bcrypt hashes in passlib start with $2
+        if hashed_password.startswith("$2"):
+            ok = pwd_context.verify(plain_password[:72], hashed_password)
+        else:
+            ok = pwd_context.verify(plain_password, hashed_password)
         return ok
     finally:
         dur_ms = (time.monotonic() - start) * 1000
         # Only log slow password verifications to avoid noise and never log secrets
         if dur_ms > 500:
-            logger.debug("security.verify_password: slow bcrypt verify %.1fms", dur_ms)
+            logger.debug("security.verify_password: slow verify %.1fms", dur_ms)
 
 
 def hash_password(password: str) -> str:
-    # keep hashing behavior unchanged
-    return pwd_context.hash(password[:72])
+    # A05 — New hashes use argon2 (no truncation needed)
+    return pwd_context.hash(password)
 
 
 def create_access_token(subject: str, expires_minutes: int | None = None) -> str:

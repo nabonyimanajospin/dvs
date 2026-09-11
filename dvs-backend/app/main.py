@@ -412,6 +412,23 @@ app.add_middleware(
 app.middleware("http")(attach_request_id)
 app.middleware("http")(validate_csrf)
 app.middleware("http")(add_security_headers)
+
+from fastapi.responses import JSONResponse
+
+@app.middleware("http")
+async def limit_upload_size(request, call_next):
+    """
+    V03 — Request body size limits
+    Prevent unbounded memory consumption from malicious payloads.
+    Maximum size is 50MB.
+    """
+    content_length = request.headers.get("content-length")
+    if content_length and int(content_length) > 50 * 1024 * 1024:
+        return JSONResponse(
+            status_code=413, 
+            content={"detail": "Payload too large. Maximum size is 50MB."}
+        )
+    return await call_next(request)
 app.add_exception_handler(HTTPException, http_exception_handler)
 app.add_exception_handler(RequestValidationError, validation_exception_handler)
 app.add_exception_handler(Exception, unhandled_exception_handler)
