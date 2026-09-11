@@ -84,6 +84,7 @@ def reset_password_with_token(db: Session, token: str, new_password: str) -> Non
             PasswordResetToken.token_hash == token_hash,
             PasswordResetToken.used_at.is_(None),
         )
+        .with_for_update()
         .first()
     )
     if not row or row.expires_at < _now():

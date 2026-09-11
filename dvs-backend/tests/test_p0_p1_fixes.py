@@ -203,7 +203,7 @@ def test_security_alerts_endpoint(client):
 
     app.dependency_overrides[admin_endpoints.get_db] = _db_gen
 
-    with patch.object(admin_endpoints, "_audit_chain_summary", return_value={"status": "ok", "checked": 10, "message": "ok"}):
+    with patch.object(admin_endpoints, "_verify_audit_chain_service", return_value={"status": "ok", "checked": 10, "message": "ok"}):
         response = client.get("/api/v1/admin/security-alerts")
 
     app.dependency_overrides.clear()

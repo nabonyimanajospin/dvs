@@ -13,6 +13,21 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import pytest
+
+@pytest.fixture(autouse=True)
+def _mock_smtp_and_pdfs(monkeypatch):
+    """
+    Globally disable real SMTP connections during tests.
+    Globally mock PDF validation to accept the dummy %PDF bytes used in tests.
+    """
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "SMTP_HOST", "")
+    monkeypatch.setattr(settings, "SMTP_USER", "")
+    
+    import app.services.upload_validation
+    monkeypatch.setattr(app.services.upload_validation, "validate_pdf_content", MagicMock())
+
 # ── Prevent real DB connection on import ──────────────────────────────────────
 # app.core.database calls create_engine() at module level.  Our service-layer
 # tests don't need a live DB, so we patch create_engine before any app import
