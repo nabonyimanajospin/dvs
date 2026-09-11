@@ -5,3 +5,7 @@ storage/
 backups/
 .venv/
 venv/
+.coverage
+.pytest_cache/
+pytest-run-temp*/
+test_dvs.db
