@@ -347,12 +347,8 @@ def verify_document_and_log(
     pin: str | None = None,
     otp_unlocked: bool = False,
 ) -> dict:
-    # T04: Fast-path cache is only served after confirming the authoritative
-    # document and institution state hasn't changed since the result was cached.
-    if not pin and not otp_unlocked:
-        cached = get_cached_verification(public_document_id)
-        if cached is not None and _cached_result_still_authoritative(db, public_document_id, cached):
-            return cached
+    # Individual verdicts depend on live issuer, privacy, expiry and claim state.
+    # Do not serve cached proof until every relevant mutation has a version key.
 
     checked_at = _now_utc()
     from sqlalchemy.orm import joinedload
@@ -384,7 +380,7 @@ def verify_document_and_log(
         }
 
     # Suspended issuers: fail closed for public trust.
-    if row.institution and getattr(row.institution, "status", None) == InstitutionStatus.suspended:
+    if not row.institution or getattr(row.institution, "status", None) != InstitutionStatus.approved:
         db.add(VerificationLog(
             public_document_id=public_document_id,
             outcome=OUTCOME_ISSUER_SUSPENDED,
@@ -395,7 +391,7 @@ def verify_document_and_log(
         return {
             "status": OUTCOME_ISSUER_SUSPENDED,
             "reason": (
-                "The issuing institution is currently suspended. "
+                "The issuing institution is not currently approved. "
                 "This credential cannot be relied upon until the institution is reinstated."
             ),
             "public_document_id": public_document_id,
@@ -547,6 +543,7 @@ def verify_document_and_log(
             "reason": "This document was revoked by the issuing institution. " + otp_unlock_instruction if lock_details else (row.revoke_reason or "This document has been revoked by the issuing institution."),
             **_base_doc_data(row, lock_details),
             "revoked_at": row.revoked_at.isoformat() if row.revoked_at else None,
+            "proof_access_token": proof_access_token,
         }
     elif row.status == DocumentStatus.disputed:
         outcome = OUTCOME_DISPUTED
@@ -611,11 +608,6 @@ def verify_document_and_log(
         },
         daemon=True,
     ).start()
-
-    # Cache the result for subsequent public lookups (30s TTL)
-    # Only cache if this was a public lookup (no PIN/OTP unlock involved)
-    if not pin and not otp_unlocked:
-        set_cached_verification(public_document_id, result)
 
     return result
 

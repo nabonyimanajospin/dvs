@@ -26,7 +26,7 @@ from app.models.institution import Institution
 from app.models.user import User
 from app.models.logs import AuditLog
 from app.models.refresh_session import RefreshSession
-from app.services.audit import write_audit_log, _compute_chain_hash
+from app.services.audit import write_audit_log, _compute_chain_hash, _iso_utc
 from app.services.refresh_session_service import issue_refresh_token, rotate_refresh_token
 
 
@@ -123,7 +123,11 @@ def test_parallel_audit_writers_produce_one_chain():
     with SessionLocal() as db:
         previous = None
         for row in db.query(AuditLog).order_by(AuditLog.id).all():
-            assert row.chain_hash == _compute_chain_hash(previous, row.action, row.target_id, row.metadata_json)
+            assert row.chain_hash == _compute_chain_hash(
+                previous, row.action, row.target_type, row.target_id,
+                str(row.actor_user_id) if row.actor_user_id else None,
+                row.actor_role, _iso_utc(row.created_at), row.metadata_json,
+            )
             previous = row.chain_hash
 
 

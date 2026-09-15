@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { apiFetch } from "@/lib/api";
 import {
@@ -20,9 +20,9 @@ type ApiEnvelope<T> = {
 export default function DisputePage({
   params,
 }: {
-  params: { documentId: string };
+  params: Promise<{ documentId: string }>;
 }) {
-  const { documentId } = params;
+  const { documentId } = use(params);
   const [data, setData] = useState<VerifyData | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -144,7 +144,7 @@ export default function DisputePage({
     }
   }
 
-  if (error) {
+  if (error && !data) {
     return (
       <div className="container-page">
         <div className="card mx-auto max-w-md text-center">
@@ -259,6 +259,7 @@ export default function DisputePage({
                       maxLength={6}
                       pattern="[0-9]{6}"
                       placeholder="Verification code"
+                      aria-label="Verification code"
                       value={otpInput}
                       onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, ""))}
                       className="input text-center font-mono font-bold tracking-widest placeholder:tracking-normal w-full"
@@ -276,6 +277,7 @@ export default function DisputePage({
                     maxLength={6}
                     pattern="[0-9]{6}"
                     placeholder="PIN"
+                    aria-label="Verification PIN"
                     value={pinInput}
                     onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ""))}
                     className="input text-center font-mono font-bold tracking-widest placeholder:tracking-normal w-full"
@@ -295,6 +297,7 @@ export default function DisputePage({
           </div>
         ) : (
           <div className="flex flex-col gap-3">
+            {error && <p role="alert" className="text-sm text-red-700">{toUserFacingError(error, "verify")}</p>}
             <label className="block text-sm font-medium text-slate-700">
               Your contact email
               <input

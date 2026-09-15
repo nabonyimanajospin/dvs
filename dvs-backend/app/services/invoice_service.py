@@ -4,6 +4,7 @@ Generates clean HTML/PDF invoices using centralized placeholders from billing_co
 """
 
 from datetime import datetime, timezone
+from html import escape
 
 from app.core.billing_config import (
     BANK_ACCOUNT_PLACEHOLDER,
@@ -57,7 +58,8 @@ def generate_institution_invoice_data(institution: Institution) -> dict:
 def generate_invoice_html(institution: Institution) -> str:
     """Generate HTML rendering of the invoice."""
     inv = generate_institution_invoice_data(institution)
-    comp = inv["company_billing_info"]
+    comp = {key: escape(str(value), quote=True) for key, value in inv["company_billing_info"].items()}
+    inv = {key: escape(value, quote=True) if isinstance(value, str) else value for key, value in inv.items()}
 
     return f"""<!DOCTYPE html>
 <html>

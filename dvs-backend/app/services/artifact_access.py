@@ -119,13 +119,15 @@ def _assert_staff_owns_document(row: Document, institution_id) -> None:
 def _read_pdf_bytes(row: Document) -> bytes:
     """Read PDF bytes from storage and verify integrity. Returns bytes on success."""
     from app.services.storage import storage, stamped_storage_key
+    expected_hash = getattr(row, "stamped_file_sha256", None)
+    if not expected_hash:
+        raise HTTPException(status_code=409, detail="Official PDF has no registered integrity hash. Contact the issuing institution.")
     try:
         pdf_bytes = storage().read(stamped_storage_key(row.stamped_pdf_key))
     except Exception:
         raise HTTPException(status_code=503, detail="Document storage is temporarily unavailable.")
 
-    expected_hash = getattr(row, "stamped_file_sha256", None)
-    if expected_hash and hashlib.sha256(pdf_bytes).hexdigest() != expected_hash:
+    if hashlib.sha256(pdf_bytes).hexdigest() != expected_hash:
         # 409 Conflict: bytes are present but contents don't match what was certified.
         raise HTTPException(
             status_code=409,
@@ -142,6 +144,7 @@ def check_pdf_access(
     *,
     proof_access_token: str | None = None,
     staff_institution_id=None,
+    holder_email: str | None = None,
 ) -> bytes:
     """Authoritative PDF access gate — call this from every route that serves a PDF.
 
@@ -151,6 +154,9 @@ def check_pdf_access(
         proof_access_token: Short-lived HMAC token from OTP/PIN unlock (public/holder access).
         staff_institution_id: UUID of the calling staff member's institution (staff access only).
                               When provided, proof_access_token is not required.
+        holder_email: Identity supplied by the authenticated holder dependency,
+                      never an unverified query/body parameter. Public PDF policy
+                      does not restrict a holder's own credential.
 
     Returns:
         PDF bytes on success.
@@ -171,6 +177,9 @@ def check_pdf_access(
     if staff_institution_id is not None:
         # Staff access: ownership check only, no proof token required.
         _assert_staff_owns_document(row, staff_institution_id)
+    elif holder_email is not None:
+        if not (row.holder_email == holder_email or (row.student and row.student.email == holder_email)):
+            raise HTTPException(status_code=403, detail="Access denied. You do not own this document.")
     else:
         # Public / holder access: institution must allow public PDF.
         _assert_institution_allows_public_pdf(row)

@@ -61,12 +61,16 @@ def _seed_super_admin() -> None:
                 "yes",
             }
             if force:
-                row.password_hash = hash_password(settings.SUPER_ADMIN_PASSWORD[:72])
-                db.commit()
+                from datetime import datetime, timezone
+                from app.services.refresh_session_service import revoke_user_sessions
+                row.password_hash = hash_password(settings.SUPER_ADMIN_PASSWORD)
+                row.password_changed_at = datetime.now(timezone.utc).replace(tzinfo=None)
+                # Commits password, invalidation timestamp and refresh revocations together.
+                revoke_user_sessions(db, row.id)
             return
         admin = User(
             email=settings.SUPER_ADMIN_EMAIL.lower(),
-            password_hash=hash_password(settings.SUPER_ADMIN_PASSWORD[:72]),
+            password_hash=hash_password(settings.SUPER_ADMIN_PASSWORD),
             role=UserRole.super_admin,
             institution_id=None,
             is_active=True,

@@ -1,5 +1,27 @@
 # DVS Production Audit Tracker
 
+## Active audit (2026-09-15)
+
+Authoritative findings, implementation instructions, and acceptance checks:
+**[docs/PROJECT-AUDIT.md](docs/PROJECT-AUDIT.md)**.
+
+| ID | Work | Status |
+|---|---|---|
+| Q01 | Repair obsolete audit-chain integration assertion | Confirmed |
+| Q02 | Restore frontend packages from lockfile | Confirmed |
+| Q03 | Repair local Docker API routing/package isolation | Confirmed; runtime check pending |
+| Q04 | Reconcile conflicting reports and completion claims | In progress |
+| REVIEW | Inspect remaining domains and append evidenced findings | In progress |
+
+Baseline: 284 local backend tests pass; local frontend lint passes but build
+fails; latest GitHub backend integration has 86 passes and 1 failure. Source
+was synchronized at `46a9bfb` before this audit's documentation edits.
+
+Updates are recorded here as repairs are verified. Historical counts and
+readiness claims below are retained for context, not current completion status.
+
+---
+
 ## Current verified state (2026-09-10)
 
 This tracker has been updated to match the verified repository state in the current workspace.

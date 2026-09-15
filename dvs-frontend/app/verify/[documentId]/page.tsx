@@ -445,9 +445,7 @@ function VerifyDetailPageContent() {
   const c = STATUS_CONFIG[data.status] ?? STATUS_CONFIG["NOT_FOUND"];
   const showDetails = !["NOT_FOUND", "TAMPERED", "ISSUER_SUSPENDED", "STORAGE_UNAVAILABLE", "RATE_LIMITED"].includes(data.status);
   const officialPdfUrl = data.stamped_pdf_url
-    ? `${resolveApiBase()}/verification/${encodeURIComponent(data.public_document_id)}/pdf${
-        data.proof_access_token ? `?token=${encodeURIComponent(data.proof_access_token)}` : ""
-      }`
+    ? `${resolveApiBase()}/verification/${encodeURIComponent(data.public_document_id)}/pdf`
     : null;
 
   return (

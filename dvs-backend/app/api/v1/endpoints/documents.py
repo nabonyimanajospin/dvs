@@ -561,13 +561,8 @@ def download_stamped_pdf(
     ).first()
     if not row:
         raise HTTPException(status_code=404, detail="Document not found")
-    if not row.stamped_pdf_key:
-        raise HTTPException(status_code=404, detail="No stamped PDF available for this document")
-    from app.services.storage import stamped_storage_key, storage as _storage
-    try:
-        pdf_bytes = _storage().read(stamped_storage_key(row.stamped_pdf_key))
-    except Exception:
-        raise HTTPException(status_code=404, detail="Stamped PDF file not found")
+    from app.services.artifact_access import check_pdf_access
+    pdf_bytes = check_pdf_access(db, public_document_id, staff_institution_id=actor.institution_id)
     from fastapi.responses import Response as _Response
     return _Response(
         content=pdf_bytes,

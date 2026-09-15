@@ -38,7 +38,9 @@ def validate_pdf_content(content: bytes) -> None:
             
         # Optional: check if the first page is readable without crashing
         _ = reader.pages[0]
-    except Exception as e:
+    except HTTPException:
+        raise
+    except Exception:
         # Catch any parsing errors, including decompression bombs caught by pypdf
         raise HTTPException(status_code=400, detail="Failed to safely parse PDF file. It may be corrupt or encrypted.")
 

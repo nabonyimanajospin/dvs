@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
 
-from jose import jwt
+from jose import JWTError, jwt
 from passlib.context import CryptContext
 
 from app.core.config import settings
@@ -11,6 +11,25 @@ from app.core.config import settings
 # bcrypt is retained as a deprecated fallback so existing users can still log in.
 pwd_context = CryptContext(schemes=["argon2", "bcrypt"], deprecated="auto")
 ALGORITHM = "HS256"
+
+
+def decode_session_token(token: str, expected_type: str) -> dict[str, Any]:
+    """Validate the lifetime and category shared by every session entry point."""
+    import math
+
+    payload = jwt.decode(
+        token, settings.SECRET_KEY, algorithms=[ALGORITHM],
+        options={"require_exp": True, "require_iat": True, "require_sub": True},
+    )
+    if payload.get("type") != expected_type or not isinstance(payload.get("sub"), str) or not payload["sub"]:
+        raise JWTError("Invalid session claims")
+    for name in ("iat", "exp"):
+        value = payload[name]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            raise JWTError("Invalid session timestamp")
+    if payload["iat"] > datetime.now(timezone.utc).timestamp() + 30 or payload["exp"] <= payload["iat"]:
+        raise JWTError("Invalid session lifetime")
+    return payload
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:

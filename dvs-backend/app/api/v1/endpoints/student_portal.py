@@ -257,12 +257,8 @@ def get_student_pdf(
     if not doc.stamped_pdf_key or doc.status == DocumentStatus.pending_approval:
         raise HTTPException(status_code=404, detail="PDF not available")
 
-    # Serve through storage abstraction — works for both local and MinIO/S3
-    try:
-        from app.services.storage import stamped_storage_key
-        pdf_bytes = storage().read(stamped_storage_key(doc.stamped_pdf_key))
-    except Exception:
-        raise HTTPException(status_code=404, detail="File not found")
+    from app.services.artifact_access import check_pdf_access
+    pdf_bytes = check_pdf_access(db, public_document_id, holder_email=email)
 
     from fastapi.responses import Response as _Response
     return _Response(
@@ -309,4 +305,3 @@ def logout_student():
     resp = JSONResponse(content=content)
     clear_student_session_cookies(resp)
     return resp
-

@@ -480,7 +480,15 @@ def approve_document_record(
         )
 
     storage_backend = storage()
-    content = storage_backend.read(row.file_object_key)
+    if not row.file_sha256:
+        raise HTTPException(status_code=409, detail="Original PDF has no registered integrity hash. Attach and review the source PDF before approval.")
+    try:
+        content = storage_backend.read(row.file_object_key)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Document storage is temporarily unavailable.") from exc
+    if sha256_bytes(content) != row.file_sha256:
+        raise HTTPException(status_code=409, detail="Original PDF integrity check failed. The stored file has changed since registration.")
+    validate_pdf_content(content)
 
     verify_url = f"{settings.VERIFY_BASE_URL}/{quote(row.public_document_id, safe='')}"
     qr_bytes = generate_qr_bytes(verify_url)

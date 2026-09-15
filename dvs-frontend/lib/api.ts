@@ -48,12 +48,13 @@ const REQUEST_TIMEOUT_MS = 25_000;
 async function fetchWithTimeout(url: string, init?: RequestInit): Promise<Response> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const onAbort = () => controller.abort();
 
   if (init?.signal) {
     if (init.signal.aborted) {
       controller.abort();
     } else {
-      init.signal.addEventListener("abort", () => controller.abort(), { once: true });
+      init.signal.addEventListener("abort", onAbort, { once: true });
     }
   }
 
@@ -61,11 +62,13 @@ async function fetchWithTimeout(url: string, init?: RequestInit): Promise<Respon
     return await fetch(url, { ...init, signal: controller.signal });
   } catch (err) {
     if (err instanceof Error && err.name === "AbortError") {
+      if (init?.signal?.aborted) throw err;
       throw new Error(REQUEST_TIMEOUT_MESSAGE);
     }
     throw err;
   } finally {
     clearTimeout(timeoutId);
+    init?.signal?.removeEventListener("abort", onAbort);
   }
 }
 
@@ -97,15 +100,15 @@ async function _throwApiError(res: Response, fallback: string): Promise<never> {
   throw new Error(message);
 }
 
-function _buildHeaders(init: RequestInit | undefined, method: string): Record<string, string> {
+function _buildHeaders(init: RequestInit | undefined, method: string): Headers {
   const csrf = getCsrfToken();
-  return {
-    ...(init?.headers as Record<string, string> || {}),
-    ...(method !== "GET" && method !== "HEAD" && csrf ? { "X-CSRF-Token": csrf } : {}),
-  };
+  const headers = new Headers(init?.headers);
+  if (method !== "GET" && method !== "HEAD" && csrf) headers.set("X-CSRF-Token", csrf);
+  return headers;
 }
 
 function rethrowFetchError(err: unknown): never {
+  if (err instanceof Error && err.name === "AbortError") throw err;
   if (err instanceof Error && err.message === REQUEST_TIMEOUT_MESSAGE) {
     throw err;
   }
@@ -191,6 +194,10 @@ export async function apiFetchWithAuth<T>(path: string, init?: RequestInit): Pro
     // Staff (institution_admin, registrar, auditor) → /auth/login
     // Holders (students, institution users) → /student/login
     const sessionType = res.headers.get("X-Session-Type");
+    if (path.startsWith("/student-portal/") || sessionType === "holder" || sessionType === "student") {
+      clearAccessToken("holder");
+      throw new Error("Session expired. Please sign in again with a verification code.");
+    }
     const refreshed = await tryRefreshViaCookie();
     if (!refreshed) {
       clearAccessToken(sessionType ?? undefined);

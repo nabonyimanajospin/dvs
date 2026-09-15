@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import EmptyState from "@/components/EmptyState";
 import PageHeader from "@/components/PageHeader";
@@ -22,26 +22,28 @@ export default function StudentsPage() {
   const [search, setSearch] = useState("");
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
+  const requestSequence = useRef(0);
 
   const load = useCallback(async (q?: string, newOffset = 0) => {
+    const sequence = ++requestSequence.current;
     setLoading(true);
     try {
       const page = await listStudentPage({ search: q, limit: PAGE_SIZE, offset: newOffset });
+      if (sequence !== requestSequence.current) return;
       setStudents(page.items);
       setTotal(page.total);
       setOffset(page.offset);
     } catch (err) {
+      if (sequence !== requestSequence.current) return;
       showToast(err instanceof Error ? err.message : "Failed to load students.", "error");
     } finally {
-      setLoading(false);
+      if (sequence === requestSequence.current) setLoading(false);
     }
   }, []);
 
-  useEffect(() => { void load(); }, [load]);
-
   useEffect(() => {
     const t = setTimeout(() => void load(search, 0), 300);
-    return () => clearTimeout(t);
+    return () => { clearTimeout(t); requestSequence.current += 1; };
   }, [search, load]);
 
   const canWrite = hasPermission(currentUser.role, "manage_students");

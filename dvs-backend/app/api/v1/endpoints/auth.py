@@ -197,7 +197,8 @@ def refresh_token(payload: RefreshRequest, request: Request, db: Session = Depen
     if not token:
         raise credentials_exception
     try:
-        data = jwt.decode(token, settings.SECRET_KEY, algorithms=[ALGORITHM])
+        from app.core.security import decode_session_token
+        data = decode_session_token(token, "refresh")
         if data.get("type") != "refresh":
             raise credentials_exception
         user_id = UUID(data.get("sub"))
@@ -236,7 +237,8 @@ def logout(request: Request, db: Session = Depends(get_db)):
     presented = request.cookies.get("refresh_token") or ""
     if presented:
         try:
-            data = jwt.decode(presented, settings.SECRET_KEY, algorithms=[ALGORITHM])
+            from app.core.security import decode_session_token
+            data = decode_session_token(presented, "refresh")
             if data.get("type") == "refresh":
                 from uuid import UUID
                 from app.services.refresh_session_service import revoke_user_sessions

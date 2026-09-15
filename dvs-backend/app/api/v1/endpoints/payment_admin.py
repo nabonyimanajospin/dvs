@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_roles
+from app.api.deps import require_roles, require_active_roles
 from app.core.database import get_db
 from app.core.responses import success_response
 from app.models.enums import UserRole
@@ -256,10 +256,13 @@ def trigger_trial_evaluations(
 def view_institution_invoice(
     institution_id: UUID,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(UserRole.super_admin, UserRole.institution_admin)),
+    actor: User = Depends(require_active_roles(UserRole.super_admin, UserRole.institution_admin)),
 ):
     """Render HTML invoice with centralized placeholders for viewing or printing."""
-    inst = db.query(Institution).filter(Institution.id == institution_id).first()
+    query = db.query(Institution).filter(Institution.id == institution_id)
+    if actor.role != UserRole.super_admin:
+        query = query.filter(Institution.id == actor.institution_id)
+    inst = query.first()
     if not inst:
         raise HTTPException(status_code=404, detail="Institution not found")
 

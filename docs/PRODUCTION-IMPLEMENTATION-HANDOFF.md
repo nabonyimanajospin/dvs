@@ -1,5 +1,11 @@
 # DDVS production implementation handoff
 
+> Current audit and implementation status (2026-09-15):
+> [PROJECT-AUDIT.md](PROJECT-AUDIT.md) and
+> [ACHIEVEMENT_TRACKER.md](../ACHIEVEMENT_TRACKER.md).
+> The assessment below is the historical 2026-09-10 backlog. Its open/closed
+> labels and test results require reconciliation with the current register.
+
 **Assessment date:** 2026-09-10
 **Repository:** `dvs`
 **Audience:** the developer or AI implementing the next changes

@@ -453,14 +453,7 @@ def verify_document(
         data=result,
         request_id=getattr(request.state, "request_id", None),
     )
-    # Unlocked proofs / sensitive outcomes: never shared at the edge.
-    if result.get("status") in {"TAMPERED", "RATE_LIMITED", "ISSUER_SUSPENDED", "STORAGE_UNAVAILABLE"}:
-        cache_control = "no-store"
-    elif result.get("details_locked") or result.get("proof_access_token"):
-        cache_control = "private, max-age=15"
-    else:
-        cache_control = "public, max-age=15, s-maxage=30, stale-while-revalidate=30"
-    return _json_with_cache(payload, cache_control)
+    return _json_with_cache(payload, "no-store")
 
 
 @router.post("/verify-file")

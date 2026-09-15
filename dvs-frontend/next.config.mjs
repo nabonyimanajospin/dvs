@@ -88,7 +88,7 @@ const nextConfig = {
       {
         source: "/verify/:path*",
         headers: [
-          { key: "Cache-Control", value: "public, max-age=30, s-maxage=60, stale-while-revalidate=120" },
+          { key: "Cache-Control", value: "no-store" },
         ],
       },
       {

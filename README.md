@@ -1,6 +1,8 @@
 # DDVS — Digital Document Verification System
 
-Production codebase for **DDVS**: institutions register tamper-evident documents (PDF + QR + digital signature); the public verifies authenticity online.
+Application codebase for **DDVS**: institutions register tamper-evident documents (PDF + QR + digital signature); the public verifies authenticity online.
+
+Current quality, security, and implementation status: **[Project audit](docs/PROJECT-AUDIT.md)** and **[Tracker](ACHIEVEMENT_TRACKER.md)**. Production readiness requires the outstanding checks in that register.
 
 | Layer | Stack |
 |-------|--------|

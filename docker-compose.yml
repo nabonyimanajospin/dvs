@@ -42,11 +42,14 @@ services:
   frontend:
     image: node:20-alpine
     working_dir: /app
-    command: sh -c "npm install && npm run dev"
+    command: sh -c "npm ci && npm run dev"
     environment:
       NEXT_PUBLIC_API_BASE_URL: http://localhost:8000/api/v1
+      DDVS_BACKEND_ORIGIN: http://backend:8000
     volumes:
       - ./dvs-frontend:/app
+      - dvs_frontend_modules:/app/node_modules
+      - dvs_frontend_next:/app/.next
     ports:
       - "3000:3000"
     depends_on:
@@ -54,3 +57,5 @@ services:
 
 volumes:
   dvs_pg_data:
+  dvs_frontend_modules:
+  dvs_frontend_next:

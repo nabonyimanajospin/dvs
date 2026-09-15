@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.security import ALGORITHM
+from app.core.security import ALGORITHM, decode_session_token
 from app.models.enums import InstitutionStatus, UserRole
 from app.models.institution import Institution
 from app.models.user import User
@@ -46,7 +46,7 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
     if not token:
         raise credentials_exception
     try:
-        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[ALGORITHM])
+        payload = decode_session_token(token, "access")
         subject = payload.get("sub")
         if subject is None:
             raise credentials_exception
@@ -58,7 +58,7 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
 
     try:
         user_id = UUID(subject)
-    except ValueError as exc:
+    except (ValueError, TypeError, AttributeError) as exc:
         raise credentials_exception from exc
 
     user = db.query(User).filter(User.id == user_id).first()
@@ -194,7 +194,7 @@ def get_current_student_email(request: Request) -> str:
         raise credentials_exception
 
     try:
-        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[ALGORITHM])
+        payload = decode_session_token(token, "access")
     except JWTError as exc:
         raise credentials_exception from exc
 
