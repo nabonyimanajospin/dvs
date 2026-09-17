@@ -306,18 +306,26 @@ def create_document_record(
             safe_file_id=safe_file_id,
         )
 
-        # Sign the official stamped credential hash (not the pre-stamp upload).
-        signature = sign_document_for_institution(
-            db=db,
-            institution=actor.institution,
-            public_document_id=public_id,
-            holder_name=holder_name,
-            document_type=document_type,
-            department=department,
-            issue_year=issue_year,
-            file_sha256=stamped_hash,
-            metadata_hash=meta_hash,
-        )
+        academic_records = []
+        if student_id:
+            from app.models.student import Student
+            student = db.query(Student).filter(
+                Student.id == student_id,
+                Student.institution_id == actor.institution_id,
+            ).first()
+            if student and student.academic_records:
+                academic_records = [
+                    {
+                        "course_code": r.course_code,
+                        "course_name": r.course_name,
+                        "credits": r.credits,
+                        "grade": r.grade,
+                        "score": r.score,
+                        "semester": r.semester,
+                        "academic_year": r.academic_year,
+                    }
+                    for r in sorted(student.academic_records, key=lambda r: (r.academic_year or "", r.course_name))
+                ]
 
         # T03 — Freeze the certified claim set at issuance time so that later edits
         # to student records or document metadata cannot silently alter what the
@@ -335,8 +343,23 @@ def create_document_record(
             file_sha256=file_hash,
             metadata_hash=meta_hash,
             institution_code=actor.institution.code,
+            academic_records=academic_records,
         )
-        snapshot_version = 1
+        snapshot_version = 2
+
+        # Sign the official stamped credential hash (not the pre-stamp upload).
+        signature = sign_document_for_institution(
+            db=db,
+            institution=actor.institution,
+            public_document_id=public_id,
+            holder_name=holder_name,
+            document_type=document_type,
+            department=department,
+            issue_year=issue_year,
+            file_sha256=stamped_hash,
+            metadata_hash=meta_hash,
+            credential_snapshot=credential_snapshot,
+        )
 
     row = Document(
         public_document_id=public_id,
@@ -385,8 +408,18 @@ def create_document_record(
         metadata={"institution_id": str(actor.institution_id), "status": status.value},
     )
     if commit:
-        db.commit()
-        db.refresh(row)
+        try:
+            db.commit()
+            db.refresh(row)
+        except Exception:
+            db.rollback()
+            for key in (object_key, f"stamped/{stamped_pdf_key}" if stamped_pdf_key else None):
+                if key:
+                    try:
+                        storage_backend.delete(key)
+                    except Exception:
+                        pass
+            raise
         invalidate_institution_stats(str(actor.institution_id) if actor.institution_id else None)
         if status == DocumentStatus.active:
             row_student = getattr(row, "student", None)
@@ -457,13 +490,24 @@ def approve_document_record(
     row = db.query(Document).filter(
         Document.public_document_id == public_document_id,
         Document.institution_id == actor.institution_id
-    ).first()
+    ).with_for_update().first()
 
     if not row:
         raise HTTPException(status_code=404, detail="Document not found")
 
     if row.status != DocumentStatus.pending_approval:
         raise HTTPException(status_code=400, detail="Document is not pending approval")
+        
+    from app.models.institution import Institution
+    inst_row = db.query(Institution).filter(
+        Institution.id == actor.institution_id
+    ).with_for_update().first()
+    
+    if not inst_row:
+        raise HTTPException(status_code=403, detail="Institution not found")
+        
+    from app.services.trial_service import check_issuance_permitted
+    check_issuance_permitted(inst_row)
         
     _check_state_transition(row.status, DocumentStatus.active)
 
@@ -507,18 +551,20 @@ def approve_document_record(
 
     meta_hash = metadata_canonical_hash(row.document_metadata or {})
 
-    # Sign the official stamped credential hash (not the pre-stamp upload).
-    row.signature = sign_document_for_institution(
-        db=db,
-        institution=actor.institution,
-        public_document_id=row.public_document_id,
-        holder_name=row.holder_name,
-        document_type=row.document_type,
-        department=row.department,
-        issue_year=row.issue_year,
-        file_sha256=stamped_hash,
-        metadata_hash=meta_hash,
-    )
+    academic_records = []
+    if row.student and row.student.academic_records:
+        academic_records = [
+            {
+                "course_code": r.course_code,
+                "course_name": r.course_name,
+                "credits": r.credits,
+                "grade": r.grade,
+                "score": r.score,
+                "semester": r.semester,
+                "academic_year": r.academic_year,
+            }
+            for r in sorted(row.student.academic_records, key=lambda r: (r.academic_year or "", r.course_name))
+        ]
 
     # T03 — Freeze the certified claim set at approval time so that later edits
     # to student records or document metadata do not silently change what the
@@ -536,14 +582,28 @@ def approve_document_record(
         stamped_file_sha256=stamped_hash,
         file_sha256=getattr(row, "file_sha256", None),
         metadata_hash=meta_hash,
-        institution_code=actor.institution.code,
+        institution_code=inst_row.code,
+        academic_records=academic_records,
     )
-    row.snapshot_version = 1
+    row.snapshot_version = 2
+
+    # Sign the official stamped credential hash (not the pre-stamp upload).
+    row.signature = sign_document_for_institution(
+        db=db,
+        institution=inst_row,
+        public_document_id=row.public_document_id,
+        holder_name=row.holder_name,
+        document_type=row.document_type,
+        department=row.department,
+        issue_year=row.issue_year,
+        file_sha256=stamped_hash,
+        metadata_hash=meta_hash,
+        credential_snapshot=row.credential_snapshot,
+    )
 
     row.status = DocumentStatus.active
-    if actor.institution:
-        from app.services.trial_service import atomic_increment_document_count
-        atomic_increment_document_count(db, actor.institution)
+    from app.services.trial_service import atomic_increment_document_count
+    atomic_increment_document_count(db, inst_row)
 
     row.last_modified_at = datetime.now(timezone.utc).replace(tzinfo=None)
     row.last_modified_by = actor.id
@@ -559,7 +619,16 @@ def approve_document_record(
     )
 
     if commit:
-        db.commit()
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
+            if stamped_pdf_key:
+                try:
+                    storage_backend.delete(f"stamped/{stamped_pdf_key}")
+                except Exception:
+                    pass
+            raise
         _invalidate_document_read_caches(
             row.public_document_id, _document_institution_id(row) or actor.institution_id
         )
@@ -632,8 +701,17 @@ def attach_source_pdf_to_pending_document(
     )
 
     if commit:
-        db.commit()
-        db.refresh(row)
+        try:
+            db.commit()
+            db.refresh(row)
+        except Exception:
+            db.rollback()
+            if object_key:
+                try:
+                    storage().delete(object_key)
+                except Exception:
+                    pass
+            raise
         _invalidate_document_read_caches(
             row.public_document_id, _document_institution_id(row) or actor.institution_id
         )
