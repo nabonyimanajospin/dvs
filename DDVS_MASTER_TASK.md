@@ -89,7 +89,7 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] Tenant consistency: `Student.institution_id == actor.institution_id` enforced in `create_document` (`Q23`)
 - [x] `D08` — Block suspended/archived institutions from active issuance
 - [~] `H7` — One `SIGNING_KEY_PASSWORD` encrypts all institution keys (pilot limit in `SECURITY.md`); no KMS/HSM — **open for national-grade deployment**
-- [ ] Institution archival: explicit archived state beyond suspended
+- [x] Institution archival: explicit archived state beyond suspended (`/api/v1/admin/institutions/{id}/archive` + `/archived`)
 - [ ] `Q38` — Cross-institution authorization tested per route (wrong institution access = 403/404)
 
 ---
@@ -105,8 +105,8 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] `D04` — Tenant consistency in persisted relationships (institution_id cross-check on all saves)
 - [x] `D06` — ULID-based `public_document_id` uniqueness enforced; unguessable IDs
 - [x] `Q23/D05` — `link_document_to_student` strictly restricted to `pending_approval` documents; HTTP 400 on active/revoked/expired/disputed (6 regression tests)
-- [ ] `D07` — Replace name-based duplicate detection with institution-scoped `student_id` as the explicit credential identity
-- [ ] `D05` — Explicit, audited correction/reissue flow for active documents that require holder or identity changes
+- [x] `D07` — Replace name-based duplicate detection with institution-scoped `student_id` as the explicit credential identity (active/pending scoped)
+- [x] `D05` — Explicit, audited correction/reissue flow for active documents that require holder or identity changes (`POST /api/v1/documents/{id}/reissue`)
 
 ---
 
@@ -125,7 +125,7 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] `Q24/D03` — Storage writes coordinated with DB commit: rollback cleanup on failure (3 tests)
 - [x] `D03` — Bulk upload rollback on partial failure (auditable partial results)
 - [ ] `Q33/P03` — Paginate all unbounded list queries; add eager loading, grouped aggregates, indexed search; measure p50/p95
-- [ ] `D07` — Explicit credential identity model (institution-scoped unique ID, not name heuristics)
+- [x] `D07` — Explicit credential identity model (institution-scoped unique ID, not name heuristics)
 
 ---
 
@@ -555,8 +555,8 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 
 - [ ] `Q33/P03` — Paginate all unbounded list queries; add eager loading, grouped aggregates; measure p50/p95
 - [ ] `Q34/P01` — Replace daemon-thread email with transactional outbox + bounded worker queue
-- [ ] `D07` — Replace name-based duplicate detection with explicit institution-scoped `student_id`
-- [ ] `D05` — Explicit audited correction/reissue flow for active documents
+- [x] `D07` — Replace name-based duplicate detection with explicit institution-scoped `student_id`
+- [x] `D05` — Explicit audited correction/reissue flow for active documents
 - [ ] QR code end-to-end browser verification test (scan → VERIFIED result)
 - [ ] Tamper alert surfaced clearly in UI on public verification page
 
