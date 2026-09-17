@@ -19,7 +19,7 @@ if settings.SENTRY_DSN:
         traces_sample_rate=0.1 if settings.ENV.lower() == "production" else 1.0,
     )
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -419,19 +419,47 @@ app.middleware("http")(add_security_headers)
 
 from fastapi.responses import JSONResponse
 
+MAX_UPLOAD_SIZE = 50 * 1024 * 1024
+
 @app.middleware("http")
-async def limit_upload_size(request, call_next):
+async def limit_upload_size(request: Request, call_next):
     """
-    V03 — Request body size limits
+    V03 / Q26 — Request body size limits and bounded streaming
     Prevent unbounded memory consumption from malicious payloads.
-    Maximum size is 50MB.
+    Maximum size is 50MB. Validates Content-Length syntax and counts streamed bytes.
     """
-    content_length = request.headers.get("content-length")
-    if content_length and int(content_length) > 50 * 1024 * 1024:
-        return JSONResponse(
-            status_code=413, 
-            content={"detail": "Payload too large. Maximum size is 50MB."}
-        )
+    content_length_header = request.headers.get("content-length")
+    if content_length_header is not None:
+        try:
+            cl = int(content_length_header)
+            if cl < 0:
+                return JSONResponse(status_code=400, content={"detail": "Invalid Content-Length header."})
+            if cl > MAX_UPLOAD_SIZE:
+                return JSONResponse(
+                    status_code=413, 
+                    content={"detail": f"Payload too large. Maximum size is {MAX_UPLOAD_SIZE // (1024 * 1024)}MB."}
+                )
+        except (ValueError, TypeError):
+            return JSONResponse(status_code=400, content={"detail": "Invalid Content-Length header."})
+
+    # Stream byte counter to bound chunked / streaming uploads
+    total_bytes = 0
+    receive = request.receive
+
+    async def bounded_receive():
+        nonlocal total_bytes
+        message = await receive()
+        if message.get("type") == "http.request":
+            body = message.get("body", b"")
+            total_bytes += len(body)
+            if total_bytes > MAX_UPLOAD_SIZE:
+                raise HTTPException(
+                    status_code=413,
+                    detail=f"Payload too large. Maximum size is {MAX_UPLOAD_SIZE // (1024 * 1024)}MB.",
+                )
+        return message
+
+    request._receive = bounded_receive
     return await call_next(request)
 app.add_exception_handler(HTTPException, http_exception_handler)
 app.add_exception_handler(RequestValidationError, validation_exception_handler)
