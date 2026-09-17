@@ -498,3 +498,61 @@ def heal_institution_admin_password_flags(db: Session) -> None:
         db.commit()
         logging.getLogger(__name__).info("Healed password_changed_at for %d institution admin(s)", updated)
 
+
+def rotate_institution_key(db: Session, institution_id: UUID, actor: User, reason: str = "") -> dict:
+    row = db.query(Institution).filter(Institution.id == institution_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Institution not found")
+    if row.status not in (InstitutionStatus.approved, InstitutionStatus.suspended):
+        raise HTTPException(status_code=400, detail="Only approved or suspended institutions can rotate signing keys")
+
+    from app.services.signing import rotate_institution_signing_key
+    new_pub_key = rotate_institution_signing_key(db, row)
+    write_audit_log(
+        db,
+        action="institution.rotate_key",
+        target_type="institution",
+        target_id=str(institution_id),
+        actor_user_id=actor.id,
+        actor_role=actor.role.value,
+        metadata={"reason": reason.strip() or "Scheduled/manual key rotation"},
+    )
+    db.commit()
+    db.refresh(row)
+    return {
+        "institution_id": str(institution_id),
+        "status": "rotated",
+        "signing_key_state": row.signing_key_state,
+        "signing_public_key_pem": new_pub_key,
+        "signing_key_created_at": row.signing_key_created_at.isoformat() if row.signing_key_created_at else None,
+    }
+
+
+def revoke_institution_key(db: Session, institution_id: UUID, actor: User, reason: str = "") -> dict:
+    row = db.query(Institution).filter(Institution.id == institution_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Institution not found")
+    if not reason or not reason.strip():
+        raise HTTPException(status_code=400, detail="Revocation reason is required for security tracking")
+
+    from app.services.signing import revoke_institution_signing_key
+    revoke_institution_signing_key(db, row, reason=reason)
+    write_audit_log(
+        db,
+        action="institution.revoke_key",
+        target_type="institution",
+        target_id=str(institution_id),
+        actor_user_id=actor.id,
+        actor_role=actor.role.value,
+        metadata={"reason": reason.strip()},
+    )
+    db.commit()
+    db.refresh(row)
+    return {
+        "institution_id": str(institution_id),
+        "status": "revoked",
+        "signing_key_state": row.signing_key_state,
+        "signing_key_retired_at": row.signing_key_retired_at.isoformat() if row.signing_key_retired_at else None,
+    }
+
+
