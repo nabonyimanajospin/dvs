@@ -249,14 +249,22 @@ def _base_doc_data(row: Document, lock_details: bool = False) -> dict:
         if doc_dept and (doc_dept != stu_dept and doc_dept not in stu_prog and stu_prog not in doc_dept):
             department_mismatch = True
 
+    snap = None
+    snap_ver = getattr(row, "snapshot_version", None)
+    if snap_ver and snap_ver >= 2 and getattr(row, "credential_snapshot", None):
+        try:
+            snap = json.loads(row.credential_snapshot)
+        except Exception:
+            pass
+
     return {
         "public_document_id": row.public_document_id,
-        "holder_name": _mask_name(row.holder_name) if lock_details else row.holder_name,
+        "holder_name": _mask_name(row.holder_name) if lock_details else (snap.get("holder_name", row.holder_name) if snap else row.holder_name),
         "document_type": row.document_type.title() if row.document_type else None,
-        "department": row.department if not lock_details else None,
-        "issue_year": row.issue_year,
-        "grade_class": row.grade_class if not lock_details else None,
-        "evidence_type": evidence_type,
+        "department": (snap.get("department", row.department) if snap else row.department) if not lock_details else None,
+        "issue_year": snap.get("issue_year", row.issue_year) if snap else row.issue_year,
+        "grade_class": (snap.get("grade_class", row.grade_class) if snap else row.grade_class) if not lock_details else None,
+        "evidence_type": snap.get("evidence_type", evidence_type) if snap else evidence_type,
         "document_metadata": evidence_meta,
         "membership_status": membership_status,
         "clearance_status": clearance_status,
@@ -275,7 +283,7 @@ def _base_doc_data(row: Document, lock_details: bool = False) -> dict:
         "otp_available": otp_available,
         "details_locked": lock_details,
         "proof_access_token": None,
-        **student_data,
+        **{**student_data, "academic_records": snap.get("academic_records", student_data.get("academic_records", [])) if snap and not lock_details else student_data.get("academic_records", [])},
     }
 
 
