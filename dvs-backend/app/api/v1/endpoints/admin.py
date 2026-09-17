@@ -29,9 +29,11 @@ from app.services.admin_service import (
     list_approved_institutions as list_approved_institutions_service,
     list_pending_institutions as list_pending_institutions_service,
     list_suspended_institutions as list_suspended_institutions_service,
+    list_archived_institutions as list_archived_institutions_service,
     reject_institution as reject_institution_service,
     suspend_institution as suspend_institution_service,
     reactivate_institution as reactivate_institution_service,
+    archive_institution as archive_institution_service,
 )
 from app.services.audit import write_audit_log, verify_audit_chain as _verify_audit_chain_service
 from app.services.billing_service import admin_assign_plan, get_admin_finance_summary, list_admin_billing, record_manual_institution_payment
@@ -766,6 +768,27 @@ def list_suspended_institutions(
     return success_response(data=data, request_id=getattr(request.state, "request_id", None))
 
 
+@router.get("/institutions/archived", response_model=ApiResponse[list[InstitutionOut]])
+def list_archived_institutions(
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    rows = list_archived_institutions_service(db)
+    data = [
+        {
+            "id": str(row.id),
+            "name": row.name,
+            "code": row.code,
+            "official_email": row.official_email,
+            "status": row.status.value,
+            "created_at": row.created_at.isoformat(),
+        }
+        for row in rows
+    ]
+    return success_response(data=data, request_id=getattr(request.state, "request_id", None))
+
+
 # ── Dynamic institution route — MUST be after all static /institutions/* ─────
 
 @router.get("/institutions/{institution_id}")
@@ -912,6 +935,26 @@ def reactivate_institution(
     reactivate_institution_service(db=db, institution_id=institution_id, actor=actor)
     return success_response(
         data={"status": "approved", "institution_id": str(institution_id)},
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+class ArchiveInstitutionPayload(BaseModel):
+    reason: str = ""
+
+
+@router.post("/institutions/{institution_id}/archive", response_model=ApiResponse[StatusResponse])
+def archive_institution(
+    institution_id: UUID,
+    request: Request,
+    payload: ArchiveInstitutionPayload | None = None,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    reason = payload.reason if payload else ""
+    archive_institution_service(db=db, institution_id=institution_id, actor=actor, reason=reason)
+    return success_response(
+        data={"status": "archived", "institution_id": str(institution_id)},
         request_id=getattr(request.state, "request_id", None),
     )
 
