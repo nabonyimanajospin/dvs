@@ -1,13 +1,14 @@
 import csv
 import hashlib
 import io
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, EmailStr, Field
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_roles
@@ -34,12 +35,12 @@ from app.services.admin_service import (
 )
 from app.services.audit import write_audit_log, verify_audit_chain as _verify_audit_chain_service
 from app.services.billing_service import admin_assign_plan, get_admin_finance_summary, list_admin_billing, record_manual_institution_payment
+from app.services.bulk_document_service import sanitize_csv_cell
 from app.services.support_service import list_admin_support_messages, mark_support_message_read
 from app.services.document_service import resolve_dispute_record
 from app.services.verification_service import OUTCOME_VERIFIED, OUTCOME_NOT_FOUND
 
 router = APIRouter()
-
 
 
 def _today_start_utc() -> datetime:
@@ -62,12 +63,7 @@ def verify_audit_chain_endpoint(
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.super_admin)),
 ):
-    """T07 — Re-compute and verify the complete audit log chain integrity.
-
-    Uses the canonical verify_audit_chain() from audit.py which covers all
-    evidential fields (action, target, actor, role, timestamp, metadata).
-    Only accessible to super_admin.
-    """
+    """T07 — Re-compute and verify the complete audit log chain integrity."""
     result = _verify_audit_chain_service(db)
     return success_response(
         data=result,
@@ -77,44 +73,77 @@ def verify_audit_chain_endpoint(
 
 @router.get("/audit-logs/export")
 def export_audit_logs(
+    action: str | None = None,
+    actor_role: str | None = None,
+    target_type: str | None = None,
+    target_id: str | None = None,
+    institution_id: UUID | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.super_admin)),
 ):
-    # SECURITY: Add pagination to prevent exporting entire audit log in one request
-    from app.core.config import settings
-    max_export = 10000  # Max rows to export in one CSV
-    rows = (
-        db.query(AuditLog)
-        .order_by(AuditLog.created_at.desc())
-        .limit(max_export)
-        .all()
-    )
+    query = db.query(AuditLog)
+
+    if action:
+        query = query.filter(AuditLog.action == action)
+    if actor_role:
+        query = query.filter(AuditLog.actor_role == actor_role)
+    if target_type:
+        query = query.filter(AuditLog.target_type == target_type)
+    if target_id:
+        query = query.filter(AuditLog.target_id.ilike(f"%{target_id}%"))
+    if institution_id:
+        inst_user_ids = select(User.id).where(User.institution_id == institution_id)
+        inst_doc_ids = select(Document.public_document_id).where(Document.institution_id == institution_id)
+        query = query.filter(
+            or_(
+                AuditLog.target_id == str(institution_id),
+                AuditLog.target_id.in_(inst_doc_ids),
+                AuditLog.actor_user_id.in_(inst_user_ids),
+            )
+        )
+    if date_from:
+        query = query.filter(AuditLog.created_at >= datetime.combine(date_from, datetime.min.time()))
+    if date_to:
+        query = query.filter(AuditLog.created_at <= datetime.combine(date_to, datetime.max.time()))
+
+    rows = query.order_by(AuditLog.created_at.desc()).limit(10000).all()
+
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow(["id", "created_at", "actor_user_id", "actor_role", "action", "target_type", "target_id", "metadata_json", "chain_hash"])
     for row in rows:
         writer.writerow([
             row.id,
-            row.created_at.isoformat(),
+            row.created_at.isoformat() if row.created_at else "",
             str(row.actor_user_id) if row.actor_user_id else "",
-            row.actor_role or "",
-            row.action,
-            row.target_type,
-            row.target_id or "",
-            row.metadata_json or "",
-            row.chain_hash or "",
+            sanitize_csv_cell(row.actor_role or ""),
+            sanitize_csv_cell(row.action),
+            sanitize_csv_cell(row.target_type),
+            sanitize_csv_cell(row.target_id or ""),
+            sanitize_csv_cell(row.metadata_json or ""),
+            sanitize_csv_cell(row.chain_hash or ""),
         ])
     output.seek(0)
+    filename = f"dvs_audit_logs_{datetime.now(timezone.utc).strftime('%Y%m%d')}.csv"
     return StreamingResponse(
         iter([output.getvalue()]),
         media_type="text/csv",
-        headers={"Content-Disposition": "attachment; filename=dvs_audit_logs.csv"},
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 
 @router.get("/audit-logs")
 def list_audit_logs(
     request: Request,
+    action: str | None = None,
+    actor_role: str | None = None,
+    target_type: str | None = None,
+    target_id: str | None = None,
+    institution_id: UUID | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
     limit: int = 50,
     offset: int = 0,
     db: Session = Depends(get_db),
@@ -122,9 +151,34 @@ def list_audit_logs(
 ):
     safe_limit = max(1, min(limit, 200))
     safe_offset = max(0, offset)
-    total = db.query(AuditLog).count()
+
+    query = db.query(AuditLog)
+    if action:
+        query = query.filter(AuditLog.action == action)
+    if actor_role:
+        query = query.filter(AuditLog.actor_role == actor_role)
+    if target_type:
+        query = query.filter(AuditLog.target_type == target_type)
+    if target_id:
+        query = query.filter(AuditLog.target_id.ilike(f"%{target_id}%"))
+    if institution_id:
+        inst_user_ids = select(User.id).where(User.institution_id == institution_id)
+        inst_doc_ids = select(Document.public_document_id).where(Document.institution_id == institution_id)
+        query = query.filter(
+            or_(
+                AuditLog.target_id == str(institution_id),
+                AuditLog.target_id.in_(inst_doc_ids),
+                AuditLog.actor_user_id.in_(inst_user_ids),
+            )
+        )
+    if date_from:
+        query = query.filter(AuditLog.created_at >= datetime.combine(date_from, datetime.min.time()))
+    if date_to:
+        query = query.filter(AuditLog.created_at <= datetime.combine(date_to, datetime.max.time()))
+
+    total = query.count()
     rows = (
-        db.query(AuditLog)
+        query
         .order_by(AuditLog.created_at.desc())
         .offset(safe_offset)
         .limit(safe_limit)
@@ -230,6 +284,206 @@ def get_stats(
     }
     set_admin_stats(data)
     return success_response(data=data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.get("/institutions/analytics")
+def get_multi_institution_analytics(
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    """Aggregate per-institution breakdown and platform-wide 30-day issuance trend."""
+    from sqlalchemy import case, func
+
+    institutions = db.query(InstitutionModel).order_by(InstitutionModel.name.asc()).all()
+
+    # Per-institution document stats
+    doc_stats_raw = (
+        db.query(
+            Document.institution_id,
+            func.count(Document.id).label("total_docs"),
+            func.sum(case((Document.status == DocumentStatus.active, 1), else_=0)).label("active_docs"),
+            func.sum(case((Document.status == DocumentStatus.pending_approval, 1), else_=0)).label("pending_docs"),
+            func.sum(case((Document.status == DocumentStatus.revoked, 1), else_=0)).label("revoked_docs"),
+            func.sum(case((Document.status == DocumentStatus.disputed, 1), else_=0)).label("disputed_docs"),
+        )
+        .group_by(Document.institution_id)
+        .all()
+    )
+    doc_map = {row[0]: row for row in doc_stats_raw}
+
+    # Student counts per institution
+    student_counts_raw = (
+        db.query(
+            Student.institution_id,
+            func.count(Student.id).label("total_students")
+        )
+        .group_by(Student.institution_id)
+        .all()
+    )
+    student_map = {row[0]: int(row[1] or 0) for row in student_counts_raw}
+
+    # Staff user counts per institution
+    user_counts_raw = (
+        db.query(
+            User.institution_id,
+            func.count(User.id).label("total_users")
+        )
+        .filter(User.institution_id.isnot(None))
+        .group_by(User.institution_id)
+        .all()
+    )
+    user_map = {row[0]: int(row[1] or 0) for row in user_counts_raw}
+
+    institution_breakdown = []
+    for inst in institutions:
+        d_stat = doc_map.get(inst.id)
+        institution_breakdown.append({
+            "institution_id": str(inst.id),
+            "name": inst.name,
+            "code": inst.code,
+            "status": inst.status.value,
+            "total_documents": int(d_stat[1] or 0) if d_stat else 0,
+            "active_documents": int(d_stat[2] or 0) if d_stat else 0,
+            "pending_documents": int(d_stat[3] or 0) if d_stat else 0,
+            "revoked_documents": int(d_stat[4] or 0) if d_stat else 0,
+            "disputed_documents": int(d_stat[5] or 0) if d_stat else 0,
+            "total_students": student_map.get(inst.id, 0),
+            "total_staff": user_map.get(inst.id, 0),
+            "trial_doc_quota": inst.trial_doc_quota,
+            "docs_issued_count": inst.docs_issued_count,
+            "selected_tier": inst.selected_tier,
+        })
+
+    # 30-day timeline: documents issued per day
+    thirty_days_ago = datetime.now(timezone.utc) - timedelta(days=30)
+    timeline_docs_raw = (
+        db.query(
+            func.date(Document.created_at).label("issue_date"),
+            func.count(Document.id).label("count")
+        )
+        .filter(Document.created_at >= thirty_days_ago)
+        .group_by(func.date(Document.created_at))
+        .order_by(func.date(Document.created_at).asc())
+        .all()
+    )
+    timeline_verifications_raw = (
+        db.query(
+            func.date(VerificationLog.checked_at).label("check_date"),
+            func.count(VerificationLog.id).label("count")
+        )
+        .filter(VerificationLog.checked_at >= thirty_days_ago)
+        .group_by(func.date(VerificationLog.checked_at))
+        .order_by(func.date(VerificationLog.checked_at).asc())
+        .all()
+    )
+
+    timeline_issuance = [{"date": str(row[0]), "count": int(row[1])} for row in timeline_docs_raw]
+    timeline_verifications = [{"date": str(row[0]), "count": int(row[1])} for row in timeline_verifications_raw]
+
+    return success_response(
+        data={
+            "total_institutions": len(institutions),
+            "institutions": institution_breakdown,
+            "trends": {
+                "issuance_30d": timeline_issuance,
+                "verifications_30d": timeline_verifications,
+            },
+        },
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.get("/platform-users")
+def list_platform_users(
+    request: Request,
+    role: str | None = None,
+    institution_id: UUID | None = None,
+    is_active: bool | None = None,
+    search: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    """List all platform-level and institutional users with filters and search."""
+    safe_limit = max(1, min(limit, 200))
+    safe_offset = max(0, offset)
+
+    query = db.query(User)
+    if role:
+        try:
+            enum_role = UserRole(role)
+            query = query.filter(User.role == enum_role)
+        except ValueError:
+            pass
+
+    if institution_id:
+        query = query.filter(User.institution_id == institution_id)
+
+    if is_active is not None:
+        query = query.filter(User.is_active == is_active)
+
+    if search:
+        query = query.filter(User.email.ilike(f"%{search.strip().lower()}%"))
+
+    total = query.count()
+    rows = query.order_by(User.id.desc()).offset(safe_offset).limit(safe_limit).all()
+
+    return success_response(
+        data={
+            "total": total,
+            "limit": safe_limit,
+            "offset": safe_offset,
+            "items": [
+                {
+                    "id": str(u.id),
+                    "email": u.email,
+                    "role": u.role.value if hasattr(u.role, "value") else str(u.role),
+                    "institution_id": str(u.institution_id) if u.institution_id else None,
+                    "institution_name": u.institution.name if u.institution else None,
+                    "is_active": u.is_active,
+                    "password_changed": u.password_changed_at is not None,
+                }
+                for u in rows
+            ],
+        },
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.post("/platform-users/{user_id}/toggle-active")
+def toggle_platform_user_active(
+    user_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    """Enable or disable any platform user account."""
+    target_user = db.query(User).filter(User.id == user_id).first()
+    if not target_user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    if target_user.id == actor.id:
+        raise HTTPException(status_code=400, detail="Cannot deactivate your own super-admin account")
+
+    target_user.is_active = not target_user.is_active
+    db.commit()
+
+    write_audit_log(
+        db=db,
+        action=f"admin.user.{'activated' if target_user.is_active else 'deactivated'}",
+        target_type="user",
+        target_id=str(target_user.id),
+        actor_user_id=actor.id,
+        actor_role=actor.role.value,
+        metadata={"email": target_user.email, "new_status": target_user.is_active},
+    )
+
+    return success_response(
+        data={"id": str(target_user.id), "email": target_user.email, "is_active": target_user.is_active},
+        request_id=getattr(request.state, "request_id", None),
+    )
 
 
 @router.get("/security-alerts")
