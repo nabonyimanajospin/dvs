@@ -92,3 +92,24 @@ def test_evaluate_period_clears_expiry_while_complimentary():
     assert sub.is_comped is True
     assert settings.BILLING_CHARGES_ENABLED is False
     db.close()
+
+
+def test_seed_does_not_overwrite_manually_set_price():
+    """Q19 regression: seeding twice must not overwrite an operator-set price."""
+    db = _session()
+    seed_subscription_plans(db)
+
+    # Operator adjusts growth plan price
+    growth = db.query(SubscriptionPlan).filter(SubscriptionPlan.slug == "growth").first()
+    assert growth is not None
+    growth.price_annual_rwf = 888888
+    db.commit()
+
+    # Simulate restart — seed again
+    seed_subscription_plans(db)
+
+    growth = db.query(SubscriptionPlan).filter(SubscriptionPlan.slug == "growth").first()
+    assert growth.price_annual_rwf == 888888, (
+        "seed_subscription_plans must not overwrite an operator-modified price"
+    )
+    db.close()
