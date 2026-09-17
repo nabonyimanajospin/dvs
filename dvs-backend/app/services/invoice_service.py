@@ -1,23 +1,55 @@
 """
 DDVS Invoice Service (Phase One)
-Generates clean HTML/PDF invoices using centralized placeholders from billing_config.py.
+Generates clean HTML/PDF invoices using company details read from env vars.
+
+Invoice generation is GATED on billing_details_configured() — all four
+company detail env vars (BILLING_COMPANY_NAME, BILLING_COMPANY_TIN,
+BILLING_MOMO_NUMBER, BILLING_BANK_ACCOUNT) must be set to non-placeholder
+values before this service will produce output.  While any value is still
+[PENDING], the endpoint raises HTTP 503 so placeholder text is never
+delivered to institutions.
 """
 
 from datetime import datetime, timezone
 from html import escape
 
+from fastapi import HTTPException
+
 from app.core.billing_config import (
-    BANK_ACCOUNT_PLACEHOLDER,
-    COMPANY_NAME_PLACEHOLDER,
-    COMPANY_TIN_PLACEHOLDER,
     INITIAL_PRICING_TIERS,
-    MOMO_NUMBER_PLACEHOLDER,
+    billing_details_configured,
+    get_bank_account,
+    get_company_name,
+    get_company_tin,
+    get_momo_number,
 )
 from app.models.institution import Institution
 
 
+def _assert_billing_details_ready() -> None:
+    """Raise 503 if company billing details are still placeholder values."""
+    if not billing_details_configured():
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "BILLING_DETAILS_NOT_CONFIGURED",
+                "message": (
+                    "Invoice generation is not yet available. "
+                    "The platform operator must configure company billing details "
+                    "(BILLING_COMPANY_NAME, BILLING_COMPANY_TIN, BILLING_MOMO_NUMBER, "
+                    "BILLING_BANK_ACCOUNT) before invoices can be issued."
+                ),
+            },
+        )
+
+
 def generate_institution_invoice_data(institution: Institution) -> dict:
-    """Generate structured invoice data for an institution."""
+    """Generate structured invoice data for an institution.
+
+    Raises HTTP 503 if company billing details are not configured.
+    """
+    _assert_billing_details_ready()
+
     now = datetime.now(timezone.utc)
     tier_slug = (institution.selected_tier or "starter").lower()
 
@@ -28,6 +60,12 @@ def generate_institution_invoice_data(institution: Institution) -> dict:
 
     amount_due_rwf = tier_info["price_rwf_annual"]
     quota_docs = tier_info["doc_quota_annual"]
+
+    # Fetch company details at render time (env-var driven, no module-level cache)
+    company_name = get_company_name()
+    company_tin = get_company_tin()
+    momo_number = get_momo_number()
+    bank_account = get_bank_account()
 
     return {
         "invoice_number": f"INV-{now.strftime('%Y%m%d')}-{str(institution.id)[:6].upper()}",
@@ -41,14 +79,15 @@ def generate_institution_invoice_data(institution: Institution) -> dict:
         "amount_due_rwf": amount_due_rwf,
         "amount_due_formatted": f"{amount_due_rwf:,} RWF",
         "billing_period": f"1 Year ({now.strftime('%Y')} - {now.year + 1})",
+        "invoice_ready": True,
         "company_billing_info": {
-            "company_name": COMPANY_NAME_PLACEHOLDER,
-            "tin": COMPANY_TIN_PLACEHOLDER,
-            "momo_pay_code": MOMO_NUMBER_PLACEHOLDER,
-            "bank_account": BANK_ACCOUNT_PLACEHOLDER,
+            "company_name": company_name,
+            "tin": company_tin,
+            "momo_pay_code": momo_number,
+            "bank_account": bank_account,
         },
         "payment_instructions": (
-            f"1. Send {amount_due_rwf:,} RWF to MoMo Pay: {MOMO_NUMBER_PLACEHOLDER}\n"
+            f"1. Send {amount_due_rwf:,} RWF to MoMo Pay: {momo_number}\n"
             f"2. Include Institution Code '{institution.code}' in reference.\n"
             f"3. An administrator will confirm your payment reference ID and activate your plan."
         ),
@@ -56,7 +95,10 @@ def generate_institution_invoice_data(institution: Institution) -> dict:
 
 
 def generate_invoice_html(institution: Institution) -> str:
-    """Generate HTML rendering of the invoice."""
+    """Generate HTML rendering of the invoice.
+
+    Raises HTTP 503 if company billing details are not configured.
+    """
     inv = generate_institution_invoice_data(institution)
     comp = {key: escape(str(value), quote=True) for key, value in inv["company_billing_info"].items()}
     inv = {key: escape(value, quote=True) if isinstance(value, str) else value for key, value in inv.items()}
