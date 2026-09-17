@@ -1,10 +1,6 @@
-"""
-Email notification service.
-Sends emails on institution approval and suspension.
-If SMTP is not configured, logs the email instead of failing.
-"""
 import logging
 import smtplib
+from concurrent.futures import ThreadPoolExecutor
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 
@@ -12,8 +8,17 @@ from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
+# Bounded background worker pool for email dispatch (prevents unbound thread exhaustion)
+_email_executor = ThreadPoolExecutor(max_workers=5, thread_name_prefix="email-sender")
+
+
+def dispatch_email_async(func, *args, **kwargs) -> None:
+    """Submit an email task to the bounded thread pool."""
+    _email_executor.submit(func, *args, **kwargs)
+
 
 def _smtp_configured() -> bool:
+
     return bool(settings.SMTP_HOST and settings.SMTP_USER and settings.SMTP_PASSWORD)
 
 
