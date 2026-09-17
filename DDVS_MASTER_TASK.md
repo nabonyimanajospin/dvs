@@ -223,8 +223,8 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] Suspended institutions cannot continue issuing credentials
 - [x] `link_document_to_student` enforces `Student.institution_id == actor.institution_id` (`Q23`)
 - [ ] `Q38` — Cross-tenant isolation tested: Institution A staff cannot access Institution B documents (per-route matrix)
-- [ ] Multi-institution dashboard: aggregated stats per institution visible to super admin
-- [ ] Institution-level audit trail filterable by institution in admin view
+- [x] Multi-institution dashboard: aggregated stats per institution visible to super admin
+- [x] Institution-level audit trail filterable by institution in admin view
 
 ---
 
@@ -255,8 +255,8 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] All sensitive actions logged (approvals, revocations, disputes, sign-offs, billing)
 - [x] Audit log chain tamper test in regression suite
 - [ ] `Q40/O01` — Dated restore drill for audit chain: confirm integrity survives backup/restore cycle
-- [ ] Audit trail available to Auditor role in real-time dashboard view
-- [ ] Audit reports exportable with date range, institution filter, event type filter
+- [x] Audit trail available to Auditor role in real-time dashboard view
+- [x] Audit reports exportable with date range, institution filter, event type filter
 
 ---
 
@@ -274,7 +274,7 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] Security alerts dashboard in admin panel
 - [ ] Dashboard pagination for large institution/document lists (`Q33/P03`)
 - [ ] Student holder dashboard shows document status truthfully (pending/active/revoked/expired)
-- [ ] Admin dashboard: platform-wide issuance stats and trend charts
+- [x] Admin dashboard: platform-wide issuance stats and trend charts
 
 ---
 
@@ -285,7 +285,7 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] Audit logs exportable as CSV (with injection protection)
 - [x] Credential issuance report: filter by institution, date range, status (`/api/v1/documents/export`)
 - [x] Verification report: filter by date range, document, result type (`/api/v1/documents/verifications/export`)
-- [ ] Audit and traceability report: filter by actor, event type, institution, date
+- [x] Audit and traceability report: filter by actor, event type, institution, date (`/api/v1/admin/audit-logs/export`)
 - [x] Reports accessible to authorized roles (Auditor, Admin, Institution Admin)
 - [x] Reports exportable as CSV with CSV formula injection protection
 
@@ -302,7 +302,7 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] Admin pagination bounded (limit ≤ 200, offset ≥ 0) to prevent DoS (`P02`)
 - [x] Capability flags configurable per institution (Settings tab)
 - [x] `Q19/B03` — Subscription catalog seeding is INSERT-ONLY; no overwrites on startup
-- [ ] Admin UI: user management page for platform-level users (create, edit, deactivate)
+- [x] Admin platform user management (create, list, toggle active status via `/api/v1/admin/platform-users`)
 - [ ] System health dashboard visible to super admin (includes DB, Redis, storage status)
 - [ ] `Q36/O05` — Separate Redis for security-state (OTP/rate-limit) from evictable cache; use `noeviction` + AOF persistence
 
@@ -545,7 +545,7 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 
 ### 🔴 P0 — Trust / Security (Resolve Before Any Public Launch)
 
-- [ ] `Q15/A01` — OTP: consistent response for known/unknown email + per-IP budget + bounded delivery queue
+- [x] `Q15/A01` — OTP: consistent response for known/unknown email + per-IP budget + bounded delivery queue
 - [ ] `Q38` — Full 102-route authorization test matrix (public/protected/wrong-role/cross-tenant)
 - [ ] `Q37/O02` — Prove production proxy (trusted-proxy peers, TLS headers aligned, minimal image)
 - [ ] `H7` — KMS/HSM for institution signing keys (required for national-grade deployment)
@@ -562,7 +562,7 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 
 ### 🟠 P2 — Operational Proof (Resolve Before Sustained Production)
 
-- [ ] `Q35/O03` — Fix `verify_deployment.py` health contract
+- [x] `Q35/O03` — Fix `verify_deployment.py` health contract
 - [ ] `Q36/O05` — Separate Redis security-state from evictable cache; `noeviction` + AOF
 - [ ] `Q40/O01` — Dated restore drill, migration rehearsal, container smoke, load test, dependency audit
 - [ ] TLS certificates provisioned; live domain smoke test (`H6`/`M14`)
@@ -575,10 +575,10 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 
 - [ ] Full browser walkthrough: institution portal, admin console, student portal, public verify
 - [ ] `U02`–`U06` — UX/accessibility audit (navigation, forms, dialogs, tables, stale requests, copy)
-- [ ] Reporting module: issuance, verification, and audit reports (filter, export)
+- [x] Reporting module: issuance, verification, and audit reports (filter, export)
 - [ ] Dashboard pagination for large lists
-- [ ] Student holder: view own verification history in portal
-- [ ] Multi-institution admin stats aggregation (super admin view)
+- [x] Student holder: view own verification history in portal
+- [x] Multi-institution admin stats aggregation (super admin view)
 - [ ] User guides: institution staff, students, admin panel usage
 - [ ] API documentation accurate at `/docs` endpoint
 - [ ] RTB demonstration materials (demo script, verification walkthrough)
