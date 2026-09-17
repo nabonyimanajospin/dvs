@@ -527,8 +527,15 @@ def verify_file(
     extracted_doc_id = None
     try:
         from pypdf import PdfReader
-        reader = PdfReader(io.BytesIO(contents))
-        full_text = " ".join(page.extract_text() or "" for page in reader.pages)
+        reader = PdfReader(io.BytesIO(contents), strict=True)
+        # Q27 / V04: Bound text extraction to first 5 pages to prevent resource exhaustion
+        text_pieces = []
+        for page in reader.pages[:5]:
+            extracted = page.extract_text() or ""
+            text_pieces.append(extracted[:10000])
+            if sum(len(p) for p in text_pieces) > 50000:
+                break
+        full_text = " ".join(text_pieces)
         for candidate in extract_document_ids_from_text(full_text):
             if db.query(Document.id).filter(Document.public_document_id == candidate).first():
                 extracted_doc_id = candidate
