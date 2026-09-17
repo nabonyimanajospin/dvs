@@ -138,6 +138,11 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
                 status_code=403,
                 detail="Your institution has been suspended. Contact DVS support.",
             )
+        if inst and inst.status == InstitutionStatus.archived:
+            raise HTTPException(
+                status_code=403,
+                detail="Your institution has been archived. Access is restricted.",
+            )
 
     _login_limiter.record_success(limiter_key)
     from app.services.refresh_session_service import issue_refresh_token
@@ -214,8 +219,8 @@ def refresh_token(payload: RefreshRequest, request: Request, db: Session = Depen
 
     if user.institution_id:
         inst = db.query(Institution).filter(Institution.id == user.institution_id).first()
-        if inst and inst.status == InstitutionStatus.suspended:
-            raise HTTPException(status_code=403, detail="Institution is suspended")
+        if inst and inst.status in (InstitutionStatus.suspended, InstitutionStatus.archived):
+            raise HTTPException(status_code=403, detail="Institution is suspended or archived")
 
     try:
         new_refresh = rotate_refresh_token(db, user.id, data.get("jti"))
