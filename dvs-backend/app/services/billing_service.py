@@ -157,31 +157,29 @@ _PLAN_UPSERT_FIELDS = (
 
 
 def seed_subscription_plans(db: Session) -> None:
-    """Insert or refresh catalog plans by slug (safe for startups and migrations)."""
+    """Insert default catalog plans by slug if they do not yet exist.
+
+    Q19 fix: This function is INSERT-ONLY.  Existing rows are NEVER updated
+    here — operator-adjusted prices, limits, or flags must survive restarts
+    and public pricing requests without being silently overwritten.
+
+    To update a plan price deliberately, use the admin endpoint or a
+    targeted migration; never rely on startup seeding for that purpose.
+    """
     for spec in DEFAULT_PLANS:
-        row = db.query(SubscriptionPlan).filter(SubscriptionPlan.slug == spec["slug"]).first()
-        if row:
-            for field in _PLAN_UPSERT_FIELDS:
-                if field in spec:
-                    setattr(row, field, spec[field])
-        else:
+        exists = db.query(SubscriptionPlan.id).filter(SubscriptionPlan.slug == spec["slug"]).scalar()
+        if not exists:
             db.add(SubscriptionPlan(**spec))
 
-    # Legacy slug from early billing seed
-    legacy = db.query(SubscriptionPlan).filter(SubscriptionPlan.slug.in_(["standard", "professional", "business", "enterprise"])).all()
+    # Deactivate legacy slugs from early billing seed — but do NOT delete
+    # or migrate their subscriptions here; that requires an explicit migration.
+    legacy_slugs = ["standard", "professional", "business", "enterprise"]
+    legacy = db.query(SubscriptionPlan).filter(SubscriptionPlan.slug.in_(legacy_slugs)).all()
     for leg in legacy:
-        if leg.slug in ["standard", "professional"]:
-            pro = db.query(SubscriptionPlan).filter(SubscriptionPlan.slug == "growth").first()
-        else:
-            pro = db.query(SubscriptionPlan).filter(SubscriptionPlan.slug == "institutional").first()
-        
-        if pro:
-            db.query(InstitutionSubscription).filter(
-                InstitutionSubscription.plan_id == leg.id
-            ).update({InstitutionSubscription.plan_id: pro.id}, synchronize_session=False)
-        leg.is_active = False
-        leg.is_public = False
-        leg.is_selectable = False
+        if leg.is_active or leg.is_public:
+            leg.is_active = False
+            leg.is_public = False
+            leg.is_selectable = False
 
     db.commit()
 
@@ -189,11 +187,9 @@ def seed_subscription_plans(db: Session) -> None:
 def get_plan_by_slug(db: Session, slug: str) -> SubscriptionPlan:
     row = db.query(SubscriptionPlan).filter(SubscriptionPlan.slug == slug).first()
     if not row:
-        seed_subscription_plans(db)
-        row = db.query(SubscriptionPlan).filter(SubscriptionPlan.slug == slug).first()
-    if not row:
-        raise HTTPException(status_code=500, detail="Default subscription plan not configured")
+        raise HTTPException(status_code=500, detail="Default subscription plan not configured. Run seed_subscription_plans() at startup.")
     return row
+
 
 
 def _now() -> datetime:

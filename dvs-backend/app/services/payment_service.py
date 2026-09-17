@@ -148,25 +148,37 @@ def create_card_checkout(
     }
 
 
-def fulfill_checkout_by_session_id(db: Session, session_id: str) -> bool:
+def fulfill_checkout_by_session_id(db: Session, session_id: str, *, raise_on_stripe_error: bool = False) -> bool:
     """
     Mark payment complete and activate subscription.
+
     Idempotent — safe for webhook + browser return.
+
+    Q20 fix:
+    - Uses SELECT ... FOR UPDATE on the BillingRecord so concurrent webhook
+      deliveries and browser return callbacks cannot both proceed past the
+      status check simultaneously.
+    - When called from a webhook (raise_on_stripe_error=True), raises on
+      Stripe retrieval failure so the webhook handler returns non-2xx and
+      Stripe retries.  Browser-return callers get False (non-fatal).
     """
     from app.services.billing_service import activate_institution_plan_after_payment
 
+    # Row-level lock: prevents double-fulfillment under concurrent delivery
     record = (
         db.query(BillingRecord)
         .filter(
             BillingRecord.provider_reference == session_id,
             BillingRecord.payment_provider == "stripe",
         )
+        .with_for_update()
         .first()
     )
     if not record:
         logger.warning("No billing record for Stripe session %s", session_id)
         return False
 
+    # Idempotency gate — already fulfilled
     if record.status == BillingRecordStatus.paid:
         return True
 
@@ -175,6 +187,8 @@ def fulfill_checkout_by_session_id(db: Session, session_id: str) -> bool:
         session = stripe.checkout.Session.retrieve(session_id)
     except Exception:
         logger.exception("Failed to retrieve Stripe session %s", session_id)
+        if raise_on_stripe_error:
+            raise  # Let webhook handler return non-2xx so Stripe retries
         return False
 
     if session.payment_status != "paid":

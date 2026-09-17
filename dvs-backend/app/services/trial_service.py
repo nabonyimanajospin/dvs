@@ -7,7 +7,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core.billing_config import (
@@ -26,11 +26,18 @@ logger = logging.getLogger("ddvs.trial_service")
 
 
 def seed_default_pricing_tiers(db: Session) -> list[SubscriptionPlan]:
-    """Ensure pricing tiers are seeded in DB without hardcoding prices in business logic."""
-    seeded = False
+    """Ensure pricing tiers are seeded in DB without hardcoding prices in business logic.
+
+    Q19 fix: INSERT-ONLY — existing rows are never overwritten so that
+    operator-adjusted prices survive restarts and public pricing requests.
+    """
     for tier in INITIAL_PRICING_TIERS:
-        plan = db.query(SubscriptionPlan).filter(SubscriptionPlan.slug == tier["tier_key"]).first()
-        if not plan:
+        exists = (
+            db.query(SubscriptionPlan.id)
+            .filter(SubscriptionPlan.slug == tier["tier_key"])
+            .scalar()
+        )
+        if not exists:
             plan = SubscriptionPlan(
                 slug=tier["tier_key"],
                 name=tier["name"],
@@ -47,13 +54,7 @@ def seed_default_pricing_tiers(db: Session) -> list[SubscriptionPlan]:
                 is_selectable=True,
             )
             db.add(plan)
-            seeded = True
-        else:
-            if plan.price_annual_rwf != tier["price_rwf_annual"]:
-                plan.price_annual_rwf = tier["price_rwf_annual"]
-                seeded = True
-    if seeded:
-        db.commit()
+    db.commit()
     return db.query(SubscriptionPlan).filter(SubscriptionPlan.is_active == True).all()
 
 
@@ -147,19 +148,34 @@ def check_issuance_permitted(institution: Institution) -> None:
 
 
 def atomic_increment_document_count(db: Session, institution: Institution) -> None:
-    """Atomically increment the docs_issued_count during document creation within the DB transaction."""
+    """Atomically increment the docs_issued_count during document creation.
+
+    Q17 fix: Uses a SQL-level UPDATE (docs_issued_count = docs_issued_count + 1)
+    instead of a Python read+write so concurrent transactions cannot lose counts
+    or exceed quotas due to read-then-write races.
+    """
     if not getattr(settings, "ENABLE_PAYMENT_TRIAL_MODULE", True):
         return
 
-    current_count = getattr(institution, "docs_issued_count", 0) or 0
-    new_count = current_count + 1
-    if hasattr(institution, "docs_issued_count") or isinstance(institution, Institution):
-        try:
-            setattr(institution, "docs_issued_count", new_count)
-        except AttributeError:
-            pass
-
+    # SQL atomic increment — safe under concurrent transactions
+    db.execute(
+        update(Institution)
+        .where(Institution.id == institution.id)
+        .values(docs_issued_count=Institution.docs_issued_count + 1)
+        .execution_options(synchronize_session=False)
+    )
+    db.flush()
+    # Refresh to read the committed value for threshold checks.
+    # Guard: only call db.refresh on real ORM-managed Institution instances —
+    # some integration test fixtures pass SimpleNamespace objects.
+    if isinstance(institution, Institution):
+        db.refresh(institution)
+        new_count = institution.docs_issued_count or 0
+    else:
+        # SimpleNamespace / mock: read the attribute directly (no ORM refresh)
+        new_count = getattr(institution, "docs_issued_count", 0) or 0
     quota = getattr(institution, "trial_doc_quota", DEFAULT_TRIAL_DOC_QUOTA) or DEFAULT_TRIAL_DOC_QUOTA
+
     if new_count == int(quota * 0.8):
         inst_name = getattr(institution, "name", "Institution")
         inst_id = getattr(institution, "id", "")
@@ -169,11 +185,15 @@ def atomic_increment_document_count(db: Session, institution: Institution) -> No
         )
 
     if new_count >= quota and getattr(institution, "billing_status", "trial") == "trial":
-        if hasattr(institution, "billing_status"):
-            try:
-                setattr(institution, "billing_status", "expired")
-            except AttributeError:
-                pass
+        # Mark expired using another atomic UPDATE to avoid race on billing_status
+        db.execute(
+            update(Institution)
+            .where(Institution.id == institution.id, Institution.billing_status == "trial")
+            .values(billing_status="expired")
+            .execution_options(synchronize_session=False)
+        )
+        db.flush()
+        db.refresh(institution)
         inst_name = getattr(institution, "name", "Institution")
         inst_id = getattr(institution, "id", "")
         logger.info(
@@ -192,8 +212,12 @@ def pause_institution_trial(db: Session, actor: User, institution_id: str) -> In
         raise HTTPException(status_code=404, detail="Institution not found")
 
     old_status = institution.billing_status
+    if institution.billing_status != "trial":
+        raise HTTPException(status_code=400, detail="Only active trials can be paused")
+
     institution.trial_paused = True
     institution.billing_status = "paused"
+    institution.trial_paused_at = datetime.now(timezone.utc)
 
     write_audit_log(
         db,
@@ -216,8 +240,16 @@ def resume_institution_trial(db: Session, actor: User, institution_id: str) -> I
     if not institution:
         raise HTTPException(status_code=404, detail="Institution not found")
 
+    if not institution.trial_paused:
+        raise HTTPException(status_code=400, detail="Trial is not paused")
+
     institution.trial_paused = False
     institution.billing_status = "trial"
+
+    if institution.trial_paused_at and institution.trial_end_date:
+        pause_duration = datetime.now(timezone.utc) - institution.trial_paused_at.replace(tzinfo=timezone.utc)
+        institution.trial_end_date = institution.trial_end_date.replace(tzinfo=timezone.utc) + pause_duration
+    institution.trial_paused_at = None
 
     write_audit_log(
         db,
@@ -282,9 +314,8 @@ def evaluate_all_institution_trials(db: Session) -> dict:
             inst.billing_status = "expired"
             inst.paid_status = "invoiced"
             expired_count += 1
-            db.commit()
-
-
+            # Q21 fix: commit state AND audit in the same transaction so
+            # a process crash between the two cannot leave an uncommitted audit.
             write_audit_log(
                 db,
                 action="billing_trial_expired",
@@ -299,6 +330,7 @@ def evaluate_all_institution_trials(db: Session) -> dict:
                     "days_elapsed": days_elapsed,
                 },
             )
+            db.commit()
 
 
     return {
