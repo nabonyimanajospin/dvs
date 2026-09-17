@@ -290,14 +290,8 @@ def request_document_otp(
     challenge_id = secrets.token_urlsafe(16)
     store_otp_code(f"{public_document_id}:{challenge_id}", otp_code)
 
-    def _send_otp_email() -> None:
-        try:
-            send_document_otp_code(otp_email, public_document_id, otp_code)
-        except Exception:
-            pass
-
-    import threading
-    threading.Thread(target=_send_otp_email, daemon=True).start()
+    from app.services.email_service import dispatch_email_async, send_document_otp_code
+    dispatch_email_async(send_document_otp_code, otp_email, public_document_id, otp_code)
 
     return success_response(data={"otp_requested": True, "challenge_id": challenge_id}, request_id=getattr(request.state, "request_id", None))
 
