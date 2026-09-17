@@ -26,6 +26,7 @@ from app.services.bulk_document_service import (
     load_pdfs_from_zip,
     parse_bulk_csv,
     register_bulk_documents,
+    sanitize_csv_cell,
 )
 from app.services.document_service import (
     create_document_record,
@@ -165,6 +166,139 @@ def list_institution_verification_logs(
             ],
         },
         request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.get("/export")
+def export_institution_documents_csv(
+    request: Request,
+    status: str | None = None,
+    document_type: str | None = None,
+    department: str | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
+):
+    """Export institution credential issuance records as a sanitized CSV report."""
+    from app.models.institution import Institution
+    from app.models.enums import DocumentStatus
+    inst = db.query(Institution).filter(Institution.id == actor.institution_id).first()
+    inst_code = inst.code if inst else "institution"
+
+    query = db.query(Document).filter(Document.institution_id == actor.institution_id)
+
+    if status:
+        try:
+            enum_status = DocumentStatus(status)
+            query = query.filter(Document.status == enum_status)
+        except ValueError:
+            pass
+
+    if document_type:
+        query = query.filter(Document.document_type == document_type)
+
+    if department:
+        query = query.filter(Document.department.ilike(f"%{department}%"))
+
+    if date_from:
+        query = query.filter(Document.created_at >= datetime.combine(date_from, datetime.min.time()))
+
+    if date_to:
+        query = query.filter(Document.created_at <= datetime.combine(date_to, datetime.max.time()))
+
+    rows = query.order_by(Document.created_at.desc()).limit(10000).all()
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow([
+        "public_document_id",
+        "holder_name",
+        "holder_email",
+        "document_type",
+        "department",
+        "issue_year",
+        "grade_class",
+        "status",
+        "evidence_type",
+        "created_at",
+        "expires_at",
+    ])
+    for d in rows:
+        writer.writerow([
+            sanitize_csv_cell(d.public_document_id),
+            sanitize_csv_cell(d.holder_name),
+            sanitize_csv_cell(d.holder_email or (d.student.email if d.student else "")),
+            sanitize_csv_cell(d.document_type),
+            sanitize_csv_cell(d.department),
+            str(d.issue_year),
+            sanitize_csv_cell(d.grade_class or ""),
+            d.status.value if hasattr(d.status, "value") else str(d.status),
+            sanitize_csv_cell(d.evidence_type or ""),
+            d.created_at.isoformat() if d.created_at else "",
+            d.expires_at.isoformat() if d.expires_at else "",
+        ])
+    output.seek(0)
+    filename = f"dvs_credentials_{inst_code}_{datetime.now(timezone.utc).strftime('%Y%m%d')}.csv"
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/verifications/export")
+def export_institution_verifications_csv(
+    request: Request,
+    outcome: str | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
+):
+    """Export institution verification check logs as a sanitized CSV report."""
+    from app.models.institution import Institution
+    from app.models.logs import VerificationLog
+    inst = db.query(Institution).filter(Institution.id == actor.institution_id).first()
+    inst_code = inst.code if inst else "institution"
+
+    institution_doc_ids = select(Document.public_document_id).where(Document.institution_id == actor.institution_id)
+    query = db.query(VerificationLog).filter(VerificationLog.public_document_id.in_(institution_doc_ids))
+
+    if outcome:
+        query = query.filter(VerificationLog.outcome == outcome)
+
+    if date_from:
+        query = query.filter(VerificationLog.checked_at >= datetime.combine(date_from, datetime.min.time()))
+
+    if date_to:
+        query = query.filter(VerificationLog.checked_at <= datetime.combine(date_to, datetime.max.time()))
+
+    rows = query.order_by(VerificationLog.checked_at.desc()).limit(10000).all()
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow([
+        "id",
+        "document_id",
+        "outcome",
+        "requester_ip",
+        "checked_at",
+    ])
+    for v in rows:
+        writer.writerow([
+            v.id,
+            sanitize_csv_cell(v.public_document_id),
+            sanitize_csv_cell(v.outcome),
+            sanitize_csv_cell(v.requester_ip or ""),
+            v.checked_at.isoformat() if v.checked_at else "",
+        ])
+    output.seek(0)
+    filename = f"dvs_verifications_{inst_code}_{datetime.now(timezone.utc).strftime('%Y%m%d')}.csv"
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 
