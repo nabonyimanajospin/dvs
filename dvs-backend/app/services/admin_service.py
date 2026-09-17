@@ -41,6 +41,10 @@ def list_suspended_institutions(db: Session) -> list[Institution]:
     return db.query(Institution).filter(Institution.status == InstitutionStatus.suspended).all()
 
 
+def list_archived_institutions(db: Session) -> list[Institution]:
+    return db.query(Institution).filter(Institution.status == InstitutionStatus.archived).all()
+
+
 def reject_institution(db: Session, institution_id: UUID, actor: User, reason: str = "") -> None:
     row = db.query(Institution).filter(Institution.id == institution_id).first()
     if not row:
@@ -281,6 +285,30 @@ def reactivate_institution(db: Session, institution_id: UUID, actor: User) -> In
         send_institution_reactivated(row.name, row.official_email)
     except Exception as exc:
         logger.error("Failed to send institution reactivated email to %s: %s", row.official_email, exc)
+    return row
+
+
+def archive_institution(db: Session, institution_id: UUID, actor: User, reason: str = "") -> Institution:
+    row = db.query(Institution).filter(Institution.id == institution_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Institution not found")
+    if row.status == InstitutionStatus.archived:
+        raise HTTPException(status_code=400, detail="Institution is already archived")
+    if row.status not in (InstitutionStatus.suspended, InstitutionStatus.approved):
+        raise HTTPException(status_code=400, detail="Only approved or suspended institutions can be archived")
+
+    row.status = InstitutionStatus.archived
+    write_audit_log(
+        db,
+        action="institution.archive",
+        target_type="institution",
+        target_id=str(institution_id),
+        actor_user_id=actor.id,
+        actor_role=actor.role.value,
+        metadata={"reason": reason.strip() or "Decommissioned/Archived by super admin"},
+    )
+    db.commit()
+    _bump_institution_directory_caches()
     return row
 
 
