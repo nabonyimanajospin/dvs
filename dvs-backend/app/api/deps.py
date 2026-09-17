@@ -168,7 +168,7 @@ def require_compliant_roles(*roles: UserRole):
     return role_checker
 
 
-def get_current_student_email(request: Request) -> str:
+def get_current_student_email(request: Request, db: Session = Depends(get_db)) -> str:
     """Resolve the caller's email from a student portal JWT.
 
     SECURITY (A11): Identity is read directly from the verified JWT 'sub' claim
@@ -205,6 +205,12 @@ def get_current_student_email(request: Request) -> str:
     # Reject non-access tokens (e.g. a refresh token presented as an access token)
     if payload.get("type") != "access":
         raise credentials_exception
+
+    jti = payload.get("jti")
+    if jti:
+        from app.models.refresh_session import RevokedToken
+        if db.query(RevokedToken).filter(RevokedToken.jti == jti).first():
+            raise credentials_exception
 
     for prefix in ("student:", "holder:"):
         if subject.startswith(prefix):
