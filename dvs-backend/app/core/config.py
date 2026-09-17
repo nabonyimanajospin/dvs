@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     SECRET_KEY: str = "change-me"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    AUDIT_HMAC_KEY: str = "change-audit-hmac-key"
     DATABASE_URL: str = "postgresql+psycopg://postgres:postgres@localhost:5432/dvs"
     DB_POOL_SIZE: int = 10
     DB_MAX_OVERFLOW: int = 20
@@ -56,6 +57,13 @@ class Settings(BaseSettings):
         "Pay by bank transfer, mobile money, or cash. Send your institution code and payment "
         "reference to support@dvs.rw — an administrator will activate your plan once confirmed."
     )
+    # Official company/issuer details used on generated invoices.
+    # MUST be set to real values before invoice generation is enabled.
+    # As long as any value contains "[PENDING]", the invoice endpoint returns 503.
+    BILLING_COMPANY_NAME: str = "[COMPANY_NAME_PENDING]"
+    BILLING_COMPANY_TIN: str = "[COMPANY_TIN_PENDING]"
+    BILLING_MOMO_NUMBER: str = "[MOMO_NUMBER_PENDING — DO NOT SEND YET]"
+    BILLING_BANK_ACCOUNT: str = "[BANK_ACCOUNT_PENDING]"
     SEED_DEMO_DATA: bool = False
     # Feature Flag to enable/disable Phase One Payment & Trial Module
     ENABLE_PAYMENT_TRIAL_MODULE: bool = True
@@ -91,6 +99,11 @@ def _warn_default_secrets(s: Settings) -> None:
             raise RuntimeError(
                 "FATAL: SIGNING_KEY_PASSWORD is using the default value in production. "
                 "Generate a secure random value (24+ chars) and set it in .env"
+            )
+        if s.AUDIT_HMAC_KEY in ("change-audit-hmac-key", ""):
+            raise RuntimeError(
+                "FATAL: AUDIT_HMAC_KEY is using the default value in production. "
+                "Generate a secure random value (32+ chars) and set it in .env"
             )
         # Production also requires Redis and MinIO
         if not s.REDIS_URL:
