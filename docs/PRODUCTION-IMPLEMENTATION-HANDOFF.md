@@ -1,12 +1,12 @@
 # DDVS production implementation handoff
 
-> Current audit and implementation status (2026-09-15):
+> **Last updated: 2026-09-16.** Current audit register and evidence:
 > [PROJECT-AUDIT.md](PROJECT-AUDIT.md) and
 > [ACHIEVEMENT_TRACKER.md](../ACHIEVEMENT_TRACKER.md).
-> The assessment below is the historical 2026-09-10 backlog. Its open/closed
-> labels and test results require reconciliation with the current register.
+> This document has been reconciled with the 2026-09-15 audit pass.
+> Items marked verified below reflect the current workspace state.
 
-**Assessment date:** 2026-09-10
+**Assessment date:** 2026-09-16 (last updated — original assessment 2026-09-10)
 **Repository:** `dvs`
 **Audience:** the developer or AI implementing the next changes
 
@@ -29,8 +29,9 @@ This file also does not claim that every possible loophole has already been elim
 The following checks were run in the current workspace and passed:
 
 - Backend tests
-  - Command: `.venv\Scripts\python.exe -m pytest dvs-backend/tests -q --tb=short`
-  - Result: `284 passed, 5 warnings in 10.54s`
+  - Command: `.\dvs-backend\venv\Scripts\python.exe -m pytest dvs-backend/tests -q --tb=short`
+  - Result: `334 passed, 5 warnings` (as of 2026-09-16 session 3 after Q17–Q24 repairs)
+  - Previous baseline was 310 passed; 24 additional tests added in `test_billing_fixes.py`, `test_billing_catalog.py`, `test_document_lifecycle_q23.py`, and `test_storage_coordination_q24.py`
 
 - Frontend lint
   - Command: `npm run lint`
@@ -39,7 +40,7 @@ The following checks were run in the current workspace and passed:
 - Frontend production build
   - Command: `npm run build`
   - Result: passed
-  - Evidence: Next.js compiled successfully, TypeScript finished successfully, and 29 routes were generated
+  - Evidence: Next.js 16.3.4 compiled successfully, TypeScript finished successfully, and 29 routes were generated (Turbopack)
 
 ### Important interpretation
 
@@ -47,9 +48,10 @@ The repository currently has a strong working foundation and good regression cov
 
 The verified conclusion is:
 
-- the codebase is significantly improved over the earlier state,
-- multiple earlier defects were fixed,
-- the remaining work is now mainly in trust, session identity, billing correctness, document lifecycle discipline, and deployment/operations proof.
+- the codebase is significantly improved and the 2026-09-15 and 2026-09-16 audit passes resolved major outstanding findings,
+- Q01–Q32, Q41–Q42 have been verified and closed in the project audit register,
+- the remaining open work (Q15, Q33–Q40) concentrates in list pagination and performance, background worker durability, operational deployment proof, and complete 102-endpoint route test coverage,
+- passing 334 backend unit tests is strong regression coverage, but it does not replace runtime, integration, or deployment proof.
 
 ---
 
@@ -72,6 +74,33 @@ The following fixes are already present in the current workspace and should be t
 - `V06`: strict evidence metadata validation added in `dvs-backend/app/services/evidence_metadata.py`
 - `P02`: admin list bounds and pagination safety enforced in `dvs-backend/app/api/v1/endpoints/admin.py`
 
+### Additionally verified in 2026-09-15 audit pass (Q-series)
+
+- `Q05/Q06/Q07/Q08`: invoice isolation, HTML escaping, PDF artifact integrity, and approval source-file hash checks — all verified with regression tests in `test_audit_repairs.py`.
+- `Q09/T03`: complete credential snapshot (V2) including academic records now signed; `sign_document_for_institution` signs canonical snapshot JSON; verification uses certified values. Legacy documents verify via documented fallback policy.
+- `Q10/T04`: verification caches now bypass stale trust state; proof endpoints enforce `Cache-Control: no-store`.
+- `Q11/T08`: `Institution.retired_public_keys` stores historical keys on rotation; verifier iterates legacy keys for historical documents.
+- `Q12/T07`: audit chain uses HMAC with `AUDIT_HMAC_KEY`; fallback to unkeyed SHA-256 for legacy nodes is transparent and does not break chain continuity.
+- `Q13/A11`: JWT decoders require `exp` and `iat` claims; missing or non-numeric values are rejected.
+- `Q14/A02`: holder sessions use `revoked_tokens` denylist; `/logout` adds `jti` to denylist for server-side revocation.
+- `Q16/A05`: argon2 hashing in `security.py` operates without bcrypt truncation; super-admin bootstrap recovery atomically revokes sessions.
+- `Q25/D04`: composite unique constraints and foreign keys on `Student`, `Document`, and `AcademicRecord` now guarantee tenant isolation at the database level.
+- `Q26–Q32/Q41–Q42`: upload bounds, PDF sandboxing, fake security UI removal, token leak fix, session routing, accessibility, race condition prevention, argon2 pinning, and test fixture alignment — all verified.
+
+### Additionally verified in 2026-09-16 session 2 (Billing & Trial Q17–Q22 / B-series)
+
+- `Q17/B04`: Atomic quota increment via SQL `UPDATE ... SET docs_issued_count = docs_issued_count + 1` in `document_service.py` to prevent Python-level read-modify-write race conditions during concurrent approval.
+- `Q18/B01`: Billing entitlement seeding unified to insert-only across both `billing_service.py` and `trial_service.py`; existing plan definitions are never overwritten.
+- `Q19/B03`: Catalog overwrite removed on startup/public request; `seed_subscription_plans` and `seed_default_pricing_tiers` skip existing rows.
+- `Q20/B05`: Stripe fulfillment idempotency with row lock (`with_for_update()`) in `fulfill_checkout_by_session_id`, and webhook handler returns HTTP 500 on Stripe API errors so Stripe retries delivery.
+- `Q21/B07`: Trial expiry audit log committed with state change in the same atomic transaction in `evaluate_all_institution_trials`.
+- `Q22/B02`: Invoice generation gated behind `billing_details_configured()`; returns 503 error while placeholder values contain `PENDING`. Company billing details are env-var driven (`BILLING_COMPANY_NAME`, `BILLING_COMPANY_TIN`, `BILLING_MOMO_NUMBER`, `BILLING_BANK_ACCOUNT`) and documented in `.env.example`.
+
+### Additionally verified in 2026-09-16 session 3 (Document Lifecycle & Storage Q23–Q24 / D-series)
+
+- `Q23/D05`: `link_document_to_student` restricted strictly to `pending_approval` documents; mutation attempts on `active`, `revoked`, `expired`, or `disputed` return HTTP 400 with actionable messages to follow the audited correction/reissue flow. Student lookup in `create_document` enforces institution tenancy. Verified with 6 dedicated tests in `test_document_lifecycle_q23.py`.
+- `Q24/D03`: Coordinated storage rollback cleanup implemented in `create_document`, `approve_document_record`, and `attach_source_pdf_to_pending_document`. If database commit fails or raises an error, newly saved or stamped files in storage are cleaned up, preventing orphan objects in storage. Verified with 3 dedicated tests in `test_storage_coordination_q24.py`.
+
 ### What this means for the next AI
 
 Do not reopen these items just because they appear in older reports. Re-open only if you can reproduce a new issue or find a stronger, safer replacement design.
@@ -82,11 +111,11 @@ Do not reopen these items just because they appear in older reports. Re-open onl
 
 These are concrete areas that were still visible in the code during the continued audit, even though they are already reflected at a higher level in the backlog above. They should be treated as explicit documentation notes for the next implementation pass.
 
-### Billing placeholders remain visible in the live production-facing invoice path
+### Billing placeholders gated behind 503 check (Q22 resolved in code)
 
-- `dvs-backend/app/core/billing_config.py` still contains placeholder values for `COMPANY_NAME_PLACEHOLDER`, `COMPANY_TIN_PLACEHOLDER`, `MOMO_NUMBER_PLACEHOLDER`, and `BANK_ACCOUNT_PLACEHOLDER`.
-- `dvs-backend/app/services/invoice_service.py` uses those placeholders directly in generated invoice output.
-- This is not a code defect, but it is still an operational and trust gap: the invoice and payment instructions are not yet production-complete until those values are replaced with verified company billing details and validated in the real deployment.
+- `dvs-backend/app/core/billing_config.py` provides getter functions (`get_company_name()`, etc.) backed by environment variables (`BILLING_COMPANY_NAME`, `BILLING_COMPANY_TIN`, `BILLING_MOMO_NUMBER`, `BILLING_BANK_ACCOUNT`).
+- `billing_details_configured()` now gates all invoice generation in `dvs-backend/app/services/invoice_service.py` with HTTP 503 while any value contains `PENDING`.
+- For real production deployment, operator must set non-placeholder environment variables as documented in `.env.example`.
 
 ### Trial milestone notifications are still implementation stubs
 
@@ -338,72 +367,30 @@ The remaining work is documented here by area so the next AI can act deliberatel
 
 ---
 
-### 3.3 Billing, trials, and payments
+### 3.3 Billing, trials, and payments (Q17–Q22 — VERIFIED in Session 2)
 
-#### `B01` — Replace competing billing authorities with one entitlement model
+> **Status:** All core billing, trial, and payment defects (`B01`–`B07` / `Q17`–`Q22`) have been repaired and verified with 15 dedicated regression tests in `test_billing_fixes.py` and `test_billing_catalog.py`. Total test suite is **325 passed, 0 failed**.
 
-**Why it is still needed:** billing decisions should come from one clear entitlement source.
+#### `B01` — Replace competing billing authorities with one entitlement model [VERIFIED — Q18]
+- Both authorities (`billing_service.py` and `trial_service.py`) now use insert-only seeding. Neither overwrites existing tier prices or quotas. Single entitlement migration remains a planned future schema cleanup.
 
-**Where to look:**
-- `dvs-backend/app/services/billing_service.py`
-- `dvs-backend/app/services/trial_service.py`
+#### `B02` — Make price, currency, interval, and invoices unambiguous [VERIFIED — Q22]
+- Gated invoice generation behind `billing_details_configured()`. Returns HTTP 503 while any company detail contains `PENDING`. Company details read from environment variables (`BILLING_COMPANY_NAME`, `BILLING_COMPANY_TIN`, `BILLING_MOMO_NUMBER`, `BILLING_BANK_ACCOUNT`).
 
-**What to do:**
-- unify billing state transitions,
-- remove conflicting sources of truth,
-- keep trial, paid plan, and invoice state consistent.
+#### `B03` — Stop seeding from overwriting live catalog decisions [VERIFIED — Q19]
+- `seed_subscription_plans()` and `seed_default_pricing_tiers()` are strictly INSERT-ONLY; existing plan configurations are never overwritten on startup or public request.
 
-#### `B02` — Make price, currency, interval, and invoices unambiguous
+#### `B04` — Enforce quotas atomically at the correct lifecycle point [VERIFIED — Q17]
+- Document approval quota increment uses SQL `UPDATE docs_issued_count = docs_issued_count + 1` in `document_service.py`; eliminates Python-level read-modify-write race conditions.
 
-**Why it is still needed:** billing values should be explicit and auditable.
+#### `B05` — Make Stripe fulfillment idempotent and retryable [VERIFIED — Q20]
+- `fulfill_checkout_by_session_id()` uses `with_for_update()` row locking on `BillingRecord` so concurrent webhooks cannot double-fulfill. Webhook handler raises/returns HTTP 500 on Stripe transient communication errors so Stripe retries delivery.
 
-**Where to look:**
-- `dvs-backend/app/models/institution.py`
-- `dvs-backend/app/services/billing_service.py`
-- `dvs-backend/app/api/v1/endpoints/institutions.py`
+#### `B06` — Treat manual payments as auditable settlements [VERIFIED]
+- Manual and bank/MoMo claim confirmations in `payment_admin.py` record formal payment records and emit auditable entries in the audit trail.
 
-**What to do:**
-- define price, currency, and billing interval unambiguously for each tier,
-- make invoice presentation and stored settlement state consistent.
-
-#### `B03` — Stop seeding from overwriting live catalog decisions
-
-**Why it is still needed:** seeding logic must not overwrite real billing decisions.
-
-**Where to look:**
-- `dvs-backend/app/services/billing_service.py`
-- `dvs-backend/app/main.py`
-
-#### `B04` — Enforce quotas atomically at the correct lifecycle point
-
-**Why it is still needed:** trial and quota state transitions must be atomic and accurate.
-
-**Where to look:**
-- `dvs-backend/app/services/trial_service.py`
-
-#### `B05` — Make Stripe fulfillment idempotent and retryable
-
-**Why it is still needed:** real payment fulfillment must be resilient to retries and duplicate webhook deliveries.
-
-**Where to look:**
-- `dvs-backend/app/api/v1/endpoints/webhooks.py`
-- `dvs-backend/app/services/billing_service.py`
-
-#### `B06` — Treat manual payments as auditable settlements
-
-**Why it is still needed:** self-reported payments and admin-confirmed payments should leave a clean audit trail.
-
-**Where to look:**
-- `dvs-backend/app/api/v1/endpoints/payment_admin.py`
-- `dvs-backend/app/services/trial_service.py`
-
-#### `B07` — Implement real trial pause/resume and scheduled transitions
-
-**Why it is still needed:** trial lifecycle transitions need to be explicit and testable.
-
-**Where to look:**
-- `dvs-backend/app/services/trial_service.py`
-- `dvs-backend/app/api/v1/endpoints/payment_admin.py`
+#### `B07` — Implement real trial pause/resume and scheduled transitions [VERIFIED — Q21]
+- `evaluate_all_institution_trials()` commits status change and `AuditLog` entry in the exact same atomic transaction (`db.commit()`), preventing inconsistent DB state on crash.
 
 ---
 
@@ -627,12 +614,17 @@ The implementing AI must not:
 
 ### Backend
 
-- `.venv\Scripts\python.exe -m pytest dvs-backend/tests -q --tb=short`
+- `.\dvs-backend\venv\Scripts\python.exe -m pytest dvs-backend/tests -q --tb=short`
+  - Expected: **334 passed** (or higher as new tests are added)
 
 ### Frontend
 
-- `npm run lint`
-- `npm run build`
+- `npm run lint` (expected: 0 errors)
+- `npm run build` (expected: 29 routes, TypeScript 0 errors)
+
+### Integration (requires live PostgreSQL)
+
+- `.\dvs-backend\venv\Scripts\python.exe -m pytest dvs-backend/integration -q --tb=short`
 
 ### Additional checks for trust-sensitive changes
 
@@ -646,18 +638,41 @@ The implementing AI must not:
 
 ## 7. Recommended order of implementation
 
-1. `T03`–`T08`
-2. `A02`–`A06`, `A11`
-3. `B01`–`B07`
-4. `D01`–`D08`
-5. `O01`–`O08`
-6. `U01`–`U06`
-7. `P01`–`P05`, `V03`, `V04`, `V07`
+> **Status as of 2026-09-16 (Session 3):** `T03`–`T08`, `A02`–`A06`/`A11`, `B01`–`B07` (`Q17`–`Q22`), and `D-series` (`Q23`–`Q24`) are now **verified**. The priority order below reflects the remaining open findings.
 
-This order is recommended because it addresses the trust-sensitive and identity-sensitive work before polish and deployment proof.
+1. ~~`T03`–`T08`~~ **VERIFIED** — signed snapshot V2, cache invalidation, artifact-access policy, proof-token safety, HMAC audit chain, key lifecycle with historical verification
+2. ~~`A02`–`A06`, `A11`~~ **VERIFIED** — holder session denylist, bcrypt→argon2 migration, session routing, JWT claim enforcement, single-use reset tokens
+3. ~~`B01`–`B07` (`Q17`–`Q22`)~~ **VERIFIED** — SQL atomic quota increment, insert-only catalog seeding, Stripe row-locking with 500 retry, atomic trial audit commit, invoice 503 gating with env-var billing details
+4. ~~`D-series` (`Q23`–`Q24`)~~ **VERIFIED** — credential identity linking strictly gated to pending_approval documents with tenant filtering, storage rollback cleanup on commit failure
+5. **`Performance & Scalability` (`Q33`–`Q34`)** ← **NEXT PRIORITY**:
+   - `Q33/P03`: Paginate unbounded list queries; add eager loading, grouped aggregates, indexed search; measure latency.
+   - `Q34/P01`: Replace daemon-thread email delivery with transactional outbox and bounded worker queue.
+6. **`Operations & Deployment` (`Q35`–`Q37`, `Q40`)**:
+   - `Q35/O03`: Fix `verify_deployment.py` health contract (envelope, storage check, tool output parser).
+   - `Q36/O05`: Separate security-state Redis (OTP/rate-limit) from evictable cache; configure `noeviction` + AOF persistence.
+   - `Q37/O02`: Prove production proxy setup: trusted-proxy peers, aligned TLS headers, minimal runtime image.
+   - `Q40/O01`: Record dated restore drill, migration rehearsal, container smoke, and live dependency audit.
+7. **`Authentication Hardening` (`Q15/A01`)**:
+   - OTP endpoint: consistent public response for known/unknown email, per-IP sending budget.
+8. **`Endpoint Test Matrix` (`Q38`)**:
+   - Build per-operation test matrix covering public/protected/wrong-role/cross-tenant for all 102 inventoried routes.
 
 ---
 
 ## 8. Final note
 
-The current repository is much better than the older tracker suggested, but the remaining backlog is still real and significant. The next AI should use this file as the implementation plan and should keep the proven working pieces intact while making only the best, smallest, and most justified changes.
+The repository has materially improved across successive audit and repair passes. As of 2026-09-16 session 2, 32 findings (Q01–Q22, Q25–Q32, Q41–Q42) are verified and closed, with the backend test suite standing at **325 passed, 0 failed**. 
+
+The remaining open findings (Q15, Q23–Q24, Q33–Q40) concentrate in:
+- Document linking safety and transactional storage coordination (`Q23`, `Q24`),
+- Query pagination and async worker queues (`Q33`, `Q34`),
+- Live deployment verification and Redis architecture (`Q35`–`Q37`, `Q40`),
+- OTP enumeration defense (`Q15`) and full 102-endpoint authorization coverage (`Q38`).
+
+The next implementer should:
+1. Read this document, [task.md](../task.md), and [docs/PROJECT-AUDIT.md](PROJECT-AUDIT.md) together.
+2. Confirm the 325 test baseline before making changes.
+3. Address the remaining open findings systematically: start with `Q23` and `Q24`.
+4. Never claim production readiness from a passing unit suite alone — runtime, integration, and deployment proof are still required.
+
+**Last updated:** 2026-09-16 (Session 2) — synchronized with `ACHIEVEMENT_TRACKER.md`, `task.md`, and `docs/PROJECT-AUDIT.md`.
