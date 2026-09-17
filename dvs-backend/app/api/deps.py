@@ -102,6 +102,8 @@ def require_active_institution_user(
         raise HTTPException(status_code=403, detail="Institution not found")
     if inst.status == InstitutionStatus.suspended:
         raise HTTPException(status_code=403, detail="Institution is suspended")
+    if inst.status == InstitutionStatus.archived:
+        raise HTTPException(status_code=403, detail="Institution is archived")
     if inst.status != InstitutionStatus.approved:
         raise HTTPException(status_code=403, detail="Institution is not active")
     return user
