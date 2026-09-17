@@ -203,6 +203,7 @@ def create_document_record(
             Document.document_type == document_type,
             Document.department.ilike(department),
             Document.issue_year == issue_year,
+            Document.status.in_([DocumentStatus.active, DocumentStatus.pending_approval]),
         ).first()
     elif holder_email:
         existing = db.query(Document).filter(
@@ -211,23 +212,25 @@ def create_document_record(
             Document.document_type == document_type,
             Document.department.ilike(department),
             Document.issue_year == issue_year,
+            Document.status.in_([DocumentStatus.active, DocumentStatus.pending_approval]),
         ).first()
 
     if not existing:
-        # Strict fallback: if no explicit identity is given, we must enforce exact 
-        # (normalized) string matching to prevent accidental re-issuance, but not fuzzy heuristics.
+        # Strict fallback: if no explicit identity is given, we enforce exact 
+        # (normalized) string matching on active/pending documents to prevent duplicate issuance.
         existing = db.query(Document).filter(
             Document.institution_id == actor.institution_id,
             func.lower(func.trim(Document.holder_name)) == normalized_holder_name,
             Document.document_type == document_type,
             func.lower(func.trim(Document.department)) == normalized_department,
             Document.issue_year == issue_year,
+            Document.status.in_([DocumentStatus.active, DocumentStatus.pending_approval]),
         ).first()
 
     if existing:
         raise HTTPException(
             status_code=409,
-            detail=f"A document for this student with the same type, department and year already exists. Document ID: {existing.public_document_id}"
+            detail=f"An active document for this student with the same type, department and year already exists. Document ID: {existing.public_document_id}"
         )
 
     uses_custom_id = bool(custom_document_id and custom_document_id.strip())
@@ -997,3 +1000,116 @@ def dispute_document_record(
     ).start()
 
     return row
+
+
+def reissue_document_record(
+    db: Session,
+    actor: User,
+    original_public_document_id: str,
+    reason: str,
+    holder_name: str | None = None,
+    department: str | None = None,
+    grade_class: str | None = None,
+    issue_year: int | None = None,
+    document_type: str | None = None,
+    source_file: UploadFile | None = None,
+    custom_document_id: str | None = None,
+    document_metadata: dict | None = None,
+    commit: bool = True,
+) -> Document:
+    """
+    D05: Explicit, audited correction/reissue flow for documents.
+    Preserves cryptographic audit provenance while superseding prior flawed records.
+    """
+    require_operational_institution(actor)
+    if actor.role not in (UserRole.institution_admin, UserRole.registrar):
+        raise HTTPException(status_code=403, detail="Only institution admin or registrar can reissue documents")
+    if not reason or not reason.strip():
+        raise HTTPException(status_code=400, detail="Reissue/correction reason is required")
+
+    orig = db.query(Document).filter(
+        Document.public_document_id == original_public_document_id,
+        Document.institution_id == actor.institution_id,
+    ).first()
+    if not orig:
+        raise HTTPException(status_code=404, detail="Original document not found in your institution")
+
+    if orig.status not in (DocumentStatus.active, DocumentStatus.revoked):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Only active or revoked documents can be reissued (current status: {orig.status.value})",
+        )
+
+    # If original was active, supersede and revoke it with explicit audit trail
+    if orig.status == DocumentStatus.active:
+        orig.status = DocumentStatus.revoked
+        orig.revoke_reason = f"Superseded by correction/reissue: {reason.strip()}"
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        orig.revoked_at = now
+        orig.last_modified_at = now
+        orig.last_modified_by = actor.id
+        write_audit_log(
+            db,
+            action="document.revoke_for_reissue",
+            target_type="document",
+            target_id=orig.public_document_id,
+            actor_user_id=actor.id,
+            actor_role=actor.role.value,
+            metadata={"reason": reason.strip()},
+        )
+        _invalidate_document_read_caches(orig.public_document_id, orig.institution_id)
+
+    # Prepare merged metadata with provenance tracking
+    merged_meta = dict(orig.document_metadata or {})
+    if document_metadata:
+        merged_meta.update(document_metadata)
+    merged_meta["reissue_of"] = orig.public_document_id
+    merged_meta["reissue_reason"] = reason.strip()
+
+    final_holder_name = holder_name if (holder_name and holder_name.strip()) else orig.holder_name
+    final_department = department if (department and department.strip()) else orig.department
+    final_grade_class = grade_class if grade_class is not None else orig.grade_class
+    final_issue_year = issue_year if issue_year else orig.issue_year
+    final_document_type = document_type if (document_type and document_type.strip()) else orig.document_type
+    final_student_id = orig.student_id
+    final_holder_email = orig.holder_email
+
+    # Create new document record
+    new_doc = create_document_record(
+        db=db,
+        actor=actor,
+        holder_name=final_holder_name,
+        document_type=final_document_type,
+        department=final_department,
+        issue_year=final_issue_year,
+        grade_class=final_grade_class,
+        source_file=source_file,
+        commit=False,
+        custom_document_id=custom_document_id,
+        student_id=final_student_id,
+        evidence_type=orig.evidence_type,
+        document_metadata=merged_meta,
+        holder_email=final_holder_email,
+    )
+
+    write_audit_log(
+        db,
+        action="document.reissue",
+        target_type="document",
+        target_id=new_doc.public_document_id,
+        actor_user_id=actor.id,
+        actor_role=actor.role.value,
+        metadata={
+            "original_document_id": orig.public_document_id,
+            "new_document_id": new_doc.public_document_id,
+            "reason": reason.strip(),
+        },
+    )
+
+    if commit:
+        db.commit()
+        db.refresh(new_doc)
+        _invalidate_document_read_caches(new_doc.public_document_id, new_doc.institution_id)
+
+    return new_doc
+
