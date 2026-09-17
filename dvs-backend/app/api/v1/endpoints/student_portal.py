@@ -84,15 +84,8 @@ def request_student_login_otp(
     if student_exists or doc_exists:
         otp_code = generate_otp_code()
         store_otp_code(f"student_portal:{email}", otp_code)
-
-        def _send_email() -> None:
-            try:
-                send_student_portal_login_otp(email, otp_code)
-            except Exception as exc:
-                logger.error("Failed to send student portal OTP email to %s: %s", email, exc)
-
-        import threading
-        threading.Thread(target=_send_email, daemon=True).start()
+        from app.services.email_service import dispatch_email_async
+        dispatch_email_async(send_student_portal_login_otp, email, otp_code)
 
     # Q15: Always return a successful response to prevent email enumeration
     return success_response(
@@ -295,6 +288,60 @@ def dispute_student_document(
     )
 
     return success_response(data={"status": "disputed"})
+
+
+@router.get("/verifications")
+def get_student_verification_history(
+    email: str = Depends(get_current_student_email),
+    limit: int = 50,
+    offset: int = 0,
+    db: Session = Depends(get_db),
+):
+    """Retrieve verification check events for any credentials owned by this student/holder."""
+    from sqlalchemy import select
+    from app.models.logs import VerificationLog
+
+    safe_limit = max(1, min(limit, 100))
+    safe_offset = max(0, offset)
+
+    student_doc_ids_subq = (
+        select(Document.public_document_id)
+        .outerjoin(Student, Document.student_id == Student.id)
+        .where(
+            or_(
+                Document.holder_email == email,
+                Student.email == email,
+            )
+        )
+    )
+
+    total = db.query(VerificationLog).filter(VerificationLog.public_document_id.in_(student_doc_ids_subq)).count()
+    rows = (
+        db.query(VerificationLog)
+        .filter(VerificationLog.public_document_id.in_(student_doc_ids_subq))
+        .order_by(VerificationLog.checked_at.desc())
+        .offset(safe_offset)
+        .limit(safe_limit)
+        .all()
+    )
+
+    return success_response(
+        data={
+            "total": total,
+            "limit": safe_limit,
+            "offset": safe_offset,
+            "items": [
+                {
+                    "id": v.id,
+                    "document_id": v.public_document_id,
+                    "outcome": v.outcome,
+                    "requester_ip": v.requester_ip,
+                    "checked_at": v.checked_at.isoformat() if v.checked_at else "",
+                }
+                for v in rows
+            ],
+        }
+    )
 
 
 @router.post("/logout")
