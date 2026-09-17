@@ -54,20 +54,29 @@ def check(name: str, passed: bool, detail: str = "") -> bool:
 
 def check_health_endpoints(base_url: str) -> None:
     print("\n[O03] Readiness & Dependency Checks")
+    # Health endpoints are at server root (/health, /health/detailed)
+    server_url = base_url.rstrip("/")
+    if server_url.endswith("/api/v1"):
+        server_url = server_url[:-7]
+    elif server_url.endswith("/api"):
+        server_url = server_url[:-4]
 
     for path, label in [("/health", "Basic health"), ("/health/detailed", "Detailed health (DB + storage)")]:
-        url = f"{base_url}{path}"
+        url = f"{server_url}{path}"
         try:
             req = Request(url, headers={"Accept": "application/json"})
             with urlopen(req, timeout=10) as resp:
                 body = json.loads(resp.read())
-                passed = resp.status == 200 and body.get("data", {}).get("app") == "ok"
-                db_ok = body.get("data", {}).get("database", "ok") == "ok"
-                storage_ok = body.get("data", {}).get("storage", "ok") == "ok"
+                passed = resp.status == 200 and (body.get("status") == "ok" or body.get("app") is not None)
                 check(f"{label}: HTTP 200", passed)
                 if path == "/health/detailed":
+                    checks = body.get("checks", {})
+                    db_ok = checks.get("database") == "ok"
+                    storage_ok = checks.get("storage") == "ok"
+                    redis_stat = checks.get("redis", "not_configured")
                     check("Database connectivity", db_ok, "Check DATABASE_URL if failing")
                     check("Storage directory", storage_ok, "Check UPLOAD_DIR if failing")
+                    check("Redis connectivity", redis_stat in {"ok", "not_configured"}, f"Status: {redis_stat}")
         except HTTPError as e:
             check(label, False, f"HTTP {e.code}")
         except URLError as e:
@@ -80,7 +89,13 @@ def check_health_endpoints(base_url: str) -> None:
 
 def check_security_headers(base_url: str) -> None:
     print("\n[O05] Security Headers & State Separation")
-    url = f"{base_url}/health"
+    server_url = base_url.rstrip("/")
+    if server_url.endswith("/api/v1"):
+        server_url = server_url[:-7]
+    elif server_url.endswith("/api"):
+        server_url = server_url[:-4]
+
+    url = f"{server_url}/health"
     try:
         req = Request(url)
         with urlopen(req, timeout=10) as resp:
@@ -122,12 +137,18 @@ def check_env_secrets() -> None:
 def check_dependency_security() -> None:
     print("\n[O07] Dependency Security Audit")
 
-    # Check pip packages
+    # Check pip packages via pip-audit
     try:
         result = subprocess.run(
-            [sys.executable, "-m", "pip", "audit", "--format=json"],
+            [sys.executable, "-m", "pip_audit", "--format=json"],
             capture_output=True, text=True, timeout=60
         )
+        if result.returncode not in (0, 1):
+            # Try running pip-audit CLI directly
+            result = subprocess.run(
+                ["pip-audit", "--format=json"],
+                capture_output=True, text=True, timeout=60
+            )
         try:
             data = json.loads(result.stdout)
             vulns = [d for d in data.get("dependencies", []) if d.get("vulns")]
@@ -140,7 +161,7 @@ def check_dependency_security() -> None:
                 for v in pkg["vulns"][:1]:
                     print(f"    [!] {pkg['name']} {pkg['version']}: {v['id']}")
         except json.JSONDecodeError:
-            check("pip-audit output readable", False, "Could not parse JSON — is pip-audit installed?")
+            check("pip-audit output readable", False, "Could not parse JSON — install pip-audit via: pip install pip-audit")
     except FileNotFoundError:
         check("pip-audit installed", False, "Run: pip install pip-audit")
     except subprocess.TimeoutExpired:
@@ -177,12 +198,19 @@ def check_backup_indicators() -> None:
 
 def check_migration_state() -> None:
     print("\n[O06] Migration & Schema State")
+    backend_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dvs-backend")
     try:
         result = subprocess.run(
-            ["alembic", "current"],
+            [sys.executable, "-m", "alembic", "current"],
             capture_output=True, text=True, timeout=20,
-            cwd=os.path.dirname(os.path.abspath(__file__)) + "/dvs-backend",
+            cwd=backend_dir,
         )
+        if result.returncode != 0 and "alembic" not in result.stderr:
+            result = subprocess.run(
+                ["alembic", "current"],
+                capture_output=True, text=True, timeout=20,
+                cwd=backend_dir,
+            )
         output = (result.stdout + result.stderr).strip()
         has_head = "head" in output.lower()
         check("Alembic at HEAD revision", has_head, output[:120] or "No output")
