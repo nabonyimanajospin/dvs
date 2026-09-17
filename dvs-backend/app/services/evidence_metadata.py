@@ -55,6 +55,8 @@ METADATA_SCHEMA: dict[str, dict] = {
     },
 }
 
+GLOBAL_OPTIONAL_KEYS: set[str] = {"reissue_of", "reissue_reason", "supersedes", "correction_note"}
+
 
 def validate_metadata(evidence_type: str, metadata: dict) -> dict:
     """
@@ -66,7 +68,7 @@ def validate_metadata(evidence_type: str, metadata: dict) -> dict:
     if schema is None:
         raise HTTPException(status_code=422, detail=f"Unknown evidence type: {evidence_type}")
 
-    allowed_keys = set(schema["required"]) | set(schema["optional"])
+    allowed_keys = set(schema["required"]) | set(schema["optional"]) | GLOBAL_OPTIONAL_KEYS
 
     # Reject unknown keys
     unknown = set(metadata.keys()) - allowed_keys
