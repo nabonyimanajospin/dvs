@@ -34,6 +34,8 @@ from app.services.admin_service import (
     suspend_institution as suspend_institution_service,
     reactivate_institution as reactivate_institution_service,
     archive_institution as archive_institution_service,
+    rotate_institution_key as rotate_institution_key_service,
+    revoke_institution_key as revoke_institution_key_service,
 )
 from app.services.audit import write_audit_log, verify_audit_chain as _verify_audit_chain_service
 from app.services.billing_service import admin_assign_plan, get_admin_finance_summary, list_admin_billing, record_manual_institution_payment
@@ -955,6 +957,45 @@ def archive_institution(
     archive_institution_service(db=db, institution_id=institution_id, actor=actor, reason=reason)
     return success_response(
         data={"status": "archived", "institution_id": str(institution_id)},
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+class RotateKeyPayload(BaseModel):
+    reason: str = ""
+
+
+@router.post("/institutions/{institution_id}/rotate-key")
+def rotate_institution_key(
+    institution_id: UUID,
+    request: Request,
+    payload: RotateKeyPayload | None = None,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    reason = payload.reason if payload else ""
+    res = rotate_institution_key_service(db=db, institution_id=institution_id, actor=actor, reason=reason)
+    return success_response(
+        data=res,
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+class RevokeKeyPayload(BaseModel):
+    reason: str
+
+
+@router.post("/institutions/{institution_id}/revoke-key")
+def revoke_institution_key(
+    institution_id: UUID,
+    request: Request,
+    payload: RevokeKeyPayload,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    res = revoke_institution_key_service(db=db, institution_id=institution_id, actor=actor, reason=payload.reason)
+    return success_response(
+        data=res,
         request_id=getattr(request.state, "request_id", None),
     )
 
