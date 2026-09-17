@@ -6,7 +6,7 @@ PostgreSQL concurrency and real PDF parsing run separately in integration/.
 import hashlib
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
@@ -69,7 +69,8 @@ def test_invoice_role_and_tenant_matrix(audit_http, role, foreign, expected):
     client, _, actor, own, other = audit_http
     actor.role = role
     target = other if foreign else own
-    assert client.get(f"/api/v1/admin/payments/institutions/{target.id}/invoice").status_code == expected
+    with patch("app.services.invoice_service.billing_details_configured", return_value=True):
+        assert client.get(f"/api/v1/admin/payments/institutions/{target.id}/invoice").status_code == expected
 
 
 def test_invoice_denies_suspended_institution(audit_http):
@@ -82,7 +83,8 @@ def test_invoice_denies_suspended_institution(audit_http):
 def test_invoice_escapes_stored_html():
     institution = SimpleNamespace(id=uuid4(), name='<img src=x onerror="alert(1)">',
                                   code="A&B", official_email="owner@example.test", selected_tier="starter")
-    html = generate_invoice_html(institution)
+    with patch("app.services.invoice_service.billing_details_configured", return_value=True):
+        html = generate_invoice_html(institution)
     assert "<img src=x" not in html
     assert "&lt;img" in html
     assert "A&amp;B" in html
@@ -124,7 +126,11 @@ def test_approval_rejects_replaced_source_before_signing(monkeypatch):
     row = SimpleNamespace(status=DocumentStatus.pending_approval, created_by=uuid4(),
                           file_object_key="source.pdf", file_sha256=hashlib.sha256(b"original").hexdigest())
     db = MagicMock()
-    db.query.return_value.filter.return_value.first.return_value = row
+    q = MagicMock()
+    db.query.return_value = q
+    q.filter.return_value = q
+    q.with_for_update.return_value = q
+    q.first.return_value = row
     backend = MagicMock()
     backend.read.return_value = b"replaced"
     monkeypatch.setattr(document_service, "storage", lambda: backend)
@@ -157,3 +163,52 @@ def test_warm_verification_cache_cannot_bypass_live_lookup(monkeypatch):
     monkeypatch.setattr(verification_service, "_cached_result_still_authoritative", lambda *_: True)
     result = verification_service.verify_document_and_log(db, "DOC-1", "127.0.0.1", None)
     assert result["status"] == "NOT_FOUND"
+
+
+def test_argon2_passwords_not_truncated_at_72_chars():
+    from app.core.security import hash_password, verify_password
+    base_prefix = "A" * 72
+    pass1 = base_prefix + "secret1"
+    pass2 = base_prefix + "secret2"
+    h1 = hash_password(pass1)
+    assert verify_password(pass1, h1) is True
+    assert verify_password(pass2, h1) is False
+
+
+def test_seed_super_admin_forced_recovery_revokes_sessions(monkeypatch):
+    from app.main import _seed_super_admin
+    from app.models.user import User
+
+    mock_db = MagicMock()
+    existing_user = User(
+        email=settings.SUPER_ADMIN_EMAIL.lower(),
+        password_hash="old_hash",
+        role=UserRole.super_admin,
+    )
+    mock_db.query.return_value.filter.return_value.first.return_value = existing_user
+    monkeypatch.setattr("app.main.SessionLocal", lambda: mock_db)
+    monkeypatch.setattr(settings, "FORCE_SUPER_ADMIN_PASSWORD_RESET", True)
+
+    revoked = []
+    monkeypatch.setattr("app.services.refresh_session_service.revoke_user_sessions", lambda db, uid: revoked.append(uid))
+
+    _seed_super_admin()
+    assert len(revoked) == 1
+    assert existing_user.password_changed_at is not None
+
+
+def test_invalid_content_length_header_returns_400():
+    with TestClient(app) as client:
+        response = client.post("/api/v1/auth/login", headers={"Content-Length": "not-a-number"})
+        assert response.status_code == 400
+        assert "Invalid Content-Length" in response.json()["detail"]
+
+        response_negative = client.post("/api/v1/auth/login", headers={"Content-Length": "-10"})
+        assert response_negative.status_code == 400
+
+
+def test_excessive_content_length_header_returns_413():
+    with TestClient(app) as client:
+        response = client.post("/api/v1/auth/login", headers={"Content-Length": str(60 * 1024 * 1024)})
+        assert response.status_code == 413
+        assert "Payload too large" in response.json()["detail"]

@@ -21,6 +21,7 @@ What is tested here:
     - CSV template includes pdf_filename for ZIP matching
 """
 
+import hashlib
 import pytest
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -96,7 +97,7 @@ def _make_pending_doc(institution_id):
         grade_class="First Class",
         status=DocumentStatus.pending_approval,
         file_object_key="original/cert.pdf",
-        file_sha256="abc123hash",
+        file_sha256=hashlib.sha256(b"%PDF-1.4 test content").hexdigest(),
         document_metadata={},
         evidence_type="full_transcript",
         last_modified_at=None,
@@ -295,10 +296,13 @@ def test_html_injection_in_holder_name_is_stripped():
 def test_approve_document_sets_active_and_signature():
     actor = _make_actor(role=UserRole.institution_admin)
     pending = _make_pending_doc(actor.institution_id)
+    pending.code = "AUCA"
+    pending.docs_issued_count = 0
     actor.institution = pending.institution
 
     q = MagicMock()
     q.filter.return_value = q
+    q.with_for_update.return_value = q
     q.first.return_value = pending
     db = MagicMock()
     db.query.return_value = q
@@ -334,6 +338,7 @@ def test_approve_document_raises_404_when_not_found():
     actor = _make_actor(role=UserRole.institution_admin)
     q = MagicMock()
     q.filter.return_value = q
+    q.with_for_update.return_value = q
     q.first.return_value = None
     db = MagicMock()
     db.query.return_value = q

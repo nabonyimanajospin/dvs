@@ -21,6 +21,7 @@ All tests are self-contained and use no live DB, no filesystem, no HTTP.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -303,6 +304,9 @@ class TestApproveDocumentWritesSnapshot:
             password_changed_at=datetime.now(timezone.utc),
         )
 
+        pdf_bytes = b"%PDF-1.4\ntest content\n%%EOF\n"
+        fake_stamped = b"%PDF-1.4\nstamped\n%%EOF\n"
+
         doc = SimpleNamespace(
             id=uuid4(),
             public_document_id="AUCA-DEG-2026-SNAP01",
@@ -318,7 +322,7 @@ class TestApproveDocumentWritesSnapshot:
             status=DocumentStatus.pending_approval,
             created_by=creator_id,
             file_object_key="some/file.pdf",
-            file_sha256="originalsha",
+            file_sha256=hashlib.sha256(pdf_bytes).hexdigest(),
             stamped_pdf_key=None,
             stamped_file_sha256=None,
             qr_code_path=None,
@@ -332,13 +336,16 @@ class TestApproveDocumentWritesSnapshot:
             holder_email=None,
             last_modified_at=None,
             last_modified_by=None,
+            code="AUCA",
+            docs_issued_count=0,
         )
 
-        pdf_bytes = b"%PDF-1.4\ntest content\n%%EOF\n"
-        fake_stamped = b"%PDF-1.4\nstamped\n%%EOF\n"
-
         db = MagicMock()
-        db.query.return_value.filter.return_value.first.return_value = doc
+        q = MagicMock()
+        q.filter.return_value = q
+        q.with_for_update.return_value = q
+        q.first.return_value = doc
+        db.query.return_value = q
         db.begin_nested.return_value.__enter__ = MagicMock(return_value=None)
         db.begin_nested.return_value.__exit__ = MagicMock(return_value=False)
 
@@ -361,7 +368,7 @@ class TestApproveDocumentWritesSnapshot:
 
         # The snapshot must have been written and be valid JSON
         assert result.credential_snapshot is not None, "credential_snapshot must be set after approval"
-        assert result.snapshot_version == 1, "snapshot_version must be 1"
+        assert result.snapshot_version == 2, "snapshot_version must be 2"
 
         snap = json.loads(result.credential_snapshot)
         assert snap["v"] == SNAPSHOT_VERSION

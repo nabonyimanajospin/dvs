@@ -27,6 +27,21 @@ def _mock_smtp_and_pdfs(monkeypatch):
     
     import app.services.upload_validation
     monkeypatch.setattr(app.services.upload_validation, "validate_pdf_content", MagicMock())
+    try:
+        import app.services.document_service
+        monkeypatch.setattr(app.services.document_service, "validate_pdf_content", MagicMock(), raising=False)
+    except Exception:
+        pass
+    try:
+        import app.services.bulk_document_service
+        monkeypatch.setattr(app.services.bulk_document_service, "validate_pdf_content", MagicMock(), raising=False)
+    except Exception:
+        pass
+    try:
+        import app.api.v1.endpoints.verification
+        monkeypatch.setattr(app.api.v1.endpoints.verification, "validate_pdf_content", MagicMock(), raising=False)
+    except Exception:
+        pass
 
 # ── Prevent real DB connection on import ──────────────────────────────────────
 # app.core.database calls create_engine() at module level.  Our service-layer

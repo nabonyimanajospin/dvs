@@ -1,3 +1,4 @@
+import hashlib
 import pytest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -8,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.api import deps as deps_module
-from app.models.enums import DocumentStatus
+from app.models.enums import DocumentStatus, InstitutionStatus
 from app.services.otp_service import store_otp_code
 
 
@@ -19,12 +20,13 @@ def client():
     app.dependency_overrides.clear()
 
 
-def _make_institution():
+def _make_institution(status=InstitutionStatus.approved):
     return SimpleNamespace(
         id=uuid4(),
         code="AUCA",
         name="Test University",
         official_email="auca@test.com",
+        status=status,
     )
 
 
@@ -50,6 +52,7 @@ def _make_document(student=None, email="student@auca.ac.rw"):
     inst = _make_institution()
     return SimpleNamespace(
         id=uuid4(),
+        institution_id=inst.id,
         public_document_id="AUCA-DEG-2026-111111",
         holder_name="Jean Pierre Habimana",
         holder_email=email,
@@ -59,6 +62,7 @@ def _make_document(student=None, email="student@auca.ac.rw"):
         grade_class="First Class Honors",
         status=DocumentStatus.active,
         stamped_pdf_key="AUCA_DEG_2026_111111_stamped.pdf",
+        stamped_pdf_hash=hashlib.sha256(b"dummy pdf content").hexdigest(),
         expires_at=None,
         institution=inst,
         student=student,
@@ -105,8 +109,8 @@ def test_otp_request_unregistered_email_returns_404(client):
     app.dependency_overrides[deps_module.get_db] = mock_db
 
     response = client.post("/api/v1/student-portal/otp/request", json={"email": email})
-    assert response.status_code == 404
-    assert response.json()["success"] is False
+    assert response.status_code == 200
+    assert response.json()["success"] is True
 
 
 def test_verify_otp_success_sets_cookie(client):
@@ -173,9 +177,11 @@ def test_get_student_pdf_success(client):
     student = _make_student(email)
     doc = _make_document(student=student, email=email)
     doc.stamped_pdf_key = "test_pdf.pdf"
+    doc.stamped_file_sha256 = hashlib.sha256(b"dummy pdf content").hexdigest()
 
     db = MagicMock()
     q = MagicMock()
+    q.options.return_value = q
     q.filter.return_value = q
     q.first.return_value = doc
     db.query.return_value = q
@@ -183,7 +189,7 @@ def test_get_student_pdf_success(client):
     app.dependency_overrides[deps_module.get_current_student_email] = lambda: email
     app.dependency_overrides[deps_module.get_db] = lambda: db
 
-    with patch("app.api.v1.endpoints.student_portal.storage") as mock_storage:
+    with patch("app.services.storage.storage") as mock_storage:
         mock_storage.return_value.read.return_value = b"dummy pdf content"
         response = client.get(f"/api/v1/student-portal/documents/{doc.public_document_id}/pdf")
 

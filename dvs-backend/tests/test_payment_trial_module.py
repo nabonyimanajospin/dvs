@@ -4,14 +4,15 @@ Verifies pricing tiers, trial quotas, dual-condition expiry, 7-day grace period,
 """
 
 from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.core.billing_config import (
-    COMPANY_NAME_PLACEHOLDER,
-    COMPANY_TIN_PLACEHOLDER,
-    MOMO_NUMBER_PLACEHOLDER,
+    get_company_name,
+    get_company_tin,
+    get_momo_number,
 )
 from app.core.database import Base
 from app.models.enums import UserRole, InstitutionStatus
@@ -128,20 +129,34 @@ def test_trial_pause_and_resume():
 
 
 def test_invoice_generation_placeholders():
+    """Invoice data must render company details from billing_config getters.
+
+    Since billing_details_configured() returns False when details are [PENDING],
+    we patch it to True for this render test so we can verify the placeholder
+    values flow through correctly.
+
+    Note: patch target must be the name as it was imported into invoice_service,
+    not the definition in billing_config (Python's import-by-reference semantics).
+    """
     inst = Institution(
         name="Placeholder Poly",
         code="PPLY",
         official_email="billing@pply.rw",
         status=InstitutionStatus.approved,
     )
-    data = generate_institution_invoice_data(inst)
-    assert data["company_billing_info"]["company_name"] == COMPANY_NAME_PLACEHOLDER
-    assert data["company_billing_info"]["tin"] == COMPANY_TIN_PLACEHOLDER
-    assert data["company_billing_info"]["momo_pay_code"] == MOMO_NUMBER_PLACEHOLDER
+    _patch = "app.services.invoice_service.billing_details_configured"
+    with patch(_patch, return_value=True):
+        data = generate_institution_invoice_data(inst)
 
-    html = generate_invoice_html(inst)
-    assert COMPANY_TIN_PLACEHOLDER in html
-    assert MOMO_NUMBER_PLACEHOLDER in html
+    # Company details must equal whatever get_company_* returns (the configured/pending value)
+    assert data["company_billing_info"]["company_name"] == get_company_name()
+    assert data["company_billing_info"]["tin"] == get_company_tin()
+    assert data["company_billing_info"]["momo_pay_code"] == get_momo_number()
+
+    with patch(_patch, return_value=True):
+        html = generate_invoice_html(inst)
+    assert get_company_tin() in html
+    assert get_momo_number() in html
 
 
 def test_evaluate_all_institution_trials():

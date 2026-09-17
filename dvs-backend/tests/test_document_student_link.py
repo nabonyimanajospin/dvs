@@ -58,7 +58,7 @@ def test_link_and_unlink_document_to_student():
         department="Computer Science",
         issue_year="2025",
         grade_class="First Class",
-        status=DocumentStatus.active,
+        status=DocumentStatus.pending_approval,
         student_id=None,
         file_object_key=None,
         qr_code_path="qr/DOC-UNLINKED-999.png",

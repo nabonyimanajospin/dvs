@@ -28,7 +28,7 @@ pytest.importorskip("cryptography")
 pytest.importorskip("sqlalchemy")
 
 from app.models.document import Document
-from app.models.enums import DocumentStatus
+from app.models.enums import DocumentStatus, InstitutionStatus
 from app.models.logs import VerificationLog
 from app.services.verification_service import (
     OUTCOME_DISPUTED,
@@ -43,11 +43,12 @@ from app.services.verification_service import (
 
 # ─── Helpers ─────────────────────────────────────────────────────────────────
 
-def _make_institution(code: str = "AUCA") -> SimpleNamespace:
+def _make_institution(code: str = "AUCA", status: InstitutionStatus = InstitutionStatus.approved) -> SimpleNamespace:
     return SimpleNamespace(
         id=uuid4(),
         name="Test University",
         code=code,
+        status=status,
         logo_url=None,
         website="https://test.ac.rw",
         official_email="admin@test.ac.rw",
