@@ -6,6 +6,7 @@ class InstitutionStatus(str, Enum):
     needs_info = "needs_info"
     approved = "approved"
     suspended = "suspended"
+    archived = "archived"
 
 
 class UserRole(str, Enum):
