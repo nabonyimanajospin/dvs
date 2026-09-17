@@ -33,6 +33,7 @@ from app.services.document_service import (
     dispute_document_record,
     list_documents_for_actor,
     revoke_document_record,
+    reissue_document_record,
     approve_document_record,
     approve_documents_bulk,
     attach_source_pdf_to_pending_document,
@@ -753,6 +754,46 @@ def revoke_document(
     row = revoke_document_record(db=db, actor=actor, public_document_id=public_document_id, reason=reason)
     return success_response(
         data={"status": row.status.value, "public_document_id": row.public_document_id},
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.post("/{public_document_id:path}/reissue")
+def reissue_document(
+    public_document_id: str,
+    request: Request,
+    reason: str = Form(...),
+    holder_name: str | None = Form(default=None),
+    department: str | None = Form(default=None),
+    grade_class: str | None = Form(default=None),
+    issue_year: int | None = Form(default=None),
+    document_type: str | None = Form(default=None),
+    custom_document_id: str | None = Form(default=None),
+    file: UploadFile | None = File(default=None),
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
+):
+    new_doc = reissue_document_record(
+        db=db,
+        actor=actor,
+        original_public_document_id=public_document_id,
+        reason=reason,
+        holder_name=holder_name,
+        department=department,
+        grade_class=grade_class,
+        issue_year=issue_year,
+        document_type=document_type,
+        source_file=file,
+        custom_document_id=custom_document_id,
+    )
+    return success_response(
+        data={
+            "status": new_doc.status.value,
+            "public_document_id": new_doc.public_document_id,
+            "superseded_document_id": public_document_id,
+            "holder_name": new_doc.holder_name,
+            "document_type": new_doc.document_type,
+        },
         request_id=getattr(request.state, "request_id", None),
     )
 
