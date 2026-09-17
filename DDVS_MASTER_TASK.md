@@ -424,7 +424,7 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] `O06` — `alembic current` + confirm schema at HEAD revision
 - [x] `O07` — `pip-audit` runs and reports known CVEs
 - [~] `Q03` — Docker frontend proxies to backend container (configured; **container execution pending**)
-- [ ] `Q35/O03` — Fix `verify_deployment.py` health contract: correct envelope, fields, tool invocation, MinIO check
+- [x] `Q35/O03` — Fix `verify_deployment.py` health contract: correct envelope, fields, tool invocation, MinIO check
 - [ ] `Q36/O05` — Separate Redis for security-state (OTP/rate-limit); `noeviction` + AOF
 - [ ] `Q37/O02` — Prove production proxy: trusted-proxy peers, TLS headers aligned, minimal runtime image
 - [ ] `Q40/O01` — Record dated restore drill, migration rehearsal, container smoke, load test, dependency audit
