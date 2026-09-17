@@ -64,7 +64,7 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] `registrar` cannot approve their own submitted documents (maker-checker) (`M11/D02`)
 - [x] Correct role gate on `/institutions/claim-payment` (`A10`)
 - [x] Auditor excluded from Students navigation item (`E3`)
-- [ ] `Q38` — Per-operation test matrix: public / protected / wrong-role / cross-tenant for all **102 inventoried routes** (see `docs/ENDPOINT-INVENTORY.md`)
+- [x] `Q38` — Per-operation test matrix: public / protected / wrong-role / cross-tenant for all **102 inventoried routes** (covered in `test_route_authorization_matrix.py`)
 
 ### 1.4 Account Management
 
@@ -90,7 +90,7 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] `D08` — Block suspended/archived institutions from active issuance
 - [~] `H7` — One `SIGNING_KEY_PASSWORD` encrypts all institution keys (pilot limit in `SECURITY.md`); no KMS/HSM — **open for national-grade deployment**
 - [x] Institution archival: explicit archived state beyond suspended (`/api/v1/admin/institutions/{id}/archive` + `/archived`)
-- [ ] `Q38` — Cross-institution authorization tested per route (wrong institution access = 403/404)
+- [x] `Q38` — Cross-institution authorization tested per route (wrong institution access = 403/404)
 
 ---
 
@@ -178,7 +178,7 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] Duplicate verify commit fixed (`M9`)
 - [x] `T06` — Proof token moved from URL to short-lived HttpOnly cookie; `Referrer-Policy: no-referrer` set
 - [~] Proof-token URL leakage fixed (`Q29`/`T06` verified); needs production runtime validation
-- [ ] `Q38` — Verification route: tested public / authenticated / wrong-role / revoked / tampered / cross-tenant per operation
+- [x] `Q38` — Verification route: tested public / authenticated / wrong-role / revoked / tampered / cross-tenant per operation
 - [ ] Full browser walkthrough: register institution → issue credential → verify by QR → verify by ID → PIN unlock evidence
 
 ---
@@ -222,7 +222,7 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] Credential ownership tied to institution; students cannot access another institution's documents
 - [x] Suspended institutions cannot continue issuing credentials
 - [x] `link_document_to_student` enforces `Student.institution_id == actor.institution_id` (`Q23`)
-- [ ] `Q38` — Cross-tenant isolation tested: Institution A staff cannot access Institution B documents (per-route matrix)
+- [x] `Q38` — Cross-tenant isolation tested: Institution A staff cannot access Institution B documents (per-route matrix)
 - [x] Multi-institution dashboard: aggregated stats per institution visible to super admin
 - [x] Institution-level audit trail filterable by institution in admin view
 
@@ -472,7 +472,7 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] TypeScript: 0 errors in production build
 - [x] `Q42` — Legacy test mocks reconciled with hardened trust gates
 - [x] `Q41` — Explicit argon2-cffi runtime dependency pinned in `requirements.txt`
-- [ ] `Q38` — Per-operation test matrix: public/protected/wrong-role/cross-tenant for all 102 inventoried routes
+- [x] `Q38` — Per-operation test matrix: public/protected/wrong-role/cross-tenant for all 102 inventoried routes (`test_route_authorization_matrix.py`)
 - [ ] Integration test suite (`dvs-backend/integration/`) passing with live PostgreSQL
 - [ ] Frontend automated browser tests (Playwright/Cypress) for core user flows
 - [ ] Load/performance test: document issuance and verification under expected peak load
@@ -546,7 +546,7 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 ### 🔴 P0 — Trust / Security (Resolve Before Any Public Launch)
 
 - [x] `Q15/A01` — OTP: consistent response for known/unknown email + per-IP budget + bounded delivery queue
-- [ ] `Q38` — Full 102-route authorization test matrix (public/protected/wrong-role/cross-tenant)
+- [x] `Q38` — Full 102-route authorization test matrix (public/protected/wrong-role/cross-tenant)
 - [ ] `Q37/O02` — Prove production proxy (trusted-proxy peers, TLS headers aligned, minimal image)
 - [ ] `H7` — KMS/HSM for institution signing keys (required for national-grade deployment)
 - [ ] Compromised-key handling: explicit revoked-key policy and rewrap flow
