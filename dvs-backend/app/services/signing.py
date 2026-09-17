@@ -36,7 +36,7 @@ PUBLIC_KEY_PATH  = KEYS_DIR / "dvs_public.pem"
 
 #: Current snapshot schema version.  Increment ONLY when adding new certified
 #: fields; verification must handle all prior versions gracefully.
-SNAPSHOT_VERSION = 1
+SNAPSHOT_VERSION = 2
 
 #: Fields captured in a v1 snapshot (subset that is signed and certified).
 #: Mutable profile/contact fields (student email, address, …) are deliberately
@@ -54,6 +54,7 @@ _SNAPSHOT_FIELDS_V1 = (
     "file_sha256",
     "metadata_hash",    # pre-computed canonical hash of document_metadata
     "institution_code",
+    "academic_records",
 )
 
 
@@ -71,6 +72,7 @@ def freeze_credential_snapshot(
     file_sha256: str | None,
     metadata_hash: str | None,
     institution_code: str,
+    academic_records: list[dict] | None = None,
 ) -> str:
     """Return a deterministic JSON string of the certified credential claims.
 
@@ -95,6 +97,7 @@ def freeze_credential_snapshot(
         "file_sha256": file_sha256 or None,
         "metadata_hash": metadata_hash or None,
         "institution_code": institution_code.strip().upper(),
+        "academic_records": academic_records or [],
     }
     return json.dumps(snapshot, sort_keys=True, separators=(",", ":"))
 
@@ -144,8 +147,27 @@ def snapshot_diverged_fields(document) -> list[str]:
         "stamped_file_sha256": document.stamped_file_sha256 or None,
         "file_sha256": document.file_sha256 or None,
         "institution_code": institution_code.strip().upper(),
+        "academic_records": [],
         # metadata_hash is not on the model row — skip for live comparison
     }
+
+    student = getattr(document, "student", None)
+    if student and getattr(student, "academic_records", None):
+        live["academic_records"] = [
+            {
+                "course_code": r.course_code,
+                "course_name": r.course_name,
+                "credits": r.credits,
+                "grade": r.grade,
+                "score": r.score,
+                "semester": r.semester,
+                "academic_year": r.academic_year,
+            }
+            for r in sorted(
+                student.academic_records,
+                key=lambda r: (r.academic_year or "", r.course_name),
+            )
+        ]
 
     diverged = [
         field
@@ -280,6 +302,7 @@ def sign_document_for_institution(
     issue_year: int,
     file_sha256: str | None = None,
     metadata_hash: str | None = None,
+    credential_snapshot: str | None = None,
 ) -> str:
     """Sign a document with the institution's active signing key.
 
@@ -296,8 +319,11 @@ def sign_document_for_institution(
         )
 
     private_key = _load_institution_private_key(institution)
-    signature = private_key.sign(
-        _canonical_document_payload(
+    
+    if credential_snapshot:
+        payload = credential_snapshot.encode()
+    else:
+        payload = _canonical_document_payload(
             public_document_id=public_document_id,
             holder_name=holder_name,
             document_type=document_type,
@@ -307,7 +333,8 @@ def sign_document_for_institution(
             file_sha256=file_sha256,
             metadata_hash=metadata_hash,
         )
-    )
+    
+    signature = private_key.sign(payload)
     return base64.b64encode(signature).decode()
 
 
@@ -321,6 +348,8 @@ def verify_signature_for_institution(
     signature_b64: str,
     file_sha256: str | None = None,
     metadata_hash: str | None = None,
+    credential_snapshot: str | None = None,
+    snapshot_version: int | None = None,
 ) -> bool:
     """Strictly verify a document signature against the exact canonical payload.
 
@@ -334,27 +363,44 @@ def verify_signature_for_institution(
     verified only against the precise payload built from the supplied file_sha256
     and metadata_hash arguments.
     """
-    if not institution.signing_public_key_pem:
+    if not institution.signing_public_key_pem and not getattr(institution, "retired_public_keys", []):
         return False
-    try:
-        public_key = load_pem_public_key(institution.signing_public_key_pem.encode())
-        signature = base64.b64decode(signature_b64)
-        public_key.verify(
-            signature,
-            _canonical_document_payload(
-                public_document_id=public_document_id,
-                holder_name=holder_name,
-                document_type=document_type,
-                department=department,
-                issue_year=issue_year,
-                institution_code=institution.code,
-                file_sha256=file_sha256,
-                metadata_hash=metadata_hash,
-            ),
+        
+    keys_to_try = []
+    if institution.signing_public_key_pem:
+        keys_to_try.append(institution.signing_public_key_pem)
+    
+    if getattr(institution, "retired_public_keys", None):
+        keys_to_try.extend(institution.retired_public_keys)
+        
+    if snapshot_version and snapshot_version >= 2 and credential_snapshot:
+        payload = credential_snapshot.encode()
+    else:
+        payload = _canonical_document_payload(
+            public_document_id=public_document_id,
+            holder_name=holder_name,
+            document_type=document_type,
+            department=department,
+            issue_year=issue_year,
+            institution_code=institution.code,
+            file_sha256=file_sha256,
+            metadata_hash=metadata_hash,
         )
-        return True
+
+    try:
+        signature = base64.b64decode(signature_b64)
     except Exception:
         return False
+
+    for pem in keys_to_try:
+        try:
+            public_key = load_pem_public_key(pem.encode())
+            public_key.verify(signature, payload)
+            return True
+        except Exception:
+            continue
+            
+    return False
 
 
 def rotate_institution_signing_key(db: Session, institution: Institution) -> str:
@@ -381,6 +427,15 @@ def rotate_institution_signing_key(db: Session, institution: Institution) -> str
     if old_state != "revoked":
         institution.signing_key_state = "retired"
         institution.signing_key_retired_at = now
+        
+    # Append the retiring public key to retired_public_keys for legacy verification.
+    if institution.signing_public_key_pem:
+        retired = getattr(institution, "retired_public_keys", None)
+        if retired is None:
+            retired = []
+        if institution.signing_public_key_pem not in retired:
+            retired.append(institution.signing_public_key_pem)
+            institution.retired_public_keys = retired
 
     # Generate and persist the new key pair.
     new_private_key = Ed25519PrivateKey.generate()
