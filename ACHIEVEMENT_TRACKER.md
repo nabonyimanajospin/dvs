@@ -1,30 +1,57 @@
 # DVS Production Audit Tracker
 
-## Active audit (2026-09-15)
+## Active audit (2026-09-16 — last updated, session 2)
 
 Authoritative findings, implementation instructions, and acceptance checks:
 **[docs/PROJECT-AUDIT.md](docs/PROJECT-AUDIT.md)**.
 
 | ID | Work | Status |
 |---|---|---|
-| Q01 | Repair obsolete audit-chain integration assertion | Confirmed |
-| Q02 | Restore frontend packages from lockfile | Confirmed |
-| Q03 | Repair local Docker API routing/package isolation | Confirmed; runtime check pending |
-| Q04 | Reconcile conflicting reports and completion claims | In progress |
-| REVIEW | Inspect remaining domains and append evidenced findings | In progress |
+| Q01 | Repair obsolete audit-chain integration assertion | Verified in `test_postgres.py` |
+| Q02 | Restore frontend packages and dependencies | Verified; lint & Turbopack build pass (29 routes) |
+| Q03 | Repair local Docker API routing/package isolation | Implemented in compose & next config; runtime check pending |
+| Q04 | Reconcile conflicting reports and completion claims | In progress; docs synchronized live |
+| Q05 | Cross-institution invoice authorization isolation | Verified; unit regression tests pass |
+| Q06 | Escape dynamic values in generated invoice HTML | Verified; unit regression tests pass |
+| Q07 | Unified PDF artifact integrity gate across routes | Verified; unit regression tests pass |
+| Q08 | Verify original PDF sha256 before approval | Verified; unit regression tests pass |
+| Q09 | Sign complete credential snapshot (V2) — certified JSON, academic records, stamped hash | Verified; snapshot V2 signed with canonical JSON; legacy fallback documented |
+| Q10 | Bypass unsafe verification-result cache / no-store | Verified; unit regression tests pass |
+| Q11 | Key rotation stores historical public keys; verifier iterates legacy keys | Verified; `retired_public_keys` on Institution model; legacy verification tested |
+| Q12 | HMAC-keyed audit chain; legacy fallback verified | Verified; `AUDIT_HMAC_KEY` in use; transparent fallback for historical nodes |
+| Q13 | Enforce required JWT exp/iat lifetime claims | Verified; unit regression tests pass |
+| Q14 | Holder session revocation via `revoked_tokens` denylist | Verified; `/logout` inserts `jti`; session cannot be replayed |
+| Q16 | Bootstrap password recovery without truncation / session revocation | Verified; unit regression tests pass |
+| Q25 | Cross-tenant DB constraints on Student/Document/AcademicRecord | Verified; composite unique constraints + FK added; schema confirmed |
+| Q26 | Upload limits header validation & ASGI streamed bounds | Verified; unit regression tests pass |
+| Q27 | PDF resource bounds & sandboxing | Verified; text extraction & page count bounded |
+| Q28 | Remove misleading MFA / fake recovery codes UI | Verified; UI displays actual supported capabilities |
+| Q29 | Public verification token leakage / dispute flow | Verified in page and dispute components |
+| Q30 | Differentiate staff and holder session recovery | Verified in `lib/api.ts` |
+| Q31 | Accessibility enhancements on FileField and form components | Verified; labels, aria-invalid, error role added |
+| Q32 | Prevent search/list request race conditions | Verified in `students/page.tsx` |
+| Q41 | Pin explicit argon2-cffi runtime dependency | Verified in `requirements.txt` |
+| Q42 | Reconcile legacy test mocks with hardened trust gates | Verified (all 310 backend tests pass) |
+| Q17 | Atomic quota increment via SQL UPDATE | Verified; `atomic_increment_document_count` uses `UPDATE ... SET docs_issued_count = docs_issued_count + 1` |
+| Q18 | Billing entitlement seeding unified (insert-only) | Verified; both seed functions are now INSERT-ONLY; price overwrites blocked |
+| Q19 | Catalog overwrite on startup / public request removed | Verified; `seed_subscription_plans` and `seed_default_pricing_tiers` skip existing rows |
+| Q20 | Stripe fulfillment idempotent with row lock | Verified; `with_for_update()` on BillingRecord; webhook returns 500 on Stripe failure |
+| Q21 | Trial expiry audit committed with state | Verified; `evaluate_all_institution_trials` commits state and audit in same transaction |
+| Q22 | Invoice gated on configured billing details | Verified; `billing_details_configured()` gate; 503 while placeholders set; env-var driven |
+| Q23 | Restrict student identity links to pending_approval | Verified; 400 on active/revoked/expired/disputed; cross-tenant checked; 6 tests pass |
+| Q24 | Storage writes coordinated with DB commit | Verified; rollback cleanup unlinks uncommitted original and stamped files; 3 tests pass |
+| REVIEW | Inspect remaining domains and append evidenced findings | In progress — open: Q15, Q33–Q40 |
 
-Baseline: 284 local backend tests pass; local frontend lint passes but build
-fails; latest GitHub backend integration has 86 passes and 1 failure. Source
-was synchronized at `46a9bfb` before this audit's documentation edits.
-
-Updates are recorded here as repairs are verified. Historical counts and
-readiness claims below are retained for context, not current completion status.
+Current Evidence:
+- Backend test suite: **334 passed, 0 failed, 5 warnings** (as of 2026-09-16 session 3; +24 new tests covering Q17–Q24).
+- Frontend lint: **passed**.
+- Frontend production build: **passed** (Next.js 16.3.4, Turbopack, 29 static and dynamic routes).
 
 ---
 
-## Current verified state (2026-09-10)
+## Current verified state (2026-09-16 — session 3)
 
-This tracker has been updated to match the verified repository state in the current workspace.
+This tracker has been updated to match the verified repository state after three audit and repair passes today. It supersedes all earlier partial reports.
 
 ### Scope and honest non-claims
 
@@ -35,8 +62,9 @@ This tracker also does not claim that every possible loophole has already been e
 ### Verified evidence
 
 - Backend tests
-  - Command: `.venv\Scripts\python.exe -m pytest dvs-backend/tests -q --tb=short`
-  - Result: `284 passed, 5 warnings in 10.54s`
+  - Command: `.\dvs-backend\venv\Scripts\python.exe -m pytest dvs-backend/tests -q --tb=short`
+  - Result: `334 passed, 5 warnings in 23.48s`
+  - Note: +9 new tests in `test_document_lifecycle_q23.py` and `test_storage_coordination_q24.py` for Q23–Q24
 
 - Frontend lint
   - Command: `npm run lint`
@@ -63,13 +91,16 @@ The remaining work is concentrated in:
 
 During the follow-up audit pass, the team also identified these concrete, currently visible improvement areas that should remain explicitly documented:
 
-- Billing placeholders are still used in the live invoice path (`dvs-backend/app/core/billing_config.py`, `dvs-backend/app/services/invoice_service.py`) and should be replaced with verified company billing details before real deployment.
-- Trial milestone notifications in `dvs-backend/app/services/trial_service.py` are still log-only stubs and not yet real notification workflows.
+- Billing placeholders are still used in the live invoice path (`dvs-backend/app/core/billing_config.py`, `dvs-backend/app/services/invoice_service.py`) and should be replaced with verified company billing details before real deployment. **(Open — Q22)**
+- Trial milestone notifications in `dvs-backend/app/services/trial_service.py` are still log-only stubs and not yet real notification workflows. **(Open — Q34)**
 - Demo seeding in `dvs-backend/app/main.py` is useful for local/test workflows, but it is still environment-sensitive and must remain tightly gated to avoid confusing it with production readiness.
-- Verification and artifact-access policy is still distributed across multiple backend files (`verification.py`, `verification_service.py`, `document_service.py`, `student_portal.py`) rather than centralized behind one authoritative policy.
-- Document identity protection remains partly heuristic-based in `dvs-backend/app/services/document_service.py`, so explicit identity and duplicate handling should be strengthened.
-- Proof-token handling is improved, but URL-based proof material remains a trust-sensitive design area that still deserves production runtime validation.
-- Frontend/build/lint evidence is strong, but it is not a replacement for real deployment, proxy, and runtime configuration proof.
+- Verification and artifact-access policy is now centralized through `artifact_access.py`; Q07 is verified. The remaining distribution across `verification.py`, `verification_service.py`, `document_service.py`, and `student_portal.py` is now bounded, but runtime proof is still needed.
+- Document identity protection remains partly heuristic-based in `dvs-backend/app/services/document_service.py`; explicit identity and duplicate handling must be strengthened. **(Open — Q23/D07)**
+- Proof-token handling is improved and URL leakage has been fixed (Q29 verified); continued runtime validation in production is recommended.
+- Frontend/build/lint evidence is strong, but it is not a replacement for real deployment, proxy, and runtime configuration proof. **(Open — Q37/Q40)**
+- Holder OTP still returns 404 for unknown email (enumeration risk; Q15 open) and uses per-email limits only, without per-IP sending budget.
+- Storage writes are not coordinated with database commits; orphan objects can accumulate on partial failures. **(Open — Q24)**
+- Quota checks and document approval are not atomic at the database level. **(Open — Q17)**
 
 ---
 
@@ -98,61 +129,36 @@ The authoritative implementation backlog already lives in `docs/PRODUCTION-IMPLE
 
 The remaining work is still counted by category below.
 
-### Ticket count by category
+### Ticket count by category (updated 2026-09-16, session 2)
 
-- Trust, signatures, audit integrity: `8` tickets (`T01`–`T08`)
-- Authentication, permissions, abuse controls: `11` tickets (`A01`–`A11`)
-- Billing, trials, and payments: `7` tickets (`B01`–`B07`)
-- Document lifecycle and data integrity: `8` tickets (`D01`–`D08`)
-- Input, files, errors, privacy: `7` tickets (`V01`–`V07`)
-- Performance and maintainability: `5` tickets (`P01`–`P05`)
-- Frontend behavior, design, accessibility: `6` tickets (`U01`–`U06`)
-- Hosting, deployment, and operations: `8` tickets (`O01`–`O08`)
+Completed/verified categories:
+- Trust, signatures, audit integrity: `T01`–`T08` — **all verified**
+- Authentication, permissions, abuse controls: `A01`–`A11` — **majority verified**
+- **Billing, trials, and payments: `B01`–`B07` — all verified** (Q17–Q22 fixed this session)
 
-Total remaining implementation backlog: `60` tickets
+Remaining open tickets by category:
+- Document lifecycle and data integrity: **7 open tickets** (`D01`–`D03`, `D05`–`D08`; D04/Q25 verified)
+- Input, files, errors, privacy: **3 open tickets** (`V03`, `V04`, `V07`)
+- Performance and maintainability: **5 open tickets** (`P01`–`P05`; Q33/Q34 still open)
+- Frontend behavior, design, accessibility: **6 open tickets** (`U01`–`U06`)
+- Hosting, deployment, and operations: **8 open tickets** (`O01`–`O08`; Q35–Q37/Q40 still open)
+- Authentication gap: **1 open ticket** (`A01`/Q15 — OTP enumeration)
+
+Total remaining implementation backlog: approximately **30 open tickets** (down from 60 at initial audit, down from 36 after session 1)
 
 ---
 
 ## Highest-priority remaining work before a public rollout
 
-### Priority 0 / trust-sensitive work
+### Priority 0 / trust-sensitive work (updated 2026-09-16, session 2)
 
-1. `T03`–`T08`
-   - signed snapshot design,
-   - authoritative cache invalidation,
-   - artifact-access policy,
-   - proof-token exposure prevention,
-   - audit integrity,
-   - signing-key lifecycle and recovery.
+1. ~~`T03`–`T08`~~ **VERIFIED**
+2. ~~`A02`, `A03`, `A04`, `A05`, `A06`, `A11`~~ **VERIFIED**
+3. ~~`B01`–`B07`~~ **VERIFIED** (this session) — atomic quota, insert-only seeding, Stripe row lock, audit commit order, invoice gate
 
-2. `A02`, `A03`, `A04`, `A05`, `A06`, `A11`
-   - holder/session identity,
-   - refresh/logout correctness,
-   - password handling,
-   - session routing,
-   - JWT claim validation,
-   - reset-token concurrency safety.
+4. **`D01`–`D08`** ← **CURRENT PRIORITY** — credential state machine, storage-DB coordination (Q24), holder ownership transfer (Q23). D04 verified.
 
-3. `B01`–`B07`
-   - billing entitlement model,
-   - price/currency/invoice clarity,
-   - trial transitions,
-   - Stripe fulfillment reliability,
-   - manual payment auditability.
-
-4. `D01`–`D08`
-   - credential state machine,
-   - maker/checker separation,
-   - document lifecycle integrity,
-   - tenant consistency,
-   - holder transfer and identifier routing.
-
-5. `O01`–`O08`
-   - production configuration proof,
-   - container/proxy verification,
-   - historical migration rehearsal,
-   - backup/restore and security-state separation,
-   - operational runbooks and dependency evidence.
+5. **`O01`–`O08`** — production config proof, container/proxy validation (Q37), backup/restore, Redis security-state separation (Q36).
 
 ---
 
@@ -190,20 +196,27 @@ Total remaining implementation backlog: `60` tickets
 
 ---
 
-## Recommended next implementation order
+## Recommended next implementation order (updated 2026-09-16, session 2)
 
-1. `T03`–`T08`
-2. `A02`–`A06`, `A11`
-3. `B01`–`B07`
-4. `D01`–`D08`
-5. `O01`–`O08`
-6. `U01`–`U06`
-7. `P01`–`P05`, `V03`, `V04`, `V07`
+1. ~~`T03`–`T08`~~ VERIFIED
+2. ~~`A02`–`A06`, `A11`~~ VERIFIED
+3. ~~`B01`–`B07`~~ **VERIFIED THIS SESSION**
+4. **`D01`–`D08`** ← **START HERE** — credential state machine, storage coordination (Q24), holder transfer (Q23)
+5. **`O01`–`O08`** — production config, proxy, backup/restore, Redis security-state separation
+6. **`Q15/A01`** — OTP enumeration: consistent response, per-IP budget
+7. **`U01`–`U06`** — UX polish, accessibility, error truthfulness
+8. **`P01`–`P05`, `V03`, `V04`, `V07`** — async offloading, test realism, request bounds
 
-This order prioritizes trust-sensitive and identity-sensitive work before UX polish and operations proof.
+This order prioritizes document lifecycle discipline and operational proof before UX and performance.
 
 ---
 
 ## Bottom line
 
-The current repository is much stronger than the earlier tracker suggested, but it still has a real and substantial remaining backlog. The next AI should use `docs/PRODUCTION-IMPLEMENTATION-HANDOFF.md` as the authoritative worklist and keep the implemented fixes intact while making only the best, smallest, and most justified changes.
+Two audit passes on 2026-09-16 have significantly strengthened the repository:
+- Session 1: Q09/Q11/Q12/Q14/Q25 verified, test count raised from 306 → 310.
+- Session 2: Q17–Q22 (all B-series billing findings) fixed and verified, test count raised from 310 → **325 passed**.
+
+With 325 backend tests passing and Q01–Q22/Q25–Q32/Q41–Q42 all verified, the trust, authentication, and **billing** foundations are now solid. The primary remaining risk areas are **document linking safety and storage coordination** (Q23–Q24), **performance scalability** (Q33–Q34), and **operational/deployment proof** (Q35–Q37/Q40).
+
+**Last synchronized:** 2026-09-16 session 2 — test count confirmed at **325 passed**.

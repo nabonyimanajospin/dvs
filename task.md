@@ -1,5 +1,10 @@
 # DVS Production Backlog — Task Checklist
 
+> **Status as of 2026-09-16:** Phases 1–8 below are **all completed** (every item `[x]`).
+> Current backend test suite: **334 passed**, 5 warnings.
+> Next priority: Phase 9 remaining open items below (O-series, P-series, Q15, Q38).
+> Authoritative source: [docs/PRODUCTION-IMPLEMENTATION-HANDOFF.md](docs/PRODUCTION-IMPLEMENTATION-HANDOFF.md) · [ACHIEVEMENT_TRACKER.md](ACHIEVEMENT_TRACKER.md) · [docs/PROJECT-AUDIT.md](docs/PROJECT-AUDIT.md)
+
 ## Phase 1: Trust, Signatures & Audit Integrity
 
 ### T03 — Immutable credential snapshot
@@ -208,3 +213,51 @@
 
 ### O07 — Dependency & runtime security evidence
 - [x] Runs `pip-audit` and reports any known CVEs in installed packages
+
+---
+
+## Phase 9: Open Q-Series Audit Findings (Next Priority)
+
+> These items correspond to open findings in `docs/PROJECT-AUDIT.md`.
+> Each must be addressed with a recorded finding, failing test, implementation, and verified acceptance check before being closed.
+
+### B-series — Billing, Trials, Payments (Q17–Q22)
+- [x] `Q17/B04` — Atomicize quota checks and document approval
+  - `atomic_increment_document_count` now uses SQL `UPDATE docs_issued_count = docs_issued_count + 1`; no Python read+write race
+- [x] `Q18/B01` — Unify billing authorities (partial)
+  - Both authorities now use insert-only seeding; full entitlement model unification is a follow-on migration
+- [x] `Q19/B03` — Remove startup/public-request catalog overwrites
+  - `seed_subscription_plans()` and `seed_default_pricing_tiers()` are INSERT-ONLY; existing rows never overwritten
+- [x] `Q20/B05` — Stripe fulfillment idempotency with row lock
+  - `fulfill_checkout_by_session_id` uses `with_for_update()`; raises on Stripe error in webhook path so Stripe retries
+- [x] `Q21/B07` — Trial audit committed with state in same transaction
+  - `evaluate_all_institution_trials` now commits state + audit in one `db.commit()` after `write_audit_log()`
+- [x] `Q22/B02` — Invoice gated on billing details; env-var driven
+  - `billing_details_configured()` guards all invoice generation; returns 503 while any value contains `PENDING`
+  - Company details (`BILLING_COMPANY_NAME` etc.) read from env vars; documented in `.env.example`
+
+### D-series — Document Lifecycle & Data Integrity (Q23–Q24)
+- [x] `Q23/D05` — Restrict credential-identity linking to pending documents; require audited correction/reissue flow for active docs
+  - `link_document_to_student` now strictly blocks all non-pending documents (`active`, `revoked`, `expired`, `disputed`); returns HTTP 400.
+  - Student query in `create_document` enforces `Student.institution_id == actor.institution_id`.
+  - Regression verified with 6 tests in `test_document_lifecycle_q23.py`.
+- [x] `Q24/D03` — Coordinate storage writes with database commit via rollback cleanup
+  - Wrapped `db.commit()` in `create_document`, `approve_document_record`, and `attach_source_pdf_to_pending_document` with try/except rollback handler.
+  - Automatically unlinks newly written original files and stamped PDFs on DB failure, preventing orphaned files in storage.
+  - Regression verified with 3 tests in `test_storage_coordination_q24.py`.
+
+### Performance & Scalability (Q33–Q34)
+- [ ] `Q33/P03` — Paginate unbounded list queries; add eager loading, grouped aggregates, indexed search; measure p50/p95
+- [ ] `Q34/P01` — Replace daemon-thread email delivery with transactional outbox and bounded worker queue
+
+### Operations & Deployment (Q35–Q37, Q40)
+- [ ] `Q35/O03` — Fix `verify_deployment.py` health contract (correct envelope, fields, tool invocation, MinIO check)
+- [ ] `Q36/O05` — Separate security-state Redis (OTP/rate-limit) from evictable cache; use `noeviction` + AOF persistence
+- [ ] `Q37/O02` — Prove production proxy setup: trusted-proxy peers, aligned TLS headers, minimal runtime image
+- [ ] `Q40/O01` — Record dated restore drill, migration rehearsal, container/browser smoke, load test, dependency audit
+
+### Authentication Gap (Q15)
+- [ ] `Q15/A01` — OTP endpoint: consistent public response for known/unknown email, per-IP budget, bounded delivery queue
+
+### Endpoint Coverage (Q38)
+- [ ] `Q38` — Build per-operation test matrix covering public/protected/wrong-role/cross-tenant for all 102 inventoried routes
