@@ -94,7 +94,7 @@ def test_otp_request_registered_email(client):
         assert response.json()["data"]["otp_requested"] is True
 
 
-def test_otp_request_unregistered_email_returns_404(client):
+def test_otp_request_unregistered_email_returns_consistent_success(client):
     email = "unknown@auca.ac.rw"
 
     db = MagicMock()
@@ -111,6 +111,8 @@ def test_otp_request_unregistered_email_returns_404(client):
     response = client.post("/api/v1/student-portal/otp/request", json={"email": email})
     assert response.status_code == 200
     assert response.json()["success"] is True
+    assert response.json()["data"]["otp_requested"] is True
+    assert "If this email is registered" in response.json()["data"]["message"]
 
 
 def test_verify_otp_success_sets_cookie(client):
