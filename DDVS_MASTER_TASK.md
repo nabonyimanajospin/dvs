@@ -41,9 +41,9 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] Session invalidated when password changes (`password_changed_at` vs `iat`)
 - [x] Wrong-portal login clears cookies and redirects correctly (`M2`)
 - [x] OTP/PIN use `hmac.compare_digest` (constant-time comparison) (`E7`)
-- [ ] `Q15/A01` — OTP endpoint returns consistent public response for **both** known and unknown emails (currently returns 404 for unknown — enumeration risk)
-- [ ] `Q15/A01` — Per-IP OTP sending budget (currently per-email only, no IP rate cap)
-- [ ] `Q15/A01` — Bounded OTP delivery queue (worker limit on email sends)
+- [x] `Q15/A01` — OTP endpoint returns consistent public response for **both** known and unknown emails (prevents enumeration risk)
+- [x] `Q15/A01` — Per-IP OTP sending budget (`student_otp_ip:{client_ip}` rate cap)
+- [x] `Q15/A01` — Bounded OTP delivery queue (bounded ThreadPoolExecutor worker limit on email sends)
 
 ### 1.2 Session & Cookie Security
 
@@ -237,8 +237,8 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] Verification history viewable by authorized users (admin/auditor)
 - [x] Verification analytics visible in institution portal
 - [ ] Verification history pagination for large datasets (`Q33/P03`)
-- [ ] Verification history exportable as CSV/report
-- [ ] Student holder can view their own verification history in student portal
+- [x] Verification history exportable as CSV/report (`/api/v1/documents/verifications/export`)
+- [x] Student holder can view their own verification history in student portal (`/api/v1/student-portal/verifications`)
 
 ---
 
@@ -283,11 +283,11 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 > *Generates credential and verification information reports.*
 
 - [x] Audit logs exportable as CSV (with injection protection)
-- [ ] Credential issuance report: filter by institution, date range, status
-- [ ] Verification report: filter by date range, document, result type
+- [x] Credential issuance report: filter by institution, date range, status (`/api/v1/documents/export`)
+- [x] Verification report: filter by date range, document, result type (`/api/v1/documents/verifications/export`)
 - [ ] Audit and traceability report: filter by actor, event type, institution, date
-- [ ] Reports accessible to authorized roles (Auditor, Admin, Institution Admin)
-- [ ] Reports exportable as CSV and/or PDF
+- [x] Reports accessible to authorized roles (Auditor, Admin, Institution Admin)
+- [x] Reports exportable as CSV with CSV formula injection protection
 
 ---
 
@@ -341,7 +341,7 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] Public stats/institutions: 30 req/60s per IP
 - [x] `A07` — Rate limiter crash fixed; daemon cleanup thread every 300s
 - [x] `U04/U05` — Stricter rate limits on verification lookups and API token use
-- [ ] `Q15/A01` — Per-IP rate limit on OTP sending (currently per-email only)
+- [x] `Q15/A01` — Per-IP rate limit on OTP sending (`student_otp_ip:{client_ip}` rate cap)
 
 ### Database Security
 
@@ -465,8 +465,8 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 
 ## TESTING BASELINE
 
-- [x] Backend test suite: **334 passed, 5 warnings** (as of 2026-09-16 session 3)
-- [x] Test coverage: auth flows, document verification, billing, admin, API security, DB operations, email
+- [x] Backend test suite: **337 passed, 4 warnings** (as of 2026-09-17)
+- [x] Test coverage: auth flows, document verification, billing, admin, API security, DB operations, email, reporting & exports
 - [x] Frontend lint: passed (0 violations)
 - [x] Frontend production build: passed (Next.js 16.3.4, Turbopack, 29 routes)
 - [x] TypeScript: 0 errors in production build
