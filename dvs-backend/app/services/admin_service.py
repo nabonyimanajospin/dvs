@@ -59,6 +59,16 @@ def reject_institution(db: Session, institution_id: UUID, actor: User, reason: s
         actor_role=actor.role.value,
         metadata={"reason": reason.strip() or "No reason given"},
     )
+    from app.models.document import Document
+    from app.services.storage import storage
+    
+    docs = db.query(Document).filter(Document.institution_id == institution_id).all()
+    for doc in docs:
+        if doc.file_object_key:
+            storage.delete(doc.file_object_key)
+        if doc.stamped_pdf_key:
+            storage.delete(doc.stamped_pdf_key)
+
     db.delete(row)
     db.commit()
     _bump_institution_directory_caches()
