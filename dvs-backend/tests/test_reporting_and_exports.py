@@ -184,3 +184,146 @@ def test_student_portal_get_verification_history(client):
         assert data["data"]["items"][0]["outcome"] == "VERIFIED"
     finally:
         app.dependency_overrides.clear()
+
+
+def test_admin_export_audit_logs_with_filter(client):
+    from app.models.logs import AuditLog
+    admin = User(id=uuid.uuid4(), email="admin@dvs.rw", role=UserRole.super_admin, is_active=True)
+
+    log_entry = AuditLog(
+        id=505,
+        action="document.issued",
+        target_type="document",
+        target_id="=AUCA-DEG-2026-0001", # Formula test
+        actor_user_id=admin.id,
+        actor_role="super_admin",
+        metadata_json='{"status": "ok"}',
+        chain_hash="abc123hash",
+        created_at=datetime.now(timezone.utc),
+    )
+
+    db = MagicMock()
+    q = MagicMock()
+    q.filter.return_value = q
+    q.order_by.return_value = q
+    q.limit.return_value = q
+    q.all.return_value = [log_entry]
+    db.query.return_value = q
+
+    def mock_db():
+        yield db
+
+    app.dependency_overrides[deps_module.get_db] = mock_db
+    app.dependency_overrides[deps_module.get_current_user] = lambda: admin
+
+    try:
+        response = client.get("/api/v1/admin/audit-logs/export?action=document.issued")
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/csv")
+
+        reader = list(csv.reader(io.StringIO(response.text)))
+        assert len(reader) == 2
+        assert reader[1][4] == "document.issued"
+        # Formula injection protected
+        assert reader[1][6] == "'=AUCA-DEG-2026-0001"
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_admin_multi_institution_analytics(client):
+    admin = User(id=uuid.uuid4(), email="admin@dvs.rw", role=UserRole.super_admin, is_active=True)
+    inst = Institution(
+        id=uuid.uuid4(),
+        name="Rwanda Polytechnic",
+        code="RP",
+        status=InstitutionStatus.approved,
+        trial_doc_quota=200,
+        docs_issued_count=25,
+        selected_tier="standard",
+    )
+
+    db = MagicMock()
+    q = MagicMock()
+    q.order_by.return_value = q
+    q.filter.return_value = q
+    q.group_by.return_value = q
+    # Sequence of queries: institutions, doc stats, student counts, user counts, timeline docs, timeline verifications
+    q.all.side_effect = [
+        [inst],                                # institutions
+        [(inst.id, 25, 20, 5, 0, 0)],          # doc stats
+        [(inst.id, 150)],                      # student counts
+        [(inst.id, 4)],                        # user counts
+        [(datetime.now(timezone.utc).date(), 10)], # timeline docs
+        [(datetime.now(timezone.utc).date(), 45)], # timeline verifications
+    ]
+    db.query.return_value = q
+
+    def mock_db():
+        yield db
+
+    app.dependency_overrides[deps_module.get_db] = mock_db
+    app.dependency_overrides[deps_module.get_current_user] = lambda: admin
+
+    try:
+        response = client.get("/api/v1/admin/institutions/analytics")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["success"] is True
+        assert data["data"]["total_institutions"] == 1
+        assert len(data["data"]["institutions"]) == 1
+        inst_stat = data["data"]["institutions"][0]
+        assert inst_stat["code"] == "RP"
+        assert inst_stat["total_documents"] == 25
+        assert inst_stat["total_students"] == 150
+        assert inst_stat["total_staff"] == 4
+        assert len(data["data"]["trends"]["issuance_30d"]) == 1
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_admin_platform_users_list_and_toggle(client):
+    from unittest.mock import patch
+    admin = User(id=uuid.uuid4(), email="admin@dvs.rw", role=UserRole.super_admin, is_active=True)
+    target_staff = User(
+        id=uuid.uuid4(),
+        email="registrar@rp.ac.rw",
+        role=UserRole.registrar,
+        is_active=True,
+        password_changed_at=datetime.now(timezone.utc),
+    )
+
+    db = MagicMock()
+    q = MagicMock()
+    q.filter.return_value = q
+    q.count.return_value = 1
+    q.order_by.return_value = q
+    q.offset.return_value = q
+    q.limit.return_value = q
+    q.all.return_value = [target_staff]
+    q.first.return_value = target_staff
+    db.query.return_value = q
+
+    def mock_db():
+        yield db
+
+    app.dependency_overrides[deps_module.get_db] = mock_db
+    app.dependency_overrides[deps_module.get_current_user] = lambda: admin
+
+    try:
+        with patch("app.api.v1.endpoints.admin.write_audit_log") as mock_audit:
+            # 1. List platform users
+            resp = client.get("/api/v1/admin/platform-users?role=registrar")
+            assert resp.status_code == 200
+            data = resp.json()
+            assert data["success"] is True
+            assert data["data"]["total"] == 1
+            assert data["data"]["items"][0]["email"] == "registrar@rp.ac.rw"
+
+            # 2. Toggle active
+            resp2 = client.post(f"/api/v1/admin/platform-users/{target_staff.id}/toggle-active")
+            assert resp2.status_code == 200
+            assert resp2.json()["data"]["is_active"] is False
+            assert mock_audit.called
+    finally:
+        app.dependency_overrides.clear()
+
