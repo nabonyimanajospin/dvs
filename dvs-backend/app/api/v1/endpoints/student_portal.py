@@ -71,37 +71,35 @@ def request_student_login_otp(
     email = payload.email.strip().lower()
     client_ip = request.client.host if request.client else "unknown"
 
+    if not _otp_request_limiter.allow_request(f"student_otp_ip:{client_ip}"):
+        raise HTTPException(status_code=429, detail="Too many OTP requests from this IP. Try again later.")
+
     if not _otp_request_limiter.allow_request(f"student_otp_req:{email}"):
-        raise HTTPException(status_code=429, detail="Too many OTP requests. Try again later.")
+        raise HTTPException(status_code=429, detail="Too many OTP requests for this email. Try again later.")
 
     # Check if email is registered in student table or document table
     student_exists = db.query(Student).filter(Student.email == email).first() is not None
     doc_exists = db.query(Document).filter(Document.holder_email == email).first() is not None
 
-    if not student_exists and not doc_exists:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=(
-                "This email is not registered in DDVS. "
-                "Ask your institution to add your student profile "
-                "or issue a credential using this email first."
-            ),
-        )
+    if student_exists or doc_exists:
+        otp_code = generate_otp_code()
+        store_otp_code(f"student_portal:{email}", otp_code)
 
-    otp_code = generate_otp_code()
-    store_otp_code(f"student_portal:{email}", otp_code)
+        def _send_email() -> None:
+            try:
+                send_student_portal_login_otp(email, otp_code)
+            except Exception as exc:
+                logger.error("Failed to send student portal OTP email to %s: %s", email, exc)
 
-    def _send_email() -> None:
-        try:
-            send_student_portal_login_otp(email, otp_code)
-        except Exception as exc:
-            logger.error("Failed to send student portal OTP email to %s: %s", email, exc)
+        import threading
+        threading.Thread(target=_send_email, daemon=True).start()
 
-    import threading
-    threading.Thread(target=_send_email, daemon=True).start()
-
+    # Q15: Always return a successful response to prevent email enumeration
     return success_response(
-        data={"otp_requested": True},
+        data={
+            "otp_requested": True,
+            "message": "If this email is registered, you will receive an OTP shortly.",
+        },
         request_id=getattr(request.state, "request_id", None),
     )
 
@@ -300,7 +298,34 @@ def dispute_student_document(
 
 
 @router.post("/logout")
-def logout_student():
+def logout_student(
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    from app.api.deps import extract_bearer_or_cookie
+    from app.core.security import decode_session_token
+    from jose import JWTError
+    from datetime import datetime, timezone
+    from app.models.refresh_session import RevokedToken
+    
+    token = extract_bearer_or_cookie(request, "student_access_token")
+    if token:
+        try:
+            payload = decode_session_token(token, "access")
+            jti = payload.get("jti")
+            exp = payload.get("exp")
+            if jti and exp:
+                existing = db.query(RevokedToken).filter(RevokedToken.jti == jti).first()
+                if not existing:
+                    revoked = RevokedToken(
+                        jti=jti,
+                        expires_at=datetime.fromtimestamp(exp, tz=timezone.utc).replace(tzinfo=None)
+                    )
+                    db.add(revoked)
+                    db.commit()
+        except JWTError:
+            pass
+
     content = success_response(data={"status": "success", "message": "Logged out successfully"})
     resp = JSONResponse(content=content)
     clear_student_session_cookies(resp)

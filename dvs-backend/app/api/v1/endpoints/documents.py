@@ -722,6 +722,14 @@ def link_document_to_student(
     if not row:
         raise HTTPException(status_code=404, detail="Document not found")
 
+    from app.models.enums import DocumentStatus
+
+    if row.status != DocumentStatus.pending_approval:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot mutate student links on a {row.status.value} document. Only pending_approval documents may be linked or unlinked. For issued documents, follow the audited correction and reissue flow.",
+        )
+
     if body.student_id and body.student_id.strip():
         try:
             student_uuid = UUID(body.student_id.strip())
