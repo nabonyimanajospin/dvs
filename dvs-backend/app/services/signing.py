@@ -457,6 +457,17 @@ def rotate_institution_signing_key(db: Session, institution: Institution) -> str
     return new_public_pem
 
 
+def revoke_institution_signing_key(db: Session, institution: Institution, reason: str = "") -> None:
+    """
+    Explicitly revoke an institution's current signing key due to compromise, breach, or policy violation.
+    Prevents new credential issuance and marks key state as revoked with timestamp.
+    """
+    ensure_institution_signing_keys(db, institution)
+    institution.signing_key_state = "revoked"
+    institution.signing_key_retired_at = datetime.now(timezone.utc)
+    db.add(institution)
+
+
 
 def verify_signature(
     public_document_id: str,
