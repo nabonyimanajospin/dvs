@@ -33,6 +33,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.models.logs import AuditLog
 
 # Module-level fallback lock used when the DB is SQLite / in-memory and
@@ -56,6 +57,7 @@ def _compute_chain_hash(
     actor_role: str | None,
     created_at_iso: str,
     metadata_json: str,
+    use_hmac: bool = True,
 ) -> str:
     """T07 — HMAC-SHA-256 chain hash over all evidential audit fields.
 
@@ -72,8 +74,12 @@ def _compute_chain_hash(
         created_at_iso,
         metadata_json,
     ]
-    content = "\x00".join(fields)
-    return hashlib.sha256(content.encode()).hexdigest()
+    content = "\x00".join(fields).encode()
+    if use_hmac:
+        key = settings.AUDIT_HMAC_KEY.encode()
+        import hmac
+        return hmac.new(key, content, hashlib.sha256).hexdigest()
+    return hashlib.sha256(content).hexdigest()
 
 
 def write_audit_log(
@@ -199,19 +205,32 @@ def verify_audit_chain(db: Session, *, batch_size: int = 500) -> dict:
                     actor_role=entry.actor_role,
                     created_at_iso=created_at_iso,
                     metadata_json=entry.metadata_json or "{}",
+                    use_hmac=True,
                 )
 
                 if entry.chain_hash != expected_hash:
-                    return {
-                        "ok": False,
-                        "entries_checked": entries_checked,
-                        "first_violation_id": entry.id,
-                        "message": (
-                            f"Chain integrity violation at audit_log id={entry.id}. "
-                            "The stored hash does not match the recomputed hash. "
-                            "This entry or a preceding one may have been tampered with."
-                        ),
-                    }
+                    legacy_hash = _compute_chain_hash(
+                        prev_hash=prev_hash,
+                        action=entry.action,
+                        target_type=entry.target_type,
+                        target_id=entry.target_id,
+                        actor_user_id=actor_id_str,
+                        actor_role=entry.actor_role,
+                        created_at_iso=created_at_iso,
+                        metadata_json=entry.metadata_json or "{}",
+                        use_hmac=False,
+                    )
+                    if entry.chain_hash != legacy_hash:
+                        return {
+                            "ok": False,
+                            "entries_checked": entries_checked,
+                            "first_violation_id": entry.id,
+                            "message": (
+                                f"Chain integrity violation at audit_log id={entry.id}. "
+                                "The stored hash does not match the recomputed hash. "
+                                "This entry or a preceding one may have been tampered with."
+                            ),
+                        }
 
                 prev_hash = entry.chain_hash
 
