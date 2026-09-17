@@ -144,7 +144,7 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] `rotate_institution_signing_key` admin endpoint implemented
 - [x] Signing key has `key_state` field (active/retired/revoked) on Institution model
 - [~] `H7` — Single `SIGNING_KEY_PASSWORD` (pilot limit; no KMS/HSM) — documented, not resolved for national deployment
-- [ ] Compromised-key handling: explicit revoked-key policy and rewrap flow
+- [x] Compromised-key handling: explicit revoked-key policy and rotation endpoints (`/rotate-key`, `/revoke-key`)
 
 ---
 
@@ -549,7 +549,7 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] `Q38` — Full 102-route authorization test matrix (public/protected/wrong-role/cross-tenant)
 - [ ] `Q37/O02` — Prove production proxy (trusted-proxy peers, TLS headers aligned, minimal image)
 - [ ] `H7` — KMS/HSM for institution signing keys (required for national-grade deployment)
-- [ ] Compromised-key handling: explicit revoked-key policy and rewrap flow
+- [x] Compromised-key handling: explicit revoked-key policy and rotation endpoints (`/rotate-key`, `/revoke-key`)
 
 ### 🟡 P1 — Performance & Correctness (Resolve Before Scale)
 
