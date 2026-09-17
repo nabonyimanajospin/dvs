@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from sqlalchemy import Boolean, DateTime, Enum, Integer, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.database import Base
+from app.core.database import Base, JSONB_Type
 from app.models.enums import InstitutionStatus
 
 
@@ -29,6 +29,8 @@ class Institution(Base):
     signing_key_state: Mapped[str | None] = mapped_column(String(20), nullable=True, default="active")
     # Timestamp at which the key was retired or revoked; NULL when still active.
     signing_key_retired_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # T08 — Store historical public keys for legacy verification.
+    retired_public_keys: Mapped[list] = mapped_column(JSONB_Type, default=list, nullable=False)
 
     terms_agreed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     terms_agreed_ip: Mapped[str | None] = mapped_column(String(80), nullable=True)
@@ -62,6 +64,7 @@ class Institution(Base):
     momo_transaction_reference: Mapped[str | None] = mapped_column(String(100), nullable=True)
     last_payment_date: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     trial_paused: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    trial_paused_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     # Self-reported payment claim tracking (Additive)
     payment_claim_reference: Mapped[str | None] = mapped_column(String(100), nullable=True)
