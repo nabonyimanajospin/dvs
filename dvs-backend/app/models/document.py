@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Index, Integer, String, Text, Uuid
+from sqlalchemy import DateTime, Enum, ForeignKey, ForeignKeyConstraint, Index, Integer, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base, JSONB_Type
@@ -17,6 +17,11 @@ class Document(Base):
         Index("ix_documents_status", "status"),
         Index("ix_documents_stamped_file_sha256", "stamped_file_sha256"),
         Index("ix_documents_file_sha256", "file_sha256"),
+        ForeignKeyConstraint(
+            ["student_id", "institution_id"],
+            ["students.id", "students.institution_id"],
+            name="fk_documents_student_institution",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
@@ -57,7 +62,7 @@ class Document(Base):
     last_modified_by: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     last_modified_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     modification_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
-    student_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("students.id"), nullable=True)
+    student_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     holder_email: Mapped[str | None] = mapped_column(String(200), nullable=True, index=True)
 
     institution = relationship("Institution")
