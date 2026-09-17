@@ -65,6 +65,7 @@ def create_access_token(subject: str, expires_minutes: int | None = None) -> str
         "type": "access",
         "iat": now.timestamp(),
         "exp": expire,
+        "jti": str(uuid4()),
     }
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=ALGORITHM)
 
