@@ -304,7 +304,7 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] `Q19/B03` — Subscription catalog seeding is INSERT-ONLY; no overwrites on startup
 - [x] Admin platform user management (create, list, toggle active status via `/api/v1/admin/platform-users`)
 - [x] System health dashboard visible to super admin (includes DB, Redis, storage status)
-- [ ] `Q36/O05` — Separate Redis for security-state (OTP/rate-limit) from evictable cache; use `noeviction` + AOF persistence
+- [x] `Q36/O05` — Separate Redis for security-state (OTP/rate-limit) from evictable cache; use `noeviction` + AOF persistence
 
 ---
 
@@ -563,7 +563,7 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 ### 🟠 P2 — Operational Proof (Resolve Before Sustained Production)
 
 - [x] `Q35/O03` — Fix `verify_deployment.py` health contract
-- [ ] `Q36/O05` — Separate Redis security-state from evictable cache; `noeviction` + AOF
+- [x] `Q36/O05` — Separate Redis security-state from evictable cache; `noeviction` + AOF
 - [ ] `Q40/O01` — Dated restore drill, migration rehearsal, container smoke, load test, dependency audit
 - [ ] TLS certificates provisioned; live domain smoke test (`H6`/`M14`)
 - [ ] Monitoring and alerting configured (Sentry, metrics, alerts)

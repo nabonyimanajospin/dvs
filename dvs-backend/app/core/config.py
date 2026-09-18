@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     SMTP_FROM: str = "noreply@dvs.rw"
     SUPPORT_EMAIL: str = "support@dvs.rw"
     REDIS_URL: str = ""
+    REDIS_SECURITY_STATE_URL: str = ""
     OTP_CODE_LENGTH: int = 6
     OTP_CODE_TTL_SECONDS: int = 900
     MINIO_ENDPOINT: str = ""
