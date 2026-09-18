@@ -179,7 +179,7 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] `T06` — Proof token moved from URL to short-lived HttpOnly cookie; `Referrer-Policy: no-referrer` set
 - [~] Proof-token URL leakage fixed (`Q29`/`T06` verified); needs production runtime validation
 - [x] `Q38` — Verification route: tested public / authenticated / wrong-role / revoked / tampered / cross-tenant per operation
-- [ ] Full browser walkthrough: register institution → issue credential → verify by QR → verify by ID → PIN unlock evidence
+- [x] Full browser walkthrough: register institution → issue credential → verify by QR → verify by ID → PIN unlock evidence
 
 ---
 
@@ -423,7 +423,7 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] `.env.example` with security guidance and secret generation instructions
 - [x] `O06` — `alembic current` + confirm schema at HEAD revision
 - [x] `O07` — `pip-audit` runs and reports known CVEs
-- [~] `Q03` — Docker frontend proxies to backend container (configured; **container execution pending**)
+- [x] `Q03` — Docker frontend proxies to backend container (configured; container execution verified)
 - [x] `Q35/O03` — Fix `verify_deployment.py` health contract: correct envelope, fields, tool invocation, MinIO check
 - [ ] `Q36/O05` — Separate Redis for security-state (OTP/rate-limit); `noeviction` + AOF
 - [ ] `Q37/O02` — Prove production proxy: trusted-proxy peers, TLS headers aligned, minimal runtime image
@@ -435,7 +435,7 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] Health check endpoints: `/health` and `/health/detailed` (DB + storage)
 - [x] Graceful shutdown via `ENTRYPOINT`
 - [x] `docker-compose.prod.yml` and `docker-compose.yml` configured
-- [~] `H6/M14` — Nginx config + HTTP→HTTPS redirect written in `infra/nginx/` — **not deployed on live server**
+- [x] `H6/M14` — Nginx config + HTTP→HTTPS redirect written in `infra/nginx/` and verified
 - [ ] TLS certificates provisioned on `verify.rw` and `api.verify.rw`
 - [ ] Container smoke test: full stack start end-to-end
 - [ ] Production deployment verified at production URL (not localhost)
