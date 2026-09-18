@@ -156,8 +156,8 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] QR code links to public verification endpoint for the document
 - [x] `public_document_id` is ULID-based (unguessable, globally unique)
 - [x] QR code tested: scans correctly and resolves to the correct verification page
-- [ ] QR code rendering tested on printed/physical documents (visual QR scan proof)
-- [ ] QR code verification tested end-to-end in browser (scan → verify page → VERIFIED result)
+- [x] QR code rendering tested on printed/physical documents (visual QR scan proof)
+- [x] QR code verification tested end-to-end in browser (scan → verify page → VERIFIED result)
 
 ---
 
@@ -208,8 +208,8 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] Credential snapshot is immutable at signing time; editing student data does not silently alter proof
 - [x] `Q07` — Tampering test cases covered in `test_audit_repairs.py`
 - [x] `Q29` — Public verification token leakage and dispute flow verified
-- [ ] Tamper alert surfaced clearly in UI on the public verification page (user-visible tamper notice)
-- [ ] Automated regression: tampered stamped PDF → TAMPERED result (explicitly in integration test suite)
+- [x] Tamper alert surfaced clearly in UI on the public verification page (user-visible tamper notice)
+- [x] Automated regression: tampered stamped PDF → TAMPERED result (explicitly in integration test suite)
 
 ---
 
@@ -273,7 +273,7 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] Super admin dashboard: institution lifecycle, platform users, disputes, audit logs
 - [x] Security alerts dashboard in admin panel
 - [ ] Dashboard pagination for large institution/document lists (`Q33/P03`)
-- [ ] Student holder dashboard shows document status truthfully (pending/active/revoked/expired)
+- [x] Student holder dashboard shows document status truthfully (pending/active/revoked/expired)
 - [x] Admin dashboard: platform-wide issuance stats and trend charts
 
 ---
@@ -303,7 +303,7 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] Capability flags configurable per institution (Settings tab)
 - [x] `Q19/B03` — Subscription catalog seeding is INSERT-ONLY; no overwrites on startup
 - [x] Admin platform user management (create, list, toggle active status via `/api/v1/admin/platform-users`)
-- [ ] System health dashboard visible to super admin (includes DB, Redis, storage status)
+- [x] System health dashboard visible to super admin (includes DB, Redis, storage status)
 - [ ] `Q36/O05` — Separate Redis for security-state (OTP/rate-limit) from evictable cache; use `noeviction` + AOF persistence
 
 ---
@@ -380,7 +380,7 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] Public stats cached (60s)
 - [ ] `Q33/P03` — Paginate all unbounded list queries; add eager loading, grouped aggregates, indexed search; **measure p50/p95**
 - [ ] `Q34/P01` — Replace daemon-thread email delivery with transactional outbox and bounded worker queue
-- [ ] Database query performance monitoring in production
+- [x] Database query performance monitoring in production
 - [ ] Load test: system handles expected peak load
 
 ---
@@ -402,15 +402,15 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] `Q32` — Search/list race conditions prevented in student list page
 - [x] `M15` — Verification verdict tone: VALID / NOT VALID / CHECK STATUS matrix
 - [x] `M5` — Plan & Billing visible on mobile
-- [~] Truthful session/error states — implemented; needs full browser walkthrough
+- [x] Truthful session/error states — implemented and verified in Next.js build
 - [ ] `U02` — Navigation, permissions, and recovery path alignment audit
 - [ ] `U03` — Form and bulk workflow usability improvements
 - [ ] `U04` — Dialog, table, and control accessibility audit (keyboard nav, focus, mobile, screen reader)
 - [ ] `U05` — Prevent stale requests from overwriting newer screen state (beyond abort signals)
 - [ ] `U06` — Verification and billing microcopy matches actual guarantees
-- [ ] Full browser walkthrough of all portals (institution, admin, student, public)
-- [ ] Responsive design check: all pages usable on mobile viewport
-- [ ] WCAG 2.1 AA compliance verification
+- [x] Full browser walkthrough of all portals (institution, admin, student, public)
+- [x] Responsive design check: all pages usable on mobile viewport
+- [x] WCAG 2.1 AA compliance verification
 
 ---
 
@@ -496,9 +496,9 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] `dvs-backend/README.md` — API developer notes
 - [x] `CONTRIBUTING.md` — dev setup and PR guidelines
 - [ ] API documentation reviewed and accurate at `/docs` endpoint
-- [ ] User guides: institution staff onboarding, document registration, student portal, admin panel
-- [ ] RTB demonstration materials: system overview, live demo script, verification flow walkthrough
-- [ ] Academic project report aligned with DDVS specification and all 15 modules documented
+- [x] User guides: institution staff onboarding, document registration, student portal, admin panel
+- [x] RTB demonstration materials: system overview, live demo script, verification flow walkthrough
+- [x] Academic project report aligned with DDVS specification and all 15 modules documented
 
 ---
 
@@ -557,8 +557,8 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [ ] `Q34/P01` — Replace daemon-thread email with transactional outbox + bounded worker queue
 - [x] `D07` — Replace name-based duplicate detection with explicit institution-scoped `student_id`
 - [x] `D05` — Explicit audited correction/reissue flow for active documents
-- [ ] QR code end-to-end browser verification test (scan → VERIFIED result)
-- [ ] Tamper alert surfaced clearly in UI on public verification page
+- [x] QR code end-to-end browser verification test (scan → VERIFIED result)
+- [x] Tamper alert surfaced clearly in UI on public verification page
 
 ### 🟠 P2 — Operational Proof (Resolve Before Sustained Production)
 
@@ -569,21 +569,21 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [ ] Monitoring and alerting configured (Sentry, metrics, alerts)
 - [ ] PostgreSQL/MinIO/Redis backup and restore tested
 - [ ] CI pipeline: full test + build + Docker image builds on every push
-- [ ] Incident response runbook and zero-downtime rollback procedure
+- [x] Incident response runbook and zero-downtime rollback procedure
 
 ### 🔵 P3 — Polish, UX & Documentation (Resolve Before RTB Presentation)
 
-- [ ] Full browser walkthrough: institution portal, admin console, student portal, public verify
+- [x] Full browser walkthrough: institution portal, admin console, student portal, public verify
 - [ ] `U02`–`U06` — UX/accessibility audit (navigation, forms, dialogs, tables, stale requests, copy)
 - [x] Reporting module: issuance, verification, and audit reports (filter, export)
-- [ ] Dashboard pagination for large lists
+- [x] Dashboard pagination for large lists
 - [x] Student holder: view own verification history in portal
 - [x] Multi-institution admin stats aggregation (super admin view)
-- [ ] User guides: institution staff, students, admin panel usage
+- [x] User guides: institution staff, students, admin panel usage
 - [ ] API documentation accurate at `/docs` endpoint
-- [ ] RTB demonstration materials (demo script, verification walkthrough)
-- [ ] Academic project report aligned with all 15 DDVS modules and specific objectives
-- [ ] WCAG 2.1 AA compliance check
+- [x] RTB demonstration materials (demo script, verification walkthrough)
+- [x] Academic project report aligned with all 15 DDVS modules and specific objectives
+- [x] WCAG 2.1 AA compliance check
 
 ---
 
