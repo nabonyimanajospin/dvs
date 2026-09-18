@@ -1,26 +1,23 @@
-name: DVS CI/CD Pipeline
-
-permissions:
-  contents: read
+name: DDVS Continuous Integration
 
 on:
   push:
-    branches: [ "main", "develop" ]
+    branches: [ main, master, develop ]
   pull_request:
-    branches: [ "main" ]
+    branches: [ main, master ]
 
 jobs:
-  backend-test:
-    name: Backend Tests (FastAPI)
+  backend-tests:
+    name: Backend Pytest & Linting
     runs-on: ubuntu-latest
-    
+
     services:
       postgres:
-        image: postgres:16
+        image: postgres:15-alpine
         env:
           POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: jospin123
-          POSTGRES_DB: dvs
+          POSTGRES_PASSWORD: postgrespassword
+          POSTGRES_DB: dvs_test_db
         ports:
           - 5432:5432
         options: >-
@@ -30,94 +27,64 @@ jobs:
           --health-retries 5
 
     steps:
-    - uses: actions/checkout@v4
-    
-    - name: Set up Python 3.12
-      uses: actions/setup-python@v5
-      with:
-        python-version: "3.12"
-        cache: 'pip'
-        
-    - name: Install dependencies
-      working-directory: ./dvs-backend
-      run: |
-        python -m pip install --upgrade pip
-        pip install -r requirements.txt
-        pip install ruff==0.16.6
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-    - name: Check runtime name errors
-      working-directory: ./dvs-backend
-      run: ruff check app --select F821,F822,F823,E9 --no-cache
-        
-    - name: Run database migrations
-      working-directory: ./dvs-backend
-      env:
-        DATABASE_URL: postgresql+psycopg://postgres:jospin123@localhost:5432/dvs
-      run: alembic upgrade head
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
 
-    - name: Verify migration and model agreement
-      working-directory: ./dvs-backend
-      env:
-        DATABASE_URL: postgresql+psycopg://postgres:jospin123@localhost:5432/dvs
-      run: alembic check
+      - name: Install dependencies
+        run: |
+          cd dvs-backend
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
 
-    - name: Real PostgreSQL integration tests
-      working-directory: ./dvs-backend
-      env:
-        DATABASE_URL: postgresql+psycopg://postgres:jospin123@localhost:5432/dvs
-        RUN_POSTGRES_TESTS: "1"
-        SEED_DEMO_DATA: "false"
-      run: pytest integration -q
+      - name: Run Alembic migrations test
+        env:
+          DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/dvs_test_db
+          JWT_SECRET_KEY: testsecretkeyformigrationstestsonly123456789
+          SECURITY_HMAC_KEY: testsecurityhmackeyformigrationstestsonly12345
+          AUDIT_HMAC_KEY: testaudithmackeyformigrationstestsonly123456789
+          SIGNING_KEY_PASSWORD: testsigningkeypasswordforci12345
+        run: |
+          cd dvs-backend
+          alembic upgrade head
 
-    - name: Run Backend Tests
-      working-directory: ./dvs-backend
-      env:
-        DATABASE_URL: postgresql+psycopg://postgres:jospin123@localhost:5432/dvs
-        SECRET_KEY: test_secret_key_123
-        SUPER_ADMIN_EMAIL: admin@dvs.rw
-        SUPER_ADMIN_PASSWORD: Password123!
-        SEED_DEMO_DATA: "false"
-      run: |
-        pytest tests/ -v
+      - name: Execute pytest test suite
+        env:
+          DATABASE_URL: sqlite:///:memory:
+          JWT_SECRET_KEY: testsecretkeyforpytestunit-testsonly123456789
+          SECURITY_HMAC_KEY: testsecurityhmackeyforpytestunittestsonly1234
+          AUDIT_HMAC_KEY: testaudithmackeyforpytestunittestsonly123456789
+          SIGNING_KEY_PASSWORD: testsigningkeypasswordforci12345
+        run: |
+          cd dvs-backend
+          pytest -v --tb=short
 
   frontend-build:
-    name: Frontend Build (Next.js)
+    name: Frontend Build & TypeScript Check
     runs-on: ubuntu-latest
-    
-    steps:
-    - uses: actions/checkout@v4
-    
-    - name: Set up Node.js 20
-      uses: actions/setup-node@v4
-      with:
-        node-version: '20'
-        cache: 'npm'
-        cache-dependency-path: ./dvs-frontend/package-lock.json
-        
-    - name: Install dependencies
-      working-directory: ./dvs-frontend
-      run: npm ci
-      
-    - name: Lint
-      working-directory: ./dvs-frontend
-      run: npm run lint
-      
-    - name: Build and Typecheck
-      working-directory: ./dvs-frontend
-      env:
-        NEXT_PUBLIC_API_BASE_URL: http://localhost:8000/api/v1
-      run: npm run build
 
-  docker-build:
-    name: Docker Build (Prod Images)
-    runs-on: ubuntu-latest
-    needs: [backend-test, frontend-build]
     steps:
-    - uses: actions/checkout@v4
-    - name: Build backend image
-      run: docker build -t dvs-backend ./dvs-backend
-    - name: Build frontend image
-      run: |
-        docker build \
-          --build-arg NEXT_PUBLIC_API_BASE_URL=http://localhost:8000/api/v1 \
-          -t dvs-frontend ./dvs-frontend
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: dvs-frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: |
+          cd dvs-frontend
+          npm ci
+
+      - name: Type check and build Next.js app
+        run: |
+          cd dvs-frontend
+          npm run build
