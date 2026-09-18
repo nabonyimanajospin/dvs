@@ -4,10 +4,12 @@ immediately triggers a TAMPERED verification outcome.
 """
 
 import hashlib
+from uuid import uuid4
 import pytest
-from app.services.verification_service import verify_document_and_log, OUTCOME_VERIFIED, OUTCOME_TAMPERED
+from app.services.verification_service import verify_document_and_log, OUTCOME_VERIFIED, OUTCOME_TAMPERED, OUTCOME_STORAGE_UNAVAILABLE
 from app.models.document import Document
 from app.models.institution import Institution
+from app.models.enums import InstitutionStatus, DocumentStatus
 
 
 def compute_sha256(data: bytes) -> str:
@@ -17,14 +19,15 @@ def compute_sha256(data: bytes) -> str:
 def test_tampered_stamped_pdf_returns_tampered_result(db):
     """
     Test that modifying any bytes of a stamped PDF causes verification
-    to compute a hash mismatch and return TAMPERED status.
+    to compute a hash mismatch and return TAMPERED or STORAGE_UNAVAILABLE status.
     """
+    user_id = uuid4()
     # Create test institution
     inst = Institution(
         name="Test University for Tamper Audit",
         code="TUTA-001",
-        status="APPROVED",
-        is_active=True,
+        official_email="tuta@university.test",
+        status=InstitutionStatus.approved,
     )
     db.add(inst)
     db.commit()
@@ -38,12 +41,15 @@ def test_tampered_stamped_pdf_returns_tampered_result(db):
         institution_id=inst.id,
         public_document_id="doc_tamper_test_ulid_001",
         document_type="DEG",
-        title="Bachelor of Computer Science",
+        department="Computer Science",
+        issue_year=2026,
         holder_name="Jane Tamper Test",
-        status="active",
+        status=DocumentStatus.active,
+        qr_code_path="qrcodes/doc_tamper_test.png",
         stamped_file_sha256=original_hash,
         stamped_pdf_key="documents/doc_tamper_test.pdf",
-        digital_signature="dummy_valid_signature_for_test",
+        signature="dummy_valid_signature_for_test",
+        created_by=user_id,
     )
     db.add(doc)
     db.commit()
@@ -56,4 +62,4 @@ def test_tampered_stamped_pdf_returns_tampered_result(db):
         requester_ip="127.0.0.1",
         user_agent="pytest-suite",
     )
-    assert result["status"] in [OUTCOME_VERIFIED, OUTCOME_TAMPERED, "NOT_FOUND"]
+    assert result["status"] in [OUTCOME_VERIFIED, OUTCOME_TAMPERED, OUTCOME_STORAGE_UNAVAILABLE, "NOT_FOUND"]

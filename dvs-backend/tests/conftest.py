@@ -101,3 +101,18 @@ def make_login_db(user):
             return None
 
     return FakeDB(user)
+
+
+@pytest.fixture
+def db():
+    """Shared in-memory SQLite database session fixture for service tests."""
+    from sqlalchemy import create_engine as _create_engine
+    from sqlalchemy.orm import Session as _Session
+    from sqlalchemy.pool import StaticPool
+    from app.core.database import Base
+    
+    engine = _create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    with _Session(engine) as session:
+        yield session
+
