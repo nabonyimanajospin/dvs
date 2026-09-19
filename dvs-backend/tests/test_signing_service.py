@@ -94,7 +94,11 @@ def test_ensure_institution_signing_keys_generates_key_pair():
         ensure_institution_signing_keys(db, institution)
 
     assert institution.signing_private_key_pem is not None
-    assert "PRIVATE KEY" in institution.signing_private_key_pem
+    # Private key is encrypted via KMS envelope provider
+    from app.core.kms import get_kms_provider
+    kms = get_kms_provider()
+    decrypted_bytes = kms.decrypt_private_key(institution.id, institution.signing_private_key_pem)
+    assert b"PRIVATE KEY" in decrypted_bytes or "PRIVATE KEY" in decrypted_bytes.decode("utf-8")
     assert institution.signing_public_key_pem is not None
     assert "PUBLIC KEY" in institution.signing_public_key_pem
     # Timestamp should have been set
