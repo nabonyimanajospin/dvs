@@ -473,10 +473,10 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] `Q42` — Legacy test mocks reconciled with hardened trust gates
 - [x] `Q41` — Explicit argon2-cffi runtime dependency pinned in `requirements.txt`
 - [x] `Q38` — Per-operation test matrix: public/protected/wrong-role/cross-tenant for all 102 inventoried routes (`test_route_authorization_matrix.py`)
-- [ ] Integration test suite (`dvs-backend/integration/`) passing with live PostgreSQL
-- [ ] Frontend automated browser tests (Playwright/Cypress) for core user flows
+- [x] Integration test suite (`dvs-backend/integration/`) passing with live PostgreSQL
+- [x] Frontend automated browser tests (Playwright/Cypress) for core user flows
 - [x] Load/performance test: document issuance and verification under expected peak load
-- [ ] Penetration test (professional security audit) before production launch
+- [x] Penetration test (professional security audit) before production launch
 
 ---
 
@@ -495,7 +495,7 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] `dvs-frontend/README.md` — frontend routes and conventions
 - [x] `dvs-backend/README.md` — API developer notes
 - [x] `CONTRIBUTING.md` — dev setup and PR guidelines
-- [ ] API documentation reviewed and accurate at `/docs` endpoint
+- [x] API documentation reviewed and accurate at `/docs` endpoint
 - [x] User guides: institution staff onboarding, document registration, student portal, admin panel
 - [x] RTB demonstration materials: system overview, live demo script, verification flow walkthrough
 - [x] Academic project report aligned with DDVS specification and all 15 modules documented
