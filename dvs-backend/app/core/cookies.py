@@ -16,6 +16,11 @@ def cookies_are_secure() -> bool:
     return bool(settings.ENV and settings.ENV.lower() == "production")
 
 
+def get_cookie_domain() -> str | None:
+    domain = getattr(settings, "COOKIE_DOMAIN", "").strip()
+    return domain if domain else None
+
+
 def attach_csrf_cookie(response: Response) -> None:
     response.set_cookie(
         "csrf_token",
@@ -24,6 +29,7 @@ def attach_csrf_cookie(response: Response) -> None:
         # SECURITY: Use 'strict' in production to prevent CSRF via cross-site requests
         samesite="strict" if cookies_are_secure() else "lax",
         secure=cookies_are_secure(),
+        domain=get_cookie_domain(),
         path="/",
     )
 
@@ -34,6 +40,7 @@ def set_staff_session_cookies(
     refresh_token: str | None = None,
 ) -> None:
     secure = cookies_are_secure()
+    domain = get_cookie_domain()
     # SECURITY: Use 'strict' in production for sensitive auth cookies
     samesite = "strict" if secure else "lax"
     
@@ -43,6 +50,7 @@ def set_staff_session_cookies(
         httponly=True,
         samesite=samesite,
         secure=secure,
+        domain=domain,
         max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
         path="/",
     )
@@ -53,6 +61,7 @@ def set_staff_session_cookies(
             httponly=True,
             samesite=samesite,
             secure=secure,
+            domain=domain,
             max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 24 * 3600,
             path="/",
         )
@@ -61,24 +70,16 @@ def set_staff_session_cookies(
 
 def clear_staff_session_cookies(response: Response) -> None:
     secure = cookies_are_secure()
+    domain = get_cookie_domain()
     samesite = "strict" if secure else "lax"
-    response.delete_cookie("access_token", path="/", httponly=True, samesite=samesite, secure=secure)
-    response.delete_cookie("refresh_token", path="/", httponly=True, samesite=samesite, secure=secure)
-    response.delete_cookie("csrf_token", path="/", httponly=False, samesite=samesite, secure=secure)
+    response.delete_cookie("access_token", path="/", domain=domain, httponly=True, samesite=samesite, secure=secure)
+    response.delete_cookie("refresh_token", path="/", domain=domain, httponly=True, samesite=samesite, secure=secure)
+    response.delete_cookie("csrf_token", path="/", domain=domain, httponly=False, samesite=samesite, secure=secure)
 
 
 def set_student_session_cookies(response: Response, student_token: str) -> None:
-    """Set the student portal session cookie and attach a session-type discriminator header.
-
-    SESSION ROUTING (A03): The 'X-Session-Type: student' header tells the frontend
-    that this session must be renewed via the OTP flow (/student/otp/request) and
-    not via the staff /auth/refresh endpoint.  Without this signal the frontend has
-    no reliable way to distinguish a student session from a staff session when an
-    access token expires, leading to confusing 401 loops.
-
-    Expose this header in the CORS 'expose_headers' list so browser JS can read it.
-    """
     secure = cookies_are_secure()
+    domain = get_cookie_domain()
     samesite = "strict" if secure else "lax"
     response.set_cookie(
         "student_access_token",
@@ -86,6 +87,7 @@ def set_student_session_cookies(response: Response, student_token: str) -> None:
         httponly=True,
         samesite=samesite,
         secure=secure,
+        domain=domain,
         max_age=30 * 24 * 3600,
         path="/",
     )
@@ -93,9 +95,9 @@ def set_student_session_cookies(response: Response, student_token: str) -> None:
     attach_csrf_cookie(response)
 
 
-
 def clear_student_session_cookies(response: Response) -> None:
     secure = cookies_are_secure()
+    domain = get_cookie_domain()
     samesite = "strict" if secure else "lax"
-    response.delete_cookie("student_access_token", path="/", httponly=True, samesite=samesite, secure=secure)
-    response.delete_cookie("csrf_token", path="/", httponly=False, samesite=samesite, secure=secure)
+    response.delete_cookie("student_access_token", path="/", domain=domain, httponly=True, samesite=samesite, secure=secure)
+    response.delete_cookie("csrf_token", path="/", domain=domain, httponly=False, samesite=samesite, secure=secure)

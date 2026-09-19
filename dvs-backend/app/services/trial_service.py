@@ -179,10 +179,20 @@ def atomic_increment_document_count(db: Session, institution: Institution) -> No
     if new_count == int(quota * 0.8):
         inst_name = getattr(institution, "name", "Institution")
         inst_id = getattr(institution, "id", "")
+        inst_email = getattr(institution, "official_email", None)
         logger.info(
-            f"[BILLING_NOTIFICATION_STUB] Institution {inst_name} ({inst_id}) reached 80% trial quota "
+            f"Institution {inst_name} ({inst_id}) reached 80% trial quota "
             f"({new_count}/{quota} docs)."
         )
+        if inst_email:
+            from app.services.outbox_service import queue_transactional_email
+            queue_transactional_email(
+                db=db,
+                recipient=inst_email,
+                subject=f"DDVS Trial Quota Alert — 80% Used ({inst_name})",
+                body=f"<p>Hello {inst_name},</p><p>Your institution has used <strong>{new_count}</strong> of your <strong>{quota}</strong> free document issuance quota (80%) on DDVS.</p>",
+                metadata={"institution_id": str(inst_id), "notice": "quota_80_percent"},
+            )
 
     if new_count >= quota and getattr(institution, "billing_status", "trial") == "trial":
         # Mark expired using another atomic UPDATE to avoid race on billing_status
@@ -196,10 +206,20 @@ def atomic_increment_document_count(db: Session, institution: Institution) -> No
         db.refresh(institution)
         inst_name = getattr(institution, "name", "Institution")
         inst_id = getattr(institution, "id", "")
+        inst_email = getattr(institution, "official_email", None)
         logger.info(
-            f"[BILLING_NOTIFICATION_STUB] Institution {inst_name} ({inst_id}) trial expired via quota limit "
+            f"Institution {inst_name} ({inst_id}) trial expired via quota limit "
             f"({new_count}/{quota} docs)."
         )
+        if inst_email:
+            from app.services.outbox_service import queue_transactional_email
+            queue_transactional_email(
+                db=db,
+                recipient=inst_email,
+                subject=f"DDVS Trial Quota Exceeded ({inst_name})",
+                body=f"<p>Hello {inst_name},</p><p>Your institution has reached the end of its free trial quota (<strong>{new_count}/{quota}</strong> documents issued). Please select a subscription plan to continue issuing credentials.</p>",
+                metadata={"institution_id": str(inst_id), "notice": "trial_quota_exceeded"},
+            )
 
 
 

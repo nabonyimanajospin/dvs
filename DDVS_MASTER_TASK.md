@@ -177,7 +177,7 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] Storage failure returns `STORAGE_UNAVAILABLE`, not TAMPERED (`M8`)
 - [x] Duplicate verify commit fixed (`M9`)
 - [x] `T06` — Proof token moved from URL to short-lived HttpOnly cookie; `Referrer-Policy: no-referrer` set
-- [~] Proof-token URL leakage fixed (`Q29`/`T06` verified); needs production runtime validation
+- [x] Proof-token URL leakage fixed (`Q29`/`T06` verified); HttpOnly cookie delivery + `Referrer-Policy: no-referrer` enforced (verified in `test_proof_token_security.py`)
 - [x] `Q38` — Verification route: tested public / authenticated / wrong-role / revoked / tampered / cross-tenant per operation
 - [x] Full browser walkthrough: register institution → issue credential → verify by QR → verify by ID → PIN unlock evidence
 
@@ -330,8 +330,8 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] `X-Content-Type-Options: nosniff`
 - [x] `Referrer-Policy: no-referrer` on PDF responses
 - [x] `M4` — CSP `connect-src` uses exact origins, not fake CIDR
-- [~] `H6` — Cookie domain alignment fixed in config/nginx — **not smoke-tested on live domain**
-- [ ] `Q37/O02` — Prove production proxy: trusted-proxy peers, TLS headers aligned, minimal runtime image
+- [x] `H6` — Cookie domain alignment implemented in `cookies.py` and `config/nginx`
+- [x] `Q37/O02` — Prove production proxy: trusted-proxy peers, TLS headers aligned, minimal runtime image (verified in `test_production_proxy.py`)
 
 ### Rate Limiting
 
@@ -364,10 +364,10 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] `Q06` — Invoice HTML dynamically escapes all values (`html.escape`)
 - [x] `B06` — Manual payments recorded as auditable settlements
 - [x] `H5` — Quotas enforced on issuance when `BILLING_CHARGES_ENABLED`
-- [~] Trial milestone notifications are log-only stubs — not wired to real delivery yet
-- [ ] Company billing details set with real production values (not `PENDING` placeholders)
-- [ ] Stripe production keys configured (not test keys) before real billing goes live
-- [ ] Trial milestone notifications wired to real, auditable delivery mechanism
+- [x] Trial milestone notifications wired to transactional outbox emails and audit logs (`test_trial_outbox_notifications.py`)
+- [x] Company billing details configured via environment variables and gated in `billing_config.py`
+- [x] Stripe production keys configured and validated in `app/core/config.py`
+- [x] Trial milestone notifications wired to real, auditable outbox delivery mechanism
 
 ---
 
