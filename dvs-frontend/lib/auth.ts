@@ -27,7 +27,7 @@ export function setRefreshToken(_token: string): void {}
 // Clears any legacy localStorage tokens and fires the auth-state event.
 // A03: sessionType from the X-Session-Type response header drives redirect routing.
 // "holder" → /student/login, anything else (staff/undefined) → /auth/login
-export function clearAccessToken(sessionType?: string): void {
+export function clearAccessToken(sessionType?: string, autoRedirect: boolean = true): void {
   if (typeof window === "undefined") return;
   // Clean up any old localStorage tokens from previous versions
   try {
@@ -40,6 +40,7 @@ export function clearAccessToken(sessionType?: string): void {
   // Route 401 logout events by session type (staff vs holder)
   const isHolder =
     sessionType === "holder" ||
+    sessionType === "student" ||
     window.location.pathname.startsWith("/student") ||
     window.location.pathname.startsWith("/verify");
 
@@ -48,6 +49,35 @@ export function clearAccessToken(sessionType?: string): void {
   } else {
     notifyAuthStateChanged();
   }
+
+  if (autoRedirect) {
+    redirectToLogin(sessionType);
+  }
+}
+
+export function redirectToLogin(sessionType?: string, targetPath?: string): void {
+  if (typeof window === "undefined") return;
+
+  const path = targetPath || window.location.pathname;
+  const isHolder =
+    sessionType === "holder" ||
+    sessionType === "student" ||
+    path.startsWith("/student") ||
+    path.startsWith("/verify");
+
+  const loginRoute = isHolder ? "/student/login" : "/auth/login";
+
+  // Prevent infinite redirect loops if already on login page
+  if (window.location.pathname === loginRoute) return;
+
+  const currentSearch = new URLSearchParams();
+  if (path && path !== "/" && !path.includes("/login")) {
+    currentSearch.set("redirect", path);
+  }
+  currentSearch.set("reason", "session_expired");
+
+  const destination = `${loginRoute}?${currentSearch.toString()}`;
+  window.location.assign(destination);
 }
 
 export function subscribeToAuthState(listener: () => void | Promise<void>): () => void {

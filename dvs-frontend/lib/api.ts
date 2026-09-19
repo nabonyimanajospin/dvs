@@ -194,13 +194,15 @@ export async function apiFetchWithAuth<T>(path: string, init?: RequestInit): Pro
     // Staff (institution_admin, registrar, auditor) → /auth/login
     // Holders (students, institution users) → /student/login
     const sessionType = res.headers.get("X-Session-Type");
-    if (path.startsWith("/student-portal/") || sessionType === "holder" || sessionType === "student") {
-      clearAccessToken("holder");
+    const isHolder = path.startsWith("/student-portal/") || sessionType === "holder" || sessionType === "student";
+
+    if (isHolder) {
+      clearAccessToken("holder", true);
       throw new Error("Session expired. Please sign in again with a verification code.");
     }
     const refreshed = await tryRefreshViaCookie();
     if (!refreshed) {
-      clearAccessToken(sessionType ?? undefined);
+      clearAccessToken(sessionType ?? undefined, true);
       throw new Error("Session expired. Please login again.");
     }
     let retryRes: Response;

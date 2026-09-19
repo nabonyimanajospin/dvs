@@ -9,6 +9,7 @@ import base64
 import json
 from pathlib import Path
 from datetime import datetime, timezone
+from typing import Any
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
@@ -16,6 +17,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 )
 from cryptography.hazmat.primitives.serialization import (
     BestAvailableEncryption,
+    NoEncryption,
     Encoding,
     PrivateFormat,
     PublicFormat,
@@ -25,6 +27,7 @@ from cryptography.hazmat.primitives.serialization import (
 from sqlalchemy.orm import Session
 
 from app.models.institution import Institution
+from app.core.kms import get_kms_provider
 
 KEYS_DIR = Path("./storage/keys")
 PRIVATE_KEY_PATH = KEYS_DIR / "dvs_private.pem"
@@ -102,14 +105,12 @@ def freeze_credential_snapshot(
     return json.dumps(snapshot, sort_keys=True, separators=(",", ":"))
 
 
-def snapshot_diverged_fields(document) -> list[str]:
+def snapshot_diverged_fields(document: Any) -> list[str]:
     """Compare a live Document row against its frozen snapshot.
 
     Returns a sorted list of field names whose live values differ from the
-    certified snapshot.  An empty list means nothing diverged (or there is no
+    certified snapshot. An empty list means nothing diverged (or there is no
     snapshot, i.e. a legacy document).
-
-    This function is deliberately read-only and never raises — errors return [].
 
     Args:
         document: A ``Document`` ORM row (or any object with the expected attrs).
@@ -257,17 +258,24 @@ def _get_institution_key_password(institution: Institution) -> bytes:
 
 
 def _load_institution_private_key(institution: Institution) -> Ed25519PrivateKey:
-    """Load private key using per-institution derived key, falling back to master key for legacy records."""
+    """Load private key using KMS provider, falling back to legacy KEK formats."""
+    kms = get_kms_provider()
+    raw_payload = institution.signing_private_key_pem or ""
     try:
-        return load_pem_private_key(
-            institution.signing_private_key_pem.encode(),
-            password=_get_institution_key_password(institution),
-        )
+        pem_bytes = kms.decrypt_private_key(institution.id, raw_payload)
+        return load_pem_private_key(pem_bytes, password=None)
     except Exception:
-        return load_pem_private_key(
-            institution.signing_private_key_pem.encode(),
-            password=_get_key_password(),
-        )
+        # Fallback for PBKDF2 PKCS8 encrypted legacy keys
+        try:
+            return load_pem_private_key(
+                raw_payload.encode(),
+                password=_get_institution_key_password(institution),
+            )
+        except Exception:
+            return load_pem_private_key(
+                raw_payload.encode(),
+                password=_get_key_password(),
+            )
 
 
 def ensure_institution_signing_keys(db: Session, institution: Institution) -> None:
@@ -275,12 +283,13 @@ def ensure_institution_signing_keys(db: Session, institution: Institution) -> No
         return
 
     private_key = Ed25519PrivateKey.generate()
-    password = _get_institution_key_password(institution)
-    institution.signing_private_key_pem = private_key.private_bytes(
+    pem_bytes = private_key.private_bytes(
         Encoding.PEM,
         PrivateFormat.PKCS8,
-        BestAvailableEncryption(password),
-    ).decode()
+        NoEncryption(),
+    )
+    kms = get_kms_provider()
+    institution.signing_private_key_pem = kms.encrypt_private_key(institution.id, pem_bytes)
     institution.signing_public_key_pem = private_key.public_key().public_bytes(
         Encoding.PEM,
         PublicFormat.SubjectPublicKeyInfo,
@@ -437,14 +446,15 @@ def rotate_institution_signing_key(db: Session, institution: Institution) -> str
             retired.append(institution.signing_public_key_pem)
             institution.retired_public_keys = retired
 
-    # Generate and persist the new key pair.
+    # Generate and persist the new key pair using KMS provider.
     new_private_key = Ed25519PrivateKey.generate()
-    new_password = _get_institution_key_password(institution)
-    institution.signing_private_key_pem = new_private_key.private_bytes(
+    new_pem_bytes = new_private_key.private_bytes(
         Encoding.PEM,
         PrivateFormat.PKCS8,
-        BestAvailableEncryption(new_password),
-    ).decode()
+        NoEncryption(),
+    )
+    kms = get_kms_provider()
+    institution.signing_private_key_pem = kms.encrypt_private_key(institution.id, new_pem_bytes)
     new_public_pem = new_private_key.public_key().public_bytes(
         Encoding.PEM,
         PublicFormat.SubjectPublicKeyInfo,

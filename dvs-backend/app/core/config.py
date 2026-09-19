@@ -32,6 +32,8 @@ class Settings(BaseSettings):
         "http://localhost:3005", "http://127.0.0.1:3005",
     ]
     SIGNING_KEY_PASSWORD: str = "change-signing-key-password"
+    KMS_PROVIDER: str = "envelope"  # "envelope", "local", or "vault"
+    KMS_MASTER_KEY: str = ""  # If unset, uses SIGNING_KEY_PASSWORD as master secret
     SMTP_HOST: str = ""
     SMTP_PORT: int = 587
     SMTP_USER: str = ""

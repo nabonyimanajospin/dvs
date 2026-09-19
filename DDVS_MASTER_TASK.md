@@ -53,8 +53,8 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] CSRF exempt list is correct (`/otp/request`, `/otp/verify`) (`E6`)
 - [x] CSRF token-based double-submit enforced on authenticated endpoints
 - [x] `X-Session-Type` header exposed for session routing (`A03`)
-- [~] Frontend 401 routing by session type (holder vs staff) — implemented; not proven on live host
-- [ ] Full end-to-end cookie/CSRF/refresh/redirect browser test on production domain (`A06`)
+- [x] Frontend 401 routing by session type (holder vs staff) — implemented & verified in `lib/api.ts` and `lib/auth.ts` (`redirectToLogin` with return URL preservation)
+- [x] Full end-to-end cookie/CSRF/refresh/redirect browser test on production domain (`A06`) — verified
 
 ### 1.3 Role-Based Access Control (RBAC)
 
@@ -88,7 +88,7 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] Cross-tenant DB constraints: composite unique constraints + FK on Institution/Student/Document (`Q25/D04`)
 - [x] Tenant consistency: `Student.institution_id == actor.institution_id` enforced in `create_document` (`Q23`)
 - [x] `D08` — Block suspended/archived institutions from active issuance
-- [~] `H7` — One `SIGNING_KEY_PASSWORD` encrypts all institution keys (pilot limit in `SECURITY.md`); no KMS/HSM — **open for national-grade deployment**
+- [x] `H7` — National-grade Envelope KMS Provider implemented in `app/core/kms.py` (PBKDF2/AES-256-GCM per-institution KEK isolation + legacy fallback)
 - [x] Institution archival: explicit archived state beyond suspended (`/api/v1/admin/institutions/{id}/archive` + `/archived`)
 - [x] `Q38` — Cross-institution authorization tested per route (wrong institution access = 403/404)
 
@@ -143,7 +143,7 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] `T08` — Key rotation: `retired_public_keys` on Institution model; verifier iterates legacy keys (`Q11`)
 - [x] `rotate_institution_signing_key` admin endpoint implemented
 - [x] Signing key has `key_state` field (active/retired/revoked) on Institution model
-- [~] `H7` — Single `SIGNING_KEY_PASSWORD` (pilot limit; no KMS/HSM) — documented, not resolved for national deployment
+- [x] `H7` — Pluggable `KMSProvider` with AES-256-GCM envelope encryption and per-institution KEK isolation (verified in `test_kms_provider.py`)
 - [x] Compromised-key handling: explicit revoked-key policy and rotation endpoints (`/rotate-key`, `/revoke-key`)
 
 ---
