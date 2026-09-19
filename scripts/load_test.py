@@ -4,10 +4,19 @@ Benchmarks document verification endpoints under concurrent load and reports
 p50, p90, and p95 latency percentiles.
 """
 
+import sys
+import os
 import time
 import asyncio
 from typing import List
 import statistics
+from pathlib import Path
+
+# Add dvs-backend directory to sys.path so app.main can be imported
+BACKEND_DIR = Path(__file__).resolve().parents[1] / "dvs-backend"
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
 from fastapi.testclient import TestClient
 from app.main import app
 
