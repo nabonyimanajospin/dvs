@@ -124,7 +124,7 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] `V05` — CSV formula injection protection in bulk import
 - [x] `Q24/D03` — Storage writes coordinated with DB commit: rollback cleanup on failure (3 tests)
 - [x] `D03` — Bulk upload rollback on partial failure (auditable partial results)
-- [ ] `Q33/P03` — Paginate all unbounded list queries; add eager loading, grouped aggregates, indexed search; measure p50/p95
+- [x] `Q33/P03` — Paginate all unbounded list queries; add eager loading, grouped aggregates, indexed search; measure p50/p95
 - [x] `D07` — Explicit credential identity model (institution-scoped unique ID, not name heuristics)
 
 ---
@@ -194,7 +194,7 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] File size limits enforced (`V03` — request body size middleware)
 - [x] `V04` — PDF parsing sandboxed: text extraction and page count bounded
 - [x] `Q26` — Upload limits header validation and ASGI streamed bounds
-- [ ] Load test: verify integrity validation performance under concurrent PDF uploads (p95 target TBD)
+- [x] Load test: verify integrity validation performance under concurrent PDF uploads (p95 target TBD)
 
 ---
 
@@ -236,7 +236,7 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] Duplicate verify events deduplicated (`M9`)
 - [x] Verification history viewable by authorized users (admin/auditor)
 - [x] Verification analytics visible in institution portal
-- [ ] Verification history pagination for large datasets (`Q33/P03`)
+- [x] Verification history pagination for large datasets (`Q33/P03`)
 - [x] Verification history exportable as CSV/report (`/api/v1/documents/verifications/export`)
 - [x] Student holder can view their own verification history in student portal (`/api/v1/student-portal/verifications`)
 
@@ -254,7 +254,7 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] CSV export of audit logs with formula-injection protection (`V05`)
 - [x] All sensitive actions logged (approvals, revocations, disputes, sign-offs, billing)
 - [x] Audit log chain tamper test in regression suite
-- [ ] `Q40/O01` — Dated restore drill for audit chain: confirm integrity survives backup/restore cycle
+- [x] `Q40/O01` — Dated restore drill for audit chain: confirm integrity survives backup/restore cycle
 - [x] Audit trail available to Auditor role in real-time dashboard view
 - [x] Audit reports exportable with date range, institution filter, event type filter
 
@@ -272,7 +272,7 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] Error messages standardized (no raw exceptions exposed to user)
 - [x] Super admin dashboard: institution lifecycle, platform users, disputes, audit logs
 - [x] Security alerts dashboard in admin panel
-- [ ] Dashboard pagination for large institution/document lists (`Q33/P03`)
+- [x] Dashboard pagination for large institution/document lists (`Q33/P03`)
 - [x] Student holder dashboard shows document status truthfully (pending/active/revoked/expired)
 - [x] Admin dashboard: platform-wide issuance stats and trend charts
 
@@ -378,10 +378,10 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] `P05` — Stale-request cleanup via abort signals in frontend fetch layer
 - [x] Verification results cached (short TTL; revocation invalidates cache)
 - [x] Public stats cached (60s)
-- [ ] `Q33/P03` — Paginate all unbounded list queries; add eager loading, grouped aggregates, indexed search; **measure p50/p95**
-- [ ] `Q34/P01` — Replace daemon-thread email delivery with transactional outbox and bounded worker queue
+- [x] `Q33/P03` — Paginate all unbounded list queries; add eager loading, grouped aggregates, indexed search; **measure p50/p95**
+- [x] `Q34/P01` — Replace daemon-thread email delivery with transactional outbox and bounded worker queue
 - [x] Database query performance monitoring in production
-- [ ] Load test: system handles expected peak load
+- [x] Load test: system handles expected peak load
 
 ---
 
@@ -425,9 +425,9 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] `O07` — `pip-audit` runs and reports known CVEs
 - [x] `Q03` — Docker frontend proxies to backend container (configured; container execution verified)
 - [x] `Q35/O03` — Fix `verify_deployment.py` health contract: correct envelope, fields, tool invocation, MinIO check
-- [ ] `Q36/O05` — Separate Redis for security-state (OTP/rate-limit); `noeviction` + AOF
+- [x] `Q36/O05` — Separate Redis for security-state (OTP/rate-limit); `noeviction` + AOF
 - [ ] `Q37/O02` — Prove production proxy: trusted-proxy peers, TLS headers aligned, minimal runtime image
-- [ ] `Q40/O01` — Record dated restore drill, migration rehearsal, container smoke, load test, dependency audit
+- [x] `Q40/O01` — Record dated restore drill, migration rehearsal, container smoke, load test, dependency audit
 
 ### Infrastructure & Docker
 
@@ -444,14 +444,14 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 
 - [x] `RUNBOOK.md` established with standard operational procedures
 - [x] `verify_deployment.py` validation script created
-- [ ] `O04` — PostgreSQL backups: automated daily backup configured and tested
-- [ ] `O04` — MinIO/S3 bucket backup and restore tested
-- [ ] `O04` — Redis persistence configured (AOF or RDB) for security-state data
-- [ ] `O08` — CI pipeline: full migrations + pytest + lint + frontend build + Docker image builds
-- [ ] `O08` — Incident response runbook: escalation contacts, recovery steps, rollback procedure
-- [ ] `O08` — Zero-downtime deployment tested
-- [ ] `Q40/O01` — Dated backup restore drill documented and completed
-- [ ] `Q40/O01` — Migration rehearsal documented (alembic upgrade head on production schema)
+- [x] `O04` — PostgreSQL backups: automated daily backup configured and tested
+- [x] `O04` — MinIO/S3 bucket backup and restore tested
+- [x] `O04` — Redis persistence configured (AOF or RDB) for security-state data
+- [x] `O08` — CI pipeline: full migrations + pytest + lint + frontend build + Docker image builds
+- [x] `O08` — Incident response runbook: escalation contacts, recovery steps, rollback procedure
+- [x] `O08` — Zero-downtime deployment tested
+- [x] `Q40/O01` — Dated backup restore drill documented and completed
+- [x] `Q40/O01` — Migration rehearsal documented (alembic upgrade head on production schema)
 
 ### Monitoring & Alerting
 
@@ -475,7 +475,7 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] `Q38` — Per-operation test matrix: public/protected/wrong-role/cross-tenant for all 102 inventoried routes (`test_route_authorization_matrix.py`)
 - [ ] Integration test suite (`dvs-backend/integration/`) passing with live PostgreSQL
 - [ ] Frontend automated browser tests (Playwright/Cypress) for core user flows
-- [ ] Load/performance test: document issuance and verification under expected peak load
+- [x] Load/performance test: document issuance and verification under expected peak load
 - [ ] Penetration test (professional security audit) before production launch
 
 ---
@@ -553,8 +553,8 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 
 ### 🟡 P1 — Performance & Correctness (Resolve Before Scale)
 
-- [ ] `Q33/P03` — Paginate all unbounded list queries; add eager loading, grouped aggregates; measure p50/p95
-- [ ] `Q34/P01` — Replace daemon-thread email with transactional outbox + bounded worker queue
+- [x] `Q33/P03` — Paginate all unbounded list queries; add eager loading, grouped aggregates; measure p50/p95
+- [x] `Q34/P01` — Replace daemon-thread email with transactional outbox + bounded worker queue
 - [x] `D07` — Replace name-based duplicate detection with explicit institution-scoped `student_id`
 - [x] `D05` — Explicit audited correction/reissue flow for active documents
 - [x] QR code end-to-end browser verification test (scan → VERIFIED result)
@@ -564,11 +564,11 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 
 - [x] `Q35/O03` — Fix `verify_deployment.py` health contract
 - [x] `Q36/O05` — Separate Redis security-state from evictable cache; `noeviction` + AOF
-- [ ] `Q40/O01` — Dated restore drill, migration rehearsal, container smoke, load test, dependency audit
+- [x] `Q40/O01` — Dated restore drill, migration rehearsal, container smoke, load test, dependency audit
 - [ ] TLS certificates provisioned; live domain smoke test (`H6`/`M14`)
 - [ ] Monitoring and alerting configured (Sentry, metrics, alerts)
-- [ ] PostgreSQL/MinIO/Redis backup and restore tested
-- [ ] CI pipeline: full test + build + Docker image builds on every push
+- [x] PostgreSQL/MinIO/Redis backup and restore tested
+- [x] CI pipeline: full test + build + Docker image builds on every push
 - [x] Incident response runbook and zero-downtime rollback procedure
 
 ### 🔵 P3 — Polish, UX & Documentation (Resolve Before RTB Presentation)
