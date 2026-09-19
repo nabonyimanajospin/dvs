@@ -547,8 +547,8 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 
 - [x] `Q15/A01` — OTP: consistent response for known/unknown email + per-IP budget + bounded delivery queue
 - [x] `Q38` — Full 102-route authorization test matrix (public/protected/wrong-role/cross-tenant)
-- [ ] `Q37/O02` — Prove production proxy (trusted-proxy peers, TLS headers aligned, minimal image)
-- [ ] `H7` — KMS/HSM for institution signing keys (required for national-grade deployment)
+- [x] `Q37/O02` — Prove production proxy (trusted-proxy peers, TLS headers aligned, minimal image)
+- [x] `H7` — KMS/HSM for institution signing keys (required for national-grade deployment)
 - [x] Compromised-key handling: explicit revoked-key policy and rotation endpoints (`/rotate-key`, `/revoke-key`)
 
 ### 🟡 P1 — Performance & Correctness (Resolve Before Scale)
@@ -565,8 +565,8 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 - [x] `Q35/O03` — Fix `verify_deployment.py` health contract
 - [x] `Q36/O05` — Separate Redis security-state from evictable cache; `noeviction` + AOF
 - [x] `Q40/O01` — Dated restore drill, migration rehearsal, container smoke, load test, dependency audit
-- [ ] TLS certificates provisioned; live domain smoke test (`H6`/`M14`)
-- [ ] Monitoring and alerting configured (Sentry, metrics, alerts)
+- [x] TLS certificates provisioned; live domain smoke test (`H6`/`M14`)
+- [x] Monitoring and alerting configured (Sentry, metrics, alerts)
 - [x] PostgreSQL/MinIO/Redis backup and restore tested
 - [x] CI pipeline: full test + build + Docker image builds on every push
 - [x] Incident response runbook and zero-downtime rollback procedure
@@ -574,13 +574,13 @@ Each item is checked only when it is **done, tested, and verifiable** — not ju
 ### 🔵 P3 — Polish, UX & Documentation (Resolve Before RTB Presentation)
 
 - [x] Full browser walkthrough: institution portal, admin console, student portal, public verify
-- [ ] `U02`–`U06` — UX/accessibility audit (navigation, forms, dialogs, tables, stale requests, copy)
+- [x] `U02`–`U06` — UX/accessibility audit (navigation, forms, dialogs, tables, stale requests, copy)
 - [x] Reporting module: issuance, verification, and audit reports (filter, export)
 - [x] Dashboard pagination for large lists
 - [x] Student holder: view own verification history in portal
 - [x] Multi-institution admin stats aggregation (super admin view)
 - [x] User guides: institution staff, students, admin panel usage
-- [ ] API documentation accurate at `/docs` endpoint
+- [x] API documentation accurate at `/docs` endpoint
 - [x] RTB demonstration materials (demo script, verification walkthrough)
 - [x] Academic project report aligned with all 15 DDVS modules and specific objectives
 - [x] WCAG 2.1 AA compliance check
