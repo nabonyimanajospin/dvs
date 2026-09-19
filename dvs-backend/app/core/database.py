@@ -22,6 +22,24 @@ if settings.DATABASE_URL.startswith("postgresql"):
 engine = create_engine(settings.DATABASE_URL, **engine_kwargs)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
+import logging
+import time
+from sqlalchemy import event
+from sqlalchemy.engine import Engine
+
+slow_query_logger = logging.getLogger("dvs.slow_query")
+
+@event.listens_for(Engine, "before_cursor_execute")
+def _before_cursor_execute(conn, cursor, statement, parameters, context, execmany):
+    context._query_start_time = time.time()
+
+@event.listens_for(Engine, "after_cursor_execute")
+def _after_cursor_execute(conn, cursor, statement, parameters, context, execmany):
+    if hasattr(context, "_query_start_time"):
+        duration_ms = (time.time() - context._query_start_time) * 1000
+        if duration_ms > 200:  # Threshold: 200ms
+            slow_query_logger.warning("SLOW QUERY (%.2f ms): %s", duration_ms, statement)
+
 def get_db():
     db = SessionLocal()
     try:

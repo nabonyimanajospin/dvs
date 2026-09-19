@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app.api.v1.endpoints import admin, auth, documents, institutions, payment_admin, students, verification, student_portal, webhooks, search
+from app.api.v1.endpoints import admin, auth, documents, institutions, payment_admin, students, verification, student_portal, webhooks, search, metrics
 
 api_router = APIRouter()
 api_router.include_router(auth.router, prefix="/auth", tags=["auth"])
@@ -13,4 +13,5 @@ api_router.include_router(student_portal.router, prefix="/student-portal", tags=
 api_router.include_router(admin.router, prefix="/admin", tags=["admin"])
 api_router.include_router(payment_admin.router, prefix="/admin/payments", tags=["admin-payments"])
 api_router.include_router(search.router, prefix="/search", tags=["search"])
+api_router.include_router(metrics.router, prefix="/metrics", tags=["metrics"])
 

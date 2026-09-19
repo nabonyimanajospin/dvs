@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, Index, String, Text, Uuid
+from sqlalchemy import DateTime, Index, Integer, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -12,9 +12,10 @@ class VerificationLog(Base):
     __table_args__ = (
         Index("ix_verification_logs_checked_at", "checked_at"),
         Index("ix_verification_logs_outcome_checked_at", "outcome", "checked_at"),
+        {"sqlite_autoincrement": True},
     )
 
-    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     public_document_id: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
     outcome: Mapped[str] = mapped_column(String(20), nullable=False)
     requester_ip: Mapped[str | None] = mapped_column(String(80), nullable=True)
@@ -27,9 +28,10 @@ class AuditLog(Base):
     __table_args__ = (
         Index("ix_audit_logs_created_at", "created_at"),
         Index("ix_audit_logs_action_created_at", "action", "created_at"),
+        {"sqlite_autoincrement": True},
     )
 
-    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     actor_user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     actor_role: Mapped[str | None] = mapped_column(String(50), nullable=True)
     action: Mapped[str] = mapped_column(String(120), nullable=False)
