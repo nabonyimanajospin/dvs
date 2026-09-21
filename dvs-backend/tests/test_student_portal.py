@@ -108,11 +108,14 @@ def test_otp_request_unregistered_email_returns_consistent_success(client):
 
     app.dependency_overrides[deps_module.get_db] = mock_db
 
-    response = client.post("/api/v1/student-portal/otp/request", json={"email": email})
-    assert response.status_code == 200
-    assert response.json()["success"] is True
-    assert response.json()["data"]["otp_requested"] is True
-    assert "If this email is registered" in response.json()["data"]["message"]
+    with patch("app.api.v1.endpoints.student_portal.store_otp_code") as mock_store:
+        response = client.post("/api/v1/student-portal/otp/request", json={"email": email})
+        assert response.status_code == 200
+        assert response.json()["success"] is True
+        assert response.json()["data"]["otp_requested"] is True
+        assert "If this email is registered" in response.json()["data"]["message"]
+        mock_store.assert_not_called()
+        db.add.assert_not_called()
 
 
 def test_verify_otp_success_sets_cookie(client):
@@ -161,7 +164,11 @@ def test_get_student_documents(client):
     q.outerjoin.return_value = q
     q.filter.return_value = q
     q.order_by.return_value = q
-    q.all.return_value = [doc]
+    # Q33 pagination: mock count(), offset().limit().all()
+    q.count.return_value = 1
+    q_paginated = MagicMock()
+    q_paginated.limit.return_value.all.return_value = [doc]
+    q.offset.return_value = q_paginated
     db.query.return_value = q
 
     app.dependency_overrides[deps_module.get_current_student_email] = lambda: email
@@ -169,9 +176,12 @@ def test_get_student_documents(client):
 
     response = client.get("/api/v1/student-portal/documents")
     assert response.status_code == 200
-    items = response.json()["data"]
+    data = response.json()["data"]
+    items = data["documents"]
     assert len(items) == 1
     assert items[0]["public_document_id"] == doc.public_document_id
+    assert data["pagination"]["total"] == 1
+    assert data["pagination"]["has_more"] is False
 
 
 def test_get_student_pdf_success(client):

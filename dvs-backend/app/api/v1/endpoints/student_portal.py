@@ -84,8 +84,21 @@ def request_student_login_otp(
     if student_exists or doc_exists:
         otp_code = generate_otp_code()
         store_otp_code(f"student_portal:{email}", otp_code)
-        from app.services.email_service import dispatch_email_async
-        dispatch_email_async(send_student_portal_login_otp, email, otp_code)
+        from app.services.outbox_service import queue_transactional_email
+        otp_body = (
+            f"<p>Dear Student / Graduate,</p>"
+            f"<p>Your one-time login code for the Digital Document Verification System (DDVS) Student Portal is:</p>"
+            f"<h2 style='letter-spacing: 4px; font-family: monospace;'>{otp_code}</h2>"
+            f"<p>This code expires in 15 minutes. Do not share it with anyone.</p>"
+        )
+        queue_transactional_email(
+            db,
+            recipient=email,
+            subject="Your DDVS Student Portal Access Code",
+            body=otp_body,
+            metadata={"type": "student_portal_otp", "email": email},
+        )
+        db.commit()
 
     # Q15: Always return a successful response to prevent email enumeration
     return success_response(
@@ -190,10 +203,20 @@ def get_student_me(
 def get_student_documents(
     email: str = Depends(get_current_student_email),
     db: Session = Depends(get_db),
+    limit: int = 50,
+    offset: int = 0,
 ):
+    # Q33: Enforce bounded pagination — never load an unbounded result set.
+    if limit < 1:
+        limit = 1
+    if limit > 100:
+        limit = 100
+    if offset < 0:
+        offset = 0
+
     # Query documents where holder_email == email or linked student email == email
     # Exclude pending_approval documents
-    docs = (
+    base_query = (
         db.query(Document)
         .outerjoin(Student, Document.student_id == Student.id)
         .filter(
@@ -204,26 +227,36 @@ def get_student_documents(
             Document.status != DocumentStatus.pending_approval,
         )
         .order_by(Document.created_at.desc())
-        .all()
     )
 
+    total = base_query.count()
+    docs = base_query.offset(offset).limit(limit).all()
+
     return success_response(
-        data=[
-            {
-                "public_document_id": d.public_document_id,
-                "holder_name": d.holder_name,
-                "document_type": d.document_type,
-                "department": d.department,
-                "issue_year": d.issue_year,
-                "grade_class": d.grade_class,
-                "status": d.status.value,
-                "institution_name": d.institution.name,
-                "evidence_type": d.evidence_type,
-                "expires_at": d.expires_at.isoformat() if d.expires_at else None,
-                "has_pdf": bool(d.stamped_pdf_key),
-            }
-            for d in docs
-        ]
+        data={
+            "documents": [
+                {
+                    "public_document_id": d.public_document_id,
+                    "holder_name": d.holder_name,
+                    "document_type": d.document_type,
+                    "department": d.department,
+                    "issue_year": d.issue_year,
+                    "grade_class": d.grade_class,
+                    "status": d.status.value,
+                    "institution_name": d.institution.name,
+                    "evidence_type": d.evidence_type,
+                    "expires_at": d.expires_at.isoformat() if d.expires_at else None,
+                    "has_pdf": bool(d.stamped_pdf_key),
+                }
+                for d in docs
+            ],
+            "pagination": {
+                "total": total,
+                "limit": limit,
+                "offset": offset,
+                "has_more": (offset + limit) < total,
+            },
+        }
     )
 
 
