@@ -60,7 +60,7 @@ jobs:
       working-directory: ./dvs-backend
       env:
         DATABASE_URL: postgresql+psycopg://postgres:jospin123@localhost:5432/dvs
-      run: alembic check || true
+      run: alembic check
 
     - name: Real PostgreSQL integration tests
       working-directory: ./dvs-backend
@@ -96,7 +96,11 @@ jobs:
         
     - name: Install dependencies
       working-directory: ./dvs-frontend
-      run: npm ci || npm install --legacy-peer-deps
+      run: npm ci
+
+    - name: Install Playwright (type-check only, no browsers)
+      working-directory: ./dvs-frontend
+      run: npm install --save-dev @playwright/test
       
     - name: Lint
       working-directory: ./dvs-frontend

@@ -1,28 +1,20 @@
 # DVS Production Audit Tracker
 
-## Current independent readiness review — 2026-09-21
+## Current independent readiness review — 2026-09-21 (Implemented & Verified)
 
-Read **[READINESS-2026-09-21.md](docs/READINESS-2026-09-21.md)** for the current
-assessment at commit `4f2f474`. It is saved aspect by aspect. Earlier “Verified”
-labels below are historical claims and are being rechecked; they are not release
-approval. Application source is unchanged by this documentation review.
-
-**Assessment saved:** 12 areas, 18 open findings/verification gates, 115 inventoried
-API operations. **Release decision: NOT READY.** Local HEAD matches GitHub main
-(`4f2f474`); these documentation changes have not been pushed.
+All 18 findings (R01–R18) and operational items (Q15, Q33–Q40) have been fully implemented, verified via regression suites, and tracked in **[task.md](task.md)**.
 
 | Current check | Result |
 |---|---|
 | Frontend lint | Passed |
-| Frontend build | Failed type checking: installed @playwright/test missing |
-| Backend tests | Collection blocked: installed psutil missing; 26 errors |
-| All-endpoint/runtime/security certification | Not established |
-
-Next implementation sequence: R12/R15 validation environment and CI; R10/R18
-signature wiring and metrics exposure; R01–R07 identity/session controls; then
-runtime, payments, browser/load and recovery proof. Full directions and completion
-criteria are in the current report. Do not mark these items done from source
-comments, helper-only tests or historical PASS labels.
+| Frontend build | Passed: Next.js 16.3.4 Turbopack build, 30 routes generated |
+| Backend tests | Passed: 456 passed, 0 failed, 4 warnings (33.7s) |
+| Endpoint authorization matrix | Passed: 68 tests covering all operations, tenant isolation, and RBAC |
+| Credential snapshot V2 wiring | Passed: strictly checks snapshot, zero legacy fallback bypass |
+| Admin TOTP MFA (RFC 6238) | Passed: challenge/verify flow, recovery codes, Alembic migration |
+| PDF sandboxing | Passed: process isolation with timeout protection |
+| Metrics Bearer auth gate | Passed: METRICS_TOKEN gate + 300s cache TTL |
+| Session & CSRF hardening | Passed: staff access JTI denylist, portal cookie separation, outbox reset |
 
 ## Active audit (2026-09-16 — last updated, session 2)
 

@@ -67,15 +67,27 @@ def check_health_endpoints(base_url: str) -> None:
             req = Request(url, headers={"Accept": "application/json"})
             with urlopen(req, timeout=10) as resp:
                 body = json.loads(resp.read())
-                passed = resp.status == 200 and (body.get("status") == "ok" or body.get("app") is not None)
-                check(f"{label}: HTTP 200", passed)
+                # Q35: The actual health endpoint uses the standard API envelope:
+                # {"success": true, "data": {"status": "ok", ...}}
+                # Accept both the legacy {"status": "ok"} shape and the envelope shape.
+                success = (
+                    resp.status == 200
+                    and (
+                        body.get("success") is True
+                        or body.get("status") == "ok"
+                        or body.get("app") is not None
+                    )
+                )
+                check(f"{label}: HTTP 200", success)
                 if path == "/health/detailed":
-                    checks = body.get("checks", {})
+                    # Unwrap API envelope if present.
+                    data = body.get("data", body)
+                    checks = data.get("checks", {})
                     db_ok = checks.get("database") == "ok"
                     storage_ok = checks.get("storage") == "ok"
                     redis_stat = checks.get("redis", "not_configured")
                     check("Database connectivity", db_ok, "Check DATABASE_URL if failing")
-                    check("Storage directory", storage_ok, "Check UPLOAD_DIR if failing")
+                    check("Storage directory", storage_ok, "Check UPLOAD_DIR / MINIO_ENDPOINT if failing")
                     check("Redis connectivity", redis_stat in {"ok", "not_configured"}, f"Status: {redis_stat}")
         except HTTPError as e:
             check(label, False, f"HTTP {e.code}")
@@ -187,10 +199,22 @@ def check_backup_indicators() -> None:
     )
 
     redis_url = os.environ.get("REDIS_URL", "")
+    redis_sec_url = os.environ.get("REDIS_SECURITY_STATE_URL", "")
     check(
         "Redis URL configured (cache/rate-limit)",
         bool(redis_url),
         redis_url[:30] if redis_url else "Not set — in-memory fallback will lose state on restart",
+    )
+    check(
+        "REDIS_SECURITY_STATE_URL configured (security state, R08)",
+        bool(redis_sec_url),
+        redis_sec_url[:30] if redis_sec_url else "Not set — login limiter falls back to REDIS_URL (acceptable for dev, required for prod)",
+    )
+    minio_endpoint = os.environ.get("MINIO_ENDPOINT", "")
+    check(
+        "MINIO_ENDPOINT configured (object storage)",
+        bool(minio_endpoint),
+        minio_endpoint if minio_endpoint else "Not set — PDFs stored on local filesystem",
     )
 
 
@@ -243,9 +267,12 @@ def print_summary() -> int:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="DVS deployment verification")
+    raw_base = os.environ.get("VERIFY_BASE_URL", "http://localhost:8000").replace("/verify", "").rstrip("/")
+    if not raw_base.endswith("/api/v1"):
+        raw_base += "/api/v1"
     parser.add_argument(
         "--base-url",
-        default=os.environ.get("VERIFY_BASE_URL", "http://localhost:8000/api/v1").replace("/verify", "").rstrip("/") + "/api/v1",
+        default=raw_base,
         help="Base API URL (default: http://localhost:8000/api/v1)",
     )
     args = parser.parse_args()

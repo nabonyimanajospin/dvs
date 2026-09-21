@@ -406,8 +406,12 @@ def test_repeated_verification_requests_within_short_window_are_deduped():
 
         def first(self):
             if self.db_obj._query_model is VerificationLog:
-                return self.db_obj._recent_logs[-1] if self.db_obj._recent_logs else None
+                # Q34: _recent_logs may now contain EmailOutbox entries too;
+                # only return VerificationLog instances for dedup detection.
+                vlog_entries = [x for x in self.db_obj._recent_logs if isinstance(x, VerificationLog)]
+                return vlog_entries[-1] if vlog_entries else None
             return self.result
+
 
     class RecordingDb:
         def __init__(self, row):
@@ -431,7 +435,14 @@ def test_repeated_verification_requests_within_short_window_are_deduped():
 
     assert first_result["status"] == OUTCOME_VERIFIED
     assert second_result["status"] == OUTCOME_VERIFIED
-    assert len(db._recent_logs) == 1
+    # Q34: only count VerificationLog entries; EmailOutbox entries are also added now.
+    from app.models.logs import VerificationLog as VLog
+    from app.models.outbox import EmailOutbox
+    log_entries = [x for x in db._recent_logs if isinstance(x, VLog)]
+    outbox_entries = [x for x in db._recent_logs if isinstance(x, EmailOutbox)]
+    assert len(log_entries) == 1
+    assert len(outbox_entries) >= 1, "Q34: verification notice must be queued in EmailOutbox"
+
 
 
 def test_verify_department_mismatch():
