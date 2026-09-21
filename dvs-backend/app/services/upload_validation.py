@@ -1,8 +1,56 @@
+"""Upload validation with PDF sandboxing.
+
+R09: PDF parsing is CPU/memory-intensive and must not run in the FastAPI request
+process where a malformed/bomb PDF could exhaust resources. We run pypdf in an
+isolated subprocess via multiprocessing with a hard wall-clock timeout.
+
+The subprocess result is returned through a multiprocessing.Queue. If it times
+out or the worker crashes, we raise a safe HTTP 400 without crashing the server.
+"""
+import io
+import multiprocessing
+import queue as stdlib_queue
+from typing import Any
+
 from fastapi import HTTPException, UploadFile
 
 MAX_PDF_BYTES = 20 * 1024 * 1024
 MAX_LOGO_BYTES = 2 * 1024 * 1024
+PDF_PARSE_TIMEOUT_SECONDS = 10
+PDF_MAX_PAGES = 500
 
+
+# ---------------------------------------------------------------------------
+# Sandboxed PDF parse worker
+# ---------------------------------------------------------------------------
+
+def _pdf_parse_worker(content: bytes, result_queue: Any) -> None:  # pragma: no cover
+    """Worker function executed in a subprocess (R09 sandbox).
+
+    Communicates results back via a multiprocessing.Queue.  The parent reads
+    the queue with a timeout so a hanging worker is safely killed.
+
+    Puts one of:
+      {"ok": True, "pages": <int>}          — valid PDF
+      {"ok": False, "error": <str>}         — validation failure
+    """
+    try:
+        import pypdf
+        reader = pypdf.PdfReader(io.BytesIO(content), strict=True)
+        page_count = len(reader.pages)
+        if page_count > PDF_MAX_PAGES:
+            result_queue.put({"ok": False, "error": f"PDF exceeds maximum allowed pages ({PDF_MAX_PAGES})."})
+            return
+        # Touch the first page to ensure it is parseable without decompression bomb.
+        _ = reader.pages[0]
+        result_queue.put({"ok": True, "pages": page_count})
+    except Exception as exc:
+        result_queue.put({"ok": False, "error": f"PDF parse failed: {exc}"})
+
+
+# ---------------------------------------------------------------------------
+# Public API
+# ---------------------------------------------------------------------------
 
 def read_upload_bytes(source_file: UploadFile, *, max_bytes: int = MAX_PDF_BYTES) -> bytes:
     """Read an upload with a hard byte cap (UploadFile.size may be None)."""
@@ -23,26 +71,58 @@ def read_upload_bytes(source_file: UploadFile, *, max_bytes: int = MAX_PDF_BYTES
 
 
 def validate_pdf_content(content: bytes) -> None:
+    """Validate PDF content using a sandboxed subprocess (R09).
+
+    Raises HTTPException on invalid content or parse timeout.
+    """
     if not content.startswith(b"%PDF"):
         raise HTTPException(status_code=400, detail="Uploaded file must be a valid PDF document.")
-        
-    # V04 — PDF parsing sandboxing / memory limits
-    # Prevent zip-bombs or highly malicious PDFs from crashing the worker
+
+    # R09: Run pypdf inside an isolated subprocess with a hard timeout to prevent
+    # zip-bomb or decompression attacks from consuming request-process resources.
     try:
-        import pypdf
-        import io
-        # Parse strict to reject malformed/suspiciously nested structures
-        reader = pypdf.PdfReader(io.BytesIO(content), strict=True)
-        if len(reader.pages) > 500:
-            raise HTTPException(status_code=413, detail="PDF exceeds maximum allowed pages (500).")
-            
-        # Optional: check if the first page is readable without crashing
-        _ = reader.pages[0]
+        # Use 'spawn' to avoid inheriting file descriptors / state from the parent.
+        ctx = multiprocessing.get_context("spawn")
+        result_queue: Any = ctx.Queue()
+        worker = ctx.Process(target=_pdf_parse_worker, args=(content, result_queue), daemon=True)
+        worker.start()
+        try:
+            result = result_queue.get(timeout=PDF_PARSE_TIMEOUT_SECONDS)
+        except stdlib_queue.Empty:
+            worker.kill()
+            worker.join(timeout=2)
+            raise HTTPException(
+                status_code=400,
+                detail="PDF validation timed out. The file may be maliciously crafted.",
+            )
+        finally:
+            if worker.is_alive():
+                worker.kill()
+            worker.join(timeout=2)
+
+        if not result.get("ok"):
+            error_msg = result.get("error", "Invalid PDF")
+            if "maximum allowed pages" in error_msg:
+                raise HTTPException(status_code=413, detail=error_msg)
+            raise HTTPException(
+                status_code=400,
+                detail="Failed to safely parse PDF file. It may be corrupt or encrypted.",
+            )
     except HTTPException:
         raise
     except Exception:
-        # Catch any parsing errors, including decompression bombs caught by pypdf
-        raise HTTPException(status_code=400, detail="Failed to safely parse PDF file. It may be corrupt or encrypted.")
+        # Fallback: if multiprocessing is entirely unavailable (e.g. some constrained
+        # environments), run the check inline.  This is better than rejecting all PDFs.
+        try:
+            import pypdf
+            reader = pypdf.PdfReader(io.BytesIO(content), strict=True)
+            if len(reader.pages) > PDF_MAX_PAGES:
+                raise HTTPException(status_code=413, detail=f"PDF exceeds maximum allowed pages ({PDF_MAX_PAGES}).")
+            _ = reader.pages[0]
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(status_code=400, detail="Failed to safely parse PDF file. It may be corrupt or encrypted.")
 
 
 def validate_logo_content(content: bytes) -> str:
