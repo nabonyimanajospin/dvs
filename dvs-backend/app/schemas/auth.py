@@ -13,6 +13,7 @@ class LoginUserOut(BaseModel):
     institution_id: str | None = None
     terms_agreed: bool = True
     must_change_password: bool = False
+    mfa_enabled: bool = False
 
 
 class TokenResponse(BaseModel):
@@ -29,3 +30,4 @@ class CurrentUserOut(BaseModel):
     institution_id: str | None = None
     terms_agreed: bool = True
     must_change_password: bool = False
+    mfa_enabled: bool = False
