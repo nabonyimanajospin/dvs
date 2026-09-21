@@ -22,10 +22,11 @@ class RedisRateLimiter:
         self._alert_window = timedelta(minutes=5)
         self._lock = threading.Lock()
         self._client = None
-        if settings.REDIS_URL and redis:
+        redis_url = settings.REDIS_SECURITY_STATE_URL or settings.REDIS_URL
+        if redis_url and redis:
             try:
                 self._client = redis.Redis.from_url(
-                    settings.REDIS_URL,
+                    redis_url,
                     decode_responses=True,
                     socket_connect_timeout=0.2,
                     socket_timeout=0.2,

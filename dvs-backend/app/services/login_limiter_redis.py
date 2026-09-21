@@ -17,10 +17,14 @@ class RedisLoginRateLimiter:
         self._block_seconds = block_minutes * 60
         self._fallback = LoginRateLimiter(max_attempts=max_attempts, block_minutes=block_minutes)
         self._client = None
-        if settings.REDIS_URL and redis:
+        # R08: Prefer REDIS_SECURITY_STATE_URL (noeviction policy required) so that
+        # login abuse controls are never silently evicted under memory pressure.
+        # Fall back to REDIS_URL only if the dedicated security store is not configured.
+        redis_url = settings.REDIS_SECURITY_STATE_URL or settings.REDIS_URL
+        if redis_url and redis:
             try:
                 self._client = redis.Redis.from_url(
-                    settings.REDIS_URL,
+                    redis_url,
                     decode_responses=True,
                     socket_connect_timeout=0.2,
                     socket_timeout=0.2,
@@ -28,6 +32,7 @@ class RedisLoginRateLimiter:
                 self._client.ping()
             except Exception:
                 self._client = None
+
 
     def is_blocked(self, key: str) -> bool:
         if not self._client:
