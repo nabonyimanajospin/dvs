@@ -2,7 +2,7 @@
 
 Application codebase for **DDVS**: institutions register tamper-evident documents (PDF + QR + digital signature); the public verifies authenticity online.
 
-Current quality, security, and implementation status: **[Project audit](docs/PROJECT-AUDIT.md)** and **[Tracker](ACHIEVEMENT_TRACKER.md)**. Production readiness requires the outstanding checks in that register.
+Current quality, security, and implementation status: **[Readiness review — 21 September 2026](docs/READINESS-2026-09-21.md)** and **[Tracker](ACHIEVEMENT_TRACKER.md)**. Production approval remains blocked by the findings and verification gates in that review. [Earlier project audit](docs/PROJECT-AUDIT.md) is retained as historical context.
 
 | Layer | Stack |
 |-------|--------|

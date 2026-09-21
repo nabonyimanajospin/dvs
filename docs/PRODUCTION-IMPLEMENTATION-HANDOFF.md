@@ -1,5 +1,13 @@
 # DDVS production implementation handoff
 
+> **Current review: 2026-09-21, baseline 4f2f474 — NOT READY for production approval.**
+> Start with [READINESS-2026-09-21.md](READINESS-2026-09-21.md): 12 aspect scores,
+> R01–R18 findings, exact file targets, acceptance checks and implementation order.
+> The assessments and verified labels below are historical and must not override
+> that review. Current lint passed; backend tests and frontend build were blocked
+> by missing installed dependencies. Version 2 verification wiring, public metrics,
+> session revocation and deployment/CI gaps remain open. No fixes applied this pass.
+
 > **Last updated: 2026-09-16.** Current audit register and evidence:
 > [PROJECT-AUDIT.md](PROJECT-AUDIT.md) and
 > [ACHIEVEMENT_TRACKER.md](../ACHIEVEMENT_TRACKER.md).
