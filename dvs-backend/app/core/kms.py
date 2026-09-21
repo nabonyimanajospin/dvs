@@ -42,7 +42,10 @@ class EnvelopeKMSProvider(KMSProvider):
     def __init__(self, master_secret: str | None = None):
         secret = master_secret or settings.KMS_MASTER_KEY or settings.SIGNING_KEY_PASSWORD
         if not secret:
-            secret = "fallback-signing-key-secret-32-chars-long"
+            raise ValueError(
+                "KMS master key is not configured. "
+                "Set KMS_MASTER_KEY or SIGNING_KEY_PASSWORD in your environment."
+            )
         self._master_secret = secret.encode("utf-8")
 
     def _derive_kek(self, institution_id: str | uuid.UUID, salt: bytes) -> bytes:
@@ -111,10 +114,45 @@ class EnvelopeKMSProvider(KMSProvider):
 
 _kms_instance: KMSProvider | None = None
 
+# R17: Enumerated supported KMS provider names.  Adding a new provider requires
+# both a concrete class implementing KMSProvider AND an entry in this set.
+_SUPPORTED_KMS_PROVIDERS = {"envelope", "local", "vault", "aws"}
+
 
 def get_kms_provider() -> KMSProvider:
-    """Return configured KMSProvider instance (Singleton)."""
+    """Return configured KMSProvider instance (Singleton).
+
+    R17: Validates the KMS_PROVIDER setting at first call. Raises ValueError for
+    unsupported provider names so misconfigurations fail fast at startup rather
+    than silently falling back to a different provider at runtime.
+    """
     global _kms_instance
     if _kms_instance is None:
-        _kms_instance = EnvelopeKMSProvider()
+        provider_name = (settings.KMS_PROVIDER or "envelope").lower().strip()
+        if provider_name not in _SUPPORTED_KMS_PROVIDERS:
+            raise ValueError(
+                f"Unsupported KMS_PROVIDER '{provider_name}'. "
+                f"Supported values: {sorted(_SUPPORTED_KMS_PROVIDERS)}. "
+                "Check your KMS_PROVIDER environment variable."
+            )
+        if provider_name == "aws":
+            # AWS KMS provider requires boto3 and key ID configuration.
+            if not settings.AWS_KMS_KEY_ID:
+                raise ValueError(
+                    "KMS_PROVIDER='aws' requires AWS_KMS_KEY_ID to be set. "
+                    "Provide the full ARN or alias of your AWS KMS key."
+                )
+            # Import and instantiate the AWS KMS provider if available.
+            try:
+                from app.core.kms_aws import AwsKMSProvider  # type: ignore[import]
+                _kms_instance = AwsKMSProvider()
+            except ImportError:
+                raise ValueError(
+                    "KMS_PROVIDER='aws' requires the 'boto3' package. "
+                    "Run: pip install boto3>=1.34.0"
+                )
+        else:
+            # envelope, local, and vault all use the EnvelopeKMSProvider for now.
+            # Vault and external HSM support can be wired here when needed.
+            _kms_instance = EnvelopeKMSProvider()
     return _kms_instance
