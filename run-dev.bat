@@ -4,6 +4,7 @@ echo ===================================================
 echo   Digital Document Verification System (DDVS) Launcher
 echo ===================================================
 echo.
+
 echo [0/3] Clearing any previous server instances on ports 8000 and 3000...
 for /f "tokens=5" %%a in ('netstat -aon ^| findstr :8000 ^| findstr LISTENING') do taskkill /f /pid %%a >nul 2>&1
 for /f "tokens=5" %%a in ('netstat -aon ^| findstr :3000 ^| findstr LISTENING') do taskkill /f /pid %%a >nul 2>&1
@@ -62,18 +63,56 @@ echo [INFO] Spawning Next.js Frontend on http://localhost:3000
 start "DDVS Frontend (Next.js)" cmd /k "cd /d "%~dp0dvs-frontend" && npm run dev"
 
 echo.
-echo [INFO] Waiting 5 seconds for servers to start before opening browser...
-ping 127.0.0.1 -n 6 > nul
+echo [INFO] Waiting for servers to become ready (this may take up to 60 seconds)...
+echo [INFO] Next.js needs time to compile — please wait...
+echo.
 
-echo [INFO] Automatically opening browser landing page...
+REM --- Poll backend (port 8000) until it responds ---
+set /a backend_tries=0
+:wait_backend
+set /a backend_tries+=1
+if %backend_tries% GTR 60 (
+    echo [WARNING] Backend did not start within 60s. Continuing anyway...
+    goto wait_frontend
+)
+powershell -Command "try { $r=(Invoke-WebRequest -Uri 'http://localhost:8000/api/v1' -UseBasicParsing -TimeoutSec 2 -ErrorAction Stop).StatusCode } catch { $r=$_.Exception.Response.StatusCode.value__ }; if($r -ge 100 -and $r -lt 600){ exit 0 } else { exit 1 }" >nul 2>&1
+if %ERRORLEVEL% EQU 0 (
+    echo [OK] Backend is ready!
+    goto wait_frontend
+)
+echo     [%backend_tries%/60] Backend starting...
+ping 127.0.0.1 -n 2 >nul
+goto wait_backend
+
+REM --- Poll frontend (port 3000) until it responds ---
+:wait_frontend
+set /a frontend_tries=0
+:wait_frontend_loop
+set /a frontend_tries+=1
+if %frontend_tries% GTR 90 (
+    echo [WARNING] Frontend did not start within 90s. Opening browser anyway...
+    goto open_browser
+)
+powershell -Command "try { $r=(Invoke-WebRequest -Uri 'http://localhost:3000' -UseBasicParsing -TimeoutSec 3 -ErrorAction Stop).StatusCode } catch { $r=$_.Exception.Response.StatusCode.value__ }; if($r -ge 100 -and $r -lt 600){ exit 0 } else { exit 1 }" >nul 2>&1
+if %ERRORLEVEL% EQU 0 (
+    echo [OK] Frontend is ready!
+    goto open_browser
+)
+echo     [%frontend_tries%/90] Next.js compiling... please wait...
+ping 127.0.0.1 -n 2 >nul
+goto wait_frontend_loop
+
+:open_browser
+echo.
+echo [INFO] Opening browser now...
 start http://localhost:3000
 
 echo.
 echo ===================================================
-echo   DDVS is successfully launching!
-echo   - Main Landing Page: http://localhost:3000
-echo   - Backend API: http://localhost:8000
-echo   - Demo Verification Link: http://localhost:3000/verify/RTB-DIP-2026-000001
+echo   DDVS is UP and running!
+echo   - Main Landing Page:   http://localhost:3000
+echo   - Backend API Docs:    http://localhost:8000/docs
+echo   - Demo Verify Link:    http://localhost:3000/verify/RTB-DIP-2026-000001
 echo   - Fallback DB (if Postgres offline): dvs-backend/dvs_fallback.db
 echo ===================================================
 pause
