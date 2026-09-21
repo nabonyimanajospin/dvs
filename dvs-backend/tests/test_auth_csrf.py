@@ -37,9 +37,10 @@ def test_login_sets_cookies_and_csrf(monkeypatch):
     app.dependency_overrides.clear()
 
 
-def _make_request(method: str, cookies: dict, headers: dict):
+def _make_request(method: str, cookies: dict, headers: dict, path: str = "/api/v1/documents"):
     req = MagicMock()
     req.method = method
+    req.url.path = path
     req.cookies = cookies
     req.headers = MagicMock()
     req.headers.get = lambda key, default=None: headers.get(key.lower(), default)

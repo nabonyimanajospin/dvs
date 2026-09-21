@@ -74,8 +74,16 @@ async function fetchWithTimeout(url: string, init?: RequestInit): Promise<Respon
 
 function getCsrfToken(): string | null {
   if (typeof document === "undefined") return null;
+  // R07: Prefer holder CSRF token for student portal requests, otherwise staff token
+  const isStudent = typeof window !== "undefined" && window.location.pathname.startsWith("/student");
+  if (isStudent) {
+    const mHolder = document.cookie.match(/(?:^|; )csrf_token_holder=([^;]*)/);
+    if (mHolder) return decodeURIComponent(mHolder[1]);
+  }
   const m = document.cookie.match(/(?:^|; )csrf_token=([^;]*)/);
-  return m ? decodeURIComponent(m[1]) : null;
+  if (m) return decodeURIComponent(m[1]);
+  const mHolderFallback = document.cookie.match(/(?:^|; )csrf_token_holder=([^;]*)/);
+  return mHolderFallback ? decodeURIComponent(mHolderFallback[1]) : null;
 }
 
 async function _parseErrorMessage(res: Response, fallback: string): Promise<string> {

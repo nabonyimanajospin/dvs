@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 # Paths that must be exempt from CSRF — these are called before a session exists
 _CSRF_EXEMPT_PATHS = {
     "/api/v1/auth/login",
+    "/api/v1/auth/mfa/verify",
     "/api/v1/auth/forgot-password",
     "/api/v1/auth/reset-password",
     "/api/v1/student-portal/otp/request",
@@ -32,11 +33,19 @@ async def validate_csrf(request: Request, call_next):
     }:
         return await call_next(request)
 
-    # If access_token cookie is present, this is a browser session — CSRF must be enforced.
-    # If neither cookie is present, treat as an API client and skip CSRF.
-    cookie_token = request.cookies.get("csrf_token")
+    # R07: Use separate CSRF cookie for holder vs staff portal
+    is_holder_request = bool(
+        request.cookies.get("student_access_token")
+        or request.url.path.startswith("/api/v1/student-portal")
+    )
+    cookie_token = (
+        request.cookies.get("csrf_token_holder")
+        if is_holder_request
+        else request.cookies.get("csrf_token")
+    )
     has_session = bool(
-        request.cookies.get("access_token") or request.cookies.get("student_access_token")
+        request.cookies.get("access_token")
+        or request.cookies.get("student_access_token")
         or request.cookies.get("refresh_token")
     )
     if not cookie_token:

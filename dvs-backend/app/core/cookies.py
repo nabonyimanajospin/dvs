@@ -21,9 +21,9 @@ def get_cookie_domain() -> str | None:
     return domain if domain else None
 
 
-def attach_csrf_cookie(response: Response) -> None:
+def attach_csrf_cookie(response: Response, cookie_name: str = "csrf_token") -> None:
     response.set_cookie(
-        "csrf_token",
+        cookie_name,
         secrets.token_urlsafe(32),
         httponly=False,
         # SECURITY: Use 'strict' in production to prevent CSRF via cross-site requests
@@ -65,7 +65,7 @@ def set_staff_session_cookies(
             max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 24 * 3600,
             path="/",
         )
-    attach_csrf_cookie(response)
+    attach_csrf_cookie(response, cookie_name="csrf_token")
 
 
 def clear_staff_session_cookies(response: Response) -> None:
@@ -74,7 +74,9 @@ def clear_staff_session_cookies(response: Response) -> None:
     samesite = "strict" if secure else "lax"
     response.delete_cookie("access_token", path="/", domain=domain, httponly=True, samesite=samesite, secure=secure)
     response.delete_cookie("refresh_token", path="/", domain=domain, httponly=True, samesite=samesite, secure=secure)
+    # R07: Delete only the staff CSRF cookie; do NOT delete csrf_token_holder.
     response.delete_cookie("csrf_token", path="/", domain=domain, httponly=False, samesite=samesite, secure=secure)
+
 
 
 def set_student_session_cookies(response: Response, student_token: str) -> None:
@@ -92,7 +94,8 @@ def set_student_session_cookies(response: Response, student_token: str) -> None:
         path="/",
     )
     response.headers["X-Session-Type"] = "student"
-    attach_csrf_cookie(response)
+    # R07: Holder portal uses a separate CSRF cookie to avoid stomping the staff csrf_token.
+    attach_csrf_cookie(response, cookie_name="csrf_token_holder")
 
 
 def clear_student_session_cookies(response: Response) -> None:
@@ -100,4 +103,5 @@ def clear_student_session_cookies(response: Response) -> None:
     domain = get_cookie_domain()
     samesite = "strict" if secure else "lax"
     response.delete_cookie("student_access_token", path="/", domain=domain, httponly=True, samesite=samesite, secure=secure)
-    response.delete_cookie("csrf_token", path="/", domain=domain, httponly=False, samesite=samesite, secure=secure)
+    # R07: Delete only the holder CSRF cookie; do NOT delete staff csrf_token.
+    response.delete_cookie("csrf_token_holder", path="/", domain=domain, httponly=False, samesite=samesite, secure=secure)
