@@ -26,7 +26,7 @@ export function setRefreshToken(_token: string): void {}
 
 // Clears any legacy localStorage tokens and fires the auth-state event.
 // A03: sessionType from the X-Session-Type response header drives redirect routing.
-// "holder" → /student/login, anything else (staff/undefined) → /auth/login
+// "holder" → /student/login, anything else (staff/undefined) → /login
 export function clearAccessToken(sessionType?: string, autoRedirect: boolean = true): void {
   if (typeof window === "undefined") return;
   // Clean up any old localStorage tokens from previous versions
@@ -65,7 +65,7 @@ export function redirectToLogin(sessionType?: string, targetPath?: string): void
     path.startsWith("/student") ||
     path.startsWith("/verify");
 
-  const loginRoute = isHolder ? "/student/login" : "/auth/login";
+  const loginRoute = isHolder ? "/student/login" : "/login";
 
   // Prevent infinite redirect loops if already on login page
   if (window.location.pathname === loginRoute) return;

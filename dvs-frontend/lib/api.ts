@@ -199,7 +199,7 @@ export async function apiFetchWithAuth<T>(path: string, init?: RequestInit): Pro
 
   if (res.status === 401) {
     // A03: Read X-Session-Type header to route the 401 correctly.
-    // Staff (institution_admin, registrar, auditor) → /auth/login
+    // Staff (institution_admin, registrar, auditor) → /login
     // Holders (students, institution users) → /student/login
     const sessionType = res.headers.get("X-Session-Type");
     const isHolder = path.startsWith("/student-portal/") || sessionType === "holder" || sessionType === "student";
