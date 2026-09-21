@@ -145,6 +145,23 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
             )
 
     _login_limiter.record_success(limiter_key)
+
+    # R01: MFA gate — if the user has MFA enabled, issue a short-lived challenge
+    # token instead of full session cookies.  The frontend must POST the TOTP
+    # code to /auth/mfa/verify to complete login.
+    if getattr(user, "mfa_enabled", False) and getattr(user, "mfa_secret_encrypted", None):
+        from app.services.mfa_service import issue_mfa_challenge_token
+        challenge_token = issue_mfa_challenge_token(str(user.id))
+        content = success_response(
+            data={
+                "mfa_required": True,
+                "mfa_challenge_token": challenge_token,
+                "message": "MFA code required. Submit your TOTP code to /api/v1/auth/mfa/verify.",
+            },
+            request_id=getattr(request.state, "request_id", None),
+        )
+        return JSONResponse(content=content, status_code=202)
+
     from app.services.refresh_session_service import issue_refresh_token
 
     access_token = create_access_token(str(user.id))
@@ -183,6 +200,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
             "institution_id": str(institution_id) if institution_id else None,
             "terms_agreed": terms_agreed,
             "must_change_password": must_change_password,
+            "mfa_enabled": bool(getattr(user, "mfa_enabled", False)),
         }
 
     content = success_response(
@@ -238,18 +256,42 @@ def refresh_token(payload: RefreshRequest, request: Request, db: Session = Depen
 @router.post("/logout")
 def logout(request: Request, db: Session = Depends(get_db)):
     from app.services.refresh_session_service import revoke_presented_refresh
+    from app.models.refresh_session import RevokedToken
 
-    presented = request.cookies.get("refresh_token") or ""
-    if presented:
+    presented_refresh = request.cookies.get("refresh_token") or ""
+    if presented_refresh:
         try:
             from app.core.security import decode_session_token
-            data = decode_session_token(presented, "refresh")
+            data = decode_session_token(presented_refresh, "refresh")
             if data.get("type") == "refresh":
                 from uuid import UUID
                 from app.services.refresh_session_service import revoke_user_sessions
                 revoke_user_sessions(db, UUID(data.get("sub")))
         except (JWTError, ValueError, TypeError):
             pass
+
+    # R06: Also revoke the current access token JTI so that a copied access
+    # token cannot be replayed for the remaining lifetime of the token.
+    auth_header = request.headers.get("Authorization", "")
+    bearer_access = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else ""
+    presented_access = request.cookies.get("access_token") or bearer_access
+    if presented_access:
+        try:
+            from app.core.security import decode_session_token
+            from datetime import datetime, timedelta, timezone
+            access_data = decode_session_token(presented_access, "access")
+            access_jti = access_data.get("jti")
+            if access_jti:
+                exp_ts = access_data.get("exp")
+                if exp_ts:
+                    exp_dt = datetime.fromtimestamp(exp_ts, tz=timezone.utc).replace(tzinfo=None)
+                else:
+                    exp_dt = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=1)
+                db.add(RevokedToken(jti=access_jti, expires_at=exp_dt))
+                db.commit()
+        except (JWTError, ValueError, TypeError):
+            pass
+
     content = success_response(
         data={"status": "logged_out"},
         request_id=getattr(request.state, "request_id", None),
@@ -336,5 +378,164 @@ def reset_password(payload: ResetPasswordRequest, request: Request, db: Session 
     reset_password_with_token(db, payload.token, payload.new_password)
     return success_response(
         data={"status": "password_reset", "message": "Password updated. You can sign in now."},
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+# ---------------------------------------------------------------------------
+# MFA Endpoints (R01)
+# ---------------------------------------------------------------------------
+
+class MFAVerifyRequest(BaseModel):
+    mfa_challenge_token: str = Field(min_length=10)
+    code: str = Field(min_length=6, max_length=64)
+
+
+class MFAConfirmRequest(BaseModel):
+    code: str = Field(min_length=6, max_length=16)
+
+
+class MFADisableRequest(BaseModel):
+    current_password: str = Field(min_length=1)
+
+
+@router.post("/mfa/verify")
+def verify_mfa_login(
+    payload: MFAVerifyRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    from app.services.mfa_service import (
+        decode_mfa_challenge_token,
+        verify_totp_code,
+        verify_recovery_code,
+    )
+    from app.services.refresh_session_service import issue_refresh_token
+
+    try:
+        token_data = decode_mfa_challenge_token(payload.mfa_challenge_token)
+        user_id_str = token_data.get("sub")
+        user_id = UUID(user_id_str)
+    except Exception:
+        raise HTTPException(status_code=401, detail="Invalid or expired MFA challenge token")
+
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user or not user.is_active:
+        raise HTTPException(status_code=401, detail="User not found or inactive")
+
+    if not getattr(user, "mfa_enabled", False) or not getattr(user, "mfa_secret_encrypted", None):
+        raise HTTPException(status_code=400, detail="MFA is not enabled for this account")
+
+    totp_valid = verify_totp_code(str(user.id), user.mfa_secret_encrypted, payload.code)
+    recovery_valid = False
+    if not totp_valid:
+        recovery_valid = verify_recovery_code(user, payload.code)
+        if recovery_valid:
+            db.commit()
+
+    if not totp_valid and not recovery_valid:
+        raise HTTPException(status_code=401, detail="Invalid verification code or recovery code")
+
+    access_token = create_access_token(str(user.id))
+    refresh_token = issue_refresh_token(db, user.id)
+
+    data = {
+        "token_type": "bearer",
+        "user": build_current_user_payload(db, user),
+    }
+    content = success_response(
+        data=data,
+        request_id=getattr(request.state, "request_id", None),
+    )
+    return _staff_cookie_response(content, access_token, refresh_token)
+
+
+@router.post("/mfa/enroll")
+def enroll_mfa(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    from app.services.mfa_service import enroll_totp, generate_recovery_codes
+
+    plain_codes, hashed_codes = generate_recovery_codes()
+    uri, encrypted_secret = enroll_totp(str(user.id))
+
+    user.mfa_secret_encrypted = encrypted_secret
+    user.mfa_recovery_codes = hashed_codes
+    user.mfa_enabled = False
+    db.commit()
+
+    return success_response(
+        data={
+            "provisioning_uri": uri,
+            "recovery_codes": plain_codes,
+            "message": "Scan the QR code / provisioning URI into your authenticator app, save the recovery codes securely, and confirm with your first code.",
+        },
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.post("/mfa/confirm")
+def confirm_mfa(
+    payload: MFAConfirmRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    from app.services.mfa_service import confirm_totp_enrollment
+
+    if not getattr(user, "mfa_secret_encrypted", None):
+        raise HTTPException(status_code=400, detail="MFA enrollment has not been initiated")
+
+    if not confirm_totp_enrollment(str(user.id), user.mfa_secret_encrypted, payload.code):
+        raise HTTPException(status_code=400, detail="Invalid TOTP code. Check your authenticator app and system clock.")
+
+    user.mfa_enabled = True
+    db.commit()
+
+    return success_response(
+        data={
+            "status": "mfa_enabled",
+            "message": "Two-factor authentication has been successfully enabled for your account.",
+        },
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.delete("/mfa/enroll")
+def disable_mfa(
+    payload: MFADisableRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    if not verify_password(payload.current_password, user.password_hash):
+        raise HTTPException(status_code=400, detail="Current password is required to disable MFA")
+
+    user.mfa_enabled = False
+    user.mfa_secret_encrypted = None
+    user.mfa_recovery_codes = None
+    db.commit()
+
+    return success_response(
+        data={
+            "status": "mfa_disabled",
+            "message": "Two-factor authentication has been disabled.",
+        },
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.get("/mfa/status")
+def mfa_status(
+    request: Request,
+    user: User = Depends(get_current_user),
+):
+    return success_response(
+        data={
+            "mfa_enabled": bool(getattr(user, "mfa_enabled", False)),
+            "recovery_codes_remaining": len(getattr(user, "mfa_recovery_codes", None) or []),
+        },
         request_id=getattr(request.state, "request_id", None),
     )
