@@ -34,6 +34,7 @@ from app.services.signing import (
     SNAPSHOT_VERSION,
     freeze_credential_snapshot,
     snapshot_diverged_fields,
+    verify_signature_for_institution,
 )
 
 
@@ -375,3 +376,55 @@ class TestApproveDocumentWritesSnapshot:
         assert snap["holder_name"] == "Jean Pierre"
         assert snap["document_type"] == "DEG"
         assert snap["institution_code"] == "AUCA"
+
+
+class TestR10V2SignatureVerification:
+    """R10: Regression tests for v2 credential snapshot signature verification and tamper defense."""
+
+    def test_v2_signature_validates_cleanly_via_verify_signature_for_institution(self):
+        from cryptography.hazmat.primitives.asymmetric import ed25519
+        from cryptography.hazmat.primitives import serialization
+        import base64
+
+        private_key = ed25519.Ed25519PrivateKey.generate()
+        public_pem = private_key.public_key().public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        ).decode()
+
+        inst = _make_institution("AUCA")
+        inst.signing_public_key_pem = public_pem
+
+        snapshot_json = freeze_credential_snapshot(**_make_snap_kwargs())
+        # Sign the v2 snapshot directly
+        sig_bytes = private_key.sign(snapshot_json.encode())
+        sig_b64 = base64.b64encode(sig_bytes).decode()
+
+        # 1. Valid snapshot and signature
+        valid = verify_signature_for_institution(
+            institution=inst,
+            public_document_id="AUCA-DEG-2026-001",
+            holder_name="Jean Pierre",
+            document_type="DEG",
+            department="Computer Science",
+            issue_year=2026,
+            signature_b64=sig_b64,
+            credential_snapshot=snapshot_json,
+            snapshot_version=2,
+        )
+        assert valid is True
+
+        # 2. Mutated snapshot must fail verification (tamper detection)
+        tampered_snapshot = freeze_credential_snapshot(**_make_snap_kwargs(holder_name="Impostor"))
+        tampered_valid = verify_signature_for_institution(
+            institution=inst,
+            public_document_id="AUCA-DEG-2026-001",
+            holder_name="Jean Pierre",
+            document_type="DEG",
+            department="Computer Science",
+            issue_year=2026,
+            signature_b64=sig_b64,
+            credential_snapshot=tampered_snapshot,
+            snapshot_version=2,
+        )
+        assert tampered_valid is False

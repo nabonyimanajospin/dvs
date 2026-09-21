@@ -490,8 +490,16 @@ def verify_document_and_log(
         elif row.signature:
             meta_hash = metadata_canonical_hash(row.document_metadata or {})
             official_hash = _official_file_hash(row)
-            # Prefer stamped-hash signatures; fall back to legacy original-hash signatures only.
-            # Do not accept hash-less global signatures as VERIFIED.
+            snap_ver = getattr(row, "snapshot_version", None)
+            snap_json = getattr(row, "credential_snapshot", None)
+            is_v2 = snap_ver is not None and snap_ver >= 2 and snap_json
+
+            # R10 — CRITICAL: v2 documents MUST be verified against the immutable
+            # credential_snapshot, not the legacy canonical payload.  Pass both
+            # credential_snapshot and snapshot_version so signing.py can choose the
+            # correct verification path.  For v2 documents, we do NOT fall back to
+            # the legacy payload if snapshot verification fails — a mismatch means
+            # the snapshot was tampered and the result must be TAMPERED.
             sig_valid = verify_signature_for_institution(
                 institution=row.institution,
                 public_document_id=row.public_document_id,
@@ -502,13 +510,18 @@ def verify_document_and_log(
                 signature_b64=row.signature,
                 file_sha256=official_hash,
                 metadata_hash=meta_hash,
+                credential_snapshot=snap_json,
+                snapshot_version=snap_ver,
             )
             if (
                 not sig_valid
+                and not is_v2  # v2 docs: no legacy fallback
                 and getattr(row, "stamped_file_sha256", None)
                 and getattr(row, "file_sha256", None)
                 and row.file_sha256 != row.stamped_file_sha256
             ):
+                # Legacy (v1) fallback: try original upload hash when the
+                # stamped hash does not match the signature.
                 sig_valid = verify_signature_for_institution(
                     institution=row.institution,
                     public_document_id=row.public_document_id,
@@ -535,14 +548,20 @@ def verify_document_and_log(
                 # The signature is still valid regardless — diverged fields are
                 # contextual information, not proof of tampering.
                 diverged = snapshot_diverged_fields(row)
+                key_state = getattr(row.institution, "signing_key_state", "active") if row.institution else "active"
                 result = {
                     "status": OUTCOME_VERIFIED,
                     "reason": otp_unlock_instruction if lock_details else None,
                     **_base_doc_data(row, lock_details),
                     "expires_at": row.expires_at.isoformat() if row.expires_at else None,
                     "signature_verified": True,
+                    "signing_key_state": key_state,
                     "snapshot_diverged_fields": diverged,
                 }
+                if key_state == "revoked":
+                    result["key_warning"] = "Warning: The issuing institution's signing key has been revoked due to policy or security action."
+                elif key_state == "retired":
+                    result["key_warning"] = "Notice: The document was signed with a key that has since been rotated and retired."
                 result["proof_access_token"] = proof_access_token
     elif row.status == DocumentStatus.revoked:
         outcome = OUTCOME_REVOKED
@@ -579,21 +598,26 @@ def verify_document_and_log(
         return result
 
     if outcome == OUTCOME_TAMPERED:
-        threading.Thread(
-            target=send_admin_security_alert,
-            kwargs={
-                "subject": f"DVS Security Alert: Tampered document detected - {public_document_id}",
-                "body": (
-                    "<p>A document with a broken digital signature was detected during public verification.</p>"
-                    f"<ul><li><strong>Document ID:</strong> {public_document_id}</li>"
-                    f"<li><strong>Institution:</strong> {row.institution.name}</li>"
-                    f"<li><strong>Requester IP:</strong> {requester_ip}</li>"
-                    f"<li><strong>Time:</strong> {checked_at.isoformat()}</li></ul>"
-                    "<p>Please investigate immediately.</p>"
-                ),
-            },
-            daemon=True,
-        ).start()
+        # Q34: Use transactional outbox instead of fire-and-forget daemon thread.
+        # The outbox entry is committed atomically with the verification log so the
+        # alert cannot be silently lost if the process restarts mid-request.
+        from app.services.outbox_service import queue_transactional_email
+        from app.core.config import settings as _cfg
+        tamper_body = (
+            "<p>A document with a broken digital signature was detected during public verification.</p>"
+            f"<ul><li><strong>Document ID:</strong> {public_document_id}</li>"
+            f"<li><strong>Institution:</strong> {row.institution.name}</li>"
+            f"<li><strong>Requester IP:</strong> {requester_ip}</li>"
+            f"<li><strong>Time:</strong> {checked_at.isoformat()}</li></ul>"
+            "<p>Please investigate immediately.</p>"
+        )
+        queue_transactional_email(
+            db,
+            recipient=_cfg.SUPPORT_EMAIL,
+            subject=f"DVS Security Alert: Tampered document detected - {public_document_id}",
+            body=tamper_body,
+            metadata={"type": "security_alert", "public_document_id": public_document_id},
+        )
 
     db.add(VerificationLog(
         public_document_id=public_document_id,
@@ -602,20 +626,26 @@ def verify_document_and_log(
         user_agent=user_agent,
         checked_at=checked_at.replace(tzinfo=None) if checked_at.tzinfo else checked_at,
     ))
-    db.commit()
 
-    threading.Thread(
-        target=send_document_verification_notice,
-        kwargs={
-            "institution_name": row.institution.name,
-            "to_email": row.institution.official_email,
-            "public_document_id": row.public_document_id,
-            "verifier_ip": requester_ip,
-            "checked_at": checked_at.isoformat(),
-            "outcome": outcome,
-        },
-        daemon=True,
-    ).start()
+    # Q34: Queue the institution verification notice via transactional outbox.
+    # Previously this used a daemon thread which would be silently lost on restart.
+    if row.institution.official_email:
+        from app.services.outbox_service import queue_transactional_email
+        notice_body = (
+            f"<p>A public verification was performed on document <strong>{row.public_document_id}</strong>.</p>"
+            f"<ul><li><strong>Outcome:</strong> {outcome}</li>"
+            f"<li><strong>Verifier IP:</strong> {requester_ip}</li>"
+            f"<li><strong>Time:</strong> {checked_at.isoformat()}</li></ul>"
+        )
+        queue_transactional_email(
+            db,
+            recipient=row.institution.official_email,
+            subject=f"DDVS: Verification notice for document {row.public_document_id}",
+            body=notice_body,
+            metadata={"type": "verification_notice", "public_document_id": row.public_document_id, "outcome": outcome},
+        )
+
+    db.commit()
 
     return result
 
