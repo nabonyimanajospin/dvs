@@ -152,7 +152,7 @@ function ChainVerificationPanel({
                 {chainStatus.message}
               </p>
               <p className={`mt-1 font-mono text-xs ${isOk ? "text-emerald-700" : "text-red-700"}`}>
-                {chainStatus.checked.toLocaleString()} entries verified ·{" "}
+                {(chainStatus.checked ?? 0).toLocaleString()} entries verified ·{" "}
                 <span className={`font-bold ${isOk ? "" : "underline"}`}>
                   {chainStatus.status === "ok" ? "INTEGRITY OK" : "TAMPER DETECTED"}
                 </span>
