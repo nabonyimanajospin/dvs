@@ -73,6 +73,9 @@ class Settings(BaseSettings):
     BILLING_MOMO_NUMBER: str = "[MOMO_NUMBER_PENDING — DO NOT SEND YET]"
     BILLING_BANK_ACCOUNT: str = "[BANK_ACCOUNT_PENDING]"
     SEED_DEMO_DATA: bool = False
+    # Secret token required to scrape /api/v1/metrics (Prometheus bearer token).
+    # Leave empty in development; MUST be set in production.
+    METRICS_TOKEN: str = ""
     # Feature Flag to enable/disable Phase One Payment & Trial Module
     ENABLE_PAYMENT_TRIAL_MODULE: bool = True
     # When true, restart overwrites the super-admin password from SUPER_ADMIN_PASSWORD.
