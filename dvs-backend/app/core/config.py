@@ -33,8 +33,12 @@ class Settings(BaseSettings):
     ]
     SIGNING_KEY_PASSWORD: str = "change-signing-key-password"
     COOKIE_DOMAIN: str = ""  # e.g., ".verify.rw" in production if using subdomains
-    KMS_PROVIDER: str = "envelope"  # "envelope", "local", or "vault"
+    KMS_PROVIDER: str = "envelope"  # "envelope", "local", "vault", or "aws"
     KMS_MASTER_KEY: str = ""  # If unset, uses SIGNING_KEY_PASSWORD as master secret
+    AWS_KMS_KEY_ID: str = ""
+    AWS_REGION: str = "us-east-1"
+    AWS_ACCESS_KEY_ID: str = ""
+    AWS_SECRET_ACCESS_KEY: str = ""
     SMTP_HOST: str = ""
     SMTP_PORT: int = 587
     SMTP_USER: str = ""
