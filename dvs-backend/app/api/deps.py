@@ -68,6 +68,14 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
     if token_issued_before_password_change(payload, user):
         raise credentials_exception
 
+    # R06: Check if the access token JTI has been revoked (e.g. after logout).
+    # This prevents replay of a copied access token that was valid at logout time.
+    jti = payload.get("jti")
+    if jti:
+        from app.models.refresh_session import RevokedToken
+        if db.query(RevokedToken).filter(RevokedToken.jti == jti).first():
+            raise credentials_exception
+
     return user
 
 
@@ -90,7 +98,10 @@ def require_active_institution_user(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> User:
-    """Block staff actions when the institution is suspended or not approved."""
+    """Block staff actions when user or institution is inactive/suspended/not approved."""
+    if not getattr(user, "is_active", True):
+        raise HTTPException(status_code=403, detail="User account is inactive")
+
     if user.role == UserRole.super_admin:
         return user
 
