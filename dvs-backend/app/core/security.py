@@ -14,13 +14,24 @@ ALGORITHM = "HS256"
 
 
 def decode_session_token(token: str, expected_type: str) -> dict[str, Any]:
-    """Validate the lifetime and category shared by every session entry point."""
+    """Validate the lifetime and category shared by every session entry point.
+
+    R02: python-jose can raise TypeError or OverflowError for null, list, infinite
+    or oversized numeric exp/iat values instead of JWTError. We normalise all such
+    failures to JWTError so invalid credentials always return 401, never 500.
+    """
     import math
 
-    payload = jwt.decode(
-        token, settings.SECRET_KEY, algorithms=[ALGORITHM],
-        options={"require_exp": True, "require_iat": True, "require_sub": True},
-    )
+    try:
+        payload = jwt.decode(
+            token, settings.SECRET_KEY, algorithms=[ALGORITHM],
+            options={"require_exp": True, "require_iat": True, "require_sub": True},
+        )
+    except JWTError:
+        raise
+    except (TypeError, OverflowError, ValueError) as exc:
+        raise JWTError("Invalid token encoding") from exc
+
     if payload.get("type") != expected_type or not isinstance(payload.get("sub"), str) or not payload["sub"]:
         raise JWTError("Invalid session claims")
     for name in ("iat", "exp"):

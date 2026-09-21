@@ -54,13 +54,22 @@ def request_password_reset(db: Session, email: str) -> None:
             expires_at=expires,
         )
     )
-    db.commit()
 
     reset_url = f"{_frontend_base()}/reset-password?token={raw_token}"
-    try:
-        send_password_reset_email(to_email=user.email, reset_url=reset_url)
-    except Exception:
-        pass
+    from app.services.outbox_service import queue_transactional_email
+    body_html = (
+        f"<p>Hello,</p>"
+        f"<p>A password reset was requested for your DDVS account. Click the link below to set a new password:</p>"
+        f"<p><a href='{reset_url}'>Reset your password</a></p>"
+        f"<p>This link expires in 2 hours. If you did not request this, you can safely ignore this email.</p>"
+    )
+    queue_transactional_email(
+        db,
+        recipient=user.email,
+        subject="DDVS: Password Reset Request",
+        body=body_html,
+        metadata={"type": "password_reset", "user_id": str(user.id)},
+    )
 
     write_audit_log(
         db,

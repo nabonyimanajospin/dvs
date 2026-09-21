@@ -26,4 +26,5 @@ def build_current_user_payload(db: Session, user: User) -> dict:
         "institution_id": str(user.institution_id) if user.institution_id else None,
         "terms_agreed": terms_agreed,
         "must_change_password": must_change_password,
+        "mfa_enabled": bool(getattr(user, "mfa_enabled", False)),
     }
