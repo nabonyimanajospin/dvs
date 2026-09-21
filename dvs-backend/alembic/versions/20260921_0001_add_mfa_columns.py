@@ -18,7 +18,7 @@ from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
 revision = "20260921_0001_add_mfa_columns"
-down_revision = "c8d9a8df7593"
+down_revision = "a4763a05685e"
 branch_labels = None
 depends_on = None
 
