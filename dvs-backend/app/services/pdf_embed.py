@@ -5,9 +5,10 @@ from reportlab.lib.units import cm
 from reportlab.pdfgen import canvas
 
 
-def embed_qr_in_pdf(pdf_bytes: bytes, qr_bytes: bytes, document_id: str) -> bytes:
+def embed_qr_in_pdf(pdf_bytes: bytes, qr_bytes: bytes, document_id: str, position: str = "bottom_right") -> bytes:
     """
-    Embed the QR code into the top-right corner of the first page of the PDF.
+    Embed the QR code stamp into one of four corners of the first page of the PDF.
+    Valid positions: "bottom_right" (default), "bottom_left", "top_left", "top_right".
     Includes a white background, thin border, DVS label, and document ID.
     Returns the modified PDF as bytes.
     """
@@ -29,9 +30,20 @@ def embed_qr_in_pdf(pdf_bytes: bytes, qr_bytes: bytes, document_id: str) -> byte
     overlay_buffer = io.BytesIO()
     c = canvas.Canvas(overlay_buffer, pagesize=(page_width, page_height))
 
-    # Box bottom-right corner
-    box_x = page_width - box_w - margin
-    box_y = margin
+    # Calculate box coordinates based on requested corner position
+    pos = (position or "bottom_right").strip().lower()
+    if pos == "bottom_left":
+        box_x = margin
+        box_y = margin
+    elif pos == "top_left":
+        box_x = margin
+        box_y = page_height - box_h - margin
+    elif pos == "top_right":
+        box_x = page_width - box_w - margin
+        box_y = page_height - box_h - margin
+    else:  # default to bottom_right
+        box_x = page_width - box_w - margin
+        box_y = margin
 
     # White background
     c.setFillColorRGB(1, 1, 1)

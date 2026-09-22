@@ -474,6 +474,7 @@ def create_document(
     student_id: str | None = Form(default=None),
     evidence_type: str | None = Form(default=None),
     document_metadata: str | None = Form(default=None),
+    qr_position: str | None = Form(default=None),
     source_file: UploadFile | None = File(default=None),
     db: Session = Depends(get_db),
     actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
@@ -523,6 +524,9 @@ def create_document(
                 raise ValueError
         except (ValueError, _json.JSONDecodeError):
             raise HTTPException(status_code=400, detail="document_metadata must be a valid JSON object")
+
+    if qr_position and qr_position.strip():
+        parsed_metadata["qr_position"] = qr_position.strip().lower()
 
     # Use institution default_evidence_type if caller did not supply one
     resolved_evidence_type = (

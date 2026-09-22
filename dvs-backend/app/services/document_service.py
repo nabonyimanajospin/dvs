@@ -101,10 +101,11 @@ def _stamp_pdf_or_raise(
     public_id: str,
     storage_backend,
     safe_file_id: str,
+    position: str = "bottom_right",
 ) -> tuple[str, str]:
     """Create the official stamped PDF or fail — never silently skip stamping."""
     try:
-        stamped_bytes = embed_qr_in_pdf(content, qr_bytes, public_id)
+        stamped_bytes = embed_qr_in_pdf(content, qr_bytes, public_id, position=position)
         stamped_pdf_key = f"{safe_file_id}_stamped.pdf"
         storage_backend.save(f"stamped/{stamped_pdf_key}", stamped_bytes)
         return stamped_pdf_key, sha256_bytes(stamped_bytes)
@@ -235,8 +236,13 @@ def create_document_record(
 
     uses_custom_id = bool(custom_document_id and custom_document_id.strip())
 
+    # Resolve QR position from metadata or institution default
+    effective_metadata = dict(document_metadata or {})
+    if "qr_position" not in effective_metadata or not effective_metadata["qr_position"]:
+        effective_metadata["qr_position"] = getattr(actor.institution, "default_qr_position", "bottom_right") or "bottom_right"
+
     # Validate and clean metadata
-    clean_metadata = validate_metadata(evidence_type, document_metadata or {})
+    clean_metadata = validate_metadata(evidence_type, effective_metadata)
     meta_hash = metadata_canonical_hash(clean_metadata)
 
     # Validate student belongs to same institution
@@ -307,6 +313,7 @@ def create_document_record(
             public_id=public_id,
             storage_backend=storage_backend,
             safe_file_id=safe_file_id,
+            position=clean_metadata.get("qr_position", "bottom_right"),
         )
 
         academic_records = []
@@ -541,6 +548,9 @@ def approve_document_record(
     qr_bytes = generate_qr_bytes(verify_url)
     row.qr_code_path = f"{_safe_storage_id(row.public_document_id)}_qr.png"
 
+    meta = row.document_metadata or {}
+    qr_pos = meta.get("qr_position") or getattr(row.institution, "default_qr_position", "bottom_right") or "bottom_right"
+
     safe_file_id = _safe_storage_id(row.public_document_id)
     stamped_pdf_key, stamped_hash = _stamp_pdf_or_raise(
         content=content,
@@ -548,6 +558,7 @@ def approve_document_record(
         public_id=row.public_document_id,
         storage_backend=storage_backend,
         safe_file_id=safe_file_id,
+        position=qr_pos,
     )
     row.stamped_pdf_key = stamped_pdf_key
     row.stamped_file_sha256 = stamped_hash
