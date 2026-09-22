@@ -13,6 +13,7 @@ import { safeDashboardNextPath } from "@/lib/navigation";
 import { loginSchema } from "@/lib/schemas/auth";
 import { getDefaultRouteForRole, loginUser, resolveCurrentUser, type CurrentUser } from "@/lib/services/auth";
 import { showToast } from "@/lib/toast";
+import GoogleSignInButton from "@/components/auth/GoogleSignInButton";
 
 function LoginPageContent() {
   const router = useRouter();
@@ -130,6 +131,35 @@ function LoginPageContent() {
             Sign in to issue credentials, manage holders, and track verifications.
           </p>
         </div>
+
+        <div className="mb-5">
+          <GoogleSignInButton
+            onSuccess={(user) => {
+              if (user.role === "super_admin") {
+                const msg = "Please use the administration portal to sign in.";
+                setFormError(msg);
+                showToast(msg, "info");
+                return;
+              }
+              showToast("Signed in with Google successfully.", "success");
+              const target = nextPath ?? getDefaultRouteForRole(user.role);
+              router.replace(target);
+            }}
+            onError={(msg) => {
+              setFormError(msg);
+              showToast(msg, "error");
+            }}
+            disabled={loading}
+          />
+
+          <div className="relative my-5 flex items-center justify-center">
+            <div className="w-full border-t border-slate-200" />
+            <span className="absolute bg-white px-3 text-xs font-medium uppercase tracking-wider text-slate-400">
+              or continue with email
+            </span>
+          </div>
+        </div>
+
         <form className="space-y-4" onSubmit={onSubmit} noValidate>
           <TextField
             label="Email"

@@ -240,3 +240,138 @@ def test_login_blocks_needs_info_institution_with_403(client):
     assert response.status_code == 403
     assert response.json()["success"] is False
     assert "additional information" in response.json()["error"]["message"].lower()
+
+
+# ── /auth/google ─────────────────────────────────────────────────────────────
+
+def test_google_login_success(client, monkeypatch):
+    user_id = uuid4()
+    inst_id = uuid4()
+    user = SimpleNamespace(
+        id=user_id,
+        email="staff@ur.ac.rw",
+        is_active=True,
+        role=UserRole.institution_admin,
+        institution_id=inst_id,
+        password_changed_at="2026-01-01",
+        mfa_enabled=False,
+        mfa_secret_encrypted=None,
+    )
+    inst = SimpleNamespace(
+        id=inst_id,
+        status=InstitutionStatus.approved,
+        terms_agreed_at="2026-01-01",
+    )
+
+    async def _mock_verify(id_token: str):
+        assert id_token == "valid-mock-token"
+        return {"email": "staff@ur.ac.rw", "email_verified": "true"}
+
+    monkeypatch.setattr(auth_endpoints, "_verify_google_token", _mock_verify)
+
+    class _FakeJoinQuery:
+        def outerjoin(self, *a, **kw): return self
+        def filter(self, *a, **kw): return self
+        def order_by(self, *a, **kw): return self
+        def first(self): return (user, inst)
+
+    class _FakeAuditQuery:
+        def order_by(self, *a, **kw): return self
+        def first(self): return None
+
+    class _FakeDB:
+        def query(self, model, *a, **kw):
+            from app.models.logs import AuditLog
+            if model == AuditLog:
+                return _FakeAuditQuery()
+            return _FakeJoinQuery()
+        def add(self, *a, **kw): pass
+        def flush(self): pass
+        def commit(self): pass
+
+    def _db_override():
+        yield _FakeDB()
+
+    app.dependency_overrides[auth_endpoints.get_db] = _db_override
+
+    response = client.post(
+        "/api/v1/auth/google",
+        json={"id_token": "valid-mock-token"},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["success"] is True
+    assert body["data"]["user"]["email"] == "staff@ur.ac.rw"
+    assert "access_token" in response.cookies
+
+
+def test_google_login_unregistered_email_returns_404(client, monkeypatch):
+    async def _mock_verify(id_token: str):
+        return {"email": "unknown@gmail.com", "email_verified": "true"}
+
+    monkeypatch.setattr(auth_endpoints, "_verify_google_token", _mock_verify)
+
+    class _FakeEmptyQuery:
+        def outerjoin(self, *a, **kw): return self
+        def filter(self, *a, **kw): return self
+        def first(self): return None
+
+    class _FakeDB:
+        def query(self, *a, **kw): return _FakeEmptyQuery()
+
+    def _db_override():
+        yield _FakeDB()
+
+    app.dependency_overrides[auth_endpoints.get_db] = _db_override
+
+    response = client.post(
+        "/api/v1/auth/google",
+        json={"id_token": "mock-token-unregistered"},
+    )
+    assert response.status_code == 404
+    body = response.json()
+    assert body["success"] is False
+    assert "No DDVS account is registered" in body["error"]["message"]
+
+
+def test_google_login_suspended_institution_returns_403(client, monkeypatch):
+    user_id = uuid4()
+    inst_id = uuid4()
+    user = SimpleNamespace(
+        id=user_id,
+        email="admin@suspended.rw",
+        is_active=True,
+        role=UserRole.institution_admin,
+        institution_id=inst_id,
+        mfa_enabled=False,
+    )
+    inst = SimpleNamespace(
+        id=inst_id,
+        status=InstitutionStatus.suspended,
+    )
+
+    async def _mock_verify(id_token: str):
+        return {"email": "admin@suspended.rw", "email_verified": "true"}
+
+    monkeypatch.setattr(auth_endpoints, "_verify_google_token", _mock_verify)
+
+    class _FakeJoinQuery:
+        def outerjoin(self, *a, **kw): return self
+        def filter(self, *a, **kw): return self
+        def first(self): return (user, inst)
+
+    class _FakeDB:
+        def query(self, *a, **kw): return _FakeJoinQuery()
+
+    def _db_override():
+        yield _FakeDB()
+
+    app.dependency_overrides[auth_endpoints.get_db] = _db_override
+
+    response = client.post(
+        "/api/v1/auth/google",
+        json={"id_token": "valid-token"},
+    )
+    assert response.status_code == 403
+    assert "suspended" in response.json()["error"]["message"].lower()
+

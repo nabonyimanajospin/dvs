@@ -144,6 +144,26 @@ export async function loginUser(email: string, password: string): Promise<LoginR
   return res.data;
 }
 
+export async function loginWithGoogle(idToken: string): Promise<LoginResult> {
+  const res = await apiFetch<ApiEnvelope<LoginResult>>("/auth/google", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id_token: idToken }),
+  });
+
+  if (!res.success) {
+    throw new Error(res.error?.message || "Google sign-in failed");
+  }
+
+  if (res.data.user) {
+    seedAuthCache(res.data.user as CurrentUser);
+  } else {
+    clearAuthCache();
+  }
+
+  return res.data;
+}
+
 export async function getCurrentUser(): Promise<CurrentUser> {
   const res = await apiFetchWithAuth<ApiEnvelope<CurrentUser>>("/auth/me");
 

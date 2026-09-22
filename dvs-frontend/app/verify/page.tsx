@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { getRecentVerifications, rememberVerification } from "@/lib/recent-verifications";
 import { apiFetch } from "@/lib/api";
@@ -19,11 +19,19 @@ type VerifyData = {
   reason?: string;
 };
 
-export default function VerifyIndexPage() {
+function VerifyIndexContent() {
   const [activeTab, setActiveTab] = useState<"id" | "file">("id");
   const [documentId, setDocumentId] = useState("");
   const [recent, setRecent] = useState<string[]>([]);
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const queryDocId = searchParams.get("id") || searchParams.get("document_id");
+
+  useEffect(() => {
+    if (queryDocId && queryDocId.trim()) {
+      router.replace(`/verify/${encodeURIComponent(queryDocId.trim())}`);
+    }
+  }, [queryDocId, router]);
 
   // File upload state
   const [fileError, setFileError] = useState<string | null>(null);
@@ -300,3 +308,18 @@ export default function VerifyIndexPage() {
     </div>
   );
 }
+
+export default function VerifyIndexPage() {
+  return (
+    <Suspense fallback={
+      <div className="container-page py-16 text-center text-slate-400">
+        <div className="card mx-auto max-w-xl py-12">
+          <p className="text-sm font-medium text-slate-600">Loading document verification...</p>
+        </div>
+      </div>
+    }>
+      <VerifyIndexContent />
+    </Suspense>
+  );
+}
+

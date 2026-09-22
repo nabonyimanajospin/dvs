@@ -84,6 +84,7 @@ def export_audit_logs(
     institution_id: UUID | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
+    sort_order: str = "asc",
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.super_admin)),
 ):
@@ -112,25 +113,39 @@ def export_audit_logs(
     if date_to:
         query = query.filter(AuditLog.created_at <= datetime.combine(date_to, datetime.max.time()))
 
-    rows = query.order_by(AuditLog.created_at.desc()).limit(10000).all()
+    if str(sort_order).lower() == "desc":
+        rows = query.order_by(AuditLog.id.desc()).limit(10000).all()
+    else:
+        # Default ascending order: Log #1 starts at the top of the spreadsheet
+        rows = query.order_by(AuditLog.id.asc()).limit(10000).all()
 
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(["id", "created_at", "actor_user_id", "actor_role", "action", "target_type", "target_id", "metadata_json", "chain_hash"])
+    writer.writerow([
+        "Log ID",
+        "Timestamp (UTC)",
+        "Actor User ID",
+        "Actor Role",
+        "Action Taken",
+        "Target Entity",
+        "Target Identifier",
+        "Event Metadata",
+        "Audit Chain Hash",
+    ])
     for row in rows:
         writer.writerow([
             row.id,
-            row.created_at.isoformat() if row.created_at else "",
-            str(row.actor_user_id) if row.actor_user_id else "",
-            sanitize_csv_cell(row.actor_role or ""),
+            row.created_at.strftime("%Y-%m-%d %H:%M:%S") if row.created_at else "",
+            str(row.actor_user_id) if row.actor_user_id else "System / Public",
+            (row.actor_role or "N/A").replace("_", " ").title(),
             sanitize_csv_cell(row.action),
-            sanitize_csv_cell(row.target_type),
+            (row.target_type or "").replace("_", " ").title(),
             sanitize_csv_cell(row.target_id or ""),
-            sanitize_csv_cell(row.metadata_json or ""),
+            sanitize_csv_cell(row.metadata_json or "{}"),
             sanitize_csv_cell(row.chain_hash or ""),
         ])
     output.seek(0)
-    filename = f"dvs_audit_logs_{datetime.now(timezone.utc).strftime('%Y%m%d')}.csv"
+    filename = f"ddvs_audit_logs_{datetime.now(timezone.utc).strftime('%Y%m%d')}.csv"
     return StreamingResponse(
         iter([output.getvalue()]),
         media_type="text/csv",

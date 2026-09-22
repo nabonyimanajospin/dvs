@@ -6,6 +6,10 @@ class LoginRequest(BaseModel):
     password: str
 
 
+class GoogleLoginRequest(BaseModel):
+    id_token: str
+
+
 class LoginUserOut(BaseModel):
     id: str
     email: EmailStr

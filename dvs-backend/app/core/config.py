@@ -80,6 +80,8 @@ class Settings(BaseSettings):
     ENABLE_PAYMENT_TRIAL_MODULE: bool = True
     # When true, restart overwrites the super-admin password from SUPER_ADMIN_PASSWORD.
     FORCE_SUPER_ADMIN_PASSWORD_RESET: bool = False
+    # Google OAuth / Sign-in with Google Client ID
+    GOOGLE_CLIENT_ID: str = ""
 
 
 

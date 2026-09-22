@@ -20,10 +20,11 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
+import httpx
 from app.models.enums import InstitutionStatus, UserRole
 from app.models.institution import Institution
 from app.models.user import User
-from app.schemas.auth import CurrentUserOut, LoginRequest, TokenResponse
+from app.schemas.auth import CurrentUserOut, GoogleLoginRequest, LoginRequest, TokenResponse
 from app.schemas.common import ApiResponse
 from app.services.audit import write_audit_log
 from app.services.user_profile import build_current_user_payload
@@ -181,6 +182,150 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
 
     # Staff with system-assigned temp passwords must change; institution admins who
     # chose their password at registration are not forced.
+    must_change_password = (
+        user.password_changed_at is None
+        and user.role != UserRole.super_admin
+        and user.role != UserRole.institution_admin
+    )
+
+    data = {
+        "token_type": "bearer",
+    }
+    role = getattr(user, "role", None)
+    role_value = getattr(role, "value", role)
+    if role_value:
+        data["user"] = {
+            "id": str(user.id),
+            "email": user.email,
+            "role": role_value,
+            "institution_id": str(institution_id) if institution_id else None,
+            "terms_agreed": terms_agreed,
+            "must_change_password": must_change_password,
+            "mfa_enabled": bool(getattr(user, "mfa_enabled", False)),
+        }
+
+    content = success_response(
+        data=data,
+        request_id=getattr(request.state, "request_id", None),
+    )
+    return _staff_cookie_response(content, access_token, refresh_token)
+
+
+async def _verify_google_token(id_token: str) -> dict:
+    token_info_url = "https://oauth2.googleapis.com/tokeninfo"
+    async with httpx.AsyncClient(timeout=8.0) as client:
+        try:
+            resp = await client.get(token_info_url, params={"id_token": id_token})
+        except httpx.RequestError as exc:
+            logger.error("Failed to connect to Google token verification service: %s", exc)
+            raise HTTPException(
+                status_code=503,
+                detail="Unable to verify credentials with Google authentication service at this time.",
+            )
+    if resp.status_code != 200:
+        logger.warning("Google token verification failed: status=%d body=%s", resp.status_code, resp.text)
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or expired Google token.",
+        )
+    data = resp.json()
+    if settings.GOOGLE_CLIENT_ID and data.get("aud") != settings.GOOGLE_CLIENT_ID:
+        logger.warning("Google token audience mismatch: expected %s, got %s", settings.GOOGLE_CLIENT_ID, data.get("aud"))
+        raise HTTPException(
+            status_code=401,
+            detail="Google token was not issued for this application.",
+        )
+    email = data.get("email")
+    email_verified = str(data.get("email_verified", "")).lower() == "true"
+    if not email or not email_verified:
+        raise HTTPException(
+            status_code=401,
+            detail="Google account email is not verified.",
+        )
+    return data
+
+
+@router.post("/google", response_model=ApiResponse[TokenResponse])
+async def google_login(payload: GoogleLoginRequest, request: Request, db: Session = Depends(get_db)):
+    client_ip = request.client.host if request.client else "unknown"
+    token_data = await _verify_google_token(payload.id_token)
+    email = token_data.get("email", "")
+    normalized_email = email.lower()
+
+    user_inst = (
+        db.query(User, Institution)
+        .outerjoin(Institution, User.institution_id == Institution.id)
+        .filter(User.email == normalized_email)
+        .first()
+    )
+    user, inst = (user_inst if user_inst else (None, None))
+
+    if not user:
+        institution = db.query(Institution).filter(Institution.official_email == normalized_email).first()
+        if institution and institution.status in (InstitutionStatus.pending, InstitutionStatus.needs_info):
+            detail_msg = (
+                "Your institution application requires additional information. Please check your email for administrative notes."
+                if institution.status == InstitutionStatus.needs_info
+                else "Your institution submission is under review. Our admin team will contact you once approval is complete."
+            )
+            raise HTTPException(status_code=403, detail=detail_msg)
+        raise HTTPException(
+            status_code=404,
+            detail=f"No DDVS account is registered with {normalized_email}. Please contact your institution administrator or register first.",
+        )
+
+    if not user.is_active:
+        raise HTTPException(status_code=403, detail="User account is disabled")
+
+    institution_id = getattr(user, "institution_id", None)
+    if institution_id:
+        if not inst:
+            inst = db.query(Institution).filter(Institution.id == institution_id).first()
+        if inst and inst.status == InstitutionStatus.suspended:
+            raise HTTPException(
+                status_code=403,
+                detail="Your institution has been suspended. Contact DVS support.",
+            )
+        if inst and inst.status == InstitutionStatus.archived:
+            raise HTTPException(
+                status_code=403,
+                detail="Your institution has been archived. Access is restricted.",
+            )
+
+    # MFA gate if enabled
+    if getattr(user, "mfa_enabled", False) and getattr(user, "mfa_secret_encrypted", None):
+        from app.services.mfa_service import issue_mfa_challenge_token
+        challenge_token = issue_mfa_challenge_token(str(user.id))
+        content = success_response(
+            data={
+                "mfa_required": True,
+                "mfa_challenge_token": challenge_token,
+                "message": "MFA code required. Submit your TOTP code to /api/v1/auth/mfa/verify.",
+            },
+            request_id=getattr(request.state, "request_id", None),
+        )
+        return JSONResponse(content=content, status_code=202)
+
+    from app.services.refresh_session_service import issue_refresh_token
+
+    access_token = create_access_token(str(user.id))
+    refresh_token = issue_refresh_token(db, user.id)
+
+    write_audit_log(
+        db,
+        action="auth.google_login.success",
+        target_type="user",
+        target_id=str(user.id),
+        actor_user_id=user.id,
+        actor_role=getattr(getattr(user, "role", None), "value", "user"),
+        metadata={"email": normalized_email, "ip": client_ip},
+    )
+    db.commit()
+
+    terms_agreed = True
+    if institution_id and inst:
+        terms_agreed = bool(getattr(inst, "terms_agreed_at", None))
+
     must_change_password = (
         user.password_changed_at is None
         and user.role != UserRole.super_admin

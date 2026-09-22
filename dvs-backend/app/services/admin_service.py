@@ -219,9 +219,19 @@ def extend_trial_days(
 
     from datetime import timedelta
     now = datetime.now(timezone.utc)
-    base_date = row.trial_end_date if (row.trial_end_date and row.trial_end_date > now) else now
-    row.trial_end_date = base_date + timedelta(days=extra_days)
-    if row.billing_status == "trial_expired":
+    current_end = row.trial_end_date
+    if current_end is not None:
+        if current_end.tzinfo is None:
+            current_end = current_end.replace(tzinfo=timezone.utc)
+        else:
+            current_end = current_end.astimezone(timezone.utc)
+
+    # If the trial still has remaining active days, add onto the existing end date.
+    # If the trial already expired, start the extension from now.
+    base_date = current_end if (current_end and current_end > now) else now
+    new_end_dt = base_date + timedelta(days=extra_days)
+    row.trial_end_date = new_end_dt.replace(tzinfo=None)
+    if row.billing_status in ("trial_expired", "expired"):
         row.billing_status = "trial"
 
     write_audit_log(
@@ -231,7 +241,11 @@ def extend_trial_days(
         target_id=str(institution_id),
         actor_user_id=actor.id,
         actor_role=actor.role.value,
-        metadata={"extra_days": extra_days, "reason": reason.strip(), "new_end_date": row.trial_end_date.isoformat()},
+        metadata={
+            "extra_days": extra_days,
+            "reason": reason.strip(),
+            "new_end_date": row.trial_end_date.isoformat(),
+        },
     )
     db.commit()
     db.refresh(row)

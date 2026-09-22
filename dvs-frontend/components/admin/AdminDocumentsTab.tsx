@@ -151,7 +151,7 @@ export default function AdminDocumentsTab() {
                   <td className="py-2.5 px-3 text-slate-500">{new Date(doc.created_at).toLocaleDateString()}</td>
                   <td className="py-2.5 px-3">
                     <Link
-                      href={`/verify?id=${doc.public_document_id}`}
+                      href={`/verify/${encodeURIComponent(doc.public_document_id)}`}
                       target="_blank"
                       className="font-semibold text-brand-700 underline hover:text-brand-900"
                     >

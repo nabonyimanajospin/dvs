@@ -58,11 +58,14 @@ export default function AdminBillingTab() {
     try {
       const { extendAdminTrial } = await import("@/lib/services/admin");
       await extendAdminTrial(extendModal.institution.id, extendModal.extraDays, extendModal.reason.trim());
-      showToast(`Extended trial for ${extendModal.institution.name} by ${extendModal.extraDays} days.`, "success");
+      showToast(
+        `Successfully added ${extendModal.extraDays} day${extendModal.extraDays > 1 ? "s" : ""} to ${extendModal.institution.name}'s free trial. The extension has been added on top of remaining days.`,
+        "success"
+      );
       setExtendModal(null);
       await loadData();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Failed to extend trial", "error");
+      showToast(err instanceof Error ? err.message : "Unable to extend trial. Please verify the entered days.", "error");
     } finally {
       setSubmitting(false);
     }
@@ -520,8 +523,17 @@ export default function AdminBillingTab() {
             <h3 className="text-base font-bold text-brand-950">
               Extend Free Trial — {extendModal.institution.name}
             </h3>
-            <p className="text-xs text-slate-600">
+            <p className="text-xs text-slate-600 leading-relaxed">
               Grant a discretionary trial extension for a specified number of days with a mandatory audit reason.
+              {extendModal.institution.trial_end_date ? (
+                <span className="block mt-1.5 rounded-lg bg-emerald-50 p-2 text-emerald-800 border border-emerald-200">
+                  Current trial end date: <strong>{new Date(extendModal.institution.trial_end_date).toLocaleDateString()}</strong>. The extra days you enter will be added directly on top of the remaining days.
+                </span>
+              ) : (
+                <span className="block mt-1.5 text-slate-500">
+                  The institution currently has no active trial end date. The extra days will start from today.
+                </span>
+              )}
             </p>
 
             <div className="space-y-3">

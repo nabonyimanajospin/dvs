@@ -324,22 +324,30 @@ def export_institution_audit_logs(
                 AuditLog.actor_user_id.in_(institution_user_ids),
             )
         )
-        .order_by(AuditLog.created_at.desc())
+        .order_by(AuditLog.id.asc())
         .limit(5000)
         .all()
     )
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(["id", "created_at", "actor_role", "action", "target_type", "target_id", "chain_hash"])
+    writer.writerow([
+        "Log ID",
+        "Timestamp (UTC)",
+        "Actor Role",
+        "Action Taken",
+        "Target Entity",
+        "Target Identifier",
+        "Audit Chain Hash",
+    ])
     for row in rows:
         writer.writerow([
             row.id,
-            row.created_at.isoformat(),
-            row.actor_role or "",
-            row.action,
-            row.target_type,
-            row.target_id or "",
-            row.chain_hash or "",
+            row.created_at.strftime("%Y-%m-%d %H:%M:%S") if row.created_at else "",
+            (row.actor_role or "N/A").replace("_", " ").title(),
+            sanitize_csv_cell(row.action),
+            (row.target_type or "").replace("_", " ").title(),
+            sanitize_csv_cell(row.target_id or ""),
+            sanitize_csv_cell(row.chain_hash or ""),
         ])
     output.seek(0)
     return StreamingResponse(
