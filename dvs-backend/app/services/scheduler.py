@@ -1,0 +1,183 @@
+"""
+Q34/P01 — Background Scheduler (APScheduler).
+
+Runs periodic tasks that keep the system healthy and reliable:
+
+  1. Outbox worker       — every 30 s  — flushes pending emails from the
+                                         email_outbox table, with retry logic.
+  2. Trial evaluator     — every 1 h   — checks trial expiry / quota thresholds
+                                         and transitions institution billing states.
+  3. Subscription cron   — every 6 h   — sends billing reminders and processes
+                                         subscription renewals/expirations.
+
+Design decisions
+----------------
+- Uses APScheduler's BackgroundScheduler (thread-based) rather than AsyncScheduler
+  because all service functions are synchronous SQLAlchemy code.  There is no
+  blocking async event-loop risk.
+- Each job gets its OWN database session so that a crash in one job cannot
+  roll back work from another job.
+- max_instances=1 on every job prevents pile-up if a single run takes longer
+  than the interval (e.g. during a large email batch with SMTP retries).
+- coalesce=True: if the scheduler was paused and misfire_grace_time is exceeded,
+  the missed run fires once (not N times) on recovery.
+- Errors inside jobs are caught + logged; they NEVER propagate to the scheduler
+  loop so one bad job never kills all other jobs.
+
+Usage
+-----
+Import ``start_scheduler`` and ``stop_scheduler`` and call them from the
+FastAPI ``lifespan`` context manager in ``app/main.py``.
+"""
+
+from __future__ import annotations
+
+import logging
+from contextlib import contextmanager
+
+try:
+    from apscheduler.schedulers.background import BackgroundScheduler
+    from apscheduler.triggers.interval import IntervalTrigger
+    _APSCHEDULER_AVAILABLE = True
+except ImportError:
+    BackgroundScheduler = None  # type: ignore[assignment,misc]
+    IntervalTrigger = None  # type: ignore[assignment,misc]
+    _APSCHEDULER_AVAILABLE = False
+
+from sqlalchemy.orm import Session
+
+from app.core.database import SessionLocal
+
+logger = logging.getLogger(__name__)
+
+_scheduler: BackgroundScheduler | None = None
+
+
+# ---------------------------------------------------------------------------
+# Session context helper
+# ---------------------------------------------------------------------------
+
+@contextmanager
+def _job_session():
+    """Yield a fresh DB session and commit/rollback + close when done."""
+    db: Session = SessionLocal()
+    try:
+        yield db
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+# ---------------------------------------------------------------------------
+# Job functions
+# ---------------------------------------------------------------------------
+
+def _job_flush_outbox() -> None:
+    """Flush pending outbox emails (30-second heartbeat)."""
+    try:
+        from app.services.outbox_service import process_pending_outbox_emails
+        with _job_session() as db:
+            count = process_pending_outbox_emails(db, limit=50)
+            if count:
+                logger.info("Outbox worker: dispatched %d email(s)", count)
+    except Exception:
+        logger.exception("Outbox worker job failed — will retry on next tick")
+
+
+def _job_evaluate_trials() -> None:
+    """Evaluate trial states for all institutions (hourly)."""
+    try:
+        from app.services.trial_service import evaluate_all_institution_trials
+        with _job_session() as db:
+            evaluate_all_institution_trials(db)
+            logger.debug("Trial evaluator job completed")
+    except Exception:
+        logger.exception("Trial evaluator job failed")
+
+
+def _job_subscription_maintenance() -> None:
+    """Send billing reminders and process subscription renewals (every 6 hours)."""
+    try:
+        from app.services.billing_service import process_subscription_reminders_and_expiry
+        with _job_session() as db:
+            process_subscription_reminders_and_expiry(db)
+            logger.debug("Subscription maintenance job completed")
+    except Exception:
+        logger.exception("Subscription maintenance job failed")
+
+
+# ---------------------------------------------------------------------------
+# Lifecycle
+# ---------------------------------------------------------------------------
+
+def start_scheduler() -> None:
+    """Create and start the background scheduler.
+
+    Safe to call multiple times — if the scheduler is already running, the
+    call is a no-op.
+    """
+    global _scheduler
+    if not _APSCHEDULER_AVAILABLE:
+        logger.warning(
+            "APScheduler is not installed. Background periodic tasks (outbox, trial evaluation) "
+            "are disabled. Run 'pip install apscheduler>=3.10.4' to enable them."
+        )
+        return
+
+    if _scheduler is not None and _scheduler.running:
+        logger.debug("Scheduler already running — skipping start")
+        return
+
+    _scheduler = BackgroundScheduler(
+        job_defaults={
+            "coalesce": True,
+            "max_instances": 1,
+            "misfire_grace_time": 60,  # allow up to 60 s late before skipping
+        },
+        timezone="UTC",
+    )
+
+    # 1. Email outbox — every 30 seconds
+    _scheduler.add_job(
+        _job_flush_outbox,
+        trigger=IntervalTrigger(seconds=30),
+        id="outbox_flush",
+        name="Email Outbox Flush",
+        replace_existing=True,
+    )
+
+    # 2. Trial evaluation — every 1 hour
+    _scheduler.add_job(
+        _job_evaluate_trials,
+        trigger=IntervalTrigger(hours=1),
+        id="trial_evaluate",
+        name="Trial State Evaluator",
+        replace_existing=True,
+    )
+
+    # 3. Subscription maintenance — every 6 hours
+    _scheduler.add_job(
+        _job_subscription_maintenance,
+        trigger=IntervalTrigger(hours=6),
+        id="subscription_maintenance",
+        name="Subscription Maintenance",
+        replace_existing=True,
+    )
+
+    _scheduler.start()
+    logger.info(
+        "Background scheduler started — jobs: %s",
+        [j.id for j in _scheduler.get_jobs()],
+    )
+
+
+def stop_scheduler() -> None:
+    """Gracefully shut down the scheduler, waiting for running jobs to finish."""
+    global _scheduler
+    if _scheduler is not None and _scheduler.running:
+        _scheduler.shutdown(wait=True)
+        logger.info("Background scheduler stopped")
+    _scheduler = None

@@ -391,7 +391,17 @@ async def lifespan(app: FastAPI):
     finally:
         db.close()
 
+    # Start the background scheduler AFTER the DB is ready and seeded.
+    # The scheduler flushes the email outbox (30 s), evaluates trials (1 h),
+    # and runs subscription maintenance (6 h).
+    from app.services.scheduler import start_scheduler, stop_scheduler
+    start_scheduler()
+
     yield
+
+    # Graceful shutdown — wait for running jobs to complete before exit.
+    stop_scheduler()
+
 
 
 
@@ -477,6 +487,8 @@ def health() -> dict:
 
 
 @app.get("/health/detailed")
+@app.get("/health/ready")
+@app.get("/ready")
 def detailed_health() -> dict:
     checks: dict[str, str] = {"app": "ok"}
     db: Session = SessionLocal()
