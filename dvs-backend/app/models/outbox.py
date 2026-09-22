@@ -25,3 +25,7 @@ class EmailOutbox(Base):
     payload_metadata: Mapped[dict] = mapped_column(JSONB_Type, default=dict, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Retry back-off: when set, the outbox worker skips this row until now() >= next_retry_at.
+    # NULL means "ready immediately" (new entries and successfully-sent rows).
+    next_retry_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+
