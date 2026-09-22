@@ -53,6 +53,25 @@ function AdminAuthShell({ children }: { children: ReactNode }) {
       if (seeded) {
         setUser(seeded);
         setLoading(false);
+        // Still verify in background that the cached user is still valid,
+        // but don't block the UI on it.
+        resolveCurrentUser()
+          .then((current) => {
+            if (cancelled) return;
+            if (!current) {
+              router.replace(`/dvs-admin?next=${encodeURIComponent(pathnameRef.current)}`);
+              return;
+            }
+            if (!isSuperAdmin(current.role)) {
+              router.replace("/dashboard");
+              return;
+            }
+            setUser(current);
+          })
+          .catch(() => {
+            // Ignore network errors on background probe; the backend enforces RBAC on every API call
+          });
+        return;
       }
 
       const current = await resolveCurrentUser();

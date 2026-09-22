@@ -50,8 +50,10 @@ export default function AdminLoginPage() {
         return;
       }
       notifyAuthStateChanged();
+      // Small pause so the browser fully commits the httpOnly cookie set by the
+      // backend before Next.js middleware runs looksLikeJwt on the next request.
+      await new Promise((r) => setTimeout(r, 150));
       router.replace("/admin");
-      router.refresh();
       // Keep loading = true while router transition completes
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Login failed";

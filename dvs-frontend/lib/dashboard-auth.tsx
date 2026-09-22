@@ -96,12 +96,28 @@ function DashboardAuthShell({ children }: { children: ReactNode }) {
       if (seeded) {
         setUser(seeded);
         setBootstrapping(false);
+        // Validate in background without blocking the UI
+        resolveCurrentUser()
+          .then((current) => {
+            if (cancelled) return;
+            if (!current) {
+              const next = encodeURIComponent(pathnameRef.current);
+              router.replace(`/login?next=${next}`);
+              return;
+            }
+            setUser(current);
+          })
+          .catch(() => {
+            // Ignore network errors on background probe; cookie will be validated by the backend on next API call
+          });
+        return;
       }
 
       const current = await resolveCurrentUser();
       if (cancelled) return;
 
       if (!current) {
+        setBootstrapping(false);
         const next = encodeURIComponent(pathnameRef.current);
         router.replace(`/login?next=${next}`);
         return;

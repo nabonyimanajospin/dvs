@@ -31,9 +31,9 @@ export type CurrentUser = {
 let userCache: { user: CurrentUser | null; timestamp: number } | null = null;
 let activeUserPromise: Promise<CurrentUser | null> | null = null;
 /** Fresh cache — no network needed during navigation. */
-const CACHE_TTL = 300_000;
+const CACHE_TTL = 600_000; // 10 minutes
 /** Stale-while-revalidate window — show cached user, refresh in background. */
-const STALE_TTL = 600_000;
+const STALE_TTL = 1_200_000; // 20 minutes
 const ANONYMOUS_CACHE_TTL = 300_000;
 
 export function getCachedUser(): CurrentUser | null {
@@ -48,7 +48,9 @@ export function getCachedUser(): CurrentUser | null {
 /** Lightweight session check — one request, no token-refresh chain on 401. */
 async function probeSessionUser(): Promise<CurrentUser | null> {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 4_000);
+  // 1.5 s is enough even on slow local networks; the 4 s default made the UI
+  // feel sluggish after every cache expiry.
+  const timeoutId = setTimeout(() => controller.abort(), 1_500);
   try {
     const res = await fetch(`${resolveApiBase()}/auth/me`, {
       credentials: "include",
