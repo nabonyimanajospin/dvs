@@ -206,7 +206,7 @@ export async function resolveCurrentUser(options?: { force?: boolean }): Promise
       userCache = { user, timestamp: Date.now() };
       return user;
     } catch {
-      clearAccessToken();
+      clearAccessToken(undefined, false);
       userCache = { user: null, timestamp: Date.now() };
       return null;
     } finally {

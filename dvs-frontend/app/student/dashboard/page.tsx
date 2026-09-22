@@ -126,7 +126,10 @@ export default function StudentDashboardPage() {
         </div>
         <div className="flex items-center gap-3">
           <Link href="/" className="btn btn-outline text-sm">
-            Public Verifier
+            Back Home
+          </Link>
+          <Link href="/verify" className="btn btn-outline text-sm">
+            Verify Document
           </Link>
           <button onClick={handleLogout} className="btn btn-outline btn-danger text-sm">
             Sign Out

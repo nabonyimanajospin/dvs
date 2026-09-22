@@ -27,7 +27,7 @@ export function setRefreshToken(_token: string): void {}
 // Clears any legacy localStorage tokens and fires the auth-state event.
 // A03: sessionType from the X-Session-Type response header drives redirect routing.
 // "holder" → /student/login, anything else (staff/undefined) → /login
-export function clearAccessToken(sessionType?: string, autoRedirect: boolean = true): void {
+export function clearAccessToken(sessionType?: string, autoRedirect: boolean = false): void {
   if (typeof window === "undefined") return;
   // Clean up any old localStorage tokens from previous versions
   try {
@@ -41,8 +41,7 @@ export function clearAccessToken(sessionType?: string, autoRedirect: boolean = t
   const isHolder =
     sessionType === "holder" ||
     sessionType === "student" ||
-    window.location.pathname.startsWith("/student") ||
-    window.location.pathname.startsWith("/verify");
+    window.location.pathname.startsWith("/student");
 
   if (isHolder) {
     window.dispatchEvent(new Event("student-auth-changed"));
@@ -59,11 +58,23 @@ export function redirectToLogin(sessionType?: string, targetPath?: string): void
   if (typeof window === "undefined") return;
 
   const path = targetPath || window.location.pathname;
+
+  // Never redirect to login if the user is already on a public page and no target was explicitly forced
+  if (!targetPath) {
+    const isPublicPage =
+      path === "/" ||
+      path === "/verify" ||
+      path.startsWith("/verify/") ||
+      path === "/institutions" ||
+      path === "/trust" ||
+      path === "/register";
+    if (isPublicPage) return;
+  }
+
   const isHolder =
     sessionType === "holder" ||
     sessionType === "student" ||
-    path.startsWith("/student") ||
-    path.startsWith("/verify");
+    path.startsWith("/student");
 
   const loginRoute = isHolder ? "/student/login" : "/login";
 

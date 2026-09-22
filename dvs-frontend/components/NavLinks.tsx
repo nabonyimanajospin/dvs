@@ -92,21 +92,23 @@ export default function NavLinks() {
   }, [mobileOpen]);
 
   useEffect(() => {
-    const isStudentPortal = pathname.startsWith("/student/");
-    if (!isStudentPortal) {
-      setStudentEmail(null);
-      return;
-    }
+    let cancelled = false;
     const syncStudentState = async () => {
       try {
         const student = await resolveStudentSession();
-        setStudentEmail(student ? student.email : null);
+        if (!cancelled) setStudentEmail(student ? student.email : null);
       } catch {
-        setStudentEmail(null);
+        if (!cancelled) setStudentEmail(null);
       }
     };
     void syncStudentState();
-    return subscribeToStudentAuth(syncStudentState);
+    const unsubscribe = subscribeToStudentAuth(() => {
+      void syncStudentState();
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
   }, [pathname]);
 
   // Close dropdown when clicking outside

@@ -219,12 +219,17 @@ export async function apiFetchWithAuth<T>(path: string, init?: RequestInit): Pro
     const isHolder = path.startsWith("/student-portal/") || sessionType === "holder" || sessionType === "student";
 
     if (isHolder) {
-      clearAccessToken("holder", true);
+      const isProtectedStudentRoute =
+        typeof window !== "undefined" && window.location.pathname.startsWith("/student/dashboard");
+      clearAccessToken("holder", isProtectedStudentRoute);
       throw new Error("Session expired. Please sign in again with a verification code.");
     }
     const refreshed = await tryRefreshViaCookie();
     if (!refreshed) {
-      clearAccessToken(sessionType ?? undefined, true);
+      const isProtectedStaffRoute =
+        typeof window !== "undefined" &&
+        (window.location.pathname.startsWith("/dashboard") || window.location.pathname.startsWith("/admin"));
+      clearAccessToken(sessionType ?? undefined, isProtectedStaffRoute);
       throw new Error("Session expired. Please login again.");
     }
     let retryRes: Response;
