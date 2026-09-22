@@ -95,7 +95,21 @@ async function _parseErrorMessage(res: Response, fallback: string): Promise<stri
       return "Your session expired. Please refresh the page and try again.";
     }
     if (typeof apiMessage === "string" && apiMessage.trim()) {
-      return apiMessage;
+      return apiMessage.trim();
+    }
+    if (Array.isArray(apiMessage)) {
+      const msgs = apiMessage
+        .map((x: any) => (typeof x === "string" ? x : x?.msg || x?.message || (x?.loc ? `${x.loc.join('.')}: ${x.msg}` : null)))
+        .filter(Boolean);
+      if (msgs.length > 0) return msgs.join("; ");
+    }
+    if (typeof apiMessage === "object" && apiMessage !== null) {
+      if (typeof apiMessage.message === "string" && apiMessage.message.trim()) {
+        return apiMessage.message.trim();
+      }
+      if (typeof apiMessage.detail === "string" && apiMessage.detail.trim()) {
+        return apiMessage.detail.trim();
+      }
     }
     return fallback;
   } catch {

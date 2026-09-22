@@ -9,7 +9,10 @@ import base64
 import json
 from pathlib import Path
 from datetime import datetime, timezone
+import logging
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
@@ -280,7 +283,20 @@ def _load_institution_private_key(institution: Institution) -> Ed25519PrivateKey
 
 def ensure_institution_signing_keys(db: Session, institution: Institution) -> None:
     if institution.signing_private_key_pem and institution.signing_public_key_pem:
-        return
+        try:
+            _load_institution_private_key(institution)
+            return
+        except Exception:
+            logger.warning(
+                "Institution %s (%s) has unusable signing private key; archiving public key and rotating fresh KMS key pair.",
+                institution.id,
+                institution.name,
+            )
+            if institution.signing_public_key_pem:
+                retired = list(getattr(institution, "retired_public_keys", None) or [])
+                if institution.signing_public_key_pem not in retired:
+                    retired.append(institution.signing_public_key_pem)
+                    institution.retired_public_keys = retired
 
     private_key = Ed25519PrivateKey.generate()
     pem_bytes = private_key.private_bytes(
@@ -439,9 +455,7 @@ def rotate_institution_signing_key(db: Session, institution: Institution) -> str
         
     # Append the retiring public key to retired_public_keys for legacy verification.
     if institution.signing_public_key_pem:
-        retired = getattr(institution, "retired_public_keys", None)
-        if retired is None:
-            retired = []
+        retired = list(getattr(institution, "retired_public_keys", None) or [])
         if institution.signing_public_key_pem not in retired:
             retired.append(institution.signing_public_key_pem)
             institution.retired_public_keys = retired
