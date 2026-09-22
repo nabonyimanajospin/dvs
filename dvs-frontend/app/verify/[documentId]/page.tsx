@@ -772,9 +772,14 @@ function VerifyDetailPageContent() {
           </div>
         )}
 
-        <div className="text-center">
-          <Link href="/verify" className="btn btn-outline text-sm">
-            Verify Another Document
+        <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+          {data.status === "VERIFIED" && (
+            <Link href="/verify" className="btn btn-outline text-sm">
+              Verify Another Document
+            </Link>
+          )}
+          <Link href="/" className="btn btn-outline text-sm">
+            ← Back Home
           </Link>
         </div>
       </div>

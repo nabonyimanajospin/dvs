@@ -207,19 +207,7 @@ function VerifyIndexContent() {
               </div>
             )}
 
-            <div className="pt-1">
-              <p className="text-xs text-slate-500 mb-1.5 font-medium">Quick Demo:</p>
-              <button
-                type="button"
-                onClick={() => {
-                  setDocumentId("RTB-DIP-2026-000001");
-                  router.push("/verify/RTB-DIP-2026-000001");
-                }}
-                className="rounded-md border border-brand-200 bg-brand-50 px-3 py-1.5 text-xs font-mono font-medium text-brand-700 hover:bg-brand-100 transition-colors"
-              >
-                Try sample ID: RTB-DIP-2026-000001 →
-              </button>
-            </div>
+
           </form>
         ) : (
           <div className="space-y-4">
