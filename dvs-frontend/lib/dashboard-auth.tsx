@@ -143,6 +143,12 @@ function DashboardAuthShell({ children }: { children: ReactNode }) {
     if (bootstrapping) return;
 
     return subscribeToAuthState(() => {
+      const cached = getCachedUser();
+      if (cached) {
+        setUser(cached);
+        setBootstrapping(false);
+        return;
+      }
       clearAuthCache();
       setUser(null);
       setBootstrapping(true);

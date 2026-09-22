@@ -102,6 +102,12 @@ function AdminAuthShell({ children }: { children: ReactNode }) {
     if (loading) return;
 
     return subscribeToAuthState(() => {
+      const cached = getCachedUser();
+      if (cached && isSuperAdmin(cached.role)) {
+        setUser(cached);
+        setLoading(false);
+        return;
+      }
       clearAuthCache();
       setUser(null);
       setLoading(true);
