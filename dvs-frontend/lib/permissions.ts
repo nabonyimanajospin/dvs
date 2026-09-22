@@ -72,7 +72,19 @@ export function hasPermission(role: UserRole, permission: DashboardPermission): 
 
 export function isDashboardNavActive(pathname: string, href: string): boolean {
   if (href === "/dashboard") return pathname === "/dashboard";
-  return pathname === href || pathname.startsWith(`${href}/`);
+  if (pathname === href) return true;
+  if (!pathname.startsWith(`${href}/`)) return false;
+
+  // Prevent parent links (like /dashboard/documents) from staying highlighted
+  // when a more specific dedicated nav item (like /dashboard/documents/pending or /new) matches.
+  const hasMoreSpecificMatch = DASHBOARD_NAV_ITEMS.some(
+    (other) =>
+      other.href !== href &&
+      other.href.startsWith(`${href}/`) &&
+      (pathname === other.href || pathname.startsWith(`${other.href}/`))
+  );
+
+  return !hasMoreSpecificMatch;
 }
 
 /** Role-filtered sidebar/mobile items. Holder label is institution-specific. */
