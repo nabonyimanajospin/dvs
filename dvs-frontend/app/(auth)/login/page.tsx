@@ -82,7 +82,6 @@ function LoginPageContent() {
       notifyAuthStateChanged();
       const target = nextPath ?? getDefaultRouteForRole(user.role);
       router.replace(target);
-      router.refresh();
       // Keep loading = true while router transition completes
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Login failed";

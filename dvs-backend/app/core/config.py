@@ -11,7 +11,7 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
     AUDIT_HMAC_KEY: str = "change-audit-hmac-key"
-    DATABASE_URL: str = "postgresql+psycopg://postgres:postgres@localhost:5432/dvs"
+    DATABASE_URL: str = "postgresql+psycopg://postgres:postgres@127.0.0.1:5432/dvs"
     DB_POOL_SIZE: int = 10
     DB_MAX_OVERFLOW: int = 20
     DB_POOL_TIMEOUT: int = 30

@@ -4,7 +4,6 @@ import { Suspense, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import InstitutionLogo from "@/components/InstitutionLogo";
-import VerifyVerdictBanner from "@/components/verify/VerifyVerdictBanner";
 import { resolveApiBase } from "@/lib/api";
 import { rememberVerification } from "@/lib/recent-verifications";
 import { requestDocumentOtp, verifyDocument, verifyDocumentOtp, type VerifyData } from "@/lib/services/verification";
@@ -450,70 +449,104 @@ function VerifyDetailPageContent() {
 
   return (
     <div className="container-page">
-      <div className="card mx-auto max-w-2xl space-y-6">
-
-        <VerifyVerdictBanner status={data.status} />
-
-        {/* Status banner */}
-        <div className={`rounded-3xl border-2 ${c.border} ${c.bg} p-8 text-center shadow-sm`}>
-          {(data.institution_name || data.institution_logo_url) && (
-            <div className="mb-6 pb-5 border-b border-black/5">
-              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400 mb-3">Issued By</p>
-              <InstitutionLogo
-                logoUrl={data.institution_logo_url}
-                name={data.institution_name ?? "Institution"}
-                code={data.institution_code}
-                size="lg"
-              />
-              {data.institution_name && (
-                <p className="mt-3 text-sm font-semibold text-slate-700">
-                  {data.institution_website ? (
-                    <a href={data.institution_website} target="_blank" rel="noreferrer" className="text-brand-700 hover:underline">
-                      {data.institution_name}
-                    </a>
-                  ) : (
-                    data.institution_name
-                  )}
-                  {data.institution_code && (
-                    <span className="ml-1 font-mono text-xs font-normal text-slate-400">({data.institution_code})</span>
-                  )}
-                </p>
-              )}
-            </div>
-          )}
-
-          <div className={`mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-white text-3xl shadow-sm ${c.color}`}>
-            {c.icon}
-          </div>
-          <h2 className={`text-2xl font-black tracking-tight ${c.color}`}>{c.title}</h2>
-          <p className={`mt-2 text-sm font-medium ${c.color} opacity-90`}>{c.subtitle}</p>
-
-          <p className={`mt-4 text-3xl font-bold tracking-wide ${c.color}`}>{c.label}</p>
-          {data.reason && (
-            <p className={`mt-2 text-sm ${c.color} opacity-80 max-w-md mx-auto`}>{data.reason}</p>
-          )}
+      <div className="card mx-auto max-w-xl p-5 sm:p-6 space-y-5 shadow-sm">
+        {/* Top Header Bar: Back link + Document ID Pill */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+          <Link
+            href="/verify"
+            className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-brand-700 transition-colors"
+          >
+            ← Verify another
+          </Link>
+          <span className="font-mono text-xs font-semibold px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-700">
+            {data.public_document_id}
+          </span>
         </div>
 
-        {/* Cryptographic signature badge */}
-        {data.status === "VERIFIED" && data.signature_verified && (
-          <div className="flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 px-4 py-2 text-xs text-green-700">
-            <span className="font-semibold">
-              Cryptographic signature verified — this record has not been tampered with
-            </span>
+        {/* Compact Verification Result Header */}
+        {data.status === "VERIFIED" ? (
+          <div className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50/90 via-white to-emerald-50/40 p-4 sm:p-5 shadow-sm space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                {(data.institution_name || data.institution_logo_url) && (
+                  <div className="shrink-0">
+                    <InstitutionLogo
+                      logoUrl={data.institution_logo_url}
+                      name={data.institution_name ?? "Institution"}
+                      code={data.institution_code}
+                      size="sm"
+                    />
+                  </div>
+                )}
+                <div className="min-w-0">
+                  {data.institution_name && (
+                    <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider truncate">
+                      {data.institution_website ? (
+                        <a href={data.institution_website} target="_blank" rel="noreferrer" className="text-brand-700 hover:underline">
+                          {data.institution_name}
+                        </a>
+                      ) : (
+                        data.institution_name
+                      )}
+                    </p>
+                  )}
+                  <h1 className="text-lg sm:text-xl font-extrabold text-emerald-950 flex items-center gap-1.5 mt-0.5">
+                    <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-[11px] text-white">✓</span>
+                    Valid & Authentic Credential
+                  </h1>
+                </div>
+              </div>
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2.5 py-1 text-xs font-bold uppercase tracking-wider text-white shrink-0 shadow-sm">
+                Verified
+              </span>
+            </div>
+
+            <p className="text-xs sm:text-sm text-emerald-800/90 leading-relaxed">
+              This document is officially registered on DDVS and matches the authentic issuer record.
+            </p>
+
+            {data.signature_verified && (
+              <div className="flex items-center gap-1.5 pt-2 border-t border-emerald-100 text-[11px] text-emerald-700 font-medium">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                <span>Ed25519 digital signature verified • Tamper seal intact</span>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className={`rounded-2xl border-2 ${c.border} ${c.bg} p-5 text-center shadow-sm space-y-3`}>
+            <div className={`mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-white text-xl font-bold shadow-sm ${c.color}`}>
+              {c.icon}
+            </div>
+            <div>
+              <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider ${c.bg} ${c.color} border ${c.border} mb-1.5`}>
+                {c.label}
+              </span>
+              <h1 className={`text-lg sm:text-xl font-bold ${c.color}`}>{c.title}</h1>
+              <p className={`mt-1 text-xs sm:text-sm font-medium ${c.color} opacity-85 max-w-md mx-auto`}>
+                {c.subtitle}
+              </p>
+            </div>
+            {data.reason && (
+              <p className={`text-xs ${c.color} opacity-80 max-w-sm mx-auto bg-white/70 rounded-lg p-2 border border-black/5`}>
+                {data.reason}
+              </p>
+            )}
+            <div className="pt-2 flex justify-center">
+              <Link href="/verify" className="btn btn-primary text-xs py-2 px-4">
+                Verify Another Document
+              </Link>
+            </div>
           </div>
         )}
 
         {/* Department mismatch warning */}
         {data.status === "VERIFIED" && !data.details_locked && data.department_mismatch && (
-          <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-700">
+          <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs text-amber-700">
             <span className="font-semibold">
-              Note: The document&apos;s department ({data.department}) differs from the student&apos;s program/department.
+              Note: Document department ({data.department}) differs from the student profile.
             </span>
           </div>
         )}
-
-        {/* Document ID */}
-        <p className="text-center font-mono text-xs text-slate-400">{data.public_document_id}</p>
 
         {showDetails && (
           <>
