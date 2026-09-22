@@ -34,7 +34,8 @@ function outcomeClass(outcome: string): string {
   return "badge badge-amber";
 }
 
-function auditActionClass(action: string): string {
+function auditActionClass(action?: string | null): string {
+  if (!action || typeof action !== "string") return "badge-action-admin";
   const a = action.toUpperCase();
   if (a.includes("ISSUED") || a.includes("APPROVED") || a.includes("SIGNED")) return "badge-action-issue";
   if (a.includes("SUSPENDED") || a.includes("REVOKED") || a.includes("REJECTED") || a.includes("DELETED")) return "badge-action-danger";

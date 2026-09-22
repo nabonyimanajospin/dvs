@@ -18,7 +18,8 @@ type AdminAuditTabProps = {
 };
 
 // Maps action keywords to badge classes defined in globals.css
-function auditActionClass(action: string): string {
+function auditActionClass(action?: string | null): string {
+  if (!action || typeof action !== "string") return "badge-action-admin";
   const a = action.toUpperCase();
   if (a.includes("ISSUED") || a.includes("APPROVED") || a.includes("SIGNED") || a.includes("STAMPED"))
     return "badge-action-issue";
@@ -47,7 +48,14 @@ function relativeTime(iso: string): string {
 
 // Deduplicate action types from the current page for the filter dropdown
 function uniqueActions(logs: AuditLogRecord[]): string[] {
-  return Array.from(new Set(logs.map((l) => l.action))).sort();
+  if (!Array.isArray(logs)) return [];
+  return Array.from(
+    new Set(
+      logs
+        .map((l) => l?.action)
+        .filter((a): a is string => typeof a === "string" && a.trim().length > 0)
+    )
+  ).sort();
 }
 
 export default function AdminAuditTab({
@@ -70,7 +78,7 @@ export default function AdminAuditTab({
     [auditLogs, filterAction]
   );
 
-  const isOk = chainStatus?.status === "ok";
+  const isOk = chainStatus?.status ? String(chainStatus.status).toLowerCase() === "ok" : false;
   const currentPage = Math.floor(auditOffset / auditLimit) + 1;
   const totalPages = Math.max(1, Math.ceil(auditTotal / auditLimit));
 
@@ -159,14 +167,14 @@ export default function AdminAuditTab({
                       isOk ? "bg-emerald-200 text-emerald-800" : "bg-red-200 text-red-800"
                     }`}
                   >
-                    {chainStatus.status.toUpperCase()}
+                    {chainStatus.status ? String(chainStatus.status).toUpperCase() : "UNKNOWN"}
                   </span>
                 </div>
                 <p className={`mt-1 text-sm ${isOk ? "text-emerald-800" : "text-red-800"}`}>
                   {chainStatus.message}
                 </p>
                 <p className={`mt-1 font-mono text-xs ${isOk ? "text-emerald-700" : "text-red-700"}`}>
-                  {chainStatus.checked.toLocaleString()} entries verified · SHA-256 hash chaining
+                  {(chainStatus.checked ?? 0).toLocaleString()} entries verified · SHA-256 hash chaining
                 </p>
               </div>
             </div>
@@ -244,7 +252,7 @@ export default function AdminAuditTab({
                         {relativeTime(log.created_at)}
                       </td>
                       <td>
-                        <span className={auditActionClass(log.action)}>{log.action}</span>
+                        <span className={auditActionClass(log?.action)}>{log?.action || "ACTION"}</span>
                       </td>
                       <td className="text-slate-700">
                         {log.actor_role ? (
