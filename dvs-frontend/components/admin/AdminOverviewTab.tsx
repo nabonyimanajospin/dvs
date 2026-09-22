@@ -277,6 +277,7 @@ type AdminOverviewTabProps = {
   securityAlerts: SecurityAlerts | null;
   verifyingChain: boolean;
   onVerifyChain: () => void;
+  onRetry?: () => void;
 };
 
 export default function AdminOverviewTab({
@@ -284,18 +285,37 @@ export default function AdminOverviewTab({
   securityAlerts,
   verifyingChain,
   onVerifyChain,
+  onRetry,
 }: AdminOverviewTabProps) {
   return (
     <div className="space-y-6">
-      {securityAlerts && (
+      {securityAlerts ? (
         <AdminSecurityPanel
           alerts={securityAlerts}
           verifyingChain={verifyingChain}
           onVerifyChain={onVerifyChain}
         />
+      ) : (
+        <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 text-amber-800 text-sm">
+            <svg className="h-5 w-5 text-amber-600 shrink-0" viewBox="0 0 20 20" fill="currentColor">
+              <path fillRule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495zM10 5a.75.75 0 01.75.75v3.5a.75.75 0 01-1.5 0v-3.5A.75.75 0 0110 5zm0 9a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd" />
+            </svg>
+            <span>Security alerts and audit chain status are currently unavailable.</span>
+          </div>
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="rounded-lg border border-amber-300 bg-white px-3 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-100 transition-colors"
+            >
+              Retry
+            </button>
+          )}
+        </div>
       )}
 
-      {stats && (
+      {stats ? (
         <div className="grid gap-4 sm:grid-cols-3">
           <StatCard
             label="Institutions"
@@ -324,6 +344,27 @@ export default function AdminOverviewTab({
               { label: "not found", value: stats.verifications.not_found, colorClass: "bg-slate-300" },
             ]}
           />
+        </div>
+      ) : (
+        <div className="card flex flex-col items-center justify-center py-10 text-center border-dashed border-slate-300">
+          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-400">
+            <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" />
+            </svg>
+          </div>
+          <p className="mt-3 text-sm font-semibold text-slate-700">Platform statistics currently unavailable</p>
+          <p className="mt-1 text-xs text-slate-400 max-w-sm">
+            Could not fetch real-time counts for institutions, documents, and verifications.
+          </p>
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="mt-4 btn btn-outline text-xs py-1.5 px-3.5"
+            >
+              Retry Statistics
+            </button>
+          )}
         </div>
       )}
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, Suspense, useEffect, useState } from "react";
+import { FormEvent, Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 
@@ -15,6 +15,7 @@ import AdminOverviewTab, { type AdminStats } from "@/components/admin/AdminOverv
 import AdminSecurityTab from "@/components/admin/AdminSecurityTab";
 import AdminSupportTab from "@/components/admin/AdminSupportTab";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import { AdminTabErrorBoundary } from "@/components/ErrorBoundary";
 import { CardSkeleton } from "@/components/Skeleton";
 import { useAdminAuth } from "@/lib/admin-auth";
 import { apiFetchWithAuth } from "@/lib/api";
@@ -74,6 +75,8 @@ function AdminPageContent() {
   const [approvedInstitutions, setApprovedInstitutions] = useState<InstitutionRecord[]>([]);
   const [suspendedInstitutions, setSuspendedInstitutions] = useState<InstitutionRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  // Prevent re-running loadAdminData when background auth re-verify updates the user object.
+  const hasFetchedRef = useRef(false);
   const [stats, setStats] = useState<Stats | null>(null);
   const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
   const [auditTotal, setAuditTotal] = useState(0);
@@ -116,24 +119,40 @@ function AdminPageContent() {
   async function loadAdminData(nextAuditOffset = auditOffset) {
     setLoading(true);
     try {
-      const [pending, approved, suspended, statsRes, logsPage, alerts] = await Promise.all([
-        listPendingInstitutions(),
-        listApprovedInstitutions(),
-        listSuspendedInstitutions(),
-        apiFetchWithAuth<ApiEnvelope<Stats>>("/admin/stats"),
-        listAuditLogs(AUDIT_LIMIT, nextAuditOffset),
-        fetchSecurityAlerts(),
-      ]);
-      setPendingInstitutions(pending);
-      setApprovedInstitutions(approved);
-      setSuspendedInstitutions(suspended);
-      setAuditLogs(logsPage.items);
-      setAuditTotal(logsPage.total);
-      setAuditOffset(nextAuditOffset);
-      if (statsRes.success) setStats(statsRes.data);
-      setSecurityAlerts(alerts);
-      setChainStatus(alerts.audit_chain);
-      if (!selectedInstitutionId && approved.length > 0) setSelectedInstitutionId(approved[0].id);
+      const [pendingRes, approvedRes, suspendedRes, statsRes, logsRes, alertsRes] =
+        await Promise.allSettled([
+          listPendingInstitutions(),
+          listApprovedInstitutions(),
+          listSuspendedInstitutions(),
+          apiFetchWithAuth<ApiEnvelope<Stats>>("/admin/stats"),
+          listAuditLogs(AUDIT_LIMIT, nextAuditOffset),
+          fetchSecurityAlerts(),
+        ]);
+
+      if (pendingRes.status === "fulfilled") setPendingInstitutions(pendingRes.value);
+      if (approvedRes.status === "fulfilled") {
+        setApprovedInstitutions(approvedRes.value);
+        if (!selectedInstitutionId && approvedRes.value.length > 0)
+          setSelectedInstitutionId(approvedRes.value[0].id);
+      }
+      if (suspendedRes.status === "fulfilled") setSuspendedInstitutions(suspendedRes.value);
+      if (statsRes.status === "fulfilled" && statsRes.value.success) setStats(statsRes.value.data);
+      if (logsRes.status === "fulfilled") {
+        setAuditLogs(logsRes.value.items);
+        setAuditTotal(logsRes.value.total);
+        setAuditOffset(nextAuditOffset);
+      }
+      if (alertsRes.status === "fulfilled") {
+        setSecurityAlerts(alertsRes.value);
+        setChainStatus(alertsRes.value.audit_chain);
+      }
+
+      // Only show a toast if ALL requests failed (complete outage)
+      const allFailed = [pendingRes, approvedRes, suspendedRes, statsRes, logsRes, alertsRes]
+        .every((r) => r.status === "rejected");
+      if (allFailed) {
+        showToast("Could not load admin data. Please check your connection.", "error");
+      }
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to load admin data.", "error");
     } finally {
@@ -142,9 +161,12 @@ function AdminPageContent() {
   }
 
   useEffect(() => {
+    if (!currentUser) return; // Wait until auth provider confirms super_admin
+    if (hasFetchedRef.current) return; // Prevent re-load on background user re-verify
+    hasFetchedRef.current = true;
     void loadAdminData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [currentUser]);
 
   useEffect(() => {
     if (activeTab === "manage_users" && allUsers.length === 0) {
@@ -509,108 +531,136 @@ function AdminPageContent() {
         {!loading && (
           <>
             {activeTab === "overview" && (
-              <AdminOverviewTab
-                stats={stats}
-                securityAlerts={securityAlerts}
-                verifyingChain={verifyingChain}
-                onVerifyChain={() => void handleVerifyChain()}
-              />
+              <AdminTabErrorBoundary tabName="Overview" onRetry={() => void loadAdminData()}>
+                <AdminOverviewTab
+                  stats={stats}
+                  securityAlerts={securityAlerts}
+                  verifyingChain={verifyingChain}
+                  onVerifyChain={() => void handleVerifyChain()}
+                  onRetry={() => void loadAdminData()}
+                />
+              </AdminTabErrorBoundary>
             )}
 
             {activeTab === "pending" && (
-              <AdminInstitutionsTab
-                variant="pending"
-                institutions={pendingInstitutions}
-                onApprove={(id) => void handleApprove(id)}
-                onSelectAction={setInlineAction}
-                onOpenBilling={() => switchTab("billing")}
-              />
+              <AdminTabErrorBoundary tabName="Pending Institutions">
+                <AdminInstitutionsTab
+                  variant="pending"
+                  institutions={pendingInstitutions}
+                  onApprove={(id) => void handleApprove(id)}
+                  onSelectAction={setInlineAction}
+                  onOpenBilling={() => switchTab("billing")}
+                />
+              </AdminTabErrorBoundary>
             )}
 
             {activeTab === "approved" && (
-              <AdminInstitutionsTab
-                variant="approved"
-                institutions={approvedInstitutions}
-                onApprove={() => {}}
-                onSelectAction={setInlineAction}
-                onOpenBilling={() => switchTab("billing")}
-              />
+              <AdminTabErrorBoundary tabName="Approved Institutions">
+                <AdminInstitutionsTab
+                  variant="approved"
+                  institutions={approvedInstitutions}
+                  onApprove={() => {}}
+                  onSelectAction={setInlineAction}
+                  onOpenBilling={() => switchTab("billing")}
+                />
+              </AdminTabErrorBoundary>
             )}
 
             {activeTab === "suspended" && (
-              <AdminInstitutionsTab
-                variant="suspended"
-                institutions={suspendedInstitutions}
-                onApprove={() => {}}
-                onSelectAction={setInlineAction}
-                onOpenBilling={() => switchTab("billing")}
-              />
+              <AdminTabErrorBoundary tabName="Suspended Institutions">
+                <AdminInstitutionsTab
+                  variant="suspended"
+                  institutions={suspendedInstitutions}
+                  onApprove={() => {}}
+                  onSelectAction={setInlineAction}
+                  onOpenBilling={() => switchTab("billing")}
+                />
+              </AdminTabErrorBoundary>
             )}
 
             {activeTab === "documents" && (
-              <AdminDocumentsTab />
+              <AdminTabErrorBoundary tabName="Documents">
+                <AdminDocumentsTab />
+              </AdminTabErrorBoundary>
             )}
 
             {activeTab === "security" && (
-              <AdminSecurityTab />
+              <AdminTabErrorBoundary tabName="Security">
+                <AdminSecurityTab />
+              </AdminTabErrorBoundary>
             )}
 
-
             {activeTab === "audit" && (
-              <AdminAuditTab
-                auditLogs={auditLogs}
-                auditTotal={auditTotal}
-                auditOffset={auditOffset}
-                auditLimit={AUDIT_LIMIT}
-                chainStatus={chainStatus}
-                verifyingChain={verifyingChain}
-                exportingAudit={exportingAudit}
-                onVerifyChain={() => void handleVerifyChain()}
-                onExportAudit={() => void handleExportAudit()}
-                onPageChange={(offset) => void loadAdminData(offset)}
-              />
+              <AdminTabErrorBoundary tabName="Audit Logs" onRetry={() => void loadAdminData()}>
+                <AdminAuditTab
+                  auditLogs={auditLogs}
+                  auditTotal={auditTotal}
+                  auditOffset={auditOffset}
+                  auditLimit={AUDIT_LIMIT}
+                  chainStatus={chainStatus}
+                  verifyingChain={verifyingChain}
+                  exportingAudit={exportingAudit}
+                  onVerifyChain={() => void handleVerifyChain()}
+                  onExportAudit={() => void handleExportAudit()}
+                  onPageChange={(offset) => void loadAdminData(offset)}
+                />
+              </AdminTabErrorBoundary>
             )}
 
             {activeTab === "disputes" && (
-              <AdminDisputesTab
-                disputes={disputes}
-                disputesTotal={disputesTotal}
-                disputesOffset={disputesOffset}
-                disputesLimit={DISPUTES_LIMIT}
-                loading={disputesLoading}
-                resolvingId={resolvingId}
-                onResolve={(id) => void handleResolveDispute(id)}
-                onPageChange={(offset) => void loadDisputes(offset)}
-              />
+              <AdminTabErrorBoundary tabName="Disputes" onRetry={() => void loadDisputes()}>
+                <AdminDisputesTab
+                  disputes={disputes}
+                  disputesTotal={disputesTotal}
+                  disputesOffset={disputesOffset}
+                  disputesLimit={DISPUTES_LIMIT}
+                  loading={disputesLoading}
+                  resolvingId={resolvingId}
+                  onResolve={(id) => void handleResolveDispute(id)}
+                  onPageChange={(offset) => void loadDisputes(offset)}
+                />
+              </AdminTabErrorBoundary>
             )}
 
             {activeTab === "manage_users" && (
-              <AdminManageUsersTab
-                users={allUsers}
-                loading={usersLoading}
-                togglingUserId={togglingUserId}
-                onToggleUser={(id, active) => void handleToggleUser(id, active)}
-              />
+              <AdminTabErrorBoundary tabName="All Users" onRetry={() => void loadAllUsers()}>
+                <AdminManageUsersTab
+                  users={allUsers}
+                  loading={usersLoading}
+                  togglingUserId={togglingUserId}
+                  onToggleUser={(id, active) => void handleToggleUser(id, active)}
+                />
+              </AdminTabErrorBoundary>
             )}
 
-            {activeTab === "billing" && <AdminBillingTab />}
+            {activeTab === "billing" && (
+              <AdminTabErrorBoundary tabName="Billing">
+                <AdminBillingTab />
+              </AdminTabErrorBoundary>
+            )}
 
-            {activeTab === "support" && <AdminSupportTab />}
+            {activeTab === "support" && (
+              <AdminTabErrorBoundary tabName="Support Messages">
+                <AdminSupportTab />
+              </AdminTabErrorBoundary>
+            )}
 
             {activeTab === "users" && (
-              <AdminCreateUserTab
-                approvedInstitutions={approvedInstitutions}
-                selectedInstitutionId={selectedInstitutionId}
-                onInstitutionChange={setSelectedInstitutionId}
-                email={newUserEmail}
-                onEmailChange={setNewUserEmail}
-                password={newUserPassword}
-                onPasswordChange={setNewUserPassword}
-                role={newUserRole}
-                onRoleChange={setNewUserRole}
-                creating={creatingUser}
-                onSubmit={(e) => void handleCreateUser(e)}
-              />
+              <AdminTabErrorBoundary tabName="Create User">
+                <AdminCreateUserTab
+                  approvedInstitutions={approvedInstitutions}
+                  selectedInstitutionId={selectedInstitutionId}
+                  onInstitutionChange={setSelectedInstitutionId}
+                  email={newUserEmail}
+                  onEmailChange={setNewUserEmail}
+                  password={newUserPassword}
+                  onPasswordChange={setNewUserPassword}
+                  role={newUserRole}
+                  onRoleChange={setNewUserRole}
+                  creating={creatingUser}
+                  onSubmit={(e) => void handleCreateUser(e)}
+                />
+              </AdminTabErrorBoundary>
             )}
           </>
         )}
