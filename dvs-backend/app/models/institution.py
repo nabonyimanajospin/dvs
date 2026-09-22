@@ -46,6 +46,7 @@ class Institution(Base):
     has_grades: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     holder_label: Mapped[str] = mapped_column(String(50), default="Student", nullable=False)
     default_evidence_type: Mapped[str] = mapped_column(String(30), default="full_transcript", nullable=False)
+    default_qr_position: Mapped[str] = mapped_column(String(20), default="bottom_right", nullable=False)
 
     # Branding
     logo_url: Mapped[str | None] = mapped_column(String(500), nullable=True)

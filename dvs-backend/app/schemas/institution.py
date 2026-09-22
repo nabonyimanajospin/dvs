@@ -39,9 +39,20 @@ class InstitutionSettingsUpdate(BaseModel):
     has_grades: bool | None = None
     holder_label: str | None = Field(default=None, max_length=50)
     default_evidence_type: str | None = Field(default=None, max_length=30)
+    default_qr_position: str | None = Field(default=None, max_length=20)
     logo_url: str | None = Field(default=None, max_length=500)
     website: str | None = Field(default=None, max_length=255)
     allow_public_pdf: bool | None = None
+
+    @field_validator("default_qr_position")
+    @classmethod
+    def valid_qr_position(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        allowed = {"bottom_left", "bottom_right", "top_left", "top_right"}
+        if v.strip().lower() not in allowed:
+            raise ValueError(f"default_qr_position must be one of: {', '.join(sorted(allowed))}")
+        return v.strip().lower()
 
     @field_validator("default_evidence_type")
     @classmethod

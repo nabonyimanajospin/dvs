@@ -118,6 +118,10 @@ def update_institution_settings(db: Session, actor: User, payload: InstitutionSe
         inst.default_evidence_type = payload.default_evidence_type
         changed["default_evidence_type"] = inst.default_evidence_type
 
+    if payload.default_qr_position is not None:
+        inst.default_qr_position = payload.default_qr_position
+        changed["default_qr_position"] = inst.default_qr_position
+
     if payload.logo_url is not None:
         inst.logo_url = payload.logo_url.strip() or None
         changed["logo_url"] = inst.logo_url
