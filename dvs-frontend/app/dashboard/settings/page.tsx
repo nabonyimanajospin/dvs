@@ -39,6 +39,7 @@ export default function InstitutionSettingsPage() {
   const [hasGrades, setHasGrades] = useState(true);
   const [holderLabel, setHolderLabel] = useState("Student");
   const [defaultEvidenceType, setDefaultEvidenceType] = useState("full_transcript");
+  const [defaultQrPosition, setDefaultQrPosition] = useState("bottom_right");
   const [logoUrl, setLogoUrl] = useState("");
   const [website, setWebsite] = useState("");
   const [allowPublicPdf, setAllowPublicPdf] = useState(true);
@@ -58,6 +59,7 @@ export default function InstitutionSettingsPage() {
         setHasGrades(s.has_grades);
         setHolderLabel(s.holder_label || "Student");
         setDefaultEvidenceType(s.default_evidence_type || "full_transcript");
+        setDefaultQrPosition(s.default_qr_position || "bottom_right");
         setLogoUrl(s.logo_url || "");
         setWebsite(s.website || "");
         setAllowPublicPdf(s.allow_public_pdf);
@@ -108,6 +110,7 @@ export default function InstitutionSettingsPage() {
         has_grades: hasGrades,
         holder_label: holderLabel.trim() || "Student",
         default_evidence_type: defaultEvidenceType,
+        default_qr_position: defaultQrPosition,
         logo_url: logoUrl.trim() || null,
         website: website.trim() || null,
         allow_public_pdf: allowPublicPdf,
@@ -228,6 +231,45 @@ export default function InstitutionSettingsPage() {
               <p className="mt-1 text-xs text-slate-400">
                 Pre-selected when registrars open the document form. They can override per document.
               </p>
+            </div>
+
+            {/* Default QR & Stamp Placement */}
+            <div>
+              <label className="mb-1 block text-sm font-medium text-slate-700">
+                Default QR Code & Verification Stamp Placement
+              </label>
+              <p className="mb-3 text-xs text-slate-500">
+                Choose where the official verification QR stamp should appear on PDF certificates by default. Registrars can also adjust this per document if the certificate template requires it.
+              </p>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {[
+                  { id: "bottom_right", label: "Bottom Right", sub: "Standard", icon: "↘" },
+                  { id: "bottom_left", label: "Bottom Left", sub: "Alternate", icon: "↙" },
+                  { id: "top_right", label: "Top Right", sub: "Header area", icon: "↗" },
+                  { id: "top_left", label: "Top Left", sub: "Header area", icon: "↖" },
+                ].map((pos) => {
+                  const active = defaultQrPosition === pos.id;
+                  return (
+                    <button
+                      key={pos.id}
+                      type="button"
+                      onClick={() => setDefaultQrPosition(pos.id)}
+                      className={`relative flex flex-col items-center justify-center p-3 rounded-xl border text-center transition-all ${
+                        active
+                          ? "border-brand-600 bg-brand-50/70 text-brand-900 shadow-sm ring-2 ring-brand-500/20"
+                          : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
+                      }`}
+                    >
+                      <span className="text-xl mb-1">{pos.icon}</span>
+                      <span className="text-xs font-semibold">{pos.label}</span>
+                      <span className="text-[10px] text-slate-400">{pos.sub}</span>
+                      {active && (
+                        <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-brand-600 ring-2 ring-white" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Branding */}

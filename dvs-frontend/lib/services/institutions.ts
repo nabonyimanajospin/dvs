@@ -24,6 +24,7 @@ export type InstitutionSettings = {
   has_grades: boolean;
   holder_label: string;
   default_evidence_type: string;
+  default_qr_position?: string;
   logo_url: string | null;
   website: string | null;
   allow_public_pdf: boolean;
@@ -35,6 +36,7 @@ export type InstitutionSettingsUpdate = {
   has_grades?: boolean;
   holder_label?: string;
   default_evidence_type?: string;
+  default_qr_position?: string;
   logo_url?: string | null;
   website?: string | null;
   allow_public_pdf?: boolean;
