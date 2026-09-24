@@ -51,6 +51,11 @@ _forgot_password_limiter = (
 
 logger = logging.getLogger(__name__)
 
+def get_device_fingerprint(request: Request) -> str:
+    import hashlib
+    user_agent = request.headers.get("user-agent", "unknown")
+    return hashlib.sha256(user_agent.encode()).hexdigest()
+
 
 class ChangePasswordRequest(BaseModel):
     current_password: str
@@ -166,7 +171,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     from app.services.refresh_session_service import issue_refresh_token
 
     access_token = create_access_token(str(user.id))
-    refresh_token = issue_refresh_token(db, user.id)
+    refresh_token = issue_refresh_token(db, user.id, fingerprint=get_device_fingerprint(request))
 
     logger.info(
         "auth.login: user=%s ip=%s duration_ms=%.3f",
@@ -309,7 +314,7 @@ async def google_login(payload: GoogleLoginRequest, request: Request, db: Sessio
     from app.services.refresh_session_service import issue_refresh_token
 
     access_token = create_access_token(str(user.id))
-    refresh_token = issue_refresh_token(db, user.id)
+    refresh_token = issue_refresh_token(db, user.id, fingerprint=get_device_fingerprint(request))
 
     write_audit_log(
         db,
@@ -370,6 +375,15 @@ def refresh_token(payload: RefreshRequest, request: Request, db: Session = Depen
         if data.get("type") != "refresh":
             raise credentials_exception
         user_id = UUID(data.get("sub"))
+        
+        token_fp = data.get("fp")
+        current_fp = get_device_fingerprint(request)
+        if token_fp and token_fp != current_fp:
+            from app.services.refresh_session_service import revoke_presented_refresh
+            revoke_presented_refresh(db, data.get("jti"))
+            logger.warning("refresh: device fingerprint mismatch for user %s", user_id)
+            raise credentials_exception
+            
     except (JWTError, ValueError, TypeError, AttributeError):
         raise credentials_exception
 
@@ -386,7 +400,7 @@ def refresh_token(payload: RefreshRequest, request: Request, db: Session = Depen
             raise HTTPException(status_code=403, detail="Institution is suspended or archived")
 
     try:
-        new_refresh = rotate_refresh_token(db, user.id, data.get("jti"))
+        new_refresh = rotate_refresh_token(db, user.id, data.get("jti"), fingerprint=get_device_fingerprint(request))
     except ValueError:
         raise credentials_exception
 
@@ -474,7 +488,7 @@ def change_password(
         request_id=getattr(request.state, "request_id", None),
     )
     return _staff_cookie_response(
-        content, create_access_token(str(user.id)), issue_refresh_token(db, user.id)
+        content, create_access_token(str(user.id)), issue_refresh_token(db, user.id, fingerprint=get_device_fingerprint(request))
     )
 
 
@@ -582,7 +596,7 @@ def verify_mfa_login(
         raise HTTPException(status_code=401, detail="Invalid verification code or recovery code")
 
     access_token = create_access_token(str(user.id))
-    refresh_token = issue_refresh_token(db, user.id)
+    refresh_token = issue_refresh_token(db, user.id, fingerprint=get_device_fingerprint(request))
 
     data = {
         "token_type": "bearer",

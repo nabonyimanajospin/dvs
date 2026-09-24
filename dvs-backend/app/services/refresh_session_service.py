@@ -27,7 +27,7 @@ def _as_session(row: object | None) -> RefreshSession | None:
     return row  # type: ignore[return-value]
 
 
-def issue_refresh_token(db: Session, user_id: UUID, family_id: UUID | None = None) -> str:
+def issue_refresh_token(db: Session, user_id: UUID, family_id: UUID | None = None, fingerprint: str | None = None) -> str:
     session_id = uuid4()
     family = family_id or uuid4()
     db.add(
@@ -44,7 +44,7 @@ def issue_refresh_token(db: Session, user_id: UUID, family_id: UUID | None = Non
     except Exception:
         db.rollback()
         raise
-    return create_refresh_token(str(user_id), jti=str(session_id))
+    return create_refresh_token(str(user_id), jti=str(session_id), fingerprint=fingerprint)
 
 
 def revoke_family(db: Session, family_id: UUID) -> None:
@@ -85,7 +85,7 @@ def revoke_presented_refresh(db: Session, jti: str | None) -> None:
         revoke_family(db, row.family_id)
 
 
-def rotate_refresh_token(db: Session, user_id: UUID, jti: str | None) -> str:
+def rotate_refresh_token(db: Session, user_id: UUID, jti: str | None, fingerprint: str | None = None) -> str:
     """
     Rotate a refresh token.
 
@@ -119,4 +119,4 @@ def rotate_refresh_token(db: Session, user_id: UUID, jti: str | None) -> str:
 
     row.revoked_at = _now()
     # issue_refresh_token commits both changes in one transaction.
-    return issue_refresh_token(db, user_id, family_id=row.family_id)
+    return issue_refresh_token(db, user_id, family_id=row.family_id, fingerprint=fingerprint)
