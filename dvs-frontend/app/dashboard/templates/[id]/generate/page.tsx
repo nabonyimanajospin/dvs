@@ -1,0 +1,204 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
+import PageHeader from "@/components/PageHeader";
+import SubmitButton from "@/components/form/SubmitButton";
+import { apiFetchWithAuth } from "@/lib/api";
+import { showToast } from "@/lib/toast";
+
+export default function TemplateGeneratePage() {
+  const { id } = useParams() as { id: string };
+  const router = useRouter();
+  const [template, setTemplate] = useState<any>(null);
+  const [csvFile, setCsvFile] = useState<File | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [jobStatus, setJobStatus] = useState<any>(null);
+  const [qrPosition, setQrPosition] = useState<string>("bottom_right");
+
+  useEffect(() => {
+    async function init() {
+      try {
+        const res = await apiFetchWithAuth<any>(`/templates/${id}`);
+        if (res.success) {
+          setTemplate(res.data);
+        } else {
+          showToast("Failed to load template", "error");
+        }
+      } catch (e) {
+        showToast("Error loading template", "error");
+      }
+    }
+    init();
+  }, [id]);
+
+  useEffect(() => {
+    let interval: NodeJS.Timeout;
+    if (jobId && (!jobStatus || jobStatus.status === "processing")) {
+      interval = setInterval(async () => {
+        try {
+          const res = await apiFetchWithAuth<any>(`/templates/jobs/${jobId}`);
+          if (res.success) {
+            setJobStatus(res.data);
+            if (res.data.status !== "processing") {
+              clearInterval(interval);
+            }
+          }
+        } catch (e) {
+          // ignore
+        }
+      }, 2000);
+    }
+    return () => clearInterval(interval);
+  }, [jobId, jobStatus]);
+
+  async function handleStartJob(e: React.FormEvent) {
+    e.preventDefault();
+    if (!csvFile) {
+      showToast("Please select a CSV file", "error");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const token = localStorage.getItem("dvs_session") || sessionStorage.getItem("dvs_session");
+      const headers: any = {};
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+
+      const formData = new FormData();
+      formData.append("file", csvFile);
+      formData.append("qr_position", qrPosition);
+
+      const response = await fetch(`/api/v1/templates/${id}/generate`, {
+        method: "POST",
+        headers,
+        body: formData,
+      });
+
+      if (!response.ok) {
+        const err = await response.json().catch(() => ({}));
+        throw new Error(err.detail || "Failed to start bulk generation");
+      }
+
+      const data = await response.json();
+      setJobId(data.job_id);
+      showToast("Bulk generation started", "success");
+    } catch (e: any) {
+      showToast(e.message || "Failed to start job", "error");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  if (!template) {
+    return <div className="container-page py-8">Loading template...</div>;
+  }
+
+  return (
+    <div className="container-page">
+      <PageHeader 
+        title={`Bulk Generate: ${template.name}`} 
+        subtitle="Upload a CSV with student details to generate documents in bulk."
+      />
+
+      <div className="mt-8 max-w-xl">
+        {!jobId ? (
+          <form onSubmit={handleStartJob} className="card space-y-6">
+            <div className="bg-blue-50 text-blue-800 p-4 rounded-lg border border-blue-200 text-sm">
+              <h3 className="font-bold mb-2">Required CSV Columns:</h3>
+              <ul className="list-disc pl-5">
+                {template.fields?.map((f: any) => (
+                  <li key={f.name}>{f.name}</li>
+                ))}
+                <li>holder_name (or student_name)</li>
+                <li>document_type (optional, defaults to template name)</li>
+                <li>department (optional)</li>
+                <li>issue_year (optional, defaults to current year)</li>
+              </ul>
+            </div>
+            
+            <div>
+              <label className="mb-2 block text-sm font-semibold text-slate-800">CSV Data File *</label>
+              <input
+                type="file"
+                accept=".csv"
+                onChange={(e) => setCsvFile(e.target.files?.[0] || null)}
+                className="block w-full cursor-pointer text-sm text-slate-700 file:mr-3 file:rounded-md file:border-0 file:bg-brand-700 file:px-3 file:py-2 file:text-sm file:font-semibold file:text-white hover:file:bg-brand-800"
+                required
+              />
+            </div>
+            
+            <div>
+              <label className="mb-2 block text-sm font-semibold text-slate-800">QR Code Placement</label>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { id: "bottom_right", label: "Bottom Right" },
+                  { id: "bottom_left", label: "Bottom Left" },
+                  { id: "top_right", label: "Top Right" },
+                  { id: "top_left", label: "Top Left" },
+                ].map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setQrPosition(p.id)}
+                    className={`py-2 px-3 rounded-lg text-sm font-medium border text-center transition-all ${
+                      qrPosition === p.id
+                        ? "border-brand-600 bg-brand-50 text-brand-800 ring-1 ring-brand-500"
+                        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-2 text-xs text-slate-500">This applies to all documents generated from this batch.</p>
+            </div>
+
+            <div className="pt-4 border-t border-slate-100 flex justify-end gap-3">
+              <button type="button" onClick={() => router.back()} className="btn btn-outline" disabled={loading}>Cancel</button>
+              <SubmitButton label="Start Generation" loadingLabel="Starting..." isLoading={loading} />
+            </div>
+          </form>
+        ) : (
+          <div className="card text-center py-12 space-y-4">
+            {(!jobStatus || jobStatus.status === "processing") ? (
+              <>
+                <div className="mx-auto w-12 h-12 border-4 border-brand-200 border-t-brand-600 rounded-full animate-spin"></div>
+                <h3 className="text-xl font-bold text-slate-800">Processing Documents...</h3>
+                <p className="text-slate-500">Please wait while documents are being generated and registered.</p>
+              </>
+            ) : jobStatus.status === "completed" ? (
+              <>
+                <div className="mx-auto w-16 h-16 bg-green-100 text-green-600 rounded-full flex items-center justify-center text-3xl">✓</div>
+                <h3 className="text-xl font-bold text-slate-800">Generation Complete</h3>
+                <div className="flex justify-center gap-6 mt-4">
+                  <div className="text-center">
+                    <p className="text-3xl font-bold text-green-600">{jobStatus.success}</p>
+                    <p className="text-sm font-medium text-slate-500 uppercase tracking-widest">Successful</p>
+                  </div>
+                  <div className="text-center">
+                    <p className="text-3xl font-bold text-red-600">{jobStatus.failed}</p>
+                    <p className="text-sm font-medium text-slate-500 uppercase tracking-widest">Failed</p>
+                  </div>
+                </div>
+                <div className="mt-8">
+                  <button onClick={() => router.push("/dashboard/documents")} className="btn btn-primary">View Documents</button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="mx-auto w-16 h-16 bg-red-100 text-red-600 rounded-full flex items-center justify-center text-3xl">!</div>
+                <h3 className="text-xl font-bold text-red-800">Job Failed</h3>
+                <p className="text-red-600">{jobStatus.error || "An unknown error occurred."}</p>
+                <div className="mt-8">
+                  <button onClick={() => setJobId(null)} className="btn btn-outline">Try Again</button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

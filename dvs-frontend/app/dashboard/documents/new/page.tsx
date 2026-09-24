@@ -135,6 +135,8 @@ function RegisterDocumentWizardPage() {
   const [customDocumentId, setCustomDocumentId] = useState("");
   const [customIdAgreedAt, setCustomIdAgreedAt] = useState<string | null>(null);
 
+  const [planSlug, setPlanSlug] = useState<string | null>(null);
+
   useEffect(() => {
     async function loadSettings() {
       try {
@@ -151,6 +153,19 @@ function RegisterDocumentWizardPage() {
       }
     }
     void loadSettings();
+  }, []);
+
+  useEffect(() => {
+    async function fetchBilling() {
+      try {
+        const { getInstitutionBilling } = await import("@/lib/services/billing");
+        const billing = await getInstitutionBilling();
+        setPlanSlug(billing.plan.slug);
+      } catch (err) {
+        console.error(err);
+      }
+    }
+    fetchBilling();
   }, []);
 
   // Server-side student search (debounced) — finds beyond the first page
@@ -492,6 +507,13 @@ function RegisterDocumentWizardPage() {
                   <p className="mt-1 text-sm leading-6 text-slate-700">
                     Recommended path: DDVS uses this file to create the stamped, secure version after you confirm the holder and document details.
                   </p>
+                  {planSlug && ["professional", "enterprise", "growth", "institutional"].includes(planSlug) && (
+                    <div className="mt-3">
+                      <Link href="/dashboard/templates" className="text-sm font-semibold text-brand-600 hover:text-brand-800 flex items-center gap-1">
+                        Don't have finished documents yet? Generate documents from a template →
+                      </Link>
+                    </div>
+                  )}
                 </div>
                 <div className="rounded-lg border border-brand-100 bg-white p-3">
                   <label className="mb-2 block text-sm font-semibold text-slate-800">PDF file</label>
