@@ -1,6 +1,7 @@
 from app.models.academic_record import AcademicRecord
 from app.models.billing import BillingRecord, InstitutionSubscription, SubscriptionPlan
 from app.models.document import Document
+from app.models.document_template import DocumentTemplate
 from app.models.institution import Institution
 from app.models.logs import AuditLog, VerificationLog
 from app.models.refresh_session import RefreshSession, RevokedToken
@@ -12,6 +13,7 @@ __all__ = [
     "AcademicRecord",
     "BillingRecord",
     "Document",
+    "DocumentTemplate",
     "Institution",
     "InstitutionSubscription",
     "RefreshSession",
