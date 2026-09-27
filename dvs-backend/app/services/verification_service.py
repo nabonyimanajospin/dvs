@@ -22,6 +22,8 @@ from app.services.signing import verify_signature, verify_signature_for_institut
 from app.services.storage import stamped_storage_key, storage
 from app.services.verify_cache import get_cached_verification, set_cached_verification, invalidate_verify_cache
 
+from app.core.config import settings
+
 # Outcome constants — use these everywhere instead of raw strings
 OUTCOME_VERIFIED = "VERIFIED"
 OUTCOME_NOT_FOUND = "NOT_FOUND"
@@ -31,7 +33,7 @@ OUTCOME_EXPIRED = "EXPIRED"
 OUTCOME_TAMPERED = "TAMPERED"
 OUTCOME_STORAGE_UNAVAILABLE = "STORAGE_UNAVAILABLE"
 OUTCOME_ISSUER_SUSPENDED = "ISSUER_SUSPENDED"
-FILE_HASH_CHECK_TTL = timedelta(hours=24)
+FILE_HASH_CHECK_TTL = timedelta(hours=getattr(settings, "FILE_HASH_CHECK_TTL_HOURS", 24))
 DUPLICATE_VERIFICATION_WINDOW = timedelta(seconds=15)
 
 def _now_utc() -> datetime:
@@ -562,7 +564,7 @@ def verify_document_and_log(
                     result["key_warning"] = "Warning: The issuing institution's signing key has been revoked due to policy or security action."
                 elif key_state == "retired":
                     result["key_warning"] = "Notice: The document was signed with a key that has since been rotated and retired."
-                result["proof_access_token"] = proof_access_token
+                result["proof_access_token"] = None  # token delivered via HttpOnly cookie only
     elif row.status == DocumentStatus.revoked:
         outcome = OUTCOME_REVOKED
         result = {
@@ -570,7 +572,7 @@ def verify_document_and_log(
             "reason": "This document was revoked by the issuing institution. " + otp_unlock_instruction if lock_details else (row.revoke_reason or "This document has been revoked by the issuing institution."),
             **_base_doc_data(row, lock_details),
             "revoked_at": row.revoked_at.isoformat() if row.revoked_at else None,
-            "proof_access_token": proof_access_token,
+            "proof_access_token": None,  # token delivered via HttpOnly cookie only
         }
     elif row.status == DocumentStatus.disputed:
         outcome = OUTCOME_DISPUTED
