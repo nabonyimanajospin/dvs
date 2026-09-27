@@ -25,7 +25,6 @@ async def add_security_headers(request: Request, call_next):
     response.headers["Content-Security-Policy"] = (
         f"default-src 'self';"
         f" img-src 'self' data:{extra_src};"
-        f" style-src 'self' 'unsafe-inline';"
         f" script-src 'self';"
         f" connect-src 'self'{extra_src};"
         f" frame-ancestors 'none';"
