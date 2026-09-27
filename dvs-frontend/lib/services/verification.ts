@@ -62,15 +62,20 @@ export type VerifyData = {
   department_mismatch?: boolean;
 };
 
-export async function verifyDocument(documentId: string, pin?: string): Promise<VerifyData> {
+export async function verifyDocument(
+  documentId: string,
+  pin?: string,
+  signal?: AbortSignal
+): Promise<VerifyData> {
   const id = encodeURIComponent(documentId);
   const res = pin
     ? await apiFetch<ApiEnvelope<VerifyData>>(`/verification/${id}/pin`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ pin }),
+        signal,
       })
-    : await apiFetch<ApiEnvelope<VerifyData>>(`/verification/${id}`);
+    : await apiFetch<ApiEnvelope<VerifyData>>(`/verification/${id}`, { signal });
 
   if (!res.success) {
     throw new Error(res.error?.message || "Verification failed");
