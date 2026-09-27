@@ -7,12 +7,48 @@ import BrandLogo from "@/components/BrandLogo";
 import { fontDisplay, fontSans } from "@/app/fonts";
 
 export const metadata: Metadata = {
-  title: "DDVS — Digital Document Verification System",
+  title: {
+    default: "DDVS — Digital Document Verification System",
+    template: "%s | DDVS",
+  },
   description:
-    "Official platform for issuing and verifying academic, professional, and institutional credentials in Rwanda.",
+    "Official platform for issuing and verifying academic, professional, and institutional credentials in Rwanda. Verify degrees, transcripts, licences and certificates instantly.",
+  metadataBase: new URL(
+    process.env.NEXT_PUBLIC_SITE_URL || "https://ddvs.rw"
+  ),
+  openGraph: {
+    type: "website",
+    siteName: "DDVS — Digital Document Verification System",
+    title: "DDVS — Digital Document Verification System",
+    description:
+      "Verify academic and professional credentials issued by approved institutions in Rwanda. Instant, cryptographically secure, tamper-evident.",
+    images: [
+      {
+        url: "/brand/og-image.png",
+        width: 1200,
+        height: 630,
+        alt: "DDVS — Digital Document Verification System",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "DDVS — Digital Document Verification System",
+    description:
+      "Verify academic and professional credentials issued by approved institutions in Rwanda.",
+    images: ["/brand/og-image.png"],
+  },
   icons: {
-    icon: [{ url: "/brand/favicon-32.png", sizes: "32x32", type: "image/png" }],
-    apple: [{ url: "/brand/ddvs-logo.png", sizes: "180x180", type: "image/png" }],
+    icon: [
+      { url: "/brand/favicon-32.png", sizes: "32x32", type: "image/png" },
+      { url: "/brand/favicon-16.png", sizes: "16x16", type: "image/png" },
+    ],
+    apple: [{ url: "/brand/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+    shortcut: "/brand/favicon.ico",
+  },
+  robots: {
+    index: true,
+    follow: true,
   },
 };
 
@@ -22,11 +58,37 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+import { headers } from "next/headers";
+
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  const headerList = await headers();
+  const nonce = headerList.get("x-nonce") || undefined;
+
   return (
     <html lang="en" className={`${fontSans.variable} ${fontDisplay.variable}`}>
+      <head>
+        {nonce && (
+          <script
+            nonce={nonce}
+            dangerouslySetInnerHTML={{
+              __html: `window.__DDVS_NONCE__="${nonce}";`,
+            }}
+          />
+        )}
+      </head>
       <body className={`${fontSans.className} overflow-x-clip`}>
-        <header className="sticky top-0 z-50 border-b border-slate-200 bg-white md:bg-white/95 md:backdrop-blur-[2px]">
+        {/* Skip navigation — first focusable element for keyboard/screen-reader users */}
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[9999] focus:rounded-md focus:bg-brand-700 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg focus:outline-none"
+        >
+          Skip to main content
+        </a>
+
+        <header
+          role="banner"
+          className="sticky top-0 z-50 border-b border-slate-200 bg-white md:bg-white/95 md:backdrop-blur-[2px]"
+        >
           <div className="relative mx-auto max-w-6xl px-4 py-2 sm:px-6 sm:py-3 lg:px-8">
             <div className="flex items-center justify-between gap-3 min-w-0">
               <BrandLogo size="sm" className="shrink-0 md:hidden" />
@@ -35,7 +97,11 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             </div>
           </div>
         </header>
-        <main className="min-h-screen">{children}</main>
+
+        <main id="main-content" className="min-h-screen" tabIndex={-1}>
+          {children}
+        </main>
+
         <Toast />
       </body>
     </html>

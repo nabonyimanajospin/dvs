@@ -94,6 +94,11 @@ const COVERAGE = [
   "Conference attendance",
 ];
 
+let _statsCache: {
+  data: { stats: { institutions: number; documents: number; verifications: number }; institutions: LiveInstitution[] } | null;
+  ts: number;
+} = { data: null, ts: 0 };
+
 export default function HomePage() {
   const [dashboardHref, setDashboardHref] = useState("/login");
   const [authChecked, setAuthChecked] = useState(false);
@@ -119,6 +124,11 @@ export default function HomePage() {
       .finally(() => setAuthChecked(true));
 
     const loadPublicData = () => {
+      if (_statsCache.data && Date.now() - _statsCache.ts < 60_000) {
+        setStats(_statsCache.data.stats);
+        setLiveInstitutions(_statsCache.data.institutions);
+        return;
+      }
       void Promise.all([
         apiFetch<{ success: boolean; data: { institutions: number; documents: number; verifications: number } }>(
           "/verification/public/stats"
@@ -127,8 +137,13 @@ export default function HomePage() {
           () => null
         ),
       ]).then(([statsRes, institutionsRes]) => {
-        if (statsRes?.success) setStats(statsRes.data);
-        if (institutionsRes?.success) setLiveInstitutions(institutionsRes.data);
+        const statsData = statsRes?.success ? statsRes.data : { institutions: 0, documents: 0, verifications: 0 };
+        const instData = institutionsRes?.success ? institutionsRes.data : [];
+        if (statsRes?.success) setStats(statsData);
+        if (institutionsRes?.success) setLiveInstitutions(instData);
+        if (statsRes?.success || institutionsRes?.success) {
+          _statsCache = { data: { stats: statsData, institutions: instData }, ts: Date.now() };
+        }
       });
     };
 
@@ -166,6 +181,8 @@ export default function HomePage() {
                 src="/brand/ddvs-icon.svg"
                 alt=""
                 aria-hidden
+                fetchPriority="high"
+                loading="eager"
                 className="h-14 w-14 sm:h-16 sm:w-16 object-contain drop-shadow-sm"
               />
               <div>
@@ -419,8 +436,8 @@ export default function HomePage() {
             <div className="pointer-events-none absolute right-0 top-0 bottom-0 z-10 w-16 bg-gradient-to-l from-slate-50 to-transparent" />
 
             <div className="animate-marquee-slow flex gap-4">
-              {/* Multiply items to ensure an infinite seamless loop */}
-              {[...liveInstitutions, ...liveInstitutions, ...liveInstitutions, ...liveInstitutions].map((inst, idx) => (
+              {/* Two copies is the minimum for a seamless infinite loop */}
+              {[...liveInstitutions, ...liveInstitutions].map((inst, idx) => (
                 <div
                   key={`${inst.code}-${idx}`}
                   className="flex min-w-[260px] max-w-[300px] shrink-0 items-center gap-3 rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm transition-all hover:border-brand-300 hover:shadow-md"
@@ -531,7 +548,7 @@ export default function HomePage() {
                 Contact
               </p>
               <div className="mt-4 space-y-2.5 text-sm text-white/70">
-                <p>support@ddvs.rw</p>
+                <p>{process.env.NEXT_PUBLIC_SUPPORT_EMAIL || "support@ddvs.rw"}</p>
                 <p>Kigali, Rwanda</p>
               </div>
             </div>
