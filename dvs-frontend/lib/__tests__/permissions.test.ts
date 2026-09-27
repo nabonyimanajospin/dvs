@@ -1,0 +1,59 @@
+import { describe, expect, it } from "vitest";
+import {
+  canAccessDashboardPath,
+  getDashboardNavItems,
+  hasPermission,
+  isDashboardNavActive,
+  requiredPermissionForPath,
+} from "../permissions";
+
+describe("Permissions and Navigation Unit Tests", () => {
+  it("institution_admin has full administrative permissions", () => {
+    expect(hasPermission("institution_admin", "register_documents")).toBe(true);
+    expect(hasPermission("institution_admin", "approve_documents")).toBe(true);
+    expect(hasPermission("institution_admin", "manage_users")).toBe(true);
+    expect(hasPermission("institution_admin", "manage_settings")).toBe(true);
+  });
+
+  it("registrar can register documents but cannot approve or manage users", () => {
+    expect(hasPermission("registrar", "register_documents")).toBe(true);
+    expect(hasPermission("registrar", "approve_documents")).toBe(false);
+    expect(hasPermission("registrar", "manage_users")).toBe(false);
+    expect(hasPermission("registrar", "manage_settings")).toBe(false);
+  });
+
+  it("auditor has read-only audit log access", () => {
+    expect(hasPermission("auditor", "view_audit_logs")).toBe(true);
+    expect(hasPermission("auditor", "register_documents")).toBe(false);
+    expect(hasPermission("auditor", "manage_students")).toBe(false);
+  });
+
+  it("requiredPermissionForPath maps exact and nested routes", () => {
+    expect(requiredPermissionForPath("/dashboard/settings")).toBe("manage_settings");
+    expect(requiredPermissionForPath("/dashboard/documents/new")).toBe("register_documents");
+    expect(requiredPermissionForPath("/dashboard/documents/pending")).toBe("approve_documents");
+    expect(requiredPermissionForPath("/dashboard/overview")).toBe(null);
+  });
+
+  it("canAccessDashboardPath correctly gates routes per role", () => {
+    expect(canAccessDashboardPath("institution_admin", "/dashboard/settings")).toBe(true);
+    expect(canAccessDashboardPath("registrar", "/dashboard/settings")).toBe(false);
+    expect(canAccessDashboardPath("registrar", "/dashboard/documents/new")).toBe(true);
+    expect(canAccessDashboardPath("auditor", "/dashboard/documents/new")).toBe(false);
+  });
+
+  it("isDashboardNavActive highlights correct path without matching overly broad prefixes", () => {
+    expect(isDashboardNavActive("/dashboard", "/dashboard")).toBe(true);
+    expect(isDashboardNavActive("/dashboard/documents", "/dashboard/documents")).toBe(true);
+    expect(isDashboardNavActive("/dashboard/documents/pending", "/dashboard/documents/pending")).toBe(true);
+    expect(isDashboardNavActive("/dashboard/documents/pending", "/dashboard/documents")).toBe(false);
+  });
+
+  it("getDashboardNavItems filters and customizes labels by role", () => {
+    const adminItems = getDashboardNavItems("institution_admin", "Students");
+    const registrarItems = getDashboardNavItems("registrar");
+
+    expect(adminItems.some((item) => item.href === "/dashboard/users")).toBe(true);
+    expect(registrarItems.some((item) => item.href === "/dashboard/users")).toBe(false);
+  });
+});
