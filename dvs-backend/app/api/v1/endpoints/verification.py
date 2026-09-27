@@ -70,12 +70,6 @@ _public_institutions_limiter = (
     else InMemoryRateLimiter(max_requests=30, window_seconds=60)
 )
 
-# Simple process-local fallback when Redis is unavailable (public stats only)
-import time as _time
-_stats_mem: dict = {}
-_STATS_MEM_TTL = 60
-
-
 def _json_with_cache(payload: dict, cache_control: str) -> Response:
     from fastapi.responses import JSONResponse
     return JSONResponse(content=payload, headers={"Cache-Control": cache_control})
@@ -95,10 +89,6 @@ def public_stats(request: Request, db: Session = Depends(get_db)):
     from app.services.stats_cache import get_public_stats, set_public_stats
 
     cached = get_public_stats()
-    if cached is None:
-        now = _time.monotonic()
-        if _stats_mem.get("expires_at", 0) > now:
-            cached = _stats_mem.get("data")
     if cached is not None:
         return _json_with_cache(
             success_response(data=cached),
@@ -115,8 +105,6 @@ def public_stats(request: Request, db: Session = Depends(get_db)):
 
     data = {"institutions": institutions, "documents": documents, "verifications": verifications}
     set_public_stats(data)
-    _stats_mem["data"] = data
-    _stats_mem["expires_at"] = _time.monotonic() + _STATS_MEM_TTL
     return _json_with_cache(
         success_response(data=data),
         "public, max-age=30, s-maxage=60, stale-while-revalidate=60",
@@ -141,7 +129,7 @@ def public_institutions(request: Request, db: Session = Depends(get_db)):
     if cached and len(cached) > 0:
         return _json_with_cache(
             success_response(data=cached),
-            "no-cache, no-store, must-revalidate",
+            "public, max-age=300, s-maxage=600, stale-while-revalidate=3600",
         )
 
     rows = (
@@ -165,7 +153,7 @@ def public_institutions(request: Request, db: Session = Depends(get_db)):
 
     return _json_with_cache(
         success_response(data=data),
-        "no-cache, no-store, must-revalidate",
+        "public, max-age=300, s-maxage=600, stale-while-revalidate=3600",
     )
 
 

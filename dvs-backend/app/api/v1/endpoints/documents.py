@@ -408,6 +408,7 @@ def list_documents(
     search: str | None = None,
     status: str | None = None,
     student_id: str | None = None,
+    cursor: str | None = None,
     limit: int = 50,
     offset: int = 0,
     db: Session = Depends(get_db),
@@ -424,6 +425,19 @@ def list_documents(
             query = query.filter(Document.student_id == student_uuid)
         except ValueError:
             raise HTTPException(status_code=400, detail="Invalid student_id UUID format")
+
+    if cursor and cursor.strip():
+        from uuid import UUID as _UUID
+        try:
+            cursor_uuid = _UUID(cursor.strip())
+            cursor_doc = db.query(Document).filter(Document.id == cursor_uuid).first()
+            if cursor_doc:
+                query = query.filter(
+                    (Document.created_at < cursor_doc.created_at) |
+                    ((Document.created_at == cursor_doc.created_at) & (Document.id < cursor_doc.id))
+                )
+        except ValueError:
+            pass
 
     if search and search.strip():
         term = f"%{search.strip()}%"
@@ -444,7 +458,7 @@ def list_documents(
         query = query.filter(Document.status == status_value)
 
     total = query.count()
-    rows = query.order_by(Document.created_at.desc()).offset(safe_offset).limit(safe_limit).all()
+    rows = query.order_by(Document.created_at.desc(), Document.id.desc()).offset(safe_offset).limit(safe_limit).all()
     data = [
         {
             "id": str(row.id),
@@ -461,8 +475,9 @@ def list_documents(
         }
         for row in rows
     ]
+    next_cursor = data[-1]["id"] if len(data) == safe_limit else None
     return success_response(
-        data={"total": total, "limit": safe_limit, "offset": safe_offset, "items": data},
+        data={"total": total, "limit": safe_limit, "offset": safe_offset, "next_cursor": next_cursor, "items": data},
         request_id=getattr(request.state, "request_id", None),
     )
 
