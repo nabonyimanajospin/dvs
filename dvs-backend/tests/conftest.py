@@ -105,13 +105,17 @@ def make_login_db(user):
 
 @pytest.fixture
 def db():
-    """Shared in-memory SQLite database session fixture for service tests."""
+    """Database session fixture: uses PostgreSQL when DATABASE_URL is provided."""
+    import os
     from sqlalchemy import create_engine as _create_engine
     from sqlalchemy.orm import Session as _Session
-    from sqlalchemy.pool import StaticPool
     from app.core.database import Base
-    
-    engine = _create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+
+    db_url = os.getenv("TEST_DATABASE_URL") or os.getenv("DATABASE_URL")
+    if not db_url or "postgresql" not in db_url:
+        pytest.skip("Set DATABASE_URL to a valid PostgreSQL connection string to run database tests")
+
+    engine = _create_engine(db_url, pool_pre_ping=True)
     Base.metadata.create_all(engine)
     with _Session(engine) as session:
         yield session
