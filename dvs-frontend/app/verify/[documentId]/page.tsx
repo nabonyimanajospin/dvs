@@ -1,307 +1,20 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
+import { Lock, KeyRound, RefreshCw, WifiOff } from "lucide-react";
 import InstitutionLogo from "@/components/InstitutionLogo";
+import VerificationResultCard from "@/components/verify/VerificationResultCard";
+import VerificationQrModal from "@/components/verify/VerificationModal";
 import { resolveApiBase } from "@/lib/api";
 import { rememberVerification } from "@/lib/recent-verifications";
 import { requestDocumentOtp, verifyDocument, verifyDocumentOtp, type VerifyData } from "@/lib/services/verification";
 import { errorToUserMessage, toUserFacingError } from "@/lib/user-facing-errors";
 
-const STATUS_CONFIG: Record<string, { color: string; bg: string; border: string; label: string; icon: string; title: string; subtitle: string }> = {
-  VERIFIED:  { color: "text-green-800",  bg: "bg-green-50",  border: "border-green-300",  label: "✓ VERIFIED", icon: "✓", title: "Document is Valid & Authentic", subtitle: "This document has been cryptographically verified and is officially recognized by the issuing institution." },
-  NOT_FOUND: { color: "text-slate-700",  bg: "bg-slate-50",  border: "border-slate-200",  label: "NOT FOUND", icon: "•", title: "Record Not Found", subtitle: "This document ID does not exist in the registry." },
-  REVOKED:   { color: "text-red-800",    bg: "bg-red-50",    border: "border-red-300",    label: "REVOKED", icon: "✕", title: "Document Revoked", subtitle: "This document has been officially revoked by the issuing institution and is no longer valid." },
-  EXPIRED:   { color: "text-amber-800",  bg: "bg-amber-50",  border: "border-amber-300",  label: "EXPIRED", icon: "—", title: "Document Expired", subtitle: "This document's validity period has expired." },
-  DISPUTED:  { color: "text-orange-800", bg: "bg-orange-50", border: "border-orange-300", label: "DISPUTED", icon: "!", title: "Under Dispute", subtitle: "This document is currently under investigation by the issuing institution." },
-  TAMPERED:  { color: "text-red-900",    bg: "bg-red-100",   border: "border-red-500",    label: "TAMPERED", icon: "!", title: "WARNING: TAMPERED RECORD", subtitle: "This document fails cryptographic integrity checks. It has been altered or forged. DO NOT TRUST." },
-  RATE_LIMITED: { color: "text-amber-800", bg: "bg-amber-50", border: "border-amber-300", label: "RATE LIMITED", icon: "!", title: "Too Many Requests", subtitle: "Please wait a moment before verifying this document again." },
-  STORAGE_UNAVAILABLE: { color: "text-amber-800", bg: "bg-amber-50", border: "border-amber-300", label: "TEMPORARY ISSUE", icon: "!", title: "Storage Temporarily Unavailable", subtitle: "The registry could not read the stored file right now. Try again shortly — this is not a tamper result." },
-  ISSUER_SUSPENDED: { color: "text-red-800", bg: "bg-red-50", border: "border-red-300", label: "ISSUER SUSPENDED", icon: "✕", title: "Issuing Institution Suspended", subtitle: "The issuer is currently suspended. Do not rely on this credential until the institution is reinstated." },
-};
-
-const DOCUMENT_TYPE_LABELS: Record<string, string> = {
-  DEG: "Bachelor Degree",
-  TRN: "Training Certificate",
-  CRS: "Course Certificate",
-  LIC: "License",
-  CRT: "Certificate",
-};
-
-function Row({ label, value }: { label: string; value: React.ReactNode }) {
-  if (value === null || value === undefined || value === "") return null;
-  return (
-    <tr className="border-b border-slate-100 last:border-b-0">
-      <td className="py-2 pr-4 text-sm font-medium text-slate-500 w-36 sm:w-44 align-top shrink-0">{label}</td>
-      <td className="py-2 text-sm text-slate-800 break-words min-w-0">{value}</td>
-    </tr>
-  );
-}
-
-function SectionLabel({ children }: { children: React.ReactNode }) {
-  return (
-    <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-400">{children}</p>
-  );
-}
-
-function ConfidenceIndicators({ data }: { data: VerifyData }) {
-  if (data.status !== "VERIFIED") return null;
-  const items = [
-    { label: "Institution verified by DDVS", ok: true },
-    { label: "Digital signature valid", ok: data.signature_verified === true },
-    { label: "Document active", ok: data.status === "VERIFIED" },
-    { label: "Official PDF available", ok: data.has_pdf === true },
-    { label: "Academic records on file", ok: data.has_academic_records === true },
-  ];
-  return (
-    <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-      <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-400">Verification Confidence</p>
-      <div className="space-y-1">
-        {items.map((item) => (
-          <div key={item.label} className="flex items-center gap-2 text-sm">
-            <span className={item.ok ? "text-green-600" : "text-slate-400"}>
-              {item.ok ? "✓" : "–"}
-            </span>
-            <span className={item.ok ? "text-slate-700" : "text-slate-400"}>{item.label}</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function HashTamperSeal({ hash }: { hash?: string | null }) {
-  if (!hash) return null;
-  const preview = hash.length > 16 ? `${hash.slice(0, 8)}...${hash.slice(-8)}` : hash;
-  return (
-    <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4">
-      <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">PDF Tamper Seal</p>
-      <p className="mt-1 text-sm text-emerald-900">
-        The official PDF hash is registered with DDVS and checked during verification.
-      </p>
-      <p className="mt-2 break-all font-mono text-xs font-semibold text-emerald-800">{preview}</p>
-    </div>
-  );
-}
-
-function MetaRow({ label, value }: { label: string; value: unknown }) {
-  if (value === null || value === undefined || value === "") return null;
-  return <Row label={label} value={String(value)} />;
-}
-
-function EvidenceSections({ data }: { data: VerifyData }) {
-  const meta = (data.document_metadata ?? {}) as Record<string, unknown>;
-  const holderLabel = data.holder_label || "Holder";
-  const et = data.evidence_type;
-
-  if (et === "full_transcript") {
-    const hasStudent = Boolean(data.student_number);
-    const hasAcademicRecords = (data.academic_records?.length ?? 0) > 0;
-    return (
-      <>
-        {hasStudent && (
-          <div>
-            <SectionLabel>{holderLabel} Information</SectionLabel>
-            <table className="w-full">
-              <tbody>
-                <Row label="Full Name" value={<span className="font-semibold">{data.holder_name}</span>} />
-                <Row label={`${holderLabel} Number`} value={<span className="font-mono">{data.student_number}</span>} />
-                <Row label="Program" value={data.student_program} />
-                <Row label="Department" value={data.student_department} />
-                <Row label="Level" value={data.student_level} />
-                <Row label="Enrolled" value={data.enrollment_year} />
-                <Row label="Graduated" value={data.graduation_year} />
-              </tbody>
-            </table>
-          </div>
-        )}
-        <div>
-          <SectionLabel>Document Details</SectionLabel>
-          <table className="w-full">
-            <tbody>
-              {!hasStudent && <Row label="Holder Name" value={<span className="font-semibold">{data.holder_name}</span>} />}
-              <Row label="Document Type" value={DOCUMENT_TYPE_LABELS[data.document_type ?? ""] ?? data.document_type} />
-              {!hasStudent && <Row label="Department" value={data.department} />}
-              <Row label="Grade / Class" value={data.grade_class} />
-              <Row label="Issue Year" value={data.issue_year} />
-            </tbody>
-          </table>
-        </div>
-        {hasAcademicRecords && (
-          <div>
-            <SectionLabel>Academic Records</SectionLabel>
-            <div className="-mx-2 overflow-x-auto sm:mx-0">
-            <div className="inline-block min-w-full align-middle">
-            <div className="overflow-hidden rounded-lg border border-slate-200">
-              <table className="min-w-full text-sm">
-                <thead className="bg-slate-50 text-slate-500">
-                  <tr>
-                    <th className="px-4 py-2 text-left font-medium whitespace-nowrap">Course</th>
-                    <th className="px-4 py-2 text-left font-medium whitespace-nowrap">Code</th>
-                    <th className="px-4 py-2 text-left font-medium whitespace-nowrap">Year</th>
-                    <th className="px-4 py-2 text-left font-medium whitespace-nowrap">Semester</th>
-                    <th className="px-4 py-2 text-left font-medium whitespace-nowrap">Grade</th>
-                    <th className="px-4 py-2 text-left font-medium whitespace-nowrap">Score</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.academic_records!.map((r, i) => (
-                    <tr key={i} className="border-t border-slate-100">
-                      <td className="px-4 py-2 font-medium text-slate-800">{r.course_name}</td>
-                      <td className="px-4 py-2 font-mono text-xs text-slate-500">{r.course_code ?? "—"}</td>
-                      <td className="px-4 py-2 text-slate-600 whitespace-nowrap">{r.academic_year ?? "—"}</td>
-                      <td className="px-4 py-2 text-slate-600 whitespace-nowrap">{r.semester ?? "—"}</td>
-                      <td className="px-4 py-2 whitespace-nowrap">
-                        {r.grade ? (
-                          <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-bold text-green-800">
-                            {r.grade}
-                          </span>
-                        ) : "—"}
-                      </td>
-                      <td className="px-4 py-2 text-slate-600">{r.score ?? "—"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            </div>
-            </div>
-          </div>
-        )}
-      </>
-    );
-  }
-
-  if (et === "training_record") {
-    return (
-      <div>
-        <SectionLabel>{holderLabel} & Training Details</SectionLabel>
-        <table className="w-full">
-          <tbody>
-            <Row label={holderLabel} value={<span className="font-semibold">{data.holder_name}</span>} />
-            {data.student_number && <Row label={`${holderLabel} ID`} value={<span className="font-mono">{data.student_number}</span>} />}
-            <Row label="Document Type" value={DOCUMENT_TYPE_LABELS[data.document_type ?? ""] ?? data.document_type} />
-            <Row label="Issue Year" value={data.issue_year} />
-            <MetaRow label="Duration" value={meta.duration} />
-            <MetaRow label="Sessions" value={meta.sessions} />
-            <MetaRow label="Certified by" value={meta.assessor_name} />
-          </tbody>
-        </table>
-      </div>
-    );
-  }
-
-  if (et === "completion") {
-    return (
-      <div>
-        <SectionLabel>{holderLabel} & Completion Details</SectionLabel>
-        <table className="w-full">
-          <tbody>
-            <Row label={holderLabel} value={<span className="font-semibold">{data.holder_name}</span>} />
-            {data.student_number && <Row label={`${holderLabel} ID`} value={<span className="font-mono">{data.student_number}</span>} />}
-            <Row label="Document Type" value={DOCUMENT_TYPE_LABELS[data.document_type ?? ""] ?? data.document_type} />
-            <Row label="Issue Year" value={data.issue_year} />
-            <MetaRow label="Duration" value={meta.duration} />
-            <MetaRow label="Certified by" value={meta.assessor_name} />
-          </tbody>
-        </table>
-      </div>
-    );
-  }
-
-  if (et === "attendance") {
-    return (
-      <div>
-        <SectionLabel>Attendance Details</SectionLabel>
-        <table className="w-full">
-          <tbody>
-            <Row label={holderLabel} value={<span className="font-semibold">{data.holder_name}</span>} />
-            <MetaRow label="Event" value={meta.event_name} />
-            <MetaRow label="Event Date" value={meta.event_date} />
-            <MetaRow label="Attendance Duration" value={meta.attendance_duration} />
-            <MetaRow label="Confirmation Method" value={meta.confirmation_method} />
-            <MetaRow label="Reference Number" value={meta.reference_number} />
-            <Row label="Document Type" value={DOCUMENT_TYPE_LABELS[data.document_type ?? ""] ?? data.document_type} />
-          </tbody>
-        </table>
-      </div>
-    );
-  }
-
-  if (et === "membership") {
-    const ms = data.membership_status;
-    return (
-      <div>
-        <SectionLabel>Membership Details</SectionLabel>
-        <table className="w-full">
-          <tbody>
-            <Row label={holderLabel} value={<span className="font-semibold">{data.holder_name}</span>} />
-            {data.student_number && <Row label={`${holderLabel} ID`} value={<span className="font-mono">{data.student_number}</span>} />}
-            <MetaRow label="Membership Type" value={meta.membership_type} />
-            <MetaRow label="Valid From" value={meta.valid_from} />
-            <MetaRow label="Valid Until" value={meta.valid_until} />
-            {ms && (
-              <Row
-                label="Membership Status"
-                value={
-                  <span className={ms === "ACTIVE" ? "font-semibold text-green-700" : "font-semibold text-red-700"}>
-                    {ms === "ACTIVE" ? "✓ ACTIVE" : "✗ EXPIRED"}
-                  </span>
-                }
-              />
-            )}
-            <Row label="Document Type" value={DOCUMENT_TYPE_LABELS[data.document_type ?? ""] ?? data.document_type} />
-          </tbody>
-        </table>
-      </div>
-    );
-  }
-
-  if (et === "clearance") {
-    const cs = data.clearance_status;
-    return (
-      <div>
-        <SectionLabel>Clearance Details</SectionLabel>
-        <table className="w-full">
-          <tbody>
-            <Row label={holderLabel} value={<span className="font-semibold">{data.holder_name}</span>} />
-            <MetaRow label="Clearance Type" value={meta.clearance_type} />
-            <MetaRow label="Issue Date" value={meta.issue_date} />
-            <MetaRow label="Valid Until" value={meta.valid_until} />
-            {cs && (
-              <Row
-                label="Status"
-                value={
-                  <span className={cs === "VALID" ? "font-semibold text-green-700" : "font-semibold text-red-700"}>
-                    {cs === "VALID" ? "✓ VALID" : "✗ EXPIRED"}
-                  </span>
-                }
-              />
-            )}
-            <Row label="Document Type" value={DOCUMENT_TYPE_LABELS[data.document_type ?? ""] ?? data.document_type} />
-            <Row label="Issue Year" value={data.issue_year} />
-          </tbody>
-        </table>
-      </div>
-    );
-  }
-
-  return (
-    <div>
-      <SectionLabel>Document Details</SectionLabel>
-      <table className="w-full">
-        <tbody>
-          <Row label={holderLabel} value={<span className="font-semibold">{data.holder_name}</span>} />
-          <Row label="Document Type" value={DOCUMENT_TYPE_LABELS[data.document_type ?? ""] ?? data.document_type} />
-          <Row label="Department" value={data.department} />
-          <Row label="Grade / Class" value={data.grade_class} />
-          <Row label="Issue Year" value={data.issue_year} />
-        </tbody>
-      </table>
-    </div>
-  );
-}
+import ConfidenceIndicators from "@/components/verify/ConfidenceIndicators";
+import HashTamperSeal from "@/components/verify/HashTamperSeal";
+import EvidenceSections, { Row, SectionLabel } from "@/components/verify/EvidenceSections";
 
 function VerifyDetailPageContent() {
   const params = useParams();
@@ -316,34 +29,54 @@ function VerifyDetailPageContent() {
   const [otpRequested, setOtpRequested] = useState(false);
   const [otpChallengeId, setOtpChallengeId] = useState<string | null>(null);
   const [unlockError, setUnlockError] = useState<string | null>(null);
+  const [isQrModalOpen, setIsQrModalOpen] = useState(false);
+  const [isTimedOut, setIsTimedOut] = useState(false);
+  const [isSlow, setIsSlow] = useState(false);
+  const retryCountRef = useRef(0);
 
-  useEffect(() => {
-    if (!documentId) return;
-
+  const loadDocument = (id: string) => {
     let cancelled = false;
     setError(null);
     setData(null);
+    setIsTimedOut(false);
+    setIsSlow(false);
     setOtpRequested(false);
     setOtpInput("");
     setOtpChallengeId(null);
     setPinInput("");
     setUnlockError(null);
 
-    // Always ask the registry — never trust ?status= from the URL.
-    verifyDocument(documentId)
+    const controller = new AbortController();
+    const slowTimer = setTimeout(() => { if (!cancelled) setIsSlow(true); }, 5000);
+    const timeoutTimer = setTimeout(() => { if (!cancelled) setIsTimedOut(true); }, 18000);
+
+    verifyDocument(id, undefined, controller.signal)
       .then((result) => {
         if (cancelled) return;
+        clearTimeout(slowTimer);
+        clearTimeout(timeoutTimer);
         setData(result);
-        rememberVerification(result.public_document_id || documentId);
+        rememberVerification(result.public_document_id || id);
       })
       .catch((err) => {
-        if (cancelled) return;
+        if (cancelled || err?.name === "AbortError") return;
+        clearTimeout(slowTimer);
+        clearTimeout(timeoutTimer);
         setError(errorToUserMessage(err, "verify"));
       });
 
     return () => {
       cancelled = true;
+      controller.abort();
+      clearTimeout(slowTimer);
+      clearTimeout(timeoutTimer);
     };
+  };
+
+  useEffect(() => {
+    if (!documentId) return;
+    return loadDocument(documentId);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [documentId]);
 
   const handleUnlock = async (e: React.FormEvent) => {
@@ -411,6 +144,33 @@ function VerifyDetailPageContent() {
     }
   };
 
+  if (isTimedOut && !data && !error) {
+    return (
+      <div className="container-page">
+        <div className="card mx-auto max-w-xl text-center space-y-4">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-50 text-amber-600 border border-amber-100">
+            <WifiOff className="h-7 w-7" aria-hidden="true" />
+          </div>
+          <h1 className="text-xl font-bold text-slate-800">Taking too long</h1>
+          <p className="text-sm text-slate-500">
+            The DDVS registry is not responding. This is usually a temporary network issue.
+          </p>
+          <div className="flex flex-wrap justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => { retryCountRef.current += 1; loadDocument(documentId); }}
+              className="btn btn-primary gap-2"
+            >
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              Try Again
+            </button>
+            <Link href="/verify" className="btn btn-outline">← Back to Verify</Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (error) {
     return (
       <div className="container-page">
@@ -429,19 +189,29 @@ function VerifyDetailPageContent() {
 
   if (!data) {
     return (
-      <div className="container-page">
+      <div className="container-page" role="status" aria-live="polite" aria-label="Checking document">
         <div className="card mx-auto max-w-2xl space-y-4 text-center">
-          <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-brand-200 border-t-brand-600" />
+          <div
+            className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-brand-200 border-t-brand-600"
+            aria-hidden="true"
+          />
           <div>
             <p className="text-base font-semibold text-slate-700">Checking document…</p>
-            <p className="mt-1 text-sm text-slate-500">Matching the ID against the DDVS registry. This may take a few seconds on mobile.</p>
+            {isSlow ? (
+              <p className="mt-1 text-sm text-amber-600 font-medium">
+                This is taking longer than usual — please keep this page open.
+              </p>
+            ) : (
+              <p className="mt-1 text-sm text-slate-500">
+                Matching the ID against the DDVS registry.
+              </p>
+            )}
           </div>
         </div>
       </div>
     );
   }
 
-  const c = STATUS_CONFIG[data.status] ?? STATUS_CONFIG["NOT_FOUND"];
   const showDetails = !["NOT_FOUND", "TAMPERED", "ISSUER_SUSPENDED", "STORAGE_UNAVAILABLE", "RATE_LIMITED"].includes(data.status);
   const officialPdfUrl = data.stamped_pdf_url
     ? `${resolveApiBase()}/verification/${encodeURIComponent(data.public_document_id)}/pdf`
@@ -463,81 +233,11 @@ function VerifyDetailPageContent() {
           </span>
         </div>
 
-        {/* Compact Verification Result Header */}
-        {data.status === "VERIFIED" ? (
-          <div className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50/90 via-white to-emerald-50/40 p-4 sm:p-5 shadow-sm space-y-3">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                {(data.institution_name || data.institution_logo_url) && (
-                  <div className="shrink-0">
-                    <InstitutionLogo
-                      logoUrl={data.institution_logo_url}
-                      name={data.institution_name ?? "Institution"}
-                      code={data.institution_code}
-                      size="sm"
-                    />
-                  </div>
-                )}
-                <div className="min-w-0">
-                  {data.institution_name && (
-                    <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider truncate">
-                      {data.institution_website ? (
-                        <a href={data.institution_website} target="_blank" rel="noreferrer" className="text-brand-700 hover:underline">
-                          {data.institution_name}
-                        </a>
-                      ) : (
-                        data.institution_name
-                      )}
-                    </p>
-                  )}
-                  <h1 className="text-lg sm:text-xl font-extrabold text-emerald-950 flex items-center gap-1.5 mt-0.5">
-                    <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-[11px] text-white">✓</span>
-                    Valid & Authentic Credential
-                  </h1>
-                </div>
-              </div>
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2.5 py-1 text-xs font-bold uppercase tracking-wider text-white shrink-0 shadow-sm">
-                Verified
-              </span>
-            </div>
-
-            <p className="text-xs sm:text-sm text-emerald-800/90 leading-relaxed">
-              This document is officially registered on DDVS and matches the authentic issuer record.
-            </p>
-
-            {data.signature_verified && (
-              <div className="flex items-center gap-1.5 pt-2 border-t border-emerald-100 text-[11px] text-emerald-700 font-medium">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                <span>Ed25519 digital signature verified • Tamper seal intact</span>
-              </div>
-            )}
-          </div>
-        ) : (
-          <div className={`rounded-2xl border-2 ${c.border} ${c.bg} p-5 text-center shadow-sm space-y-3`}>
-            <div className={`mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-white text-xl font-bold shadow-sm ${c.color}`}>
-              {c.icon}
-            </div>
-            <div>
-              <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider ${c.bg} ${c.color} border ${c.border} mb-1.5`}>
-                {c.label}
-              </span>
-              <h1 className={`text-lg sm:text-xl font-bold ${c.color}`}>{c.title}</h1>
-              <p className={`mt-1 text-xs sm:text-sm font-medium ${c.color} opacity-85 max-w-md mx-auto`}>
-                {c.subtitle}
-              </p>
-            </div>
-            {data.reason && (
-              <p className={`text-xs ${c.color} opacity-80 max-w-sm mx-auto bg-white/70 rounded-lg p-2 border border-black/5`}>
-                {data.reason}
-              </p>
-            )}
-            <div className="pt-2 flex justify-center">
-              <Link href="/verify" className="btn btn-primary text-xs py-2 px-4">
-                Verify Another Document
-              </Link>
-            </div>
-          </div>
-        )}
+        {/* Upgraded Verification Result Card */}
+        <VerificationResultCard
+          data={data}
+          onOpenQrModal={() => setIsQrModalOpen(true)}
+        />
 
         {/* Department mismatch warning */}
         {data.status === "VERIFIED" && !data.details_locked && data.department_mismatch && (
@@ -555,35 +255,36 @@ function VerifyDetailPageContent() {
                 <EvidenceSections data={data} />
 
                 <div className="space-y-4">
-                  <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-center shadow-sm">
-                    <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 text-amber-600 text-xl font-bold">
-                      
+                  <div className="rounded-2xl border border-amber-200/90 bg-gradient-to-b from-amber-50 to-white p-5 text-center shadow-sm">
+                    <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-100 text-amber-700 shadow-sm border border-amber-200 mb-2">
+                      <Lock className="w-6 h-6" />
                     </div>
-                    <h3 className="mt-3 text-sm font-semibold text-amber-900">Protected document details</h3>
-                    <p className="mt-1 text-xs text-amber-700">
-                      This record is active, but its full evidence is protected. Use a PIN or one-time code to unlock the official proof.
+                    <h3 className="text-sm font-bold text-amber-950">Protected Document Details</h3>
+                    <p className="mt-1 text-xs text-amber-800/90 max-w-sm mx-auto">
+                      This record is active and verified, but detailed transcript and grade data are protected for student privacy. Enter a verification PIN or one-time code to reveal full evidence.
                     </p>
                   </div>
 
                   {data.otp_available && (
-                    <div className="rounded-2xl border border-amber-200 bg-white p-4 text-center shadow-sm">
-                      <div>
-                        <h3 className="text-sm font-semibold text-amber-900">One-time code</h3>
-                        <p className="mt-1 text-xs text-slate-600">
-                          Request a 6-digit verification code sent to the institution&apos;s registered email.
-                        </p>
+                    <div className="rounded-2xl border border-amber-200/80 bg-white p-5 text-center shadow-sm">
+                      <div className="flex items-center justify-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-800 mb-1">
+                        <KeyRound className="w-4 h-4 text-amber-600" />
+                        <span>Instant Verification Code</span>
                       </div>
+                      <p className="text-xs text-slate-600 max-w-xs mx-auto">
+                        Request a 6-digit one-time code dispatched directly to the registered institution or holder inbox.
+                      </p>
                       <button
                         type="button"
                         disabled={isRequestingOtp}
                         onClick={handleRequestOtp}
-                        className="btn btn-primary mx-auto mt-4"
+                        className="btn btn-primary mx-auto mt-4 text-xs font-semibold py-2 px-4 shadow-sm"
                       >
-                        {isRequestingOtp ? "Requesting..." : otpRequested ? "Resend Code" : "Request Code"}
+                        {isRequestingOtp ? "Sending code..." : otpRequested ? "Resend Code" : "Request Verification Code"}
                       </button>
                       {otpRequested && (
-                        <p className="mt-3 text-xs text-slate-600">
-                          A one-time code has been sent to the registered email address. It expires in 15 minutes.
+                        <p className="mt-3 text-xs text-emerald-700 font-medium">
+                          ✓ A 6-digit code was sent to the registered email address. Valid for 15 minutes.
                         </p>
                       )}
                       <form onSubmit={handleVerifyOtp} className="mx-auto mt-4 flex max-w-xs gap-2">
@@ -591,57 +292,58 @@ function VerifyDetailPageContent() {
                           type="text"
                           maxLength={6}
                           pattern="[0-9]{6}"
-                          placeholder="Verification code"
+                          placeholder="6-digit code"
                           value={otpInput}
                           onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, ""))}
                           className="input text-center font-mono font-bold tracking-widest placeholder:tracking-normal w-full"
                           required
                         />
-                        <button type="submit" disabled={isUnlocking} className="btn btn-primary px-4 whitespace-nowrap">
-                          {isUnlocking ? "Verifying..." : "Verify"}
+                        <button type="submit" disabled={isUnlocking} className="btn btn-primary px-4 whitespace-nowrap text-xs">
+                          {isUnlocking ? "Checking..." : "Unlock"}
                         </button>
                       </form>
-                      {unlockError && <p className="mt-3 text-xs font-semibold text-red-600">{unlockError}</p>}
+                      {unlockError && <p className="mt-3 text-xs font-semibold text-rose-600">{unlockError}</p>}
                     </div>
                   )}
 
                   {!data.otp_available && data.details_locked && (
-                    <div className="rounded-2xl border border-amber-200 bg-white p-4 text-center shadow-sm">
-                      <div>
-                        <h3 className="text-sm font-semibold text-amber-900">Unlock with PIN</h3>
-                        <p className="mt-1 text-xs text-slate-600">
-                          Enter the 6-digit verification PIN issued by the institution to reveal the official evidence.
-                        </p>
+                    <div className="rounded-2xl border border-amber-200/80 bg-white p-5 text-center shadow-sm">
+                      <div className="flex items-center justify-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-800 mb-1">
+                        <Lock className="w-4 h-4 text-amber-600" />
+                        <span>Unlock with 6-Digit PIN</span>
                       </div>
+                      <p className="text-xs text-slate-600 max-w-xs mx-auto">
+                        Enter the official verification PIN issued on the recipient&apos;s physical credential letter.
+                      </p>
                       <form onSubmit={handleUnlock} className="mx-auto mt-4 flex max-w-xs gap-2">
                         <input
                           type="text"
                           maxLength={6}
                           pattern="[0-9]{6}"
-                          placeholder="PIN"
+                          placeholder="6-digit PIN"
                           value={pinInput}
                           onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ""))}
                           className="input text-center font-mono font-bold tracking-widest placeholder:tracking-normal w-full"
                           required
                         />
-                        <button type="submit" disabled={isUnlocking} className="btn btn-primary px-4 whitespace-nowrap">
+                        <button type="submit" disabled={isUnlocking} className="btn btn-primary px-4 whitespace-nowrap text-xs">
                           {isUnlocking ? "Unlocking..." : "Unlock"}
                         </button>
                       </form>
-                      {unlockError && <p className="mt-3 text-xs font-semibold text-red-600">{unlockError}</p>}
+                      {unlockError && <p className="mt-3 text-xs font-semibold text-rose-600">{unlockError}</p>}
                       {data.institution_name && (
-                        <p className="mt-3 text-xs text-amber-600">
+                        <p className="mt-3 text-xs text-amber-700">
                           {data.institution_email ? (
                             <a
                               href={`mailto:${data.institution_email}?subject=Request Verification PIN for document ${data.public_document_id}&body=Hello,%0A%0AI need the verification PIN for document ID: ${data.public_document_id}%0A%0AThank you.`}
-                              className="underline font-semibold hover:text-amber-800"
+                              className="underline font-semibold hover:text-amber-900"
                             >
                               Contact {data.institution_name}
                             </a>
                           ) : (
                             <span className="font-semibold">Contact {data.institution_name}</span>
                           )}{" "}
-                          to request access.
+                          to request verification access.
                         </p>
                       )}
                     </div>
@@ -783,6 +485,15 @@ function VerifyDetailPageContent() {
           </Link>
         </div>
       </div>
+
+      {/* Interactive Mobile Verification QR Modal */}
+      <VerificationQrModal
+        isOpen={isQrModalOpen}
+        onClose={() => setIsQrModalOpen(false)}
+        documentId={data.public_document_id}
+        institutionName={data.institution_name}
+        holderName={data.holder_name}
+      />
     </div>
   );
 }
