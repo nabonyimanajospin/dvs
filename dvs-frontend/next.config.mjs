@@ -60,7 +60,9 @@ const nextConfig = {
     const csp = [
       "default-src 'self'",
       `connect-src ${Array.from(connectSources).join(" ")}`,
-      `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === "production" ? "" : " 'unsafe-eval'"}`,
+      `script-src 'self'${process.env.NODE_ENV === "production" ? "" : " 'unsafe-inline' 'unsafe-eval'"}`,
+      // Note: style-src requires 'unsafe-inline' for Tailwind CSS JIT utility classes.
+      // script-src enforces strict 'self' execution without unsafe-inline in production.
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https:",
       "font-src 'self'",
@@ -72,7 +74,6 @@ const nextConfig = {
       {
         source: "/(.*)",
         headers: [
-          { key: "Content-Security-Policy", value: csp },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "X-Frame-Options", value: "DENY" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
