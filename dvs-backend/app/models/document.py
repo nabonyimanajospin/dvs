@@ -2,10 +2,10 @@ import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import DateTime, Enum, ForeignKey, ForeignKeyConstraint, Index, Integer, String, Text, Uuid
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 
 from app.core.database import Base, JSONB_Type
-from app.models.enums import DocumentStatus
+from app.models.enums import DocumentStatus, DocumentType
 
 
 class Document(Base):
@@ -31,6 +31,15 @@ class Document(Base):
     document_type: Mapped[str] = mapped_column(String(20), nullable=False)
     department: Mapped[str] = mapped_column(String(120), nullable=False)
     issue_year: Mapped[int] = mapped_column(nullable=False)
+
+    @validates("document_type")
+    def validate_document_type(self, key, value):
+        if not value:
+            raise ValueError("document_type cannot be empty")
+        valid_values = {t.value.lower() for t in DocumentType}
+        if str(value).lower() not in valid_values:
+            raise ValueError(f"Invalid document_type '{value}'. Must be one of {[t.value for t in DocumentType]}")
+        return str(value)
     grade_class: Mapped[str | None] = mapped_column(String(80), nullable=True)
     evidence_type: Mapped[str] = mapped_column(String(30), default="full_transcript", nullable=False)
     document_metadata: Mapped[dict] = mapped_column(JSONB_Type, default=dict, nullable=False)

@@ -34,6 +34,15 @@ class EvidenceType(str, Enum):
     none = "none"
 
 
+class DocumentType(str, Enum):
+    DEG = "DEG"
+    TRN = "TRN"
+    CRS = "CRS"
+    LIC = "LIC"
+    CRT = "CRT"
+    DIP = "DIP"
+
+
 class SubscriptionStatus(str, Enum):
     active = "active"
     cancelled = "cancelled"
