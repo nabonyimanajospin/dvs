@@ -83,6 +83,35 @@ button,
     opacity: 1;
     transform: none;
   }
+  .animate-marquee-slow {
+    animation: none !important;
+    overflow-x: auto;
+  }
+}
+
+.animate-ddvs-rule {
+  transform-origin: left center;
+}
+
+/* Print Styling — hides navigation, footers, and page surrounding chrome */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #verification-result-card,
+  #verification-result-card * {
+    visibility: visible;
+  }
+  #verification-result-card {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    box-shadow: none !important;
+    border: none !important;
+  }
 }
 
 /* Layout */
