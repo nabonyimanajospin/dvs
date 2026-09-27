@@ -31,45 +31,18 @@ export default function NewTemplatePage() {
       formData.append("name", name);
       formData.append("file", file);
 
-      const res = await apiFetchWithAuth<any>("/templates/", {
+      const res = await apiFetchWithAuth<{ success: boolean; data: { id: string } }>("/templates/", {
         method: "POST",
-        body: formData,
-        // Let browser set content-type with boundary for FormData
-        headers: { "Content-Type": undefined }
-      });
-      // Need to clean up undefined header from apiFetchWithAuth implementation if it overrides
-      // Actually our apiFetchWithAuth removes Content-Type if we pass FormData usually, let's just omit headers.
-      // Wait, let's look at apiFetchWithAuth if needed. Often we just don't pass Content-Type header.
-      
-      // We will do standard fetch manually if apiFetchWithAuth struggles with FormData
-    } catch (e) {
-      // Ignore here
-    }
-
-    // Let's use the standard fetch to ensure FormData is handled properly with auth
-    try {
-      const token = localStorage.getItem("dvs_session") || sessionStorage.getItem("dvs_session");
-      const headers: any = {};
-      if (token) headers["Authorization"] = `Bearer ${token}`;
-
-      const formData = new FormData();
-      formData.append("name", name);
-      formData.append("file", file);
-
-      const response = await fetch("/api/v1/templates/", {
-        method: "POST",
-        headers,
         body: formData,
       });
 
-      if (!response.ok) {
-        const err = await response.json().catch(() => ({}));
-        throw new Error(err.detail || "Failed to create template");
+      showToast("Template created successfully", "success");
+      const templateId = res?.data?.id || (res as any)?.id;
+      if (templateId) {
+        router.push(`/dashboard/templates/${templateId}`);
+      } else {
+        router.push("/dashboard/templates");
       }
-
-      const data = await response.json();
-      showToast("Template created", "success");
-      router.push(`/dashboard/templates/${data.id}`);
     } catch (e: any) {
       showToast(e.message || "Failed to create template", "error");
     } finally {

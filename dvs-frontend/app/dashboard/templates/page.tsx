@@ -15,6 +15,12 @@ type Template = {
   created_at: string;
 };
 
+type ApiEnvelope<T> = {
+  success: boolean;
+  data: T;
+  error?: { message?: string; code?: string } | null;
+};
+
 export default function TemplatesPage() {
   const { user } = useDashboardAuth();
   const [templates, setTemplates] = useState<Template[]>([]);
@@ -32,7 +38,7 @@ export default function TemplatesPage() {
           return;
         }
         setAllowed(true);
-        const res = await apiFetchWithAuth<Template[]>("/templates/");
+        const res = await apiFetchWithAuth<ApiEnvelope<Template[]>>("/templates/");
         if (res.success) {
           setTemplates(res.data);
         } else {

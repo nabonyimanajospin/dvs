@@ -25,6 +25,12 @@ type Template = {
   fields: TemplateField[];
 };
 
+type ApiEnvelope<T> = {
+  success: boolean;
+  data: T;
+  error?: { message?: string; code?: string } | null;
+};
+
 export default function TemplateEditorPage() {
   const { id } = useParams() as { id: string };
   const router = useRouter();
@@ -38,7 +44,7 @@ export default function TemplateEditorPage() {
   useEffect(() => {
     async function init() {
       try {
-        const res = await apiFetchWithAuth<Template>(`/templates/${id}`);
+        const res = await apiFetchWithAuth<ApiEnvelope<Template>>(`/templates/${id}`);
         if (res.success) {
           setTemplate(res.data);
           setFields(res.data.fields || []);
@@ -101,8 +107,9 @@ export default function TemplateEditorPage() {
   const handleSave = async () => {
     setSaving(true);
     try {
-      const res = await apiFetchWithAuth(`/templates/${id}/fields`, {
+      const res = await apiFetchWithAuth<ApiEnvelope<any>>(`/templates/${id}/fields`, {
         method: "PUT",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ fields }),
       });
       if (res.success) {
