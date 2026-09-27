@@ -1,3 +1,4 @@
+# pyrefly: ignore [missing-import]
 from locust import HttpUser, task, between
 import random
 
