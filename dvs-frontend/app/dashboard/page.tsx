@@ -98,6 +98,24 @@ export default function DashboardPage() {
             </div>
           )}
 
+          {!isAdmin && !isAuditor && stats && stats.total === 0 && (
+            <div className="mt-2 mb-5 rounded-xl border border-brand-200 bg-brand-50/70 p-5">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-bold text-brand-900">Welcome to your Registrar Workspace</h3>
+                  <p className="mt-1 text-xs text-brand-700 max-w-xl">
+                    No documents have been registered yet. You can draft and submit credential records for approval. Once submitted, your institution admin will review and apply digital signatures.
+                  </p>
+                </div>
+                {canIssue && (
+                  <Link href="/dashboard/documents/new" className="btn btn-primary text-xs shrink-0 whitespace-nowrap">
+                    Submit First Document
+                  </Link>
+                )}
+              </div>
+            </div>
+          )}
+
           {loading && (
             <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <CardSkeleton /><CardSkeleton /><CardSkeleton /><CardSkeleton />
