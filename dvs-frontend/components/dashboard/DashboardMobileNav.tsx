@@ -37,8 +37,11 @@ export default function DashboardMobileNav() {
             href={item.href}
             prefetch
             scroll
-            className={`flex min-h-[44px] shrink-0 items-center rounded-lg px-3.5 py-2 text-sm font-medium ${
-              active ? "bg-brand-50 text-brand-800" : "text-slate-600 active:bg-slate-100"
+            aria-current={active ? "page" : undefined}
+            className={`flex min-h-[44px] shrink-0 items-center rounded-lg px-3.5 py-2 text-sm transition-all ${
+              active
+                ? "bg-brand-600 text-white font-semibold shadow-sm"
+                : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 active:bg-slate-100 font-medium"
             }`}
           >
             {item.label}

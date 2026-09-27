@@ -8,6 +8,37 @@ import { getDashboardNavItems, isDashboardNavActive } from "@/lib/permissions";
 import { useInstitutionSettings } from "@/lib/hooks/useInstitutionSettings";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
 
+import {
+  LayoutDashboard,
+  FileText,
+  UploadCloud,
+  FolderPlus,
+  Clock,
+  Users,
+  CheckCircle2,
+  ClipboardList,
+  UserCheck,
+  Settings,
+  CreditCard,
+  KeyRound,
+  LucideIcon,
+} from "lucide-react";
+
+const NAV_ICONS: Record<string, LucideIcon> = {
+  "/dashboard": LayoutDashboard,
+  "/dashboard/documents": FileText,
+  "/dashboard/documents/new": UploadCloud,
+  "/dashboard/documents/bulk": FolderPlus,
+  "/dashboard/documents/pending": Clock,
+  "/dashboard/students": Users,
+  "/dashboard/verifications": CheckCircle2,
+  "/dashboard/audit-logs": ClipboardList,
+  "/dashboard/users": UserCheck,
+  "/dashboard/settings": Settings,
+  "/dashboard/billing": CreditCard,
+  "/dashboard/change-password": KeyRound,
+};
+
 export default function DashboardSidebar() {
   const pathname = usePathname();
   const { user } = useDashboardAuth();
@@ -31,16 +62,19 @@ export default function DashboardSidebar() {
         <nav className="space-y-0.5">
           {items.map((item) => {
             const active = isDashboardNavActive(pathname, item.href);
+            const Icon = NAV_ICONS[item.href] || FileText;
             return (
               <Link
                 key={item.href}
                 href={item.href}
+                aria-current={active ? "page" : undefined}
                 className={`group flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-150 ${
                   active
-                    ? "border-l-[3px] border-brand-500 bg-brand-50 text-brand-700 pl-[9px]"
+                    ? "border-l-[3px] border-brand-500 bg-brand-50 text-brand-700 font-semibold pl-[9px]"
                     : "border-l-[3px] border-transparent text-slate-600 hover:bg-slate-50 hover:text-slate-900 pl-[9px]"
                 }`}
               >
+                <Icon className={`h-4 w-4 shrink-0 transition-colors ${active ? "text-brand-600" : "text-slate-400 group-hover:text-slate-600"}`} aria-hidden="true" />
                 <span>{item.label}</span>
               </Link>
             );
