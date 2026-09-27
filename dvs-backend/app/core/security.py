@@ -13,6 +13,15 @@ pwd_context = CryptContext(schemes=["argon2", "bcrypt"], deprecated="auto")
 ALGORITHM = "HS256"
 
 
+def _get_signing_key_and_alg() -> tuple[str, str, str]:
+    """Return (encode_key, decode_key, algorithm).
+    Uses RS256 when JWT_PRIVATE_KEY is set, otherwise falls back to HS256 with SECRET_KEY.
+    """
+    if settings.JWT_PRIVATE_KEY and settings.JWT_PUBLIC_KEY:
+        return settings.JWT_PRIVATE_KEY, settings.JWT_PUBLIC_KEY, "RS256"
+    return settings.SECRET_KEY, settings.SECRET_KEY, "HS256"
+
+
 def decode_session_token(token: str, expected_type: str) -> dict[str, Any]:
     """Validate the lifetime and category shared by every session entry point.
 
@@ -22,13 +31,26 @@ def decode_session_token(token: str, expected_type: str) -> dict[str, Any]:
     """
     import math
 
+    encode_key, decode_key, default_alg = _get_signing_key_and_alg()
+    allowed_algs = ["RS256", "HS256"]
+
     try:
         payload = jwt.decode(
-            token, settings.SECRET_KEY, algorithms=[ALGORITHM],
+            token, decode_key, algorithms=allowed_algs,
             options={"require_exp": True, "require_iat": True, "require_sub": True},
         )
     except JWTError:
-        raise
+        # Fallback check with SECRET_KEY in case token was signed with HS256 legacy key
+        if decode_key != settings.SECRET_KEY:
+            try:
+                payload = jwt.decode(
+                    token, settings.SECRET_KEY, algorithms=["HS256"],
+                    options={"require_exp": True, "require_iat": True, "require_sub": True},
+                )
+            except JWTError:
+                raise
+        else:
+            raise
     except (TypeError, OverflowError, ValueError) as exc:
         raise JWTError("Invalid token encoding") from exc
 
@@ -78,7 +100,8 @@ def create_access_token(subject: str, expires_minutes: int | None = None) -> str
         "exp": expire,
         "jti": str(uuid4()),
     }
-    return jwt.encode(payload, settings.SECRET_KEY, algorithm=ALGORITHM)
+    encode_key, _, alg = _get_signing_key_and_alg()
+    return jwt.encode(payload, encode_key, algorithm=alg)
 
 
 def create_refresh_token(subject: str, jti: str | None = None, fingerprint: str | None = None) -> str:
@@ -93,4 +116,5 @@ def create_refresh_token(subject: str, jti: str | None = None, fingerprint: str 
     }
     if fingerprint:
         payload["fp"] = fingerprint
-    return jwt.encode(payload, settings.SECRET_KEY, algorithm=ALGORITHM)
+    encode_key, _, alg = _get_signing_key_and_alg()
+    return jwt.encode(payload, encode_key, algorithm=alg)
