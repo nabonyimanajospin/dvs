@@ -428,13 +428,52 @@ def get_institution_billing(db: Session, institution_id: UUID) -> dict:
     
     inst = db.query(Institution).filter(Institution.id == institution_id).first()
 
+    # --- Cross-system consistency check ---
+    # System A (institution row): billing_status / paid_status / selected_tier
+    # System B (subscription record): plan_id / is_comped / status
+    # If System A says active_paid but System B still points at the free plan,
+    # heal System B now so both systems agree after this read.
+    inst_billing_status = getattr(inst, "billing_status", "trial") if inst else "trial"
+    inst_selected_tier = (getattr(inst, "selected_tier", None) or "").strip().lower()
+    if (
+        inst_billing_status == "active_paid"
+        and plan.slug == "free"
+        and inst_selected_tier
+        and inst_selected_tier != "free"
+    ):
+        # Heal: update subscription to match the confirmed tier
+        try:
+            target_plan = db.query(SubscriptionPlan).filter(
+                SubscriptionPlan.slug == inst_selected_tier,
+                SubscriptionPlan.is_active.is_(True),
+            ).first()
+            if target_plan:
+                from app.models.enums import SubscriptionStatus as _SS
+                sub.plan_id = target_plan.id
+                sub.is_comped = True
+                sub.comp_reason = sub.comp_reason or "Healed: payment confirmed via admin panel"
+                sub.status = _SS.active
+                sub.current_period_end = None
+                db.commit()
+                # Re-read plan after heal
+                sub = (
+                    db.query(InstitutionSubscription)
+                    .options(joinedload(InstitutionSubscription.plan))
+                    .filter(InstitutionSubscription.institution_id == institution_id)
+                    .first()
+                )
+                plan = sub.plan
+        except Exception:
+            pass  # heal is best-effort; display logic below handles remaining mismatch
+
     # Determine the real display state regardless of whether charges are enabled.
     # is_comped=True + plan=free  → still on trial/free
     # is_comped=True + plan!=free → admin granted a paid plan as complimentary
     # is_comped=False + plan!=free → paid plan (charges apply when enabled)
     on_free_plan = plan.slug == "free"
-    is_paid_plan = not on_free_plan
-    is_comped_paid = sub.is_comped and is_paid_plan  # admin granted paid plan for free
+    # Also treat as paid if System A says active_paid, even if plan slug is still free
+    is_paid_plan = not on_free_plan or inst_billing_status == "active_paid"
+    is_comped_paid = sub.is_comped and is_paid_plan
 
     if is_comped_paid:
         display_message = (
@@ -778,6 +817,16 @@ def admin_assign_plan(
     sub.current_period_start = now
     sub.current_period_end = _compute_period_end(now, plan, is_comped=sub.is_comped)
     sub.status = SubscriptionStatus.active
+
+    # Keep System A (institution row) in sync with System B (subscription record)
+    if inst:
+        inst.selected_tier = plan.slug
+        if plan.slug != "free":
+            inst.billing_status = "active_paid"
+            inst.paid_status = "paid"
+        else:
+            inst.billing_status = "trial"
+            inst.paid_status = "unpaid"
 
     write_audit_log(
         db,

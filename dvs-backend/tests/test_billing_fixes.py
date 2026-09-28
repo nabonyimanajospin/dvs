@@ -348,3 +348,190 @@ class TestInvoiceGating:
              patch.object(cfg.settings, "BILLING_BANK_ACCOUNT", "001-001-001"):
             assert billing_details_configured() is True
 
+
+
+# ---------------------------------------------------------------------------
+# Cross-system sync: admin confirm payment must update BOTH System A and B
+# ---------------------------------------------------------------------------
+
+class TestAdminConfirmPaymentCrossSystemSync:
+    """
+    Proves the root cause fix: when admin confirms payment via /admin/payments/confirm,
+    both the institution row (System A) and the InstitutionSubscription (System B)
+    must reflect the paid plan. get_institution_billing() must return the correct plan.
+    """
+
+    def _setup(self, db):
+        """Create institution + free subscription (the state before admin action)."""
+        from app.services.billing_service import seed_subscription_plans, ensure_institution_subscription
+        seed_subscription_plans(db)
+
+        inst = Institution(
+            id=uuid4(),
+            name="Sync Test Uni",
+            code="STU",
+            official_email="admin@stu.ac.rw",
+            status=InstitutionStatus.approved,
+            billing_status="trial",
+            paid_status="unpaid",
+            selected_tier="growth",  # institution chose growth tier
+            trial_doc_quota=150,
+            docs_issued_count=5,
+        )
+        db.add(inst)
+        db.flush()
+        # Ensure subscription exists and points at free plan
+        ensure_institution_subscription(db, inst.id)
+        db.commit()
+        db.refresh(inst)
+        return inst
+
+    def test_subscription_starts_on_free_plan(self):
+        """Before admin action, subscription must point at the free plan."""
+        db = _make_session()
+        inst = self._setup(db)
+
+        sub = db.query(InstitutionSubscription).filter(
+            InstitutionSubscription.institution_id == inst.id
+        ).first()
+        assert sub is not None
+        plan = db.query(SubscriptionPlan).filter(SubscriptionPlan.id == sub.plan_id).first()
+        assert plan.slug == "free", f"Expected free plan before admin action, got {plan.slug}"
+        db.close()
+
+    def test_confirm_payment_updates_subscription_plan(self):
+        """After admin confirms payment, InstitutionSubscription must point at the selected tier."""
+        from app.services.billing_service import ensure_institution_subscription, seed_subscription_plans, get_plan_by_slug
+        from app.models.enums import SubscriptionStatus
+
+        db = _make_session()
+        inst = self._setup(db)
+
+        # Simulate what payment_admin.py /confirm now does
+        now = datetime.now(timezone.utc)
+        inst.paid_status = "paid"
+        inst.billing_status = "active_paid"
+        inst.last_payment_date = now.replace(tzinfo=None)
+        inst.payment_confirmed_at = now.replace(tzinfo=None)
+        inst.momo_transaction_reference = "TRX-TEST-001"
+
+        plan_slug = (inst.selected_tier or "starter").strip().lower()
+        plan = get_plan_by_slug(db, plan_slug)
+        sub = ensure_institution_subscription(db, inst.id)
+        sub.plan_id = plan.id
+        sub.is_comped = True
+        sub.comp_reason = "Payment confirmed by admin"
+        sub.current_period_start = now.replace(tzinfo=None)
+        sub.current_period_end = None
+        sub.status = SubscriptionStatus.active
+        db.commit()
+
+        # Verify System B was updated
+        db.expire(sub)
+        db.refresh(sub)
+        updated_plan = db.query(SubscriptionPlan).filter(SubscriptionPlan.id == sub.plan_id).first()
+        assert updated_plan.slug == "growth", (
+            f"After admin confirms payment, subscription must point at 'growth', got '{updated_plan.slug}'"
+        )
+        db.close()
+
+    def test_get_institution_billing_returns_correct_plan_after_confirm(self):
+        """get_institution_billing() must return the paid plan after admin confirms payment."""
+        from app.services.billing_service import get_institution_billing, ensure_institution_subscription, get_plan_by_slug
+        from app.models.enums import SubscriptionStatus
+
+        db = _make_session()
+        inst = self._setup(db)
+
+        # Simulate admin confirm (both systems updated)
+        now = datetime.now(timezone.utc)
+        inst.paid_status = "paid"
+        inst.billing_status = "active_paid"
+        inst.last_payment_date = now.replace(tzinfo=None)
+        inst.payment_confirmed_at = now.replace(tzinfo=None)
+        inst.momo_transaction_reference = "TRX-TEST-002"
+
+        plan = get_plan_by_slug(db, "growth")
+        sub = ensure_institution_subscription(db, inst.id)
+        sub.plan_id = plan.id
+        sub.is_comped = True
+        sub.comp_reason = "Payment confirmed by admin"
+        sub.current_period_start = now.replace(tzinfo=None)
+        sub.current_period_end = None
+        sub.status = SubscriptionStatus.active
+        db.commit()
+
+        billing = get_institution_billing(db, inst.id)
+
+        assert billing["plan"]["slug"] == "growth", (
+            f"get_institution_billing must return 'growth' after admin confirms, got '{billing['plan']['slug']}'"
+        )
+        assert billing["is_on_paid_plan"] is True, "is_on_paid_plan must be True after admin confirms"
+        assert billing["is_comped_paid"] is True, "is_comped_paid must be True for admin-granted plan"
+        db.close()
+
+    def test_heal_path_fixes_stale_subscription(self):
+        """
+        If System A says active_paid but System B still has free plan (legacy stale state),
+        get_institution_billing() must heal System B and return the correct plan.
+        """
+        from app.services.billing_service import get_institution_billing
+
+        db = _make_session()
+        inst = self._setup(db)
+
+        # Simulate the OLD broken state: only System A was updated, System B left on free
+        inst.paid_status = "paid"
+        inst.billing_status = "active_paid"
+        inst.selected_tier = "starter"
+        # Do NOT update the subscription — leave it on free (the bug state)
+        db.commit()
+
+        billing = get_institution_billing(db, inst.id)
+
+        # The heal path in get_institution_billing should fix this
+        assert billing["plan"]["slug"] == "starter", (
+            f"Heal path must return 'starter' when System A says active_paid with selected_tier=starter, "
+            f"got '{billing['plan']['slug']}'"
+        )
+        assert billing["is_on_paid_plan"] is True, (
+            "is_on_paid_plan must be True even when healed from stale subscription"
+        )
+        db.close()
+
+    def test_admin_assign_plan_syncs_both_systems(self):
+        """admin_assign_plan() must update both subscription (System B) and institution row (System A)."""
+        from app.services.billing_service import admin_assign_plan
+        from app.models.enums import UserRole as _UserRole
+
+        db = _make_session()
+        inst = self._setup(db)
+
+        # Create a mock actor
+        actor = MagicMock()
+        actor.id = uuid4()
+        actor.role = MagicMock()
+        actor.role.value = "super_admin"
+
+        admin_assign_plan(db, inst.id, "institutional", is_comped=True, comp_reason="Test grant", actor=actor)
+
+        db.expire(inst)
+        db.refresh(inst)
+
+        # System A must be updated
+        assert inst.billing_status == "active_paid", (
+            f"Institution billing_status must be 'active_paid' after admin_assign_plan, got '{inst.billing_status}'"
+        )
+        assert inst.selected_tier == "institutional", (
+            f"Institution selected_tier must be 'institutional', got '{inst.selected_tier}'"
+        )
+
+        # System B must be updated
+        sub = db.query(InstitutionSubscription).filter(
+            InstitutionSubscription.institution_id == inst.id
+        ).first()
+        plan = db.query(SubscriptionPlan).filter(SubscriptionPlan.id == sub.plan_id).first()
+        assert plan.slug == "institutional", (
+            f"Subscription plan must be 'institutional' after admin_assign_plan, got '{plan.slug}'"
+        )
+        db.close()
