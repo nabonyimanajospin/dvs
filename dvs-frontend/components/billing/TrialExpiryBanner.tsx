@@ -52,9 +52,11 @@ export default function TrialExpiryBanner() {
   const isExpired = state.billing_status === "expired" || (state.billing_status === "trial" && state.docs_issued_count >= state.trial_doc_quota);
   const isClaimedPending = state.paid_status === "payment_claimed";
   const isActivePaid = state.billing_status === "active_paid" && state.paid_status === "paid";
+  // Don't show banner if admin has granted a paid plan (even if charges are off)
+  const isAdminGranted = state.billing_status === "active_paid" || state.paid_status === "paid";
 
-  if (isActivePaid || (!isExpired && !isClaimedPending)) {
-    return null; // Do not render banner if fully paid or active in normal trial
+  if (isActivePaid || isAdminGranted || (!isExpired && !isClaimedPending)) {
+    return null;
   }
 
   return (

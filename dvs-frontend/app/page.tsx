@@ -213,13 +213,13 @@ export default function HomePage() {
             <div className="animate-ddvs-rise mt-10 flex flex-wrap gap-3 [animation-delay:220ms]">
               <Link
                 href="/verify"
-                className="inline-flex items-center bg-white px-7 py-3 text-sm font-semibold tracking-wide text-[var(--ddvs-ink)] transition-colors hover:bg-brand-50"
+                className="inline-flex items-center rounded-md bg-white px-7 py-3 text-sm font-semibold tracking-wide text-[var(--ddvs-ink)] transition-colors hover:bg-brand-50"
               >
                 Verify a document
               </Link>
               <Link
                 href={dashboardHref}
-                className="inline-flex items-center border border-white/35 px-7 py-3 text-sm font-semibold tracking-wide text-white transition-colors hover:border-white hover:bg-white/5"
+                className="inline-flex items-center rounded-md border border-white/35 px-7 py-3 text-sm font-semibold tracking-wide text-white transition-colors hover:border-white hover:bg-white/5"
               >
                 {loginLabel}
               </Link>
@@ -496,13 +496,13 @@ export default function HomePage() {
           <div className="flex flex-wrap gap-3">
             <Link
               href="/register"
-              className="inline-flex items-center bg-white px-7 py-3 text-sm font-semibold tracking-wide text-[var(--ddvs-ink)] transition-colors hover:bg-brand-50"
+              className="inline-flex items-center rounded-md bg-white px-7 py-3 text-sm font-semibold tracking-wide text-[var(--ddvs-ink)] transition-colors hover:bg-brand-50"
             >
               Begin application
             </Link>
             <Link
               href="/verify"
-              className="inline-flex items-center border border-white/35 px-7 py-3 text-sm font-semibold tracking-wide text-white transition-colors hover:border-white hover:bg-white/5"
+              className="inline-flex items-center rounded-md border border-white/35 px-7 py-3 text-sm font-semibold tracking-wide text-white transition-colors hover:border-white hover:bg-white/5"
             >
               Try verification
             </Link>

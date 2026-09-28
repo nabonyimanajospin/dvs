@@ -37,6 +37,8 @@ export type InstitutionBilling = {
   billing_enabled: boolean;
   charges_apply: boolean;
   is_free_now: boolean;
+  is_on_paid_plan: boolean;
+  is_comped_paid: boolean;
   card_payments_ready: boolean;
   manual_payments_ready: boolean;
   payment_provider: string | null;

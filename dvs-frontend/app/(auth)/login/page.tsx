@@ -11,7 +11,7 @@ import { apiFetch } from "@/lib/api";
 import { clearAccessToken, notifyAuthStateChanged } from "@/lib/auth";
 import { safeDashboardNextPath } from "@/lib/navigation";
 import { loginSchema } from "@/lib/schemas/auth";
-import { getDefaultRouteForRole, loginUser, resolveCurrentUser, type CurrentUser } from "@/lib/services/auth";
+import { getDefaultRouteForRole, loginUser, getCachedUser, type CurrentUser } from "@/lib/services/auth";
 import { showToast } from "@/lib/toast";
 import GoogleSignInButton from "@/components/auth/GoogleSignInButton";
 
@@ -29,17 +29,16 @@ function LoginPageContent() {
   useEffect(() => {
     router.prefetch("/dashboard");
     router.prefetch("/admin");
-    async function redirectIfAuthenticated() {
-      const user = await resolveCurrentUser();
-      if (user) {
-        if (user.role === "super_admin") {
-          setLoggedInUser(user);
-        } else {
-          router.push(nextPath ?? getDefaultRouteForRole(user.role));
-        }
+    // Use cached user only — never block the login form on a network probe.
+    // If there is no cache the user simply sees the form immediately.
+    const cached = getCachedUser();
+    if (cached) {
+      if (cached.role === "super_admin") {
+        setLoggedInUser(cached);
+      } else {
+        router.push(nextPath ?? getDefaultRouteForRole(cached.role));
       }
     }
-    void redirectIfAuthenticated();
   }, [router, nextPath]);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
@@ -83,7 +82,9 @@ function LoginPageContent() {
       notifyAuthStateChanged();
       const target = nextPath ?? getDefaultRouteForRole(user.role);
       router.replace(target);
-      // Keep loading = true while router transition completes
+      // Reset loading after a short delay so the button doesn't freeze
+      // if the router transition is slow or the page is already cached.
+      setTimeout(() => setLoading(false), 3000);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Login failed";
       setFormError(msg);

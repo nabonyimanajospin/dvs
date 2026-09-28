@@ -428,10 +428,34 @@ def get_institution_billing(db: Session, institution_id: UUID) -> dict:
     
     inst = db.query(Institution).filter(Institution.id == institution_id).first()
 
+    # Determine the real display state regardless of whether charges are enabled.
+    # is_comped=True + plan=free  → still on trial/free
+    # is_comped=True + plan!=free → admin granted a paid plan as complimentary
+    # is_comped=False + plan!=free → paid plan (charges apply when enabled)
+    on_free_plan = plan.slug == "free"
+    is_paid_plan = not on_free_plan
+    is_comped_paid = sub.is_comped and is_paid_plan  # admin granted paid plan for free
+
+    if is_comped_paid:
+        display_message = (
+            f"Your institution has been granted the {plan.name} plan by the administrator. "
+            "All features are active at no charge."
+        )
+    elif is_paid_plan and not sub.is_comped:
+        display_message = f"Your institution is on the {plan.name} plan. Billing is active."
+    else:
+        display_message = (
+            "Your institution is on a free trial: up to 150 documents or 90 days, whichever comes first. "
+            "When either limit is reached, you will need to choose a paid plan to continue issuing documents. "
+            "Verification of already-issued documents is always free."
+        )
+
     return {
         "billing_enabled": settings.BILLING_CHARGES_ENABLED,
         "charges_apply": settings.BILLING_CHARGES_ENABLED and not sub.is_comped,
         "is_free_now": free_now,
+        "is_on_paid_plan": is_paid_plan,
+        "is_comped_paid": is_comped_paid,
         "institution": {
             "name": inst.name if inst else "Unknown",
             "code": inst.code if inst else "UNK",
@@ -449,13 +473,7 @@ def get_institution_billing(db: Session, institution_id: UUID) -> dict:
         },
         "plan": _plan_to_dict(plan, is_comped=sub.is_comped),
         "effective_price_monthly_cents": effective_cents,
-        "display_message": (
-            "Your institution is on a free trial: up to 150 documents or 90 days, whichever comes first. "
-            "When either limit is reached, you will need to choose a paid plan to continue issuing documents. "
-            "Verification of already-issued documents is always free."
-            if free_now
-            else "Billing is active for your institution."
-        ),
+        "display_message": display_message,
         "usage": usage,
         "available_plans": [_plan_to_dict(p, is_comped=True) for p in available],
         "billing_history": [

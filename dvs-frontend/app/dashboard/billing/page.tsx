@@ -224,7 +224,9 @@ function InstitutionBillingPageContent() {
 
   if (!data) return null;
 
-  const isOnTrial = data.subscription.is_comped || data.is_free_now;
+  const isOnTrial = data.is_free_now && !data.is_on_paid_plan;
+  const isCompedPaid = data.is_comped_paid;
+  const isActivePaid = data.is_on_paid_plan && !data.is_comped_paid;
 
   return (
     <div className="container-page">
@@ -238,12 +240,27 @@ function InstitutionBillingPageContent() {
           subtitle="Manage your subscription plan. Pay via MoMo when ready to upgrade."
         />
 
-        {/* Trial / Current Plan Status Banner */}
-        <div className={`rounded-2xl border px-5 py-4 text-sm ${isOnTrial ? "border-amber-200 bg-amber-50 text-amber-950" : "border-emerald-200 bg-emerald-50 text-emerald-900"}`}>
-          <p className="font-semibold">
-            {isOnTrial ? `On Trial — ${data.plan.name}` : `Active — ${data.plan.name}`}
-          </p>
-          <p className="mt-1 text-sm opacity-90">{data.display_message}</p>
+        {/* Plan Status Banner */}
+        <div className={`rounded-2xl border px-5 py-4 text-sm ${
+          isCompedPaid
+            ? "border-brand-200 bg-brand-50 text-brand-950"
+            : isActivePaid
+            ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+            : "border-amber-200 bg-amber-50 text-amber-950"
+        }`}>
+          <div className="flex items-center gap-2">
+            <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider ${
+              isCompedPaid
+                ? "bg-brand-600 text-white"
+                : isActivePaid
+                ? "bg-emerald-600 text-white"
+                : "bg-amber-500 text-white"
+            }`}>
+              {isCompedPaid ? "Granted" : isActivePaid ? "Active" : "Trial"}
+            </span>
+            <p className="font-semibold">{data.plan.name} Plan</p>
+          </div>
+          <p className="mt-2 text-sm opacity-90">{data.display_message}</p>
           {data.subscription.expires && data.subscription.days_remaining !== null && (
             <p className="mt-2 text-xs font-semibold">
               ⏳ {data.subscription.days_remaining} days remaining
