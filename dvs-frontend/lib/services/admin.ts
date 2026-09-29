@@ -273,3 +273,28 @@ export async function extendAdminTrial(institutionId: string, extraDays: number,
   });
   if (!res.success) throw new Error(res.error?.message || "Failed to extend trial");
 }
+
+export async function adminResetUserPassword(userId: string, newPassword: string): Promise<void> {
+  const res = await apiFetchWithAuth<ApiEnvelope<unknown>>(`/admin/users/${userId}/reset-password`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ new_password: newPassword }),
+  });
+  if (!res.success) throw new Error(res.error?.message || "Failed to reset password");
+}
+
+export async function adminRevokeDocument(publicDocumentId: string, reason: string): Promise<void> {
+  const res = await apiFetchWithAuth<ApiEnvelope<unknown>>(`/admin/documents/${encodeURIComponent(publicDocumentId)}/revoke`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ reason }),
+  });
+  if (!res.success) throw new Error(res.error?.message || "Failed to revoke document");
+}
+
+export async function adminForceApproveDocument(publicDocumentId: string): Promise<void> {
+  const res = await apiFetchWithAuth<ApiEnvelope<unknown>>(`/admin/documents/${encodeURIComponent(publicDocumentId)}/force-approve`, {
+    method: "POST",
+  });
+  if (!res.success) throw new Error(res.error?.message || "Failed to force-approve document");
+}

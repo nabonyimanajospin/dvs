@@ -4,6 +4,8 @@ import { useMemo, useState } from "react";
 
 import PageHeader from "@/components/PageHeader";
 import { TableSkeleton } from "@/components/Skeleton";
+import { adminResetUserPassword } from "@/lib/services/admin";
+import { showToast } from "@/lib/toast";
 
 type PlatformUser = {
   id: string;
@@ -170,7 +172,7 @@ export default function AdminManageUsersTab({
                     <th>Institution</th>
                     <th>Status</th>
                     <th>Joined</th>
-                    <th>Action</th>
+                    <th>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -207,27 +209,36 @@ export default function AdminManageUsersTab({
                       </td>
                       <td>
                         {u.role !== "super_admin" && (
-                          togglingUserId === u.id ? (
-                            <span className="inline-flex items-center gap-1.5 text-xs text-slate-400">
-                              <svg className="h-3.5 w-3.5 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden>
-                                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
-                              </svg>
-                              Updating…
-                            </span>
-                          ) : (
+                          <div className="flex items-center gap-2">
+                            {togglingUserId === u.id ? (
+                              <span className="inline-flex items-center gap-1.5 text-xs text-slate-400">
+                                <svg className="h-3.5 w-3.5 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden>
+                                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
+                                </svg>
+                                Updating…
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                className={`rounded-md border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                                  u.is_active
+                                    ? "border-red-300 text-red-600 hover:bg-red-50"
+                                    : "border-emerald-300 text-emerald-600 hover:bg-emerald-50"
+                                }`}
+                                onClick={() => onToggleUser(u.id, u.is_active)}
+                              >
+                                {u.is_active ? "Disable" : "Enable"}
+                              </button>
+                            )}
                             <button
                               type="button"
-                              className={`rounded-md border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                                u.is_active
-                                  ? "border-red-300 text-red-600 hover:bg-red-50"
-                                  : "border-emerald-300 text-emerald-600 hover:bg-emerald-50"
-                              }`}
-                              onClick={() => onToggleUser(u.id, u.is_active)}
+                              className="rounded-md border border-amber-300 px-3 py-1.5 text-xs font-semibold text-amber-700 hover:bg-amber-50 transition-colors"
+                              onClick={() => setResetModal({ userId: u.id, email: u.email, newPassword: "", submitting: false })}
                             >
-                              {u.is_active ? "Disable" : "Enable"}
+                              Reset Password
                             </button>
-                          )
+                          </div>
                         )}
                       </td>
                     </tr>
@@ -237,6 +248,63 @@ export default function AdminManageUsersTab({
             </div>
           )}
         </>
+      )}
+
+      {/* Reset Password Modal */}
+      {resetModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-4 border border-amber-200">
+            <div className="flex items-start justify-between">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Reset Password</h3>
+                <p className="text-xs text-slate-500 mt-0.5">{resetModal.email}</p>
+              </div>
+              <button type="button" onClick={() => setResetModal(null)} className="text-slate-400 hover:text-slate-600 font-bold text-lg leading-none">✕</button>
+            </div>
+            <p className="text-xs text-slate-600">
+              Set a new temporary password for this user. Their existing sessions will be revoked immediately. Share the new password securely — they should change it on next login.
+            </p>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">New Temporary Password *</label>
+              <input
+                type="password"
+                className="input text-sm w-full"
+                placeholder="Minimum 8 characters"
+                value={resetModal.newPassword}
+                onChange={(e) => setResetModal({ ...resetModal, newPassword: e.target.value })}
+                autoFocus
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                className="btn btn-outline text-xs"
+                disabled={resetModal.submitting}
+                onClick={() => setResetModal(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary text-xs bg-amber-600 hover:bg-amber-700 border-none"
+                disabled={resetModal.submitting || resetModal.newPassword.length < 8}
+                onClick={async () => {
+                  setResetModal({ ...resetModal, submitting: true });
+                  try {
+                    await adminResetUserPassword(resetModal.userId, resetModal.newPassword);
+                    showToast(`Password reset for ${resetModal.email}. Share the new password securely.`, "success");
+                    setResetModal(null);
+                  } catch (err) {
+                    showToast(err instanceof Error ? err.message : "Failed to reset password", "error");
+                    setResetModal({ ...resetModal, submitting: false });
+                  }
+                }}
+              >
+                {resetModal.submitting ? "Resetting…" : "Set New Password"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
