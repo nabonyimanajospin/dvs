@@ -12,6 +12,9 @@ const backendOrigin = (
 const nextConfig = {
   output: "standalone",
   reactStrictMode: true,
+  // Keep the development toolbar out of the application UI. Compile/runtime
+  // errors still appear through Next's error overlay and the server console.
+  devIndicators: false,
   // Next 16 blocks /_next/* when the browser host differs from the
   // hostname the dev server thinks it is (localhost vs 127.0.0.1).
   // Without this, login/verify pages look fine but clicks do nothing.

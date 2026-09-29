@@ -68,3 +68,16 @@ Existing document-service unit fixtures now provide the institution query/row lo
 The migration chain adds announcements (`20260929_0002`), the selected payment-claim interval (`20260929_0003`), and the mandatory password-change flag (`20260929_0004`). Back up the deployed database, rehearse the upgrade, then run `alembic upgrade head` in the backend environment before starting this code.
 
 No live database migration, payment, broadcast email, production account operation or deployment was performed. Real staging verification still needs PostgreSQL, storage, SMTP/outbox, scheduled jobs, provider callbacks, Google sign-in and the deployed hostname/cookie configuration. Follow the improvement plan for those checks and the remaining visual implementation.
+
+## Follow-up: footer controls and super-admin appearance
+
+The supplied screenshot showed the Next.js development indicator (the unstyled "0 / 1 Issue" and close controls) below the DDVS footer. The current production build did not reproduce that development-only UI. The framework's supported `devIndicators: false` setting now removes the toolbar in development too; compile/runtime errors still surface. The preceding CSP repair permits development styles and framework hydration scripts. No CSS rule was added to hide application errors.
+
+The admin console now shares a grouped sidebar across its sections and institution details, with a labeled section selector on narrow screens. The active section comes from the URL, including back/forward navigation. Overview totals appear before security diagnostics; admin headings use the interface font. The shared header has a defined height, the root layout fills the viewport without adding trailing space, and Tailwind includes shared UI in `lib`.
+
+Follow-up checks: production build, TypeScript, lint and all 27 frontend unit tests passed. The expanded browser suite passed **10 tests**, covering the existing authentication journeys plus admin section navigation/history and footer styling/end-of-page geometry on desktop and mobile. Manual visual checks also covered 1440 px, 1366 px and 390 px widths. These browser checks use controlled API responses, not a production account.
+
+- [Super-admin desktop preview](visuals/admin-desktop-2026-09-29.png) — illustrative counts and mocked API data.
+- [Footer preview](visuals/footer-2026-09-29.png) — the page ends at the styled footer, with no stray controls underneath.
+
+Restart the frontend after updating `next.config.mjs`, then refresh the browser. A deployed site needs the updated frontend build. This follow-up changes the frontend only and requires no additional database migration beyond those listed above.

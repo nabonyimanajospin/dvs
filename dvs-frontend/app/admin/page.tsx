@@ -53,25 +53,12 @@ type InlineAction = {
   institutionName: string;
 } | null;
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: "overview", label: "Overview" },
-  { id: "pending", label: "Pending" },
-  { id: "approved", label: "Approved" },
-  { id: "suspended", label: "Suspended" },
-  { id: "disputes", label: "Disputes" },
-  { id: "support", label: "Messages" },
-  { id: "audit", label: "Audit Logs" },
-  { id: "manage_users", label: "All Users" },
-  { id: "users", label: "Create User" },
-];
-
 function AdminPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user: currentUser } = useAdminAuth();
   const tabFromUrl = searchParams.get("tab") as Tab | null;
-  const initialTab = tabFromUrl && VALID_TABS.includes(tabFromUrl) ? tabFromUrl : "overview";
-  const [activeTab, setActiveTab] = useState<Tab>(initialTab);
+  const activeTab = tabFromUrl && VALID_TABS.includes(tabFromUrl) ? tabFromUrl : "overview";
   const [pendingInstitutions, setPendingInstitutions] = useState<InstitutionRecord[]>([]);
   const [approvedInstitutions, setApprovedInstitutions] = useState<InstitutionRecord[]>([]);
   const [suspendedInstitutions, setSuspendedInstitutions] = useState<InstitutionRecord[]>([]);
@@ -108,16 +95,8 @@ function AdminPageContent() {
   const [newUserRole, setNewUserRole] = useState<Exclude<UserRole, "super_admin">>("institution_admin");
 
   function switchTab(tab: Tab) {
-    setActiveTab(tab);
     router.replace(`/admin?tab=${tab}`, { scroll: false });
   }
-
-  useEffect(() => {
-    const tab = searchParams.get("tab") as Tab | null;
-    if (tab && VALID_TABS.includes(tab) && tab !== activeTab) {
-      setActiveTab(tab);
-    }
-  }, [searchParams, activeTab]);
 
   async function loadAdminData(nextAuditOffset = auditOffset) {
     setLoading(true);
@@ -394,143 +373,17 @@ function AdminPageContent() {
   }
 
   return (
-    <div className="min-h-screen">
-      {/* Sticky Admin Header */}
-      <div className="sticky top-[3.25rem] sm:top-[4.5625rem] z-40 border-b border-slate-200 bg-white/95 backdrop-blur-md shadow-sm">
-        <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-
-          {/* Top identity row */}
-          <div className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <Link href="/" className="text-xs font-medium text-slate-400 hover:text-brand-700 transition-colors shrink-0">
-                ← Site
-              </Link>
-              <span className="text-slate-200" aria-hidden>|</span>
-              <h1 className="text-sm font-bold text-slate-900 truncate">DDVS Admin Console</h1>
-            </div>
-            {currentUser && (
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="badge badge-purple hidden sm:inline-flex items-center gap-1 font-mono text-[11px]">
-                  👤 {currentUser.email || "superadmin@dvs.rw"} (SUPER ADMIN)
-                </span>
-                <Link
-                  href="/verify"
-                  className="rounded-md border border-slate-200 px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-brand-700 transition-colors"
-                >
-                  Public Verify ↗
-                </Link>
-              </div>
-            )}
-          </div>
-
-          {/* Grouped tab nav */}
-          <div className="scroll-fade-x flex items-center gap-0.5 border-t border-slate-100">
-
-            {/* Group: Institutions */}
-            {([
-              { id: "overview" as Tab, label: "Overview" },
-              { id: "pending" as Tab, label: "Pending" },
-              { id: "approved" as Tab, label: "Approved" },
-              { id: "suspended" as Tab, label: "Suspended" },
-            ] as const).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => switchTab(tab.id)}
-                className={`relative flex shrink-0 items-center gap-1.5 px-3 py-2.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                  activeTab === tab.id
-                    ? "border-b-2 border-brand-600 text-brand-700"
-                    : "border-b-2 border-transparent text-slate-500 hover:text-slate-800"
-                }`}
-              >
-                {tab.label}
-                {tab.id === "pending" && pendingInstitutions.length > 0 && (
-                  <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-700">
-                    {pendingInstitutions.length}
-                  </span>
-                )}
-              </button>
-            ))}
-
-            {/* Divider */}
-            <span className="mx-1 h-4 w-px shrink-0 bg-slate-200" aria-hidden />
-
-            {/* Group: Operations */}
-            {([
-              { id: "documents" as Tab, label: "Global Documents" },
-              { id: "disputes" as Tab, label: "Disputes" },
-              { id: "audit" as Tab, label: "Audit Log" },
-            ] as const).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => switchTab(tab.id)}
-                className={`relative flex shrink-0 items-center gap-1.5 px-3 py-2.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                  activeTab === tab.id
-                    ? "border-b-2 border-brand-600 text-brand-700"
-                    : "border-b-2 border-transparent text-slate-500 hover:text-slate-800"
-                }`}
-              >
-                {tab.label}
-                {tab.id === "disputes" && disputesTotal > 0 && (
-                  <span className="rounded-full bg-orange-100 px-1.5 py-0.5 text-[10px] font-bold text-orange-700">
-                    {disputesTotal}
-                  </span>
-                )}
-              </button>
-            ))}
-
-            {/* Divider */}
-            <span className="mx-1 h-4 w-px shrink-0 bg-slate-200" aria-hidden />
-
-            {/* Group: Team */}
-            {([
-              { id: "manage_users" as Tab, label: "All Users" },
-              { id: "users" as Tab, label: "Create User" },
-            ] as const).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => switchTab(tab.id)}
-                className={`relative flex shrink-0 items-center gap-1.5 px-3 py-2.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                  activeTab === tab.id
-                    ? "border-b-2 border-brand-600 text-brand-700"
-                    : "border-b-2 border-transparent text-slate-500 hover:text-slate-800"
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-
-            {/* Divider */}
-            <span className="mx-1 h-4 w-px shrink-0 bg-slate-200" aria-hidden />
-
-            {/* Group: Platform */}
-            {([
-              { id: "security" as Tab, label: "Security & MFA" },
-              { id: "billing" as Tab, label: "Billing" },
-              { id: "support" as Tab, label: "Messages" },
-              { id: "announcements" as Tab, label: "Announcements" },
-            ] as const).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => switchTab(tab.id)}
-                className={`relative flex shrink-0 items-center gap-1.5 px-3 py-2.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                  activeTab === tab.id
-                    ? "border-b-2 border-brand-600 text-brand-700"
-                    : "border-b-2 border-transparent text-slate-500 hover:text-slate-800"
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
+    <div className="px-4 py-6 sm:px-6 lg:p-8">
+      <header className="mb-7 flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-brand-700">Platform administration</p>
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">DDVS Admin Console</h1>
+          <p className="mt-2 text-sm text-slate-500">Manage institutions, credentials and platform operations.</p>
         </div>
-      </div>
-
-      <div className="container-page py-6">
-        <div className="mx-auto max-w-6xl space-y-4">
+        <Link href="/verify" className="btn btn-outline">Public verification</Link>
+      </header>
+      <div className="space-y-5">
+        <div className="space-y-4">
           {loadError && <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">{loadError} <button type="button" className="font-semibold underline" disabled={loading} onClick={() => void loadAdminData()}>Retry</button></div>}
           {loading && (
             <div className="grid gap-4 sm:grid-cols-3">

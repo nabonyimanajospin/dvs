@@ -48,7 +48,7 @@ For authenticated workspaces:
 - Detail drawers for quick inspection, full pages for substantial records, and modals only for short focused tasks or confirmations.
 - A persistent location for support and account settings. Announcements should occupy a compact notice area, not overwhelm the dashboard.
 
-The current product has institution sidebar navigation and a super-admin console with many top-level tabs. Preserve the modules listed below. Improve the admin structure by grouping those same modules in a sidebar and retaining Pending / Approved / Suspended as institution sub-tabs. This is a navigation refinement of the same product, not a new feature set.
+The current product has institution sidebar navigation and a super-admin console with a grouped sidebar: Workspace, Institutions, Operations and Platform. Preserve the modules listed below and this distinction between institution and platform workspaces. Keep Pending / Approved / Suspended easy to switch between within institution management. Use a compact section selector at narrow widths instead of clipping a long navigation row.
 
 Keep the public website shell separate: a compact top navigation and a centered content width around 1200 px. Public pages should not show the staff sidebar.
 

@@ -45,6 +45,11 @@ h1, h2, h3, .font-display {
   letter-spacing: -0.02em;
 }
 
+/* Keep the data-heavy admin workspace in the interface font. */
+.admin-workspace :is(h1, h2, h3) {
+  font-family: var(--font-sans), "Segoe UI", sans-serif;
+}
+
 /* Faster taps on phones — no 300ms delay, no flash highlight */
 a,
 button,

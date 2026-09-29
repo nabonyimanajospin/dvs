@@ -22,6 +22,9 @@ Complete these design steps in this order:
 
 ## Changes in this update
 
+- The super-admin workspace now uses grouped desktop sidebar navigation and a mobile section selector, shared with institution detail pages. The crowded horizontal tab bar is removed; browser back/forward follows the selected section.
+- Admin overview figures appear before security diagnostics, with consistent interface typography and more usable content width. The shared site header has a stable height, and short pages no longer gain extra blank space from nested full-viewport heights.
+- The Next.js development indicator shown as unstyled "Issue" controls below the footer is disabled through the supported framework setting. Compile/runtime error reporting remains enabled. Tailwind now also scans shared UI in `lib`.
 - Login checks use the normal request timeout and refresh an expired access session. Connection failures show a retry screen instead of clearing the session or caching a logout for five minutes. Old session requests cannot overwrite a newer login.
 - Both login screens accept authenticator/recovery codes when the server requests MFA. Staff and holder CSRF cookies are selected by the API route. Admin session expiry returns to the admin login.
 - The frontend middleware passes its content security policy to Next so framework hydration scripts receive the nonce. Previously only the custom layout script received it, which could leave production pages visible but unresponsive.
