@@ -269,4 +269,4 @@ Before finishing, inspect for inconsistent spacing, unreadable text, mismatched 
 
 This prompt was grounded in the current route map, `dvs-frontend/lib/permissions.ts`, `dvs-frontend/tailwind.config.ts`, admin/institution components, billing configuration and this session's changes. Figma AI does not need these files to follow the master prompt.
 
-Use [SYSTEM_IMPROVEMENT_PLAN.md](SYSTEM_IMPROVEMENT_PLAN.md) for the implementation order. A Figma prototype demonstrates intended experience; it does not establish that authentication, payment processing, credential verification or backend permissions are production-ready.
+Use [SYSTEM_IMPROVEMENT_PLAN.md](SYSTEM_IMPROVEMENT_PLAN.md) for the implementation order. A Figma prototype demonstrates intended experience; it does not establish that authentication, payment processing, credential verification or backend permissions are very production-ready.
