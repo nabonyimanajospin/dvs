@@ -240,7 +240,20 @@ def evaluate_subscription_period(db: Session, sub: InstitutionSubscription) -> I
     """
     When paid billing is live: if period ended, mark past_due.
     While complimentary or charges disabled: keep active and clear forced expiry.
+    Comped grants with a comp_end_date are expired automatically when that date passes.
     """
+    # Expire comped grants that have a comp_end_date in the past
+    comp_end = getattr(sub, "comp_end_date", None)
+    if sub.is_comped and comp_end is not None and _now() >= comp_end:
+        free_plan = get_plan_by_slug(db, "free")
+        sub.plan_id = free_plan.id
+        sub.is_comped = False
+        sub.comp_reason = "Comp grant expired automatically"
+        sub.comp_end_date = None
+        sub.current_period_end = None
+        sub.status = SubscriptionStatus.active
+        return sub
+
     if sub.is_comped or not settings.BILLING_CHARGES_ENABLED:
         if sub.current_period_end is not None and sub.is_comped:
             sub.current_period_end = None
@@ -790,6 +803,7 @@ def admin_assign_plan(
     *,
     is_comped: bool | None = None,
     comp_reason: str | None = None,
+    comp_end_date: datetime | None = None,
     actor: User,
 ) -> dict:
     from app.services.audit import write_audit_log
@@ -817,6 +831,12 @@ def admin_assign_plan(
     sub.current_period_start = now
     sub.current_period_end = _compute_period_end(now, plan, is_comped=sub.is_comped)
     sub.status = SubscriptionStatus.active
+    # Clear any previous comp_end_date when re-assigning (caller can set it explicitly after)
+    sub.comp_end_date = None
+
+    # Apply comp_end_date if provided (comped grant with explicit expiry)
+    if comp_end_date is not None and sub.is_comped:
+        sub.comp_end_date = comp_end_date
 
     # Keep System A (institution row) in sync with System B (subscription record)
     if inst:
@@ -1015,6 +1035,50 @@ def process_subscription_reminders_and_expiry(db: Session) -> int:
 
     actions = 0
     free_plan = get_plan_by_slug(db, "free")
+
+    # --- Expire comped grants with a comp_end_date in the past ---
+    comped_subs = (
+        db.query(InstitutionSubscription)
+        .options(joinedload(InstitutionSubscription.plan))
+        .filter(
+            InstitutionSubscription.is_comped.is_(True),
+            InstitutionSubscription.comp_end_date.isnot(None),
+        )
+        .all()
+    )
+    for sub in comped_subs:
+        comp_end = getattr(sub, "comp_end_date", None)
+        if comp_end is None or _now() < comp_end:
+            continue
+        inst = db.query(Institution).filter(Institution.id == sub.institution_id).first()
+        if not inst:
+            continue
+        previous_plan_name = sub.plan.name if sub.plan else "Unknown"
+        now = _now()
+        sub.plan_id = free_plan.id
+        sub.is_comped = False
+        sub.comp_reason = "Comp grant expired automatically"
+        sub.comp_end_date = None
+        sub.current_period_start = now
+        sub.current_period_end = None
+        sub.status = SubscriptionStatus.active
+        # Sync System A
+        inst.billing_status = "trial"
+        inst.paid_status = "unpaid"
+        inst.selected_tier = "free"
+        from app.services.audit import write_audit_log
+        write_audit_log(
+            db,
+            action="billing.comp_expired",
+            target_type="institution",
+            target_id=str(inst.id),
+            actor_user_id=None,
+            actor_role="system",
+            metadata={"previous_plan": previous_plan_name, "reason": "comp_end_date_passed"},
+        )
+        db.commit()
+        actions += 1
+
     subs = (
         db.query(InstitutionSubscription)
         .options(joinedload(InstitutionSubscription.plan))

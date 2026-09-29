@@ -54,6 +54,9 @@ class InstitutionSubscription(Base):
     )
     is_comped: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     comp_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Optional expiry for comped grants. NULL = no expiry. When set and past, the
+    # scheduler downgrades the institution to the free plan automatically.
+    comp_end_date: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     started_at: Mapped[datetime] = mapped_column(
         DateTime, default=lambda: datetime.now(timezone.utc), nullable=False
     )

@@ -1,18 +1,17 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { RefreshCw, CheckCircle2, Clock, Zap, Building2 } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import { CardSkeleton } from "@/components/Skeleton";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
+import { useBilling } from "@/lib/billing-context";
 import {
   formatMoney,
   formatPaymentMethod,
-  getInstitutionBilling,
   type BillingPlan,
-  type InstitutionBilling,
 } from "@/lib/services/billing";
 import { showToast } from "@/lib/toast";
 import PricingSelectionModal from "@/components/billing/PricingSelectionModal";
@@ -152,7 +151,7 @@ function PlanCard({
       ) : isFreePlan ? null : (
         <button
           type="button"
-          disabled={isSelecting}
+          disabled={!!isSelecting}
           onClick={() => canSelect && onSelect?.(plan.slug)}
           className="mt-6 w-full rounded-xl border-2 border-emerald-500 bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-60 transition-colors"
         >
@@ -164,16 +163,18 @@ function PlanCard({
 }
 
 function StatusBadge({ isCompedPaid, isActivePaid }: { isCompedPaid: boolean; isActivePaid: boolean }) {
-  if (isCompedPaid) return (
-    <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-600 px-3 py-1 text-xs font-bold uppercase tracking-wider text-white">
-      <Zap className="h-3 w-3" /> Granted
-    </span>
-  );
-  if (isActivePaid) return (
-    <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-3 py-1 text-xs font-bold uppercase tracking-wider text-white">
-      <CheckCircle2 className="h-3 w-3" /> Active
-    </span>
-  );
+  if (isCompedPaid)
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-600 px-3 py-1 text-xs font-bold uppercase tracking-wider text-white">
+        <Zap className="h-3 w-3" /> Granted
+      </span>
+    );
+  if (isActivePaid)
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-3 py-1 text-xs font-bold uppercase tracking-wider text-white">
+        <CheckCircle2 className="h-3 w-3" /> Active
+      </span>
+    );
   return (
     <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500 px-3 py-1 text-xs font-bold uppercase tracking-wider text-white">
       <Clock className="h-3 w-3" /> Trial
@@ -185,81 +186,45 @@ function InstitutionBillingPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user } = useDashboardAuth();
-  const [data, setData] = useState<InstitutionBilling | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { billing: data, loading, refreshBilling } = useBilling();
   const [refreshing, setRefreshing] = useState(false);
-  const [selecting, setSelecting] = useState<string | null>(null);
+  const [selecting] = useState<string | null>(null);
   const [selectedPlanSlug, setSelectedPlanSlug] = useState<string | null>(null);
-  const prevPlanSlugRef = useRef<string | null>(null);
 
-  const loadBilling = useCallback(async (silent = false) => {
-    if (!silent) setLoading(true);
-    else setRefreshing(true);
+  const handleRefresh = async () => {
+    setRefreshing(true);
     try {
-      const fresh = await getInstitutionBilling();
-      // Detect plan upgrade while page is open
-      if (prevPlanSlugRef.current && prevPlanSlugRef.current !== fresh.plan.slug) {
-        showToast(`Plan updated to ${fresh.plan.name}!`, "success");
-      }
-      prevPlanSlugRef.current = fresh.plan.slug;
-      setData(fresh);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "Failed to load billing", "error");
+      await refreshBilling();
     } finally {
-      setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  };
 
-  useEffect(() => {
-    if (user.role !== "institution_admin") return;
-    void loadBilling();
-  }, [user.role, loadBilling]);
-
-  // Refresh when tab regains focus — catches superadmin plan changes
-  useEffect(() => {
-    if (user.role !== "institution_admin") return;
-    const onFocus = () => void loadBilling(true);
-    const onVisible = () => { if (document.visibilityState === "visible") void loadBilling(true); };
-    window.addEventListener("focus", onFocus);
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      window.removeEventListener("focus", onFocus);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, [user.role, loadBilling]);
-
-  // Poll every 30s for real-time plan grant detection
-  useEffect(() => {
-    if (user.role !== "institution_admin") return;
-    const interval = setInterval(() => void loadBilling(true), 30_000);
-    return () => clearInterval(interval);
-  }, [user.role, loadBilling]);
-
-  useEffect(() => {
-    if (user.role !== "institution_admin") return;
-    const payment = searchParams.get("payment");
-    if (payment === "cancelled") {
-      showToast("Payment cancelled — no charge was made.", "info");
-      router.replace("/dashboard/billing");
-    }
-  }, [user.role, searchParams, router]);
+  const payment = searchParams.get("payment");
+  if (payment === "cancelled") {
+    showToast("Payment cancelled — no charge was made.", "info");
+    router.replace("/dashboard/billing");
+  }
 
   if (user.role !== "institution_admin") {
     return (
       <div className="container-page">
         <div className="card mx-auto max-w-md text-center text-sm text-slate-600">
           Billing is managed by your institution administrator.
-          <Link href="/dashboard" className="btn btn-outline mt-4 inline-block">Back</Link>
+          <Link href="/dashboard" className="btn btn-outline mt-4 inline-block">
+            Back
+          </Link>
         </div>
       </div>
     );
   }
 
-  if (loading) {
+  if (loading && !data) {
     return (
       <div className="container-page">
-        <div className="mx-auto max-w-5xl"><CardSkeleton /></div>
+        <div className="mx-auto max-w-5xl">
+          <CardSkeleton />
+        </div>
       </div>
     );
   }
@@ -268,7 +233,6 @@ function InstitutionBillingPageContent() {
 
   const isCompedPaid = data.is_comped_paid;
   const isActivePaid = data.is_on_paid_plan && !data.is_comped_paid;
-  const isOnTrial = !data.is_on_paid_plan;
 
   return (
     <div className="container-page">
@@ -279,7 +243,7 @@ function InstitutionBillingPageContent() {
           </Link>
           <button
             type="button"
-            onClick={() => void loadBilling(true)}
+            onClick={() => void handleRefresh()}
             disabled={refreshing}
             className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-brand-700 transition-colors disabled:opacity-50"
           >
@@ -294,20 +258,26 @@ function InstitutionBillingPageContent() {
         />
 
         {/* Plan Status Card */}
-        <div className={`rounded-2xl border p-5 ${
-          isCompedPaid
-            ? "border-brand-200 bg-gradient-to-br from-brand-50 to-white"
-            : isActivePaid
-            ? "border-emerald-200 bg-gradient-to-br from-emerald-50 to-white"
-            : "border-amber-200 bg-gradient-to-br from-amber-50 to-white"
-        }`}>
+        <div
+          className={`rounded-2xl border p-5 ${
+            isCompedPaid
+              ? "border-brand-200 bg-gradient-to-br from-brand-50 to-white"
+              : isActivePaid
+              ? "border-emerald-200 bg-gradient-to-br from-emerald-50 to-white"
+              : "border-amber-200 bg-gradient-to-br from-amber-50 to-white"
+          }`}
+        >
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex items-center gap-3">
-              <div className={`rounded-xl p-2.5 ${
-                isCompedPaid ? "bg-brand-100 text-brand-700"
-                : isActivePaid ? "bg-emerald-100 text-emerald-700"
-                : "bg-amber-100 text-amber-700"
-              }`}>
+              <div
+                className={`rounded-xl p-2.5 ${
+                  isCompedPaid
+                    ? "bg-brand-100 text-brand-700"
+                    : isActivePaid
+                    ? "bg-emerald-100 text-emerald-700"
+                    : "bg-amber-100 text-amber-700"
+                }`}
+              >
                 <Building2 className="h-5 w-5" />
               </div>
               <div>
@@ -334,9 +304,11 @@ function InstitutionBillingPageContent() {
             <p className="text-xl font-bold text-slate-900">{data.plan.name}</p>
             <p className="text-sm text-slate-500">
               Status:{" "}
-              <span className={`font-semibold ${
-                data.subscription.status === "active" ? "text-emerald-700" : "text-amber-700"
-              }`}>
+              <span
+                className={`font-semibold ${
+                  data.subscription.status === "active" ? "text-emerald-700" : "text-amber-700"
+                }`}
+              >
                 {data.subscription.status}
               </span>
             </p>
@@ -360,7 +332,8 @@ function InstitutionBillingPageContent() {
           <div className="mb-4">
             <h2 className="text-lg font-bold text-slate-900">Available Plans</h2>
             <p className="text-sm text-slate-500">
-              All plans billed in RWF. Annual billing gives you 2 months free. Click &quot;Pay via MoMo&quot; to report your payment — your account will be unlocked after admin confirms.
+              All plans billed in RWF. Annual billing gives you 2 months free. Click &quot;Pay via
+              MoMo&quot; to report your payment — your account will be unlocked after admin confirms.
             </p>
           </div>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -381,7 +354,10 @@ function InstitutionBillingPageContent() {
             isOpen={!!selectedPlanSlug}
             onClose={() => setSelectedPlanSlug(null)}
             defaultTier={selectedPlanSlug}
-            onSuccessClaim={() => void loadBilling(true)}
+            onSuccessClaim={() => {
+              void refreshBilling();
+              setSelectedPlanSlug(null);
+            }}
           />
         )}
 
@@ -417,7 +393,9 @@ export default function InstitutionBillingPage() {
     <Suspense
       fallback={
         <div className="container-page">
-          <div className="mx-auto max-w-5xl"><CardSkeleton /></div>
+          <div className="mx-auto max-w-5xl">
+            <CardSkeleton />
+          </div>
         </div>
       }
     >

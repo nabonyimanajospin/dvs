@@ -8,6 +8,7 @@ import SupportContactGate from "@/components/dashboard/SupportContactGate";
 import GlobalSearch from "@/components/dashboard/GlobalSearch";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { DashboardAuthProvider } from "@/lib/dashboard-auth";
+import { BillingProvider } from "@/lib/billing-context";
 
 export default function DashboardLayout({ children }: { children: ReactNode }) {
   return (
@@ -15,23 +16,25 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
       <ErrorBoundary>
         <BackendStatusBanner />
         <DashboardRoleGuard>
-          <DashboardMobileNav />
-          <div className="flex min-h-[calc(100vh-var(--ddvs-dash-top))]">
-            <DashboardSidebarGate />
-            <div className="min-w-0 flex-1 flex flex-col">
-              <header className="sticky top-0 z-40 hidden w-full border-b border-slate-200 bg-white/80 backdrop-blur-md px-6 py-3 lg:flex lg:items-center lg:justify-between">
+          <BillingProvider>
+            <DashboardMobileNav />
+            <div className="flex min-h-[calc(100vh-var(--ddvs-dash-top))]">
+              <DashboardSidebarGate />
+              <div className="min-w-0 flex-1 flex flex-col">
+                <header className="sticky top-0 z-40 hidden w-full border-b border-slate-200 bg-white/80 backdrop-blur-md px-6 py-3 lg:flex lg:items-center lg:justify-between">
+                  <div className="flex-1">
+                    <GlobalSearch />
+                  </div>
+                </header>
                 <div className="flex-1">
-                  <GlobalSearch />
+                  <ErrorBoundary>
+                    {children}
+                  </ErrorBoundary>
                 </div>
-              </header>
-              <div className="flex-1">
-                <ErrorBoundary>
-                  {children}
-                </ErrorBoundary>
               </div>
             </div>
-          </div>
-          <SupportContactGate />
+            <SupportContactGate />
+          </BillingProvider>
         </DashboardRoleGuard>
       </ErrorBoundary>
     </DashboardAuthProvider>
