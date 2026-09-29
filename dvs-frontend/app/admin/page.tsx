@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import AdminAuditTab from "@/components/admin/AdminAuditTab";
+import AdminAnnouncementsTab from "@/components/admin/AdminAnnouncementsTab";
 import AdminBillingTab from "@/components/admin/AdminBillingTab";
 import AdminCreateUserTab from "@/components/admin/AdminCreateUserTab";
 import AdminDisputesTab, { type DisputeItem } from "@/components/admin/AdminDisputesTab";
@@ -42,9 +43,9 @@ import type { UserRole } from "@/lib/services/auth";
 import { showToast } from "@/lib/toast";
 
 type Stats = AdminStats;
-type Tab = "overview" | "pending" | "approved" | "suspended" | "disputes" | "support" | "audit" | "manage_users" | "users" | "billing" | "documents" | "security";
+type Tab = "overview" | "pending" | "approved" | "suspended" | "disputes" | "support" | "announcements" | "audit" | "manage_users" | "users" | "billing" | "documents" | "security";
 
-const VALID_TABS: Tab[] = ["overview", "pending", "approved", "suspended", "disputes", "support", "audit", "manage_users", "users", "billing", "documents", "security"];
+const VALID_TABS: Tab[] = ["overview", "pending", "approved", "suspended", "disputes", "support", "announcements", "audit", "manage_users", "users", "billing", "documents", "security"];
 
 type InlineAction = {
   type: "suspend" | "reactivate" | "delete" | "reject" | "request_info";
@@ -75,6 +76,8 @@ function AdminPageContent() {
   const [approvedInstitutions, setApprovedInstitutions] = useState<InstitutionRecord[]>([]);
   const [suspendedInstitutions, setSuspendedInstitutions] = useState<InstitutionRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [actionBusy, setActionBusy] = useState(false);
   // Prevent re-running loadAdminData when background auth re-verify updates the user object.
   const hasFetchedRef = useRef(false);
   const [stats, setStats] = useState<Stats | null>(null);
@@ -118,6 +121,7 @@ function AdminPageContent() {
 
   async function loadAdminData(nextAuditOffset = auditOffset) {
     setLoading(true);
+    setLoadError("");
     try {
       const [pendingRes, approvedRes, suspendedRes, statsRes, logsRes, alertsRes] =
         await Promise.allSettled([
@@ -147,11 +151,11 @@ function AdminPageContent() {
         setChainStatus(alertsRes.value.audit_chain);
       }
 
-      // Only show a toast if ALL requests failed (complete outage)
-      const allFailed = [pendingRes, approvedRes, suspendedRes, statsRes, logsRes, alertsRes]
-        .every((r) => r.status === "rejected");
-      if (allFailed) {
-        showToast("Could not load admin data. Please check your connection.", "error");
+      const sections = ["pending institutions", "approved institutions", "suspended institutions", "overview", "audit logs", "security alerts"];
+      const failed = [pendingRes, approvedRes, suspendedRes, statsRes, logsRes, alertsRes]
+        .flatMap((result, index) => result.status === "rejected" ? [sections[index]] : []);
+      if (failed.length) {
+        setLoadError(`Could not refresh ${failed.join(", ")}. Some information may be missing or out of date.`);
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to load admin data.", "error");
@@ -337,7 +341,8 @@ function AdminPageContent() {
   }
 
   async function handleConfirmAction() {
-    if (!inlineAction) return;
+    if (!inlineAction || actionBusy) return;
+    setActionBusy(true);
     try {
       if (inlineAction.type === "suspend") {
         await suspendInstitution(inlineAction.institutionId);
@@ -356,6 +361,8 @@ function AdminPageContent() {
       await loadAdminData();
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Action failed.", "error");
+    } finally {
+      setActionBusy(false);
     }
   }
 
@@ -378,6 +385,7 @@ function AdminPageContent() {
       setNewUserEmail("");
       setNewUserPassword("");
       setNewUserRole("institution_admin");
+      await loadAllUsers();
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to create user.", "error");
     } finally {
@@ -502,6 +510,7 @@ function AdminPageContent() {
               { id: "security" as Tab, label: "Security & MFA" },
               { id: "billing" as Tab, label: "Billing" },
               { id: "support" as Tab, label: "Messages" },
+              { id: "announcements" as Tab, label: "Announcements" },
             ] as const).map((tab) => (
               <button
                 key={tab.id}
@@ -522,6 +531,7 @@ function AdminPageContent() {
 
       <div className="container-page py-6">
         <div className="mx-auto max-w-6xl space-y-4">
+          {loadError && <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">{loadError} <button type="button" className="font-semibold underline" disabled={loading} onClick={() => void loadAdminData()}>Retry</button></div>}
           {loading && (
             <div className="grid gap-4 sm:grid-cols-3">
               <CardSkeleton /><CardSkeleton /><CardSkeleton />
@@ -645,6 +655,10 @@ function AdminPageContent() {
               </AdminTabErrorBoundary>
             )}
 
+            {activeTab === "announcements" && (
+              <AdminTabErrorBoundary tabName="Announcements"><AdminAnnouncementsTab /></AdminTabErrorBoundary>
+            )}
+
             {activeTab === "users" && (
               <AdminTabErrorBoundary tabName="Create User">
                 <AdminCreateUserTab
@@ -669,6 +683,7 @@ function AdminPageContent() {
 
     <ConfirmDialog
         open={!!inlineAction}
+        busy={actionBusy}
         title={
           inlineAction?.type === "suspend" ? "Suspend Institution" :
           inlineAction?.type === "reject" ? "Reject Institution" :

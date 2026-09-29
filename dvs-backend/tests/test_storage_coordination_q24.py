@@ -58,7 +58,8 @@ def test_create_document_cleans_up_storage_on_commit_failure():
     mock_file.filename = "certificate.pdf"
     mock_file.file = MagicMock()
 
-    with patch("app.services.document_service.storage", return_value=mock_storage), \
+    with patch("app.services.billing_service.assert_can_issue_document"), \
+         patch("app.services.document_service.storage", return_value=mock_storage), \
          patch("app.services.document_service.read_upload_bytes", return_value=dummy_pdf_bytes), \
          patch("app.services.document_service.validate_pdf_content"), \
          patch("app.services.billing_service.assert_can_issue_document"), \
@@ -137,7 +138,8 @@ def test_approve_document_cleans_up_stamped_pdf_on_commit_failure():
     mock_storage = MagicMock()
     mock_storage.read.return_value = b"%PDF-1.4 dummy source pdf"
 
-    with patch("app.services.document_service.storage", return_value=mock_storage), \
+    with patch("app.services.billing_service.assert_can_issue_document"), \
+         patch("app.services.document_service.storage", return_value=mock_storage), \
          patch("app.services.document_service.sha256_bytes", return_value="original_hash"), \
          patch("app.services.document_service.validate_pdf_content"), \
          patch("app.services.document_service.generate_qr_bytes", return_value=b"fake_qr"), \
@@ -191,7 +193,8 @@ def test_attach_source_pdf_cleans_up_storage_on_commit_failure():
     mock_file = MagicMock(spec=UploadFile)
     mock_file.filename = "new_source.pdf"
 
-    with patch("app.services.document_service.storage", return_value=mock_storage), \
+    with patch("app.services.billing_service.assert_can_issue_document"), \
+         patch("app.services.document_service.storage", return_value=mock_storage), \
          patch("app.services.document_service.read_upload_bytes", return_value=b"%PDF-1.4 dummy"), \
          patch("app.services.document_service.validate_pdf_content"), \
          patch("app.services.document_service.write_audit_log"), \

@@ -6,6 +6,7 @@ import DashboardMobileNav from "@/components/dashboard/DashboardMobileNav";
 import DashboardSidebarGate from "@/components/dashboard/DashboardSidebarGate";
 import SupportContactGate from "@/components/dashboard/SupportContactGate";
 import GlobalSearch from "@/components/dashboard/GlobalSearch";
+import AnnouncementFeed from "@/components/dashboard/AnnouncementFeed";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { DashboardAuthProvider } from "@/lib/dashboard-auth";
 import { BillingProvider } from "@/lib/billing-context";
@@ -27,6 +28,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
                   </div>
                 </header>
                 <div className="flex-1">
+                  <AnnouncementFeed />
                   <ErrorBoundary>
                     {children}
                   </ErrorBoundary>

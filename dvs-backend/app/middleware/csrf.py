@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 # Paths that must be exempt from CSRF — these are called before a session exists
 _CSRF_EXEMPT_PATHS = {
     "/api/v1/auth/login",
+    "/api/v1/auth/google",
     "/api/v1/auth/mfa/verify",
     "/api/v1/auth/forgot-password",
     "/api/v1/auth/reset-password",
@@ -34,10 +35,7 @@ async def validate_csrf(request: Request, call_next):
         return await call_next(request)
 
     # R07: Use separate CSRF cookie for holder vs staff portal
-    is_holder_request = bool(
-        request.cookies.get("student_access_token")
-        or request.url.path.startswith("/api/v1/student-portal")
-    )
+    is_holder_request = request.url.path.startswith("/api/v1/student-portal")
     cookie_token = (
         request.cookies.get("csrf_token_holder")
         if is_holder_request

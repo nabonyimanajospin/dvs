@@ -191,6 +191,9 @@ export default function AdminInstitutionsTab({
                   {/* Action buttons */}
                   <td>
                     <div className="flex flex-wrap gap-2">
+                      <Link href={`/admin/institutions/${item.id}?from=${from}`} className="btn btn-outline text-xs py-1.5 px-3">
+                        View details
+                      </Link>
                       {variant === "pending" && (
                         <>
                           <button
@@ -231,12 +234,6 @@ export default function AdminInstitutionsTab({
 
                       {variant === "approved" && (
                         <>
-                          <Link
-                            href={`/admin/institutions/${item.id}?from=approved`}
-                            className="btn btn-outline text-xs py-1.5 px-3"
-                          >
-                            View
-                          </Link>
                           <button
                             className="btn-danger-outline text-xs py-1.5 px-3"
                             type="button"

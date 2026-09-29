@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from html import escape
+from math import ceil
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -198,6 +200,46 @@ def _now() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
+def _naive_utc(value: datetime) -> datetime:
+    return value.astimezone(timezone.utc).replace(tzinfo=None) if value.tzinfo else value
+
+
+def plan_payment_terms(plan: SubscriptionPlan, interval: str | None = None) -> tuple[int, int]:
+    """Return the price in currency minor units and purchased duration.
+
+    RWF is a zero-decimal currency; the legacy amount_cents ledger column stores
+    whole francs for RWF and cents for legacy USD plans.
+    """
+    if interval not in (None, "monthly", "annual"):
+        raise HTTPException(status_code=400, detail="Choose monthly or annual billing")
+    if plan.currency.upper() == "RWF":
+        annual = plan.price_annual_rwf or 0
+        monthly = interval == "monthly" or (interval is None and plan.billing_interval == "month")
+        return (annual // 10, 30) if monthly else (annual, max(1, plan.period_days or 365))
+    return plan.price_monthly_cents or 0, max(1, plan.period_days or 30)
+
+
+def _sync_institution_entitlement(db: Session, sub: InstitutionSubscription, *, paid: bool = False) -> None:
+    """Keep trial gating aligned with the subscription in the same transaction."""
+    inst = db.query(Institution).filter(Institution.id == sub.institution_id).first()
+    if not inst:
+        return
+    if sub.plan and sub.plan.slug != "free" and sub.status == SubscriptionStatus.active:
+        inst.billing_status = "active_paid"
+        inst.trial_paused = False
+        inst.trial_paused_at = None
+        if paid:
+            inst.paid_status = "paid"
+    elif sub.status != SubscriptionStatus.active:
+        inst.billing_status = "expired"
+    elif inst.billing_status == "active_paid":
+        trial_end = inst.trial_end_date
+        quota = inst.trial_doc_quota if inst.trial_doc_quota is not None else 150
+        inst.billing_status = "expired" if (
+            (trial_end and _now() >= _naive_utc(trial_end)) or (inst.docs_issued_count or 0) >= quota
+        ) else "trial"
+
+
 def _compute_period_end(start: datetime, plan: SubscriptionPlan, *, is_comped: bool) -> datetime | None:
     """
     Complimentary / charges-off: no expiry (null).
@@ -244,14 +286,15 @@ def evaluate_subscription_period(db: Session, sub: InstitutionSubscription) -> I
     """
     # Expire comped grants that have a comp_end_date in the past
     comp_end = getattr(sub, "comp_end_date", None)
-    if sub.is_comped and comp_end is not None and _now() >= comp_end:
+    if sub.is_comped and comp_end is not None and _now() >= _naive_utc(comp_end):
         free_plan = get_plan_by_slug(db, "free")
-        sub.plan_id = free_plan.id
+        sub.plan = free_plan
         sub.is_comped = False
         sub.comp_reason = "Comp grant expired automatically"
         sub.comp_end_date = None
         sub.current_period_end = None
         sub.status = SubscriptionStatus.active
+        _sync_institution_entitlement(db, sub)
         return sub
 
     if sub.is_comped or not settings.BILLING_CHARGES_ENABLED:
@@ -261,6 +304,11 @@ def evaluate_subscription_period(db: Session, sub: InstitutionSubscription) -> I
             sub.status = SubscriptionStatus.active
         return sub
 
+    if sub.plan and sub.plan.slug == "free":
+        sub.current_period_end = None
+        _sync_institution_entitlement(db, sub)
+        return sub
+
     if sub.current_period_end is None and sub.plan:
         sub.current_period_end = _compute_period_end(
             sub.current_period_start or _now(), sub.plan, is_comped=False
@@ -268,10 +316,11 @@ def evaluate_subscription_period(db: Session, sub: InstitutionSubscription) -> I
 
     if (
         sub.current_period_end
-        and _now() >= sub.current_period_end
+        and _now() >= _naive_utc(sub.current_period_end)
         and sub.status == SubscriptionStatus.active
     ):
         sub.status = SubscriptionStatus.past_due
+        _sync_institution_entitlement(db, sub)
     return sub
 
 
@@ -313,16 +362,19 @@ def _usage_counts(db: Session, institution_id: UUID) -> dict:
 
 def assert_can_issue_document(db: Session, institution_id: UUID) -> None:
     """Block document creation when billing charges apply and the plan is over quota or past due."""
-    if not settings.BILLING_CHARGES_ENABLED:
-        return
-
+    # Serialize issuance per institution, including the monthly usage check, until
+    # the surrounding document transaction commits or rolls back.
+    db.query(Institution).filter(Institution.id == institution_id).populate_existing().with_for_update().first()
     sub = ensure_institution_subscription(db, institution_id)
     evaluate_subscription_period(db, sub)
+
+    if not settings.BILLING_CHARGES_ENABLED:
+        return
 
     if sub.is_comped:
         return
 
-    if sub.status == SubscriptionStatus.past_due:
+    if sub.status != SubscriptionStatus.active:
         raise HTTPException(
             status_code=402,
             detail="Your subscription is past due. Update billing before issuing more documents.",
@@ -347,8 +399,8 @@ def assert_can_issue_document(db: Session, institution_id: UUID) -> None:
 def _days_remaining(period_end: datetime | None) -> int | None:
     if period_end is None:
         return None
-    delta = period_end - _now()
-    return max(0, delta.days)
+    delta = _naive_utc(period_end) - _now()
+    return max(0, ceil(delta.total_seconds() / 86400))
 
 
 def _effective_price_rwf(plan: SubscriptionPlan, is_comped: bool) -> int:
@@ -441,51 +493,32 @@ def get_institution_billing(db: Session, institution_id: UUID) -> dict:
     
     inst = db.query(Institution).filter(Institution.id == institution_id).first()
 
-    # --- Cross-system consistency check ---
-    # System A (institution row): billing_status / paid_status / selected_tier
-    # System B (subscription record): plan_id / is_comped / status
-    # If System A says active_paid but System B still points at the free plan,
-    # heal System B now so both systems agree after this read.
-    inst_billing_status = getattr(inst, "billing_status", "trial") if inst else "trial"
-    inst_selected_tier = (getattr(inst, "selected_tier", None) or "").strip().lower()
-    if (
-        inst_billing_status == "active_paid"
-        and plan.slug == "free"
-        and inst_selected_tier
-        and inst_selected_tier != "free"
-    ):
-        # Heal: update subscription to match the confirmed tier
-        try:
-            target_plan = db.query(SubscriptionPlan).filter(
-                SubscriptionPlan.slug == inst_selected_tier,
-                SubscriptionPlan.is_active.is_(True),
-            ).first()
-            if target_plan:
-                from app.models.enums import SubscriptionStatus as _SS
-                sub.plan_id = target_plan.id
-                sub.is_comped = True
-                sub.comp_reason = sub.comp_reason or "Healed: payment confirmed via admin panel"
-                sub.status = _SS.active
-                sub.current_period_end = None
-                db.commit()
-                # Re-read plan after heal
-                sub = (
-                    db.query(InstitutionSubscription)
-                    .options(joinedload(InstitutionSubscription.plan))
-                    .filter(InstitutionSubscription.institution_id == institution_id)
-                    .first()
-                )
-                plan = sub.plan
-        except Exception:
-            pass  # heal is best-effort; display logic below handles remaining mismatch
+    # Reconcile legacy confirmations once, retaining a finite purchased period.
+    if inst and inst.billing_status == "active_paid" and plan.slug == "free" and inst.paid_status == "paid":
+        target_plan = db.query(SubscriptionPlan).filter(
+            SubscriptionPlan.slug == (inst.selected_tier or "").strip().lower(),
+            SubscriptionPlan.is_active.is_(True),
+        ).first()
+        if target_plan and target_plan.slug != "free":
+            sub.plan = target_plan
+            sub.is_comped = False
+            sub.comp_reason = None
+            sub.current_period_start = _naive_utc(inst.payment_confirmed_at or inst.last_payment_date or sub.started_at)
+            _, duration = plan_payment_terms(target_plan, inst.payment_claim_interval)
+            sub.current_period_end = sub.current_period_start + timedelta(days=duration)
+            evaluate_subscription_period(db, sub)
+            db.commit()
+            plan = sub.plan
 
-    # Determine the real display state regardless of whether charges are enabled.
-    # is_comped=True + plan=free  → still on trial/free
-    # is_comped=True + plan!=free → admin granted a paid plan as complimentary
-    # is_comped=False + plan!=free → paid plan (charges apply when enabled)
-    on_free_plan = plan.slug == "free"
-    # Also treat as paid if System A says active_paid, even if plan slug is still free
-    is_paid_plan = not on_free_plan or inst_billing_status == "active_paid"
+    if inst and plan.slug == "free" and inst.billing_status == "trial" and not inst.trial_paused:
+        quota = inst.trial_doc_quota if inst.trial_doc_quota is not None else 150
+        if (inst.docs_issued_count or 0) >= quota or (inst.trial_end_date and _now() >= _naive_utc(inst.trial_end_date)):
+            inst.billing_status = "expired"
+            db.commit()
+
+    effective_cents = _effective_price_cents(plan, sub.is_comped)
+    free_now = effective_cents == 0 and _effective_price_rwf(plan, sub.is_comped) == 0
+    is_paid_plan = plan.slug != "free"
     is_comped_paid = sub.is_comped and is_paid_plan
 
     if is_comped_paid:
@@ -511,12 +544,21 @@ def get_institution_billing(db: Session, institution_id: UUID) -> dict:
         "institution": {
             "name": inst.name if inst else "Unknown",
             "code": inst.code if inst else "UNK",
+            **({key: getattr(inst, key, None) for key in (
+                "billing_status", "paid_status", "selected_tier", "payment_claim_interval",
+                "trial_doc_quota", "docs_issued_count", "trial_paused",
+                "payment_claim_reference", "payment_rejection_reason",
+            )} if inst else {}),
+            **({key: getattr(inst, key).isoformat() if getattr(inst, key, None) else None for key in (
+                "trial_start_date", "trial_end_date", "trial_paused_at", "payment_claim_submitted_at", "payment_confirmed_at",
+            )} if inst else {}),
         },
         **payment_cfg,
         "subscription": {
             "status": sub.status.value,
             "is_comped": sub.is_comped,
             "comp_reason": sub.comp_reason,
+            "comp_end_date": sub.comp_end_date.isoformat() if sub.comp_end_date else None,
             "started_at": sub.started_at.isoformat() if sub.started_at else None,
             "current_period_start": sub.current_period_start.isoformat() if sub.current_period_start else None,
             "current_period_end": sub.current_period_end.isoformat() if sub.current_period_end else None,
@@ -527,7 +569,7 @@ def get_institution_billing(db: Session, institution_id: UUID) -> dict:
         "effective_price_monthly_cents": effective_cents,
         "display_message": display_message,
         "usage": usage,
-        "available_plans": [_plan_to_dict(p, is_comped=True) for p in available],
+        "available_plans": [_plan_to_dict(p, is_comped=False) for p in available],
         "billing_history": [
             {
                 "id": str(r.id),
@@ -573,18 +615,25 @@ def activate_institution_plan_after_payment(
     provider_reference: str,
     stripe_customer_id: str | None = None,
     actor: User | None = None,
+    period_days: int | None = None,
+    commit: bool = True,
 ) -> None:
-    """Shared activation after card payment or waived early-access subscribe."""
+    """Atomically activate the purchased period and update both entitlement stores."""
     from app.services.audit import write_audit_log
 
     sub = ensure_institution_subscription(db, institution_id)
     now = _now()
 
-    sub.plan_id = plan.id
+    # A renewal of the same paid plan preserves any unused purchased time.
+    renewal_start = now
+    if sub.plan_id == plan.id and not sub.is_comped and sub.current_period_end:
+        renewal_start = max(now, _naive_utc(sub.current_period_end))
+    sub.plan = plan
     sub.is_comped = False
     sub.comp_reason = None
-    sub.current_period_start = now
-    sub.current_period_end = _compute_period_end(now, plan, is_comped=False)
+    sub.comp_end_date = None
+    sub.current_period_start = renewal_start
+    sub.current_period_end = renewal_start + timedelta(days=period_days or max(1, plan.period_days or 30))
     sub.status = SubscriptionStatus.active
     if stripe_customer_id:
         sub.payment_customer_id = str(stripe_customer_id)
@@ -592,9 +641,21 @@ def activate_institution_plan_after_payment(
     billing_record.status = BillingRecordStatus.paid
     billing_record.payment_provider = payment_provider
     billing_record.provider_reference = provider_reference
-    billing_record.period_start = now
+    billing_record.period_start = sub.current_period_start
     billing_record.period_end = sub.current_period_end
     billing_record.description = f"{plan.name} plan — {plan.period_days} days ({payment_provider})"
+
+    _sync_institution_entitlement(db, sub, paid=True)
+    inst = db.query(Institution).filter(Institution.id == institution_id).first()
+    if inst:
+        inst.selected_tier = plan.slug
+        inst.last_payment_date = now
+        inst.payment_confirmed_at = now
+        inst.payment_confirmed_by_id = actor.id if actor else None
+        inst.payment_method = payment_provider
+        inst.payment_rejection_reason = None
+        if payment_provider != "stripe":
+            inst.momo_transaction_reference = provider_reference
 
     write_audit_log(
         db,
@@ -610,7 +671,8 @@ def activate_institution_plan_after_payment(
             "provider_reference": provider_reference,
         },
     )
-    db.commit()
+    if commit:
+        db.commit()
 
 
 def create_institution_plan_checkout(
@@ -631,7 +693,7 @@ def create_institution_plan_checkout(
     if not inst:
         raise HTTPException(status_code=404, detail="Institution not found")
 
-    if card_payments_configured() and plan.price_monthly_cents > 0:
+    if card_payments_configured() and plan_payment_terms(plan)[0] > 0:
         checkout = create_card_checkout(
             db,
             institution_id=institution_id,
@@ -658,6 +720,56 @@ def create_institution_plan_checkout(
         "billing": billing,
         **payment_public_config(),
     }
+
+
+def confirm_institution_payment_claim(
+    db: Session,
+    institution_id: UUID,
+    reference: str,
+    method: str,
+    *,
+    actor: User,
+    notes: str | None = None,
+) -> Institution:
+    """Confirm a manual receipt once and retain a ledger entry for reconciliation."""
+    method = method.strip().lower()
+    if method not in {"momo_personal", "mobile_money", "bank_transfer", "cash", "other"}:
+        raise HTTPException(status_code=400, detail="Invalid payment method")
+    reference = reference.strip()
+    if not 2 <= len(reference) <= 100:
+        raise HTTPException(status_code=400, detail="Provide a payment reference between 2 and 100 characters")
+    inst = db.query(Institution).filter(Institution.id == institution_id).with_for_update().first()
+    if not inst:
+        raise HTTPException(status_code=404, detail="Institution not found")
+    plan = _validate_paid_plan_slug(db, inst.selected_tier or "starter")
+    existing = db.query(BillingRecord).filter(
+        BillingRecord.provider_reference == reference,
+        BillingRecord.status == BillingRecordStatus.paid,
+    ).first()
+    if existing:
+        if existing.institution_id != institution_id or existing.plan_id != plan.id:
+            raise HTTPException(status_code=409, detail="This payment reference has already been recorded")
+        return inst
+    amount, duration = plan_payment_terms(plan, inst.payment_claim_interval)
+    if amount <= 0:
+        raise HTTPException(status_code=400, detail="The selected plan has no payable price")
+    record = BillingRecord(
+        institution_id=institution_id, plan_id=plan.id, amount_cents=amount,
+        currency=plan.currency, status=BillingRecordStatus.pending,
+        description=f"{plan.name} payment confirmation",
+    )
+    db.add(record)
+    activate_institution_plan_after_payment(
+        db, institution_id=institution_id, plan=plan, billing_record=record,
+        payment_provider=method, provider_reference=reference, actor=actor,
+        period_days=duration, commit=False,
+    )
+    if notes and notes.strip():
+        sub = ensure_institution_subscription(db, institution_id)
+        note_line = f"[{_now().isoformat()}] {method} ref {reference}: {notes.strip()}"
+        sub.notes = f"{sub.notes}\n{note_line}" if sub.notes else note_line
+    db.commit()
+    return inst
 
 
 def record_manual_institution_payment(
@@ -690,7 +802,9 @@ def record_manual_institution_payment(
 
     now = _now()
     period_end = _compute_period_end(now, plan, is_comped=False)
-    amount = amount_cents if amount_cents is not None else plan.price_monthly_cents
+    amount = amount_cents if amount_cents is not None else plan_payment_terms(plan)[0]
+    if amount <= 0:
+        raise HTTPException(status_code=400, detail="Payment amount must be positive")
 
     record = BillingRecord(
         institution_id=institution_id,
@@ -817,7 +931,7 @@ def admin_assign_plan(
         raise HTTPException(status_code=400, detail="Invalid subscription plan")
 
     sub = ensure_institution_subscription(db, institution_id)
-    sub.plan_id = plan.id
+    sub.plan = plan
     if is_comped is not None:
         sub.is_comped = is_comped
     elif not settings.BILLING_CHARGES_ENABLED:
@@ -843,7 +957,9 @@ def admin_assign_plan(
         inst.selected_tier = plan.slug
         if plan.slug != "free":
             inst.billing_status = "active_paid"
-            inst.paid_status = "paid"
+            inst.paid_status = "unpaid" if sub.is_comped else inst.paid_status
+            inst.trial_paused = False
+            inst.trial_paused_at = None
         else:
             inst.billing_status = "trial"
             inst.paid_status = "unpaid"
@@ -884,7 +1000,7 @@ def institution_subscribe_to_plan(
     amount_cents = plan.price_monthly_cents if charges_apply else 0
     now = _now()
 
-    sub.plan_id = plan.id
+    sub.plan = plan
     sub.is_comped = not charges_apply and amount_cents == 0
     if sub.is_comped and not charges_apply and plan.price_monthly_cents > 0:
         sub.comp_reason = "Early access — payment recorded as waived until billing goes live"
@@ -915,6 +1031,12 @@ def institution_subscribe_to_plan(
             payment_provider="manual" if charges_apply else None,
         )
     )
+
+    sub.comp_end_date = None
+    _sync_institution_entitlement(db, sub)
+    inst = db.query(Institution).filter(Institution.id == institution_id).first()
+    if inst:
+        inst.selected_tier = plan.slug
 
     write_audit_log(
         db,
@@ -1023,154 +1145,69 @@ def _reminder_key_for_days(days_left: int) -> str | None:
 
 
 def process_subscription_reminders_and_expiry(db: Session) -> int:
-    """
-    Send expiry reminders (5, 2, 1, 0 days) and downgrade expired paid plans to free.
-    Returns count of actions taken (emails + downgrades).
-    """
+    """Reconcile exact expiry timestamps and queue one reminder per purchased period."""
+    from hashlib import sha256
     from app.models.support import SubscriptionReminderLog
-    from app.services.email_service import send_subscription_reminder, send_subscription_expired_downgrade
-
-    if not settings.BILLING_CHARGES_ENABLED:
-        return 0
+    from app.services.audit import write_audit_log
+    from app.services.outbox_service import queue_transactional_email
 
     actions = 0
-    free_plan = get_plan_by_slug(db, "free")
-
-    # --- Expire comped grants with a comp_end_date in the past ---
-    comped_subs = (
-        db.query(InstitutionSubscription)
-        .options(joinedload(InstitutionSubscription.plan))
-        .filter(
-            InstitutionSubscription.is_comped.is_(True),
-            InstitutionSubscription.comp_end_date.isnot(None),
-        )
-        .all()
-    )
-    for sub in comped_subs:
-        comp_end = getattr(sub, "comp_end_date", None)
-        if comp_end is None or _now() < comp_end:
+    now = _now()
+    # Serialize maintenance per subscription across multiple server workers.
+    subscriptions = db.query(InstitutionSubscription).with_for_update(skip_locked=True).all()
+    for sub in subscriptions:
+        if not sub.plan or sub.plan.slug == "free":
             continue
+        end = sub.comp_end_date if sub.is_comped else sub.current_period_end
+        if end is None or (not sub.is_comped and not settings.BILLING_CHARGES_ENABLED):
+            continue
+        end = _naive_utc(end)
         inst = db.query(Institution).filter(Institution.id == sub.institution_id).first()
         if not inst:
             continue
-        previous_plan_name = sub.plan.name if sub.plan else "Unknown"
-        now = _now()
-        sub.plan_id = free_plan.id
-        sub.is_comped = False
-        sub.comp_reason = "Comp grant expired automatically"
-        sub.comp_end_date = None
-        sub.current_period_start = now
-        sub.current_period_end = None
-        sub.status = SubscriptionStatus.active
-        # Sync System A
-        inst.billing_status = "trial"
-        inst.paid_status = "unpaid"
-        inst.selected_tier = "free"
-        from app.services.audit import write_audit_log
-        write_audit_log(
-            db,
-            action="billing.comp_expired",
-            target_type="institution",
-            target_id=str(inst.id),
-            actor_user_id=None,
-            actor_role="system",
-            metadata={"previous_plan": previous_plan_name, "reason": "comp_end_date_passed"},
-        )
-        db.commit()
-        actions += 1
-
-    subs = (
-        db.query(InstitutionSubscription)
-        .options(joinedload(InstitutionSubscription.plan))
-        .filter(
-            InstitutionSubscription.is_comped.is_(False),
-            InstitutionSubscription.current_period_end.isnot(None),
-        )
-        .all()
-    )
-
-    for sub in subs:
-        if not sub.plan or not sub.current_period_end:
-            continue
-        inst = db.query(Institution).filter(Institution.id == sub.institution_id).first()
-        if not inst:
+        previous_plan = sub.plan.name
+        expired = now >= end
+        days_left = max(0, ceil((end - now).total_seconds() / 86400))
+        reminder = "expired" if expired else _reminder_key_for_days(days_left)
+        if reminder is None:
             continue
 
-        days_left = _days_remaining(sub.current_period_end)
-        if days_left is None:
-            continue
-
-        if days_left > 5:
-            continue
-
-        if days_left >= 0 and sub.plan.slug != "free":
-            key = _reminder_key_for_days(days_left)
-            if key:
-                exists = (
-                    db.query(SubscriptionReminderLog)
-                    .filter(
-                        SubscriptionReminderLog.institution_id == sub.institution_id,
-                        SubscriptionReminderLog.reminder_key == key,
-                    )
-                    .first()
-                )
-                period_end_str = sub.current_period_end.date().isoformat()
-                if not exists:
-                    try:
-                        send_subscription_reminder(
-                            institution_name=inst.name,
-                            to_email=inst.official_email,
-                            plan_name=sub.plan.name,
-                            days_left=days_left,
-                            period_end=period_end_str,
-                        )
-                        db.add(
-                            SubscriptionReminderLog(
-                                institution_id=sub.institution_id,
-                                reminder_key=key,
-                            )
-                        )
-                        db.commit()
-                        actions += 1
-                    except Exception:
-                        db.rollback()
-
-        if days_left <= 0 and sub.plan.slug != "free":
-            expired_key = "expired"
-            exists = (
-                db.query(SubscriptionReminderLog)
-                .filter(
-                    SubscriptionReminderLog.institution_id == sub.institution_id,
-                    SubscriptionReminderLog.reminder_key == expired_key,
-                )
-                .first()
+        # The existing unique key now includes the period, so renewal reminders
+        # are not permanently suppressed by notifications from an earlier year.
+        period_key = sha256(end.isoformat().encode()).hexdigest()[:12]
+        key = f"{period_key}:{reminder}"
+        exists = db.query(SubscriptionReminderLog).filter(
+            SubscriptionReminderLog.institution_id == inst.id,
+            SubscriptionReminderLog.reminder_key == key,
+        ).first()
+        if not exists:
+            subject = "DDVS subscription expired" if expired else f"DDVS subscription expires in {days_left} day(s)"
+            body = (
+                f"<p>Hello {escape(inst.name)},</p><p>Your {escape(previous_plan)} plan "
+                + ("has expired." if expired else f"expires on {end.date().isoformat()}.")
+                + " Please review Billing in your dashboard. Verification of previously issued documents remains available.</p>"
             )
-            previous_plan_name = sub.plan.name
-            now = _now()
-            sub.plan_id = free_plan.id
-            sub.status = SubscriptionStatus.active
+            queue_transactional_email(db, inst.official_email, subject, body, {
+                "institution_id": str(inst.id), "notice": reminder, "period_end": end.isoformat(),
+            })
+            db.add(SubscriptionReminderLog(institution_id=inst.id, reminder_key=key))
+            actions += 1
+
+        if expired:
+            was_comped = sub.is_comped
+            # Update both stores before committing; a billing read cannot restore
+            # an expired paid plan from stale institution flags.
+            inst.billing_status = "expired"
+            sub.plan = get_plan_by_slug(db, "free")
             sub.is_comped = False
-            sub.comp_reason = "Downgraded to Free after paid plan expired — renew anytime"
+            sub.comp_end_date = None
+            sub.comp_reason = "Complimentary grant expired" if was_comped else "Paid subscription expired"
             sub.current_period_start = now
-            sub.current_period_end = _compute_period_end(now, free_plan, is_comped=False)
-
-            if not exists:
-                try:
-                    send_subscription_expired_downgrade(
-                        institution_name=inst.name,
-                        to_email=inst.official_email,
-                        previous_plan=previous_plan_name,
-                        free_doc_limit=free_plan.document_limit_monthly or 50,
-                    )
-                    db.add(
-                        SubscriptionReminderLog(
-                            institution_id=sub.institution_id,
-                            reminder_key=expired_key,
-                        )
-                    )
-                    actions += 1
-                except Exception:
-                    pass
-            db.commit()
-
+            sub.current_period_end = None
+            sub.status = SubscriptionStatus.active
+            write_audit_log(db, action="billing.comp_expired" if was_comped else "billing.subscription_expired",
+                target_type="institution", target_id=str(inst.id), actor_user_id=None, actor_role="system",
+                metadata={"previous_plan": previous_plan, "period_end": end.isoformat()})
+            actions += 1
+    db.commit()
     return actions

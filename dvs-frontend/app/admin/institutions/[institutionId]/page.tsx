@@ -1,21 +1,21 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, use, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
-import StatusBadge from "@/components/StatusBadge";
 import { CardSkeleton } from "@/components/Skeleton";
 import { isSuperAdmin, resolveCurrentUser } from "@/lib/services/auth";
 import { apiFetchWithAuth } from "@/lib/api";
 import { showToast } from "@/lib/toast";
+import InstitutionSupportView from "@/components/admin/InstitutionSupportView";
 
 type InstitutionDetail = {
   id: string;
   name: string;
   code: string;
   official_email: string;
-  status: "pending" | "approved" | "suspended";
+  status: "pending" | "needs_info" | "approved" | "suspended" | "archived";
   website: string | null;
   logo_url: string | null;
   holder_label: string;
@@ -40,12 +40,6 @@ type InstitutionDetail = {
 };
 
 type ApiEnvelope<T> = { success: boolean; data: T; error?: { message: string } | null };
-
-const STATUS_BADGE: Record<string, "VALID" | "REVOKED" | "DISPUTED"> = {
-  approved: "VALID",
-  suspended: "REVOKED",
-  pending: "DISPUTED",
-};
 
 function roleBadgeClass(role: string): string {
   if (role === "super_admin") return "badge badge-purple";
@@ -73,28 +67,32 @@ function avatarHue(name: string): number {
   return Math.abs(hash) % 360;
 }
 
-function InstitutionDetailPageContent({ params }: { params: { institutionId: string } }) {
+function InstitutionDetailPageContent({ params }: { params: Promise<{ institutionId: string }> }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const fromTab = searchParams.get("from") ?? "approved";
+  const requestedTab = searchParams.get("from");
+  const fromTab = requestedTab && ["pending", "approved", "suspended"].includes(requestedTab) ? requestedTab : "approved";
   const backHref = `/admin?tab=${fromTab}`;
-  const { institutionId } = params;
+  const { institutionId } = use(params);
   const [detail, setDetail] = useState<InstitutionDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [error, setError] = useState("");
 
   async function load() {
     setLoading(true);
-    const user = await resolveCurrentUser();
-    if (!user || !isSuperAdmin(user.role)) {
-      router.replace("/admin");
-      return;
-    }
+    setError("");
     try {
+      const user = await resolveCurrentUser();
+      if (!user || !isSuperAdmin(user.role)) {
+        router.replace("/admin");
+        return;
+      }
       const res = await apiFetchWithAuth<ApiEnvelope<InstitutionDetail>>(`/admin/institutions/${institutionId}`);
-      if (res.success) setDetail(res.data);
+      if (!res.success) throw new Error(res.error?.message || "Could not load institution.");
+      setDetail(res.data);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Failed to load institution.", "error");
+      setError(err instanceof Error ? err.message : "Failed to load institution.");
     } finally {
       setLoading(false);
     }
@@ -136,8 +134,8 @@ function InstitutionDetailPageContent({ params }: { params: { institutionId: str
     return (
       <div className="container-page">
         <div className="card mx-auto max-w-md text-center">
-          <p className="text-sm font-semibold text-red-700">Institution not found.</p>
-          <p className="mt-1 text-xs text-slate-500">The institution may have been deleted or the link is invalid.</p>
+          <p role="alert" className="text-sm font-semibold text-red-700">{error || "Institution not found."}</p>
+          <button type="button" className="btn btn-outline mt-4 text-xs" onClick={() => void load()}>Retry</button>
           <Link href="/admin" className="btn btn-outline mt-4 text-xs">
             Back to Admin Console
           </Link>
@@ -172,7 +170,7 @@ function InstitutionDetailPageContent({ params }: { params: { institutionId: str
               <div className="min-w-0">
                 <PageHeader title={detail.name} subtitle={`${detail.code} · ${detail.official_email}`} />
                 <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <StatusBadge status={STATUS_BADGE[detail.status] ?? "DISPUTED"} />
+                  <span className="badge badge-slate capitalize">{detail.status.replaceAll("_", " ")}</span>
                   {detail.website && (
                     <a
                       href={detail.website}
@@ -223,6 +221,8 @@ function InstitutionDetailPageContent({ params }: { params: { institutionId: str
             </div>
           </div>
         </div>
+
+        <InstitutionSupportView key={institutionId} institutionId={institutionId} />
 
         {/* Stats */}
         <div className="grid gap-4 sm:grid-cols-3">
@@ -403,7 +403,7 @@ function InstitutionDetailFallback() {
   );
 }
 
-export default function InstitutionDetailPage({ params }: { params: { institutionId: string } }) {
+export default function InstitutionDetailPage({ params }: { params: Promise<{ institutionId: string }> }) {
   return (
     <Suspense fallback={<InstitutionDetailFallback />}>
       <InstitutionDetailPageContent params={params} />

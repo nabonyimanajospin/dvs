@@ -1,20 +1,13 @@
-"use client";
+﻿"use client";
 
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { getInstitutionBilling, type InstitutionBilling } from "@/lib/services/billing";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
 
 type BillingContextValue = {
   billing: InstitutionBilling | null;
   loading: boolean;
+  error: string | null;
   refreshBilling: () => Promise<void>;
 };
 
@@ -22,44 +15,68 @@ const BillingContext = createContext<BillingContextValue | null>(null);
 
 export function BillingProvider({ children }: { children: ReactNode }) {
   const { user } = useDashboardAuth();
-  const [billing, setBilling] = useState<InstitutionBilling | null>(null);
-  const [loading, setLoading] = useState(false);
-  const fetchedRef = useRef(false);
+  const enabled = user.role === "institution_admin" && user.terms_agreed && !user.must_change_password;
+  const owner = enabled ? `${user.id}:${user.institution_id}` : null;
+  const [snapshot, setSnapshot] = useState<{ owner: string; billing: InstitutionBilling } | null>(null);
+  const [loading, setLoading] = useState(enabled);
+  const [error, setError] = useState<string | null>(null);
+  const requestRef = useRef<{ owner: string; controller: AbortController; promise: Promise<void> } | null>(null);
 
-  const refreshBilling = useCallback(async () => {
-    if (user.role !== "institution_admin") return;
+  const refreshBilling = useCallback((): Promise<void> => {
+    if (!owner) return Promise.resolve();
+    if (requestRef.current?.owner === owner) return requestRef.current.promise;
+    requestRef.current?.controller.abort();
+    const controller = new AbortController();
     setLoading(true);
-    try {
-      const data = await getInstitutionBilling();
-      setBilling(data);
-    } catch {
-      // Ignore — individual consumers show their own error states
-    } finally {
-      setLoading(false);
-    }
-  }, [user.role]);
+    const promise = getInstitutionBilling(controller.signal)
+      .then((billing) => {
+        if (controller.signal.aborted) return;
+        setSnapshot({ owner, billing });
+        setError(null);
+      })
+      .catch((err: unknown) => {
+        if (!controller.signal.aborted) setError(err instanceof Error ? err.message : "Unable to load billing.");
+      })
+      .finally(() => {
+        if (controller.signal.aborted) return;
+        requestRef.current = null;
+        setLoading(false);
+      });
+    requestRef.current = { owner, controller, promise };
+    return promise;
+  }, [owner]);
 
   useEffect(() => {
-    if (user.role !== "institution_admin" || fetchedRef.current) return;
-    fetchedRef.current = true;
+    setError(null);
+    setLoading(Boolean(owner));
     void refreshBilling();
-  }, [user.role, refreshBilling]);
+    return () => {
+      requestRef.current?.controller.abort();
+      requestRef.current = null;
+    };
+  }, [owner, refreshBilling]);
 
-  // Refresh on tab focus — catches superadmin plan changes without polling
+  const billing = snapshot?.owner === owner ? snapshot.billing : null;
+  const pending = billing?.institution?.paid_status === "payment_claimed";
   useEffect(() => {
-    if (user.role !== "institution_admin") return;
-    const onVisible = () => {
+    if (!owner) return;
+    const refreshVisible = () => {
       if (document.visibilityState === "visible") void refreshBilling();
     };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [user.role, refreshBilling]);
+    document.addEventListener("visibilitychange", refreshVisible);
+    window.addEventListener("focus", refreshVisible);
+    window.addEventListener("online", refreshVisible);
+    // Refresh pending notices promptly when an administrator confirms or rejects them.
+    const timer = window.setInterval(refreshVisible, pending ? 15_000 : 60_000);
+    return () => {
+      document.removeEventListener("visibilitychange", refreshVisible);
+      window.removeEventListener("focus", refreshVisible);
+      window.removeEventListener("online", refreshVisible);
+      window.clearInterval(timer);
+    };
+  }, [owner, pending, refreshBilling]);
 
-  return (
-    <BillingContext.Provider value={{ billing, loading, refreshBilling }}>
-      {children}
-    </BillingContext.Provider>
-  );
+  return <BillingContext.Provider value={{ billing, loading, error, refreshBilling }}>{children}</BillingContext.Provider>;
 }
 
 export function useBilling(): BillingContextValue {

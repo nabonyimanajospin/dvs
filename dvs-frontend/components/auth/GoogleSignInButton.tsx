@@ -5,6 +5,7 @@ import { loginWithGoogle, type CurrentUser } from "@/lib/services/auth";
 import { notifyAuthStateChanged } from "@/lib/auth";
 
 interface GoogleSignInButtonProps {
+  onMfaRequired?: (challenge: string) => void;
   onSuccess?: (user: CurrentUser) => void;
   onError?: (error: string) => void;
   disabled?: boolean;
@@ -44,6 +45,7 @@ declare global {
 
 export default function GoogleSignInButton({
   onSuccess,
+  onMfaRequired,
   onError,
   disabled = false,
   text = "Sign in with Google",
@@ -91,6 +93,10 @@ export default function GoogleSignInButton({
     setLoading(true);
     try {
       const result = await loginWithGoogle(idToken);
+      if (result.mfa_required && result.mfa_challenge_token) {
+        if (onMfaRequired) { onMfaRequired(result.mfa_challenge_token); return; }
+        throw new Error("Sign in with email to complete your two-step verification.");
+      }
       if (!result.user) {
         throw new Error("Authentication succeeded but account details could not be retrieved.");
       }

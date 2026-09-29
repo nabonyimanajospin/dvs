@@ -13,6 +13,7 @@ import {
 import { usePathname, useRouter } from "next/navigation";
 
 import { CardSkeleton } from "@/components/Skeleton";
+import SessionRecovery from "@/components/auth/SessionRecovery";
 import { subscribeToAuthState } from "@/lib/auth";
 import {
   clearAuthCache,
@@ -38,6 +39,7 @@ function AdminAuthShell({ children }: { children: ReactNode }) {
 
   const [user, setUser] = useState<CurrentUser | null>(() => getCachedUser());
   const [loading, setLoading] = useState(() => getCachedUser() === null);
+  const [sessionError, setSessionError] = useState("");
 
   const refreshUser = useCallback(async () => {
     const current = await refreshCurrentUser();
@@ -91,7 +93,9 @@ function AdminAuthShell({ children }: { children: ReactNode }) {
       setLoading(false);
     }
 
-    void bootstrap();
+    void bootstrap().catch((error) => {
+      if (!cancelled) { setSessionError(error instanceof Error ? error.message : "Connection unavailable."); setLoading(false); }
+    });
 
     return () => {
       cancelled = true;
@@ -120,7 +124,7 @@ function AdminAuthShell({ children }: { children: ReactNode }) {
         }
         setUser(current);
         setLoading(false);
-      })();
+      })().catch((error) => { setSessionError(error instanceof Error ? error.message : "Connection unavailable."); setLoading(false); });
     });
   }, [loading, router]);
 
@@ -129,7 +133,9 @@ function AdminAuthShell({ children }: { children: ReactNode }) {
     [user, refreshUser],
   );
 
-  if (loading || !value) {
+  if (sessionError) return <SessionRecovery message={sessionError} />;
+
+  if (loading || !value || !isSuperAdmin(value.user.role)) {
     return (
       <div className="container-page">
         <div className="mx-auto max-w-4xl space-y-4 py-8">

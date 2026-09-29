@@ -27,7 +27,7 @@ from app.models.user import User
 from app.schemas.auth import CurrentUserOut, GoogleLoginRequest, LoginRequest, TokenResponse
 from app.schemas.common import ApiResponse
 from app.services.audit import write_audit_log
-from app.services.user_profile import build_current_user_payload
+from app.services.user_profile import build_current_user_payload, user_must_change_password
 from app.services.login_limiter import LoginRateLimiter
 from app.services.login_limiter_redis import RedisLoginRateLimiter
 
@@ -187,11 +187,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
 
     # Staff with system-assigned temp passwords must change; institution admins who
     # chose their password at registration are not forced.
-    must_change_password = (
-        user.password_changed_at is None
-        and user.role != UserRole.super_admin
-        and user.role != UserRole.institution_admin
-    )
+    must_change_password = user_must_change_password(user)
 
     data = {
         "token_type": "bearer",
@@ -331,11 +327,7 @@ async def google_login(payload: GoogleLoginRequest, request: Request, db: Sessio
     if institution_id and inst:
         terms_agreed = bool(getattr(inst, "terms_agreed_at", None))
 
-    must_change_password = (
-        user.password_changed_at is None
-        and user.role != UserRole.super_admin
-        and user.role != UserRole.institution_admin
-    )
+    must_change_password = user_must_change_password(user)
 
     data = {
         "token_type": "bearer",
@@ -477,6 +469,7 @@ def change_password(
 
     user.password_hash = hash_password(payload.new_password)
     user.password_changed_at = datetime.now(timezone.utc)
+    user.must_change_password = False
     db.commit()
     db.refresh(user)
     revoke_user_sessions(db, user.id)

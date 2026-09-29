@@ -1,14 +1,16 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { RefreshCw, CheckCircle2, Clock, Zap, Building2 } from "lucide-react";
+import { RefreshCw, Building2 } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import { CardSkeleton } from "@/components/Skeleton";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
 import { useBilling } from "@/lib/billing-context";
+import { getBillingState } from "@/lib/billing-state";
 import {
+  confirmBillingPayment,
   formatMoney,
   formatPaymentMethod,
   type BillingPlan,
@@ -17,17 +19,17 @@ import { showToast } from "@/lib/toast";
 import PricingSelectionModal from "@/components/billing/PricingSelectionModal";
 
 function UsageBar({ used, limit, label }: { used: number; limit: number | null; label: string }) {
-  const pct = limit ? Math.min(100, Math.round((used / limit) * 100)) : 0;
+  const pct = limit !== null ? (limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 100) : 0;
   const isHigh = pct >= 80;
   return (
     <div>
       <div className="flex justify-between text-xs text-slate-600 mb-1.5">
         <span className="font-medium">{label}</span>
         <span className={isHigh ? "font-bold text-amber-700" : "text-slate-500"}>
-          {limit ? `${used} / ${limit}` : `${used} (unlimited)`}
+          {limit !== null ? `${used} / ${limit}` : `${used} (unlimited)`}
         </span>
       </div>
-      {limit ? (
+      {limit !== null ? (
         <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
           <div
             className={`h-full rounded-full transition-all ${isHigh ? "bg-amber-500" : "bg-brand-500"}`}
@@ -59,18 +61,17 @@ function PlanCard({
   plan,
   currentSlug,
   onSelect,
-  selecting,
+  paymentPending,
 }: {
   plan: BillingPlan;
   currentSlug: string;
   onSelect?: (slug: string) => void;
-  selecting?: string | null;
+  paymentPending: boolean;
 }) {
   const isCurrent = plan.slug === currentSlug;
   const isFreePlan = plan.slug === "free";
   const isEnterprise = plan.slug === "enterprise";
-  const canSelect = !isCurrent && !isFreePlan && !isEnterprise && onSelect;
-  const isSelecting = selecting === plan.slug;
+  const canSelect = plan.is_selectable && !isFreePlan && !isEnterprise && !paymentPending && onSelect;
 
   const monthlyRwf = plan.price_monthly_rwf ?? 0;
   const annualRwf = plan.price_annual_rwf ?? 0;
@@ -111,7 +112,7 @@ function PlanCard({
             {annualRwf > 0 && (
               <p className="mt-1 text-xs font-semibold text-brand-700">
                 {annualRwf.toLocaleString()} RWF / year{" "}
-                <span className="text-emerald-600">(2 months free)</span>
+                {monthlyRwf > 0 && annualRwf < monthlyRwf * 12 && <span className="text-emerald-600">(save {Math.round((1 - annualRwf / (monthlyRwf * 12)) * 100)}%)</span>}
               </p>
             )}
             {overage > 0 && (
@@ -124,7 +125,7 @@ function PlanCard({
       <p className="mt-3 text-sm text-slate-600 leading-relaxed">{plan.description}</p>
 
       <ul className="mt-5 flex-1 space-y-2.5">
-        {(plan.features || []).map((f) => (
+        {(plan.features || []).filter((feature) => feature.included).map((f) => (
           <li key={f.key || f.label} className="flex gap-2 text-sm text-slate-700">
             <CheckIcon />
             <span>{f.label}</span>
@@ -133,62 +134,32 @@ function PlanCard({
       </ul>
 
       {isEnterprise ? (
+        <p className="mt-6 text-sm text-slate-500">Contact support to discuss this plan.</p>
+      ) : isFreePlan ? (
+        isCurrent && <p className="mt-6 text-center text-sm font-semibold text-brand-700">Current trial</p>
+      ) : (
         <button
           type="button"
-          disabled
-          className="mt-6 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm font-semibold text-slate-500"
-        >
-          Contact DDVS admin
-        </button>
-      ) : isCurrent ? (
-        <button
-          type="button"
-          disabled
-          className="mt-6 w-full rounded-xl bg-brand-700 px-4 py-2.5 text-sm font-semibold text-white"
-        >
-          ✓ Current plan
-        </button>
-      ) : isFreePlan ? null : (
-        <button
-          type="button"
-          disabled={!!isSelecting}
+          disabled={!canSelect}
           onClick={() => canSelect && onSelect?.(plan.slug)}
           className="mt-6 w-full rounded-xl border-2 border-emerald-500 bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-60 transition-colors"
         >
-          {isSelecting ? "Opening payment…" : `Pay via MoMo — ${plan.name}`}
+          {paymentPending ? "Payment under review" : isCurrent ? "Renew this plan" : `Choose ${plan.name}`}
         </button>
       )}
     </div>
   );
 }
 
-function StatusBadge({ isCompedPaid, isActivePaid }: { isCompedPaid: boolean; isActivePaid: boolean }) {
-  if (isCompedPaid)
-    return (
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-600 px-3 py-1 text-xs font-bold uppercase tracking-wider text-white">
-        <Zap className="h-3 w-3" /> Granted
-      </span>
-    );
-  if (isActivePaid)
-    return (
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-3 py-1 text-xs font-bold uppercase tracking-wider text-white">
-        <CheckCircle2 className="h-3 w-3" /> Active
-      </span>
-    );
-  return (
-    <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500 px-3 py-1 text-xs font-bold uppercase tracking-wider text-white">
-      <Clock className="h-3 w-3" /> Trial
-    </span>
-  );
-}
 
 function InstitutionBillingPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user } = useDashboardAuth();
-  const { billing: data, loading, refreshBilling } = useBilling();
+  const { billing: data, loading, error, refreshBilling } = useBilling();
   const [refreshing, setRefreshing] = useState(false);
-  const [selecting] = useState<string | null>(null);
+  const handledReturn = useRef<string | null>(null);
+  const [confirmationError, setConfirmationError] = useState<string | null>(null);
   const [selectedPlanSlug, setSelectedPlanSlug] = useState<string | null>(null);
 
   const handleRefresh = async () => {
@@ -201,10 +172,31 @@ function InstitutionBillingPageContent() {
   };
 
   const payment = searchParams.get("payment");
-  if (payment === "cancelled") {
-    showToast("Payment cancelled — no charge was made.", "info");
-    router.replace("/dashboard/billing");
-  }
+  const sessionId = searchParams.get("session_id");
+  useEffect(() => {
+    if (!payment || user.role !== "institution_admin") return;
+    const key = `${payment}:${sessionId || ""}`;
+    if (handledReturn.current === key) return;
+    handledReturn.current = key;
+    if (payment === "cancelled") {
+      showToast("Checkout cancelled. No new plan was activated.", "info");
+      router.replace("/dashboard/billing");
+      return;
+    }
+    if (payment === "success") {
+      if (!sessionId) {
+        setConfirmationError("Missing payment reference. Refresh billing or contact DDVS support to verify the payment.");
+        return;
+      }
+      void confirmBillingPayment(sessionId)
+        .then(async () => {
+          await refreshBilling();
+          showToast("Payment status refreshed.", "success");
+          router.replace("/dashboard/billing");
+        })
+        .catch((err: unknown) => setConfirmationError(err instanceof Error ? err.message : "Unable to confirm payment. Refresh billing to check its status."));
+    }
+  }, [payment, sessionId, user.role, refreshBilling, router]);
 
   if (user.role !== "institution_admin") {
     return (
@@ -229,10 +221,17 @@ function InstitutionBillingPageContent() {
     );
   }
 
-  if (!data) return null;
+  if (!data) return (
+    <div className="container-page"><div className="card mx-auto max-w-xl space-y-3">
+      <h1 className="text-lg font-bold text-slate-900">Billing is unavailable</h1>
+      <p role="alert" className="text-sm text-slate-600">{error || "Billing information could not be loaded."}</p>
+      <button type="button" onClick={() => void handleRefresh()} disabled={refreshing || loading} className="btn btn-primary">{refreshing ? "Retrying..." : "Try again"}</button>
+    </div></div>
+  );
+  const state = getBillingState(data);
 
   const isCompedPaid = data.is_comped_paid;
-  const isActivePaid = data.is_on_paid_plan && !data.is_comped_paid;
+  const isActivePaid = state.activePaid && !data.is_comped_paid;
 
   return (
     <div className="container-page">
@@ -244,7 +243,7 @@ function InstitutionBillingPageContent() {
           <button
             type="button"
             onClick={() => void handleRefresh()}
-            disabled={refreshing}
+            disabled={refreshing || loading}
             className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-brand-700 transition-colors disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
@@ -254,8 +253,12 @@ function InstitutionBillingPageContent() {
 
         <PageHeader
           title={`${data.institution?.name || "Institution"} — Plan & Billing`}
-          subtitle="Manage your subscription plan. Pay via MoMo when ready to upgrade."
+          subtitle="Review your access, payment notices, usage, and renewal options."
         />
+
+        {(error || confirmationError) && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error || confirmationError}{data && " Your last loaded billing details are shown below."}</div>}
+        {state.pending && <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><strong>Payment awaiting verification</strong><p className="mt-1">Reference: {data.institution?.payment_claim_reference}. We check for updates automatically. Please wait for review before submitting another payment notice.</p></div>}
+        {state.rejection && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"><strong>Payment notice declined</strong><p className="mt-1">{state.rejection}</p><p className="mt-1">Review your transaction details and choose a plan below to submit a corrected notice.</p></div>}
 
         {/* Plan Status Card */}
         <div
@@ -282,7 +285,7 @@ function InstitutionBillingPageContent() {
               </div>
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
-                  <StatusBadge isCompedPaid={isCompedPaid} isActivePaid={isActivePaid} />
+                  <span className={`rounded-full px-3 py-1 text-xs font-bold ${state.expired || state.paused ? "bg-amber-100 text-amber-900" : state.activePaid ? "bg-emerald-100 text-emerald-800" : "bg-brand-100 text-brand-800"}`}>{state.label}</span>
                   <span className="text-base font-bold text-slate-900">{data.plan.name} Plan</span>
                 </div>
                 <p className="mt-1 text-sm text-slate-600">{data.display_message}</p>
@@ -290,7 +293,7 @@ function InstitutionBillingPageContent() {
             </div>
             {data.subscription.expires && data.subscription.days_remaining !== null && (
               <div className="rounded-xl border border-amber-200 bg-white px-3 py-2 text-center">
-                <p className="text-2xl font-black text-amber-700">{data.subscription.days_remaining}</p>
+                <p className="text-2xl font-black text-amber-700">{Math.max(0, data.subscription.days_remaining)}</p>
                 <p className="text-[10px] font-bold uppercase tracking-wider text-amber-600">days left</p>
               </div>
             )}
@@ -309,7 +312,7 @@ function InstitutionBillingPageContent() {
                   data.subscription.status === "active" ? "text-emerald-700" : "text-amber-700"
                 }`}
               >
-                {data.subscription.status}
+                {state.label}
               </span>
             </p>
             {data.subscription.is_comped && data.subscription.comp_reason && (
@@ -317,11 +320,11 @@ function InstitutionBillingPageContent() {
             )}
           </div>
           <div className="space-y-4">
-            <p className="text-sm font-semibold text-slate-700">Usage this month</p>
+            <p className="text-sm font-semibold text-slate-700">{state.isTrial ? "Trial usage" : "Usage this month"}</p>
             <UsageBar
-              used={data.usage.documents_this_month}
-              limit={data.plan.document_limit_monthly}
-              label="Documents registered"
+              used={state.isTrial ? state.trialUsed : data.usage.documents_this_month}
+              limit={state.isTrial ? state.trialLimit : data.plan.document_limit_monthly}
+              label={state.isTrial ? "Documents across the entire trial" : "Documents registered this month"}
             />
             <UsageBar used={data.usage.users_total} limit={data.plan.user_limit} label="Team users" />
           </div>
@@ -343,7 +346,7 @@ function InstitutionBillingPageContent() {
                 plan={plan}
                 currentSlug={data.plan.slug}
                 onSelect={(slug) => setSelectedPlanSlug(slug)}
-                selecting={selecting}
+                paymentPending={state.pending}
               />
             ))}
           </div>
@@ -355,7 +358,6 @@ function InstitutionBillingPageContent() {
             onClose={() => setSelectedPlanSlug(null)}
             defaultTier={selectedPlanSlug}
             onSuccessClaim={() => {
-              void refreshBilling();
               setSelectedPlanSlug(null);
             }}
           />
@@ -369,6 +371,7 @@ function InstitutionBillingPageContent() {
                 <li key={row.id} className="flex flex-wrap justify-between gap-2 py-3">
                   <span className="text-slate-700">
                     {row.description}
+                    <span className="mt-1 block text-xs text-slate-500">{new Date(row.created_at).toLocaleString()}{row.provider_reference ? ` ? ${row.provider_reference}` : ""}</span>
                     {row.payment_provider && (
                       <span className="ml-2 text-xs text-slate-400">
                         · {formatPaymentMethod(row.payment_provider)}

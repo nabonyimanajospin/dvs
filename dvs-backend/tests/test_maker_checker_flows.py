@@ -78,6 +78,7 @@ def _make_db_no_duplicates():
     """DB mock where all duplicate checks return None (no conflict)."""
     q = MagicMock()
     q.filter.return_value = q
+    q.with_for_update.return_value = q
     q.first.return_value = None
     q.filter_by.return_value = q
     db = MagicMock()
@@ -245,6 +246,7 @@ def test_create_document_raises_409_on_duplicate():
     existing = SimpleNamespace(public_document_id="AUCA-DEG-2026-EXISTING")
     q = MagicMock()
     q.filter.return_value = q
+    q.with_for_update.return_value = q
     q.first.return_value = existing
     db = MagicMock()
     db.query.return_value = q
@@ -303,6 +305,7 @@ def test_approve_document_sets_active_and_signature():
     q = MagicMock()
     q.filter.return_value = q
     q.with_for_update.return_value = q
+    q.with_for_update.return_value = q
     q.first.return_value = pending
     db = MagicMock()
     db.query.return_value = q
@@ -339,6 +342,7 @@ def test_approve_document_raises_404_when_not_found():
     q = MagicMock()
     q.filter.return_value = q
     q.with_for_update.return_value = q
+    q.with_for_update.return_value = q
     q.first.return_value = None
     db = MagicMock()
     db.query.return_value = q
@@ -355,6 +359,7 @@ def test_approve_document_raises_400_if_already_active():
 
     q = MagicMock()
     q.filter.return_value = q
+    q.with_for_update.return_value = q
     q.first.return_value = pending
     db = MagicMock()
     db.query.return_value = q
@@ -375,6 +380,7 @@ def test_revoke_document_succeeds():
 
     q = MagicMock()
     q.filter.return_value = q
+    q.with_for_update.return_value = q
     q.first.return_value = doc
     db = MagicMock()
     db.query.return_value = q
@@ -393,6 +399,7 @@ def test_revoke_raises_400_when_reason_empty():
 
     q = MagicMock()
     q.filter.return_value = q
+    q.with_for_update.return_value = q
     q.first.return_value = doc
     db = MagicMock()
     db.query.return_value = q
@@ -409,6 +416,7 @@ def test_revoke_raises_403_for_different_institution():
 
     q = MagicMock()
     q.filter.return_value = q
+    q.with_for_update.return_value = q
     q.first.return_value = doc
     db = MagicMock()
     db.query.return_value = q
@@ -425,6 +433,7 @@ def test_revoke_raises_400_if_already_revoked():
 
     q = MagicMock()
     q.filter.return_value = q
+    q.with_for_update.return_value = q
     q.first.return_value = doc
     db = MagicMock()
     db.query.return_value = q
@@ -442,6 +451,7 @@ def test_revoke_sends_holder_email_when_holder_email_set():
 
     q = MagicMock()
     q.filter.return_value = q
+    q.with_for_update.return_value = q
     q.first.return_value = doc
     db = MagicMock()
     db.query.return_value = q
@@ -467,6 +477,7 @@ def test_dispute_document_succeeds_on_revoked():
 
     q = MagicMock()
     q.filter.return_value = q
+    q.with_for_update.return_value = q
     q.first.return_value = doc
     db = MagicMock()
     db.query.return_value = q
@@ -493,6 +504,7 @@ def test_dispute_rejects_mismatched_contact_email():
 
     q = MagicMock()
     q.filter.return_value = q
+    q.with_for_update.return_value = q
     q.first.return_value = doc
     db = MagicMock()
     db.query.return_value = q
@@ -516,6 +528,7 @@ def test_dispute_rejects_when_no_holder_email_on_record():
 
     q = MagicMock()
     q.filter.return_value = q
+    q.with_for_update.return_value = q
     q.first.return_value = doc
     db = MagicMock()
     db.query.return_value = q
@@ -539,6 +552,7 @@ def test_dispute_accepts_linked_student_email():
 
     q = MagicMock()
     q.filter.return_value = q
+    q.with_for_update.return_value = q
     q.first.return_value = doc
     db = MagicMock()
     db.query.return_value = q
@@ -563,6 +577,7 @@ def test_dispute_raises_400_if_not_revoked():
 
     q = MagicMock()
     q.filter.return_value = q
+    q.with_for_update.return_value = q
     q.first.return_value = doc
     db = MagicMock()
     db.query.return_value = q
@@ -575,6 +590,7 @@ def test_dispute_raises_400_if_not_revoked():
 def test_dispute_raises_404_when_doc_not_found():
     q = MagicMock()
     q.filter.return_value = q
+    q.with_for_update.return_value = q
     q.first.return_value = None
     db = MagicMock()
     db.query.return_value = q
@@ -622,3 +638,9 @@ def test_bulk_csv_template_endpoint_returns_csv(client):
     assert b"holder_name" in response.content
     assert b"pdf_filename" in response.content
 
+
+
+@pytest.fixture(autouse=True)
+def _isolate_billing_for_document_unit_tests(monkeypatch):
+    """These DB stubs model documents only; persisted billing is tested separately."""
+    monkeypatch.setattr("app.services.billing_service.assert_can_issue_document", lambda *args: None)

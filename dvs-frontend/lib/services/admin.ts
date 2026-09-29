@@ -170,6 +170,8 @@ export type AdminGlobalDocumentItem = {
   status: string;
   student_id: string | null;
   has_source_file: boolean;
+  institution_status: string;
+  revoke_reason: string | null;
   created_at: string;
 };
 
@@ -292,9 +294,11 @@ export async function adminRevokeDocument(publicDocumentId: string, reason: stri
   if (!res.success) throw new Error(res.error?.message || "Failed to revoke document");
 }
 
-export async function adminForceApproveDocument(publicDocumentId: string): Promise<void> {
+export async function adminForceApproveDocument(publicDocumentId: string, reason: string): Promise<void> {
   const res = await apiFetchWithAuth<ApiEnvelope<unknown>>(`/admin/documents/${encodeURIComponent(publicDocumentId)}/force-approve`, {
     method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ reason }),
   });
   if (!res.success) throw new Error(res.error?.message || "Failed to force-approve document");
 }

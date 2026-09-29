@@ -13,6 +13,7 @@ import {
 import { usePathname, useRouter } from "next/navigation";
 
 import { CardSkeleton } from "@/components/Skeleton";
+import SessionRecovery from "@/components/auth/SessionRecovery";
 import { clearAccessToken, subscribeToAuthState } from "@/lib/auth";
 import {
   clearAuthCache,
@@ -87,6 +88,7 @@ function DashboardAuthShell({ children }: { children: ReactNode }) {
 
   const [user, setUser] = useState<CurrentUser | null>(() => getCachedUser());
   const [bootstrapping, setBootstrapping] = useState(() => getCachedUser() === null);
+  const [sessionError, setSessionError] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -127,7 +129,9 @@ function DashboardAuthShell({ children }: { children: ReactNode }) {
       setBootstrapping(false);
     }
 
-    void bootstrap();
+    void bootstrap().catch((error) => {
+      if (!cancelled) { setSessionError(error instanceof Error ? error.message : "Connection unavailable."); setBootstrapping(false); }
+    });
 
     return () => {
       cancelled = true;
@@ -161,7 +165,7 @@ function DashboardAuthShell({ children }: { children: ReactNode }) {
         }
         setUser(current);
         setBootstrapping(false);
-      })();
+      })().catch((error) => { setSessionError(error instanceof Error ? error.message : "Connection unavailable."); setBootstrapping(false); });
     });
   }, [bootstrapping, router]);
 
@@ -182,7 +186,9 @@ function DashboardAuthShell({ children }: { children: ReactNode }) {
     [user, refreshUser],
   );
 
-  if (bootstrapping || !value) {
+  if (sessionError) return <SessionRecovery message={sessionError} />;
+
+  if (bootstrapping || !value || !INSTITUTION_ROLES.has(value.user.role)) {
     return (
       <div className="container-page py-10">
         <div className="mx-auto max-w-2xl space-y-4">

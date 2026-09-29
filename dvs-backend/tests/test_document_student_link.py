@@ -166,7 +166,7 @@ def test_admin_list_all_documents():
         department="IT",
         issue_year="2026",
         grade_class="Distinction",
-        status=DocumentStatus.active,
+        status=DocumentStatus.active, revoke_reason=None,
         student_id=None,
         file_object_key=None,
         created_at=now,

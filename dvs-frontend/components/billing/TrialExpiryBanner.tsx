@@ -1,67 +1,42 @@
-"use client";
+﻿"use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useBilling } from "@/lib/billing-context";
+import { getBillingState } from "@/lib/billing-state";
 import PricingSelectionModal from "./PricingSelectionModal";
 
 export default function TrialExpiryBanner() {
-  const { billing, refreshBilling } = useBilling();
+  const { billing, error } = useBilling();
   const [isModalOpen, setIsModalOpen] = useState(false);
-
   if (!billing) return null;
+  const state = getBillingState(billing);
+  if (!state.expired && !state.pending && !state.rejection && !state.paused) return null;
 
-  const isActivePaid = billing.is_on_paid_plan;
-  if (isActivePaid) return null;
-
-  // Derive trial state from billing data (single source of truth)
-  const usage = billing.usage;
-  const limit = billing.plan.document_limit_monthly;
-  const isQuotaExceeded = limit !== null && usage.documents_this_month >= limit;
-  const isExpired = billing.subscription.status === "past_due" || isQuotaExceeded;
-  const isClaimedPending = billing.subscription.comp_reason?.includes("payment_claimed") ?? false;
-
-  if (!isExpired && !isClaimedPending) return null;
+  const title = state.pending ? "Payment notice received — awaiting verification"
+    : state.rejection ? "Your payment notice needs attention"
+    : state.paused ? "Your trial is paused"
+    : state.isTrial ? state.quotaExceeded ? "Your trial document allowance has been used" : "Your free trial has ended"
+    : "Your paid period has ended";
 
   return (
     <>
-      <div className="rounded-xl border border-amber-300 bg-gradient-to-r from-amber-50 to-emerald-50/60 p-4 mb-6 shadow-xs">
+      <div role="status" className="mb-6 rounded-xl border border-amber-300 bg-amber-50 p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-start gap-3">
-            <div className="mt-0.5 rounded-full bg-amber-500/20 p-2 text-amber-900 shrink-0">🎉</div>
-            <div>
-              <h3 className="text-sm font-bold text-slate-900">
-                {isClaimedPending
-                  ? "Payment Notice Received — Verification Pending"
-                  : "Your free trial has ended — thanks for trying DDVS!"}
-              </h3>
-              <p className="mt-0.5 text-xs text-slate-600">
-                {isClaimedPending ? (
-                  <>Payment reference submitted and awaiting admin verification. Document issuance will unblock automatically once verified.</>
-                ) : (
-                  <>
-                    You issued <strong className="text-slate-900">{usage.documents_total} verified documents</strong> during your trial. Past issued documents remain 100% publicly verifiable.
-                  </>
-                )}
-              </p>
-            </div>
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">{title}</h3>
+            <p className="mt-1 text-xs text-slate-700">
+              {state.pending ? "We will update your billing status automatically when an administrator reviews your payment. No second notice is needed."
+                : state.rejection ? state.rejection
+                : state.paused ? "Contact DDVS support to resume the trial clock."
+                : "Choose a paid plan to continue issuing documents. Previously issued documents remain available for verification."}
+            </p>
+            {error && <p className="mt-1 text-xs text-amber-800">Updates are temporarily unavailable. Open billing to retry.</p>}
           </div>
-          <div className="shrink-0">
-            <button
-              onClick={() => setIsModalOpen(true)}
-              className="btn btn-primary text-xs py-2 px-4 shadow-xs"
-            >
-              {isClaimedPending ? "Update Payment Notice" : "Choose your plan to continue →"}
-            </button>
-          </div>
+          {state.pending || state.paused ? <Link href="/dashboard/billing" className="btn btn-outline shrink-0 text-xs">View billing</Link> : <button type="button" onClick={() => setIsModalOpen(true)} className="btn btn-primary shrink-0 text-xs">{state.rejection ? "Review payment details" : "Choose a plan"}</button>}
         </div>
       </div>
-
-      <PricingSelectionModal
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        defaultTier={billing.plan.slug === "free" ? "starter" : billing.plan.slug}
-        onSuccessClaim={() => { void refreshBilling(); }}
-      />
+      <PricingSelectionModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} defaultTier={billing.institution?.selected_tier || (billing.plan.slug === "free" ? "starter" : billing.plan.slug)} />
     </>
   );
 }

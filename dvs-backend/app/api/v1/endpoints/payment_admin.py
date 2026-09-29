@@ -78,6 +78,7 @@ def list_admin_institution_payments(
             "payment_method": getattr(inst, "payment_method", None),
             "momo_transaction_reference": getattr(inst, "momo_transaction_reference", None),
             "payment_claim_reference": getattr(inst, "payment_claim_reference", None),
+            "payment_claim_interval": getattr(inst, "payment_claim_interval", None),
             "payment_claim_payer_name": getattr(inst, "payment_claim_payer_name", None),
             "payment_claim_note": getattr(inst, "payment_claim_note", None),
             "payment_claim_submitted_at": inst.payment_claim_submitted_at.isoformat() if getattr(inst, "payment_claim_submitted_at", None) else None,
@@ -107,73 +108,19 @@ def mark_institution_payment_paid(
     actor: User = Depends(require_roles(UserRole.super_admin)),
 ):
     """Manually mark an institution payment as confirmed using a MoMo reference ID or alternative note."""
-    from app.services.billing_service import ensure_institution_subscription, get_plan_by_slug, seed_subscription_plans
-    from app.models.enums import SubscriptionStatus
+    from app.services.billing_service import confirm_institution_payment_claim
 
-    inst = db.query(Institution).filter(Institution.id == body.institution_id).first()
-    if not inst:
-        raise HTTPException(status_code=404, detail="Institution not found")
-
-    old_paid_status = getattr(inst, "paid_status", "unpaid")
-    old_billing_status = getattr(inst, "billing_status", "trial")
-    now = datetime.now(timezone.utc)
-
-    # --- System A: institution row flags ---
-    inst.paid_status = "paid"
-    inst.billing_status = "active_paid"
-    inst.last_payment_date = now
-    inst.payment_confirmed_at = now
-    inst.payment_confirmed_by_id = actor.id if actor else None
-    inst.payment_method = body.payment_method
-    inst.momo_transaction_reference = body.momo_transaction_reference.strip()
-
-    # --- System B: subscription record — sync to the selected tier ---
-    # selected_tier on the institution row is set when the institution submits
-    # a payment claim (e.g. "starter", "growth", "institutional").
-    # Fall back to "starter" if it was never set.
-    plan_slug = (getattr(inst, "selected_tier", None) or "starter").strip().lower()
-    seed_subscription_plans(db)
-    try:
-        plan = get_plan_by_slug(db, plan_slug)
-    except Exception:
-        plan = get_plan_by_slug(db, "starter")
-
-    sub = ensure_institution_subscription(db, inst.id)
-    sub.plan_id = plan.id
-    sub.is_comped = True          # admin-granted: no charge collected yet
-    sub.comp_reason = f"Payment confirmed by admin ({body.payment_method}): {body.momo_transaction_reference.strip()}"
-    sub.current_period_start = now.replace(tzinfo=None)
-    sub.current_period_end = None  # no expiry for admin-confirmed grants
-    sub.status = SubscriptionStatus.active
-
-    write_audit_log(
-        db,
-        action="payment_mark_paid",
-        target_type="Institution",
-        target_id=str(inst.id),
-        actor_user_id=actor.id if actor else None,
-        actor_role=actor.role.value if actor and getattr(actor, "role", None) else None,
-        metadata={
-            "old_paid_status": old_paid_status,
-            "new_paid_status": "paid",
-            "old_billing_status": old_billing_status,
-            "new_billing_status": "active_paid",
-            "plan_slug": plan.slug,
-            "payment_method": body.payment_method,
-            "momo_transaction_reference": body.momo_transaction_reference.strip(),
-            "notes": body.notes,
-        },
+    inst = confirm_institution_payment_claim(
+        db, body.institution_id, body.momo_transaction_reference, body.payment_method,
+        actor=actor, notes=body.notes,
     )
-    db.commit()
-    db.refresh(inst)
-
     return success_response(
         data={
             "status": "success",
             "institution_id": str(inst.id),
             "billing_status": inst.billing_status,
             "paid_status": inst.paid_status,
-            "plan_slug": plan.slug,
+            "plan_slug": inst.selected_tier,
             "momo_transaction_reference": inst.momo_transaction_reference,
             "last_payment_date": inst.last_payment_date.isoformat(),
         },

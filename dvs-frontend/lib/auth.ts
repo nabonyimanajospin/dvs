@@ -76,14 +76,14 @@ export function redirectToLogin(sessionType?: string, targetPath?: string): void
     sessionType === "student" ||
     path.startsWith("/student");
 
-  const loginRoute = isHolder ? "/student/login" : "/login";
+  const loginRoute = isHolder ? "/student/login" : path.startsWith("/admin") ? "/dvs-admin" : "/login";
 
   // Prevent infinite redirect loops if already on login page
   if (window.location.pathname === loginRoute) return;
 
   const currentSearch = new URLSearchParams();
   if (path && path !== "/" && !path.includes("/login")) {
-    currentSearch.set("redirect", path);
+    currentSearch.set("next", path);
   }
   currentSearch.set("reason", "session_expired");
 

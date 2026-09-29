@@ -1,9 +1,11 @@
-import { apiFetch, apiFetchWithAuth, resolveApiBase } from "@/lib/api";
+import { ApiError, apiFetch, apiFetchWithAuth } from "@/lib/api";
 import { clearAccessToken, notifyAuthStateChanged } from "@/lib/auth";
 import type { ApiEnvelope } from "@/lib/api-types";
 import { hasPermission } from "@/lib/permissions";
 
 type LoginResult = {
+  mfa_required?: boolean;
+  mfa_challenge_token?: string;
   access_token?: string;
   refresh_token?: string;
   token_type: string;
@@ -30,11 +32,12 @@ export type CurrentUser = {
 
 let userCache: { user: CurrentUser | null; timestamp: number } | null = null;
 let activeUserPromise: Promise<CurrentUser | null> | null = null;
+let authGeneration = 0;
 /** Fresh cache — no network needed during navigation. */
 const CACHE_TTL = 600_000; // 10 minutes
 /** Stale-while-revalidate window — show cached user, refresh in background. */
 const STALE_TTL = 1_200_000; // 20 minutes
-const ANONYMOUS_CACHE_TTL = 300_000;
+const ANONYMOUS_CACHE_TTL = 5_000;
 
 export function getCachedUser(): CurrentUser | null {
   if (!userCache) return null;
@@ -45,42 +48,27 @@ export function getCachedUser(): CurrentUser | null {
   return null;
 }
 
-/** Lightweight session check — one request, no token-refresh chain on 401. */
+/** Session checks share normal timeout and refresh handling with API requests. */
 async function probeSessionUser(): Promise<CurrentUser | null> {
-  const controller = new AbortController();
-  // 1.5 s is enough even on slow local networks; the 4 s default made the UI
-  // feel sluggish after every cache expiry.
-  const timeoutId = setTimeout(() => controller.abort(), 1_500);
   try {
-    const res = await fetch(`${resolveApiBase()}/auth/me`, {
-      credentials: "include",
-      cache: "no-store",
-      signal: controller.signal,
-    });
-    if (res.status === 401) {
-      return null;
-    }
-    if (!res.ok) {
-      return null;
-    }
-    const body = (await res.json()) as ApiEnvelope<CurrentUser>;
-    if (!body.success) return null;
-    return body.data;
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timeoutId);
+    return await getCurrentUser();
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) return null;
+    throw error;
   }
 }
 
 /** Drop cached /auth/me data. Call after login, logout, or any auth/profile mutation. */
 export function clearAuthCache() {
+  authGeneration += 1;
   userCache = null;
   activeUserPromise = null;
 }
 
 /** Replace cache with a user object returned from login or a mutation endpoint. */
 export function seedAuthCache(user: CurrentUser) {
+  authGeneration += 1;
+  activeUserPromise = null;
   userCache = { user, timestamp: Date.now() };
 }
 
@@ -164,6 +152,16 @@ export async function loginWithGoogle(idToken: string): Promise<LoginResult> {
   return res.data;
 }
 
+export async function verifyMfaLogin(challenge: string, code: string): Promise<CurrentUser> {
+  const res = await apiFetch<ApiEnvelope<LoginResult>>("/auth/mfa/verify", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ mfa_challenge_token: challenge, code: code.trim() }),
+  });
+  if (!res.success || !res.data.user) throw new Error(res.error?.message || "Could not verify your code.");
+  seedAuthCache(res.data.user);
+  return res.data.user;
+}
+
 export async function getCurrentUser(): Promise<CurrentUser> {
   const res = await apiFetchWithAuth<ApiEnvelope<CurrentUser>>("/auth/me");
 
@@ -171,8 +169,6 @@ export async function getCurrentUser(): Promise<CurrentUser> {
     throw new Error(res.error?.message || "Failed to load current user");
   }
 
-  // Keep the cache warm whenever we actually hit /auth/me.
-  userCache = { user: res.data, timestamp: Date.now() };
   return res.data;
 }
 
@@ -192,42 +188,37 @@ export async function resolveCurrentUser(options?: { force?: boolean }): Promise
     }
   }
 
-  if (force) {
-    activeUserPromise = null;
-  }
-
   if (activeUserPromise) {
     return activeUserPromise;
   }
 
-  activeUserPromise = (async () => {
+  const generation = authGeneration;
+  const pending = (async () => {
     try {
-      const user = force ? await getCurrentUser() : await probeSessionUser();
+      const user = await probeSessionUser();
+      if (generation !== authGeneration) return userCache?.user ?? null;
       userCache = { user, timestamp: Date.now() };
       return user;
-    } catch {
-      clearAccessToken(undefined, false);
-      userCache = { user: null, timestamp: Date.now() };
-      return null;
     } finally {
-      activeUserPromise = null;
+      if (generation === authGeneration) activeUserPromise = null;
     }
   })();
-
-  return activeUserPromise;
+  activeUserPromise = pending;
+  return pending;
 }
 
 function revalidateSessionInBackground() {
   if (activeUserPromise) return;
+  const generation = authGeneration;
   activeUserPromise = (async () => {
     try {
       const user = await probeSessionUser();
-      userCache = { user, timestamp: Date.now() };
+      if (generation === authGeneration) userCache = { user, timestamp: Date.now() };
       return user;
     } catch {
       return userCache?.user ?? null;
     } finally {
-      activeUserPromise = null;
+      if (generation === authGeneration) activeUserPromise = null;
     }
   })();
 }

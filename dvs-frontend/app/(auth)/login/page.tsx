@@ -14,6 +14,7 @@ import { loginSchema } from "@/lib/schemas/auth";
 import { getDefaultRouteForRole, loginUser, getCachedUser, type CurrentUser } from "@/lib/services/auth";
 import { showToast } from "@/lib/toast";
 import GoogleSignInButton from "@/components/auth/GoogleSignInButton";
+import MfaLoginForm from "@/components/auth/MfaLoginForm";
 
 function LoginPageContent() {
   const router = useRouter();
@@ -25,6 +26,7 @@ function LoginPageContent() {
   const [loading, setLoading] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [loggedInUser, setLoggedInUser] = useState<CurrentUser | null>(null);
+  const [challenge, setChallenge] = useState<string | null>(null);
 
   useEffect(() => {
     router.prefetch("/dashboard");
@@ -43,6 +45,7 @@ function LoginPageContent() {
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (loading) return;
     const parsed = loginSchema.safeParse({ email, password });
     if (!parsed.success) {
       const nextErrors: { email?: string; password?: string } = {};
@@ -60,6 +63,9 @@ function LoginPageContent() {
     setLoading(true);
     try {
       const result = await loginUser(parsed.data.email, parsed.data.password);
+      if (result.mfa_required && result.mfa_challenge_token) {
+        setChallenge(result.mfa_challenge_token); setPassword(""); setLoading(false); return;
+      }
       const user = result.user;
       if (!user) {
         throw new Error("Login succeeded but your profile could not be loaded. Please try again.");
@@ -81,7 +87,7 @@ function LoginPageContent() {
       showToast("Signed in successfully.", "success");
       notifyAuthStateChanged();
       const target = nextPath ?? getDefaultRouteForRole(user.role);
-      router.replace(target);
+      window.location.assign(target);
       // Reset loading after a short delay so the button doesn't freeze
       // if the router transition is slow or the page is already cached.
       setTimeout(() => setLoading(false), 3000);
@@ -133,8 +139,9 @@ function LoginPageContent() {
           </p>
         </div>
 
-        <div className="mb-5">
+        {!challenge && <div className="mb-5">
           <GoogleSignInButton
+            onMfaRequired={setChallenge}
             onSuccess={(user) => {
               if (user.role === "super_admin") {
                 const msg = "Please use the administration portal to sign in.";
@@ -144,7 +151,7 @@ function LoginPageContent() {
               }
               showToast("Signed in with Google successfully.", "success");
               const target = nextPath ?? getDefaultRouteForRole(user.role);
-              router.replace(target);
+              window.location.assign(target);
             }}
             onError={(msg) => {
               setFormError(msg);
@@ -159,9 +166,9 @@ function LoginPageContent() {
               or continue with email
             </span>
           </div>
-        </div>
+        </div>}
 
-        <form className="space-y-4" onSubmit={onSubmit} noValidate>
+        {challenge ? <MfaLoginForm challenge={challenge} onCancel={() => setChallenge(null)} onSuccess={(user) => { notifyAuthStateChanged(); window.location.assign(user.role === "super_admin" ? "/admin" : nextPath ?? "/dashboard"); }} /> : <form className="space-y-4" onSubmit={onSubmit} noValidate>
           <TextField
             label="Email"
             name="email"
@@ -194,7 +201,7 @@ function LoginPageContent() {
             </p>
           ) : null}
           <SubmitButton label="Sign in" loadingLabel="Signing in..." isLoading={loading} className="w-full" />
-        </form>
+        </form>}
         <p className="mt-3 text-center text-sm">
           <Link href="/forgot-password" className="text-brand-700 underline hover:text-brand-800">
             Forgot password?

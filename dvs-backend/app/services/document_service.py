@@ -492,15 +492,19 @@ def approve_document_record(
     *,
     commit: bool = True,
     background_tasks: BackgroundTasks = None,
+    admin_reason: str | None = None,
 ) -> Document:
     require_operational_institution(actor)
-    if actor.role != UserRole.institution_admin:
+    is_super_admin = actor.role == UserRole.super_admin
+    if actor.role not in {UserRole.institution_admin, UserRole.super_admin}:
         raise HTTPException(status_code=403, detail="Only institution admins can approve documents")
+    if is_super_admin and (not admin_reason or not 3 <= len(admin_reason.strip()) <= 500):
+        raise HTTPException(status_code=400, detail="An approval reason of 3 to 500 characters is required")
 
-    row = db.query(Document).filter(
-        Document.public_document_id == public_document_id,
-        Document.institution_id == actor.institution_id
-    ).with_for_update().first()
+    filters = [Document.public_document_id == public_document_id]
+    if not is_super_admin:
+        filters.append(Document.institution_id == actor.institution_id)
+    row = db.query(Document).filter(*filters).with_for_update().first()
 
     if not row:
         raise HTTPException(status_code=404, detail="Document not found")
@@ -510,18 +514,24 @@ def approve_document_record(
         
     from app.models.institution import Institution
     inst_row = db.query(Institution).filter(
-        Institution.id == actor.institution_id
+        Institution.id == row.institution_id
     ).with_for_update().first()
     
     if not inst_row:
         raise HTTPException(status_code=403, detail="Institution not found")
+    if is_super_admin and inst_row.status != InstitutionStatus.approved:
+        raise HTTPException(status_code=403, detail="Institution must be approved before issuing documents")
+    if is_super_admin and not inst_row.terms_agreed_at:
+        raise HTTPException(status_code=403, detail="Institution must accept the terms before issuing documents")
         
+    from app.services.billing_service import assert_can_issue_document
+    assert_can_issue_document(db, inst_row.id)
     from app.services.trial_service import check_issuance_permitted
     check_issuance_permitted(inst_row)
         
     _check_state_transition(row.status, DocumentStatus.active)
 
-    if row.created_by and row.created_by == actor.id:
+    if not is_super_admin and row.created_by and row.created_by == actor.id:
         raise HTTPException(
             status_code=403,
             detail="You cannot approve a document you created. Ask another institution admin.",
@@ -624,12 +634,15 @@ def approve_document_record(
 
     write_audit_log(
         db,
-        action="document.approve",
+        action="admin.document.force_approve" if is_super_admin else "document.approve",
         target_type="document",
         target_id=row.public_document_id,
         actor_user_id=actor.id,
         actor_role=actor.role.value,
-        metadata={"institution_id": str(actor.institution_id)},
+        metadata={
+            "institution_id": str(row.institution_id),
+            **({"reason": admin_reason.strip()} if is_super_admin else {}),
+        },
     )
 
     if commit:
@@ -846,10 +859,10 @@ def approve_documents_bulk(
 
 def revoke_document_record(db: Session, actor: User, public_document_id: str, reason: str) -> Document:
     require_operational_institution(actor)
-    row = db.query(Document).filter(Document.public_document_id == public_document_id).first()
+    row = db.query(Document).filter(Document.public_document_id == public_document_id).with_for_update().first()
     if not row:
         raise HTTPException(status_code=404, detail="Document not found")
-    if row.institution_id != actor.institution_id:
+    if actor.role != UserRole.super_admin and row.institution_id != actor.institution_id:
         raise HTTPException(status_code=403, detail="Cannot revoke another institution document")
     if row.status == DocumentStatus.revoked:
         raise HTTPException(status_code=400, detail="Document is already revoked")
@@ -866,12 +879,12 @@ def revoke_document_record(db: Session, actor: User, public_document_id: str, re
     row.last_modified_by = actor.id
     write_audit_log(
         db,
-        action="document.revoke",
+        action="admin.document.revoke" if actor.role == UserRole.super_admin else "document.revoke",
         target_type="document",
         target_id=public_document_id,
         actor_user_id=actor.id,
         actor_role=actor.role.value,
-        metadata={"reason": reason.strip()},
+        metadata={"reason": reason.strip(), "institution_id": str(row.institution_id)},
     )
     db.commit()
     _invalidate_document_read_caches(public_document_id, _document_institution_id(row))

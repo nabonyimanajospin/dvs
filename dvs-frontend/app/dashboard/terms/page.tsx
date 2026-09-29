@@ -85,7 +85,7 @@ function TermsPageContent() {
           </div>
           <div className="flex gap-3">
             <span className="mt-0.5 text-brand-600 font-bold">6.</span>
-            <p>Subscription plans, document limits, and feature access are defined by DDVS and may change with notice. Expired paid plans may automatically downgrade to the Free tier (currently up to 50 documents per month) rather than full account suspension.</p>
+            <p>Subscription plans, document limits, and feature access are defined by DDVS and may change with notice. When a trial or paid period expires, new document issuance may be restricted until a plan is activated. Existing documents remain available for verification.</p>
           </div>
           <div className="flex gap-3">
             <span className="mt-0.5 text-brand-600 font-bold">7.</span>

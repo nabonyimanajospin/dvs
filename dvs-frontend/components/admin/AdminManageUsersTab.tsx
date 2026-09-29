@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 
+import AdminActionDialog from "@/components/admin/AdminActionDialog";
 import PageHeader from "@/components/PageHeader";
 import { TableSkeleton } from "@/components/Skeleton";
 import { adminResetUserPassword } from "@/lib/services/admin";
@@ -44,6 +45,25 @@ export default function AdminManageUsersTab({
   onToggleUser,
 }: AdminManageUsersTabProps) {
   const [search, setSearch] = useState("");
+  const [resetModal, setResetModal] = useState<{ userId: string; email: string; newPassword: string; submitting: boolean; error?: string } | null>(null);
+  const [confirmPassword, setConfirmPassword] = useState("");
+
+  async function submitPasswordReset() {
+    if (!resetModal || resetModal.submitting) return;
+    if (!resetModal.newPassword.trim() || resetModal.newPassword !== confirmPassword) {
+      setResetModal({ ...resetModal, error: "Enter a password and make sure both entries match." });
+      return;
+    }
+    setResetModal({ ...resetModal, submitting: true, error: undefined });
+    try {
+      await adminResetUserPassword(resetModal.userId, resetModal.newPassword);
+      showToast(`Password reset for ${resetModal.email}. All previous sessions and reset links are invalid.`, "success");
+      setResetModal(null);
+      setConfirmPassword("");
+    } catch (error) {
+      setResetModal({ ...resetModal, submitting: false, error: error instanceof Error ? error.message : "Failed to reset password. Please try again." });
+    }
+  }
   const [filterRole, setFilterRole] = useState("");
   const [filterStatus, setFilterStatus] = useState<"" | "active" | "disabled">("");
 
@@ -234,7 +254,7 @@ export default function AdminManageUsersTab({
                             <button
                               type="button"
                               className="rounded-md border border-amber-300 px-3 py-1.5 text-xs font-semibold text-amber-700 hover:bg-amber-50 transition-colors"
-                              onClick={() => setResetModal({ userId: u.id, email: u.email, newPassword: "", submitting: false })}
+                              onClick={() => { setConfirmPassword(""); setResetModal({ userId: u.id, email: u.email, newPassword: "", submitting: false }); }}
                             >
                               Reset Password
                             </button>
@@ -250,61 +270,30 @@ export default function AdminManageUsersTab({
         </>
       )}
 
-      {/* Reset Password Modal */}
       {resetModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-4 border border-amber-200">
-            <div className="flex items-start justify-between">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">Reset Password</h3>
-                <p className="text-xs text-slate-500 mt-0.5">{resetModal.email}</p>
-              </div>
-              <button type="button" onClick={() => setResetModal(null)} className="text-slate-400 hover:text-slate-600 font-bold text-lg leading-none">✕</button>
-            </div>
-            <p className="text-xs text-slate-600">
-              Set a new temporary password for this user. Their existing sessions will be revoked immediately. Share the new password securely — they should change it on next login.
-            </p>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">New Temporary Password *</label>
-              <input
-                type="password"
-                className="input text-sm w-full"
-                placeholder="Minimum 8 characters"
-                value={resetModal.newPassword}
-                onChange={(e) => setResetModal({ ...resetModal, newPassword: e.target.value })}
-                autoFocus
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-1">
-              <button
-                type="button"
-                className="btn btn-outline text-xs"
-                disabled={resetModal.submitting}
-                onClick={() => setResetModal(null)}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary text-xs bg-amber-600 hover:bg-amber-700 border-none"
-                disabled={resetModal.submitting || resetModal.newPassword.length < 8}
-                onClick={async () => {
-                  setResetModal({ ...resetModal, submitting: true });
-                  try {
-                    await adminResetUserPassword(resetModal.userId, resetModal.newPassword);
-                    showToast(`Password reset for ${resetModal.email}. Share the new password securely.`, "success");
-                    setResetModal(null);
-                  } catch (err) {
-                    showToast(err instanceof Error ? err.message : "Failed to reset password", "error");
-                    setResetModal({ ...resetModal, submitting: false });
-                  }
-                }}
-              >
-                {resetModal.submitting ? "Resetting…" : "Set New Password"}
-              </button>
-            </div>
-          </div>
-        </div>
+        <AdminActionDialog
+          title="Reset password"
+          description={`Set a temporary password for ${resetModal.email}. Their existing sessions and reset links will be invalidated. They must change this password when they sign in. Share it securely with the account owner.`}
+          busy={resetModal.submitting}
+          error={resetModal.error}
+          confirmLabel="Reset password"
+          onCancel={() => { setResetModal(null); setConfirmPassword(""); }}
+          onSubmit={() => void submitPasswordReset()}
+        >
+          <label className="block text-sm font-medium text-slate-700">
+            Temporary password
+            <input type="password" autoComplete="new-password" required minLength={8} maxLength={128} autoFocus
+              className="input mt-1 w-full" placeholder="8 to 128 characters"
+              value={resetModal.newPassword}
+              onChange={(event) => setResetModal({ ...resetModal, newPassword: event.target.value, error: undefined })} />
+          </label>
+          <label className="block text-sm font-medium text-slate-700">
+            Confirm temporary password
+            <input type="password" autoComplete="new-password" required minLength={8} maxLength={128}
+              className="input mt-1 w-full" value={confirmPassword}
+              onChange={(event) => setConfirmPassword(event.target.value)} />
+          </label>
+        </AdminActionDialog>
       )}
     </div>
   );

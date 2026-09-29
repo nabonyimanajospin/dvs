@@ -1,4 +1,5 @@
 from app.models.academic_record import AcademicRecord
+from app.models.announcement import Announcement
 from app.models.billing import BillingRecord, InstitutionSubscription, SubscriptionPlan
 from app.models.document import Document
 from app.models.document_template import DocumentTemplate
@@ -12,6 +13,7 @@ from app.models.user import User
 
 __all__ = [
     "AcademicRecord",
+    "Announcement",
     "BillingRecord",
     "Document",
     "DocumentTemplate",

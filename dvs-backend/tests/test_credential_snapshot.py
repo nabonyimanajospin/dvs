@@ -351,6 +351,7 @@ class TestApproveDocumentWritesSnapshot:
         db.begin_nested.return_value.__exit__ = MagicMock(return_value=False)
 
         with (
+            patch("app.services.billing_service.assert_can_issue_document"),
             patch("app.services.document_service.storage") as mock_storage,
             patch("app.services.document_service.generate_qr_bytes", return_value=b"QR"),
             patch("app.services.document_service.embed_qr_in_pdf", return_value=fake_stamped),

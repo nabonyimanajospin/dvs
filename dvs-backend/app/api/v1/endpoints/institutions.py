@@ -143,9 +143,9 @@ def agree_terms(
 class ClaimPaymentSchema(BaseModel):
     selected_tier: str = "starter"
     selected_interval: str = "monthly"
-    momo_reference: str
-    payer_name: str | None = None
-    note: str | None = None
+    momo_reference: str = Field(min_length=2, max_length=100)
+    payer_name: str | None = Field(default=None, max_length=150)
+    note: str | None = Field(default=None, max_length=2000)
 
 
 @router.post("/claim-payment")
@@ -421,10 +421,10 @@ def confirm_billing_payment(
         from fastapi import HTTPException
         raise HTTPException(status_code=400, detail="Missing session_id")
 
-    fulfill_checkout_by_session_id(db, session_id.strip())
+    fulfilled = fulfill_checkout_by_session_id(db, session_id.strip(), institution_id=actor.institution_id)
     data = get_institution_billing(db, actor.institution_id)
     return success_response(
-        data={"status": "confirmed", "billing": data},
+        data={"status": "confirmed" if fulfilled else "pending", "billing": data},
         request_id=getattr(request.state, "request_id", None),
     )
 

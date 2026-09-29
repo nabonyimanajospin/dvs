@@ -77,6 +77,27 @@ def test_csrf_required_for_cookie_session():
     assert result.status_code == 200
 
 
+@pytest.mark.parametrize("path,header_token,expected", [
+    ("/api/v1/documents", "staff-csrf", 200),
+    ("/api/v1/documents", "holder-csrf", 403),
+    ("/api/v1/student-portal/logout", "holder-csrf", 200),
+    ("/api/v1/student-portal/logout", "staff-csrf", 403),
+])
+def test_coexisting_portals_use_the_csrf_token_for_the_api_route(path, header_token, expected):
+    cookies = {
+        "access_token": "staff-session",
+        "student_access_token": "holder-session",
+        "csrf_token": "staff-csrf",
+        "csrf_token_holder": "holder-csrf",
+    }
+    call_next = AsyncMock(return_value=SimpleNamespace(status_code=200))
+    result = asyncio.run(validate_csrf(
+        _make_request("POST", cookies, {"x-csrf-token": header_token}, path), call_next,
+    ))
+    assert result.status_code == expected
+    assert call_next.await_count == (1 if expected == 200 else 0)
+
+
 def test_logout_clears_cookies_with_correct_flags():
     with TestClient(app) as client:
         resp = client.post("/api/v1/auth/logout")

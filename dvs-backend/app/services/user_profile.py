@@ -7,6 +7,13 @@ from app.models.institution import Institution
 from app.models.user import User
 
 
+def user_must_change_password(user: User) -> bool:
+    return bool(getattr(user, "must_change_password", False)) or (
+        getattr(user, "password_changed_at", None) is None
+        and user.role not in {UserRole.super_admin, UserRole.institution_admin}
+    )
+
+
 def build_current_user_payload(db: Session, user: User) -> dict:
     terms_agreed = True
     if user.institution_id:
@@ -14,11 +21,7 @@ def build_current_user_payload(db: Session, user: User) -> dict:
         terms_agreed = bool(inst and getattr(inst, "terms_agreed_at", None))
     # Only staff with a system-assigned temporary password must change on first login.
     # Institution admins who chose their password at registration are not forced.
-    must_change_password = (
-        user.password_changed_at is None
-        and user.role != UserRole.super_admin
-        and user.role != UserRole.institution_admin
-    )
+    must_change_password = user_must_change_password(user)
     return {
         "id": str(user.id),
         "email": user.email,

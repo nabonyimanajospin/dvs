@@ -34,21 +34,29 @@ def payment_public_config() -> dict:
     methods: list[str] = []
     if card_ready:
         methods.append("card")
-    if charges:
-        methods.extend(sorted(MANUAL_PAYMENT_METHODS))
+    def configured(value: str | None) -> str | None:
+        value = (value or "").strip()
+        return value if value and "PENDING" not in value.upper() else None
 
-    manual_instructions = ""
-    if charges:
-        manual_instructions = (settings.BILLING_MANUAL_PAYMENT_INSTRUCTIONS or "").strip()
+    manual_instructions = configured(settings.BILLING_MANUAL_PAYMENT_INSTRUCTIONS) or ""
+    recipient = configured(settings.BILLING_COMPANY_NAME)
+    number = configured(settings.BILLING_MOMO_NUMBER)
+    account = configured(settings.BILLING_BANK_ACCOUNT)
+    manual_ready = charges and bool(manual_instructions or (recipient and (number or account)))
+    if manual_ready:
+        methods.extend(sorted(MANUAL_PAYMENT_METHODS))
 
     return {
         "billing_charges_enabled": charges,
         "card_payments_ready": card_ready,
-        "manual_payments_ready": charges,
+        "manual_payments_ready": manual_ready,
         "payment_provider": "stripe" if card_ready else None,
         "publishable_key": settings.STRIPE_PUBLISHABLE_KEY if card_ready else None,
         "accepted_methods": methods,
         "manual_payment_instructions": manual_instructions,
+        "manual_payment_recipient": recipient,
+        "manual_payment_number": number,
+        "manual_payment_bank_account": account,
     }
 
 
@@ -77,9 +85,10 @@ def create_card_checkout(
     actor: User,
 ) -> dict:
     """Create a Stripe Checkout session and pending billing record."""
-    from app.services.billing_service import _compute_period_end, _now
+    from app.services.billing_service import _compute_period_end, _now, plan_payment_terms
 
-    if plan.price_monthly_cents <= 0:
+    amount, _ = plan_payment_terms(plan)
+    if amount <= 0:
         raise HTTPException(status_code=400, detail="This plan does not require payment")
 
     stripe = _stripe_client()
@@ -89,7 +98,7 @@ def create_card_checkout(
     record = BillingRecord(
         institution_id=institution_id,
         plan_id=plan.id,
-        amount_cents=plan.price_monthly_cents,
+        amount_cents=amount,
         currency=plan.currency,
         status=BillingRecordStatus.pending,
         description=f"{plan.name} plan — card payment",
@@ -114,7 +123,7 @@ def create_card_checkout(
                 {
                     "price_data": {
                         "currency": plan.currency.lower(),
-                        "unit_amount": plan.price_monthly_cents,
+                        "unit_amount": amount,
                         "product_data": {
                             "name": f"DDVS {plan.name}",
                             "description": plan.description[:200] if plan.description else f"{plan.name} subscription",
@@ -148,7 +157,13 @@ def create_card_checkout(
     }
 
 
-def fulfill_checkout_by_session_id(db: Session, session_id: str, *, raise_on_stripe_error: bool = False) -> bool:
+def fulfill_checkout_by_session_id(
+    db: Session,
+    session_id: str,
+    *,
+    raise_on_stripe_error: bool = False,
+    institution_id: UUID | None = None,
+) -> bool:
     """
     Mark payment complete and activate subscription.
 
@@ -177,6 +192,8 @@ def fulfill_checkout_by_session_id(db: Session, session_id: str, *, raise_on_str
     if not record:
         logger.warning("No billing record for Stripe session %s", session_id)
         return False
+    if institution_id is not None and record.institution_id != institution_id:
+        raise HTTPException(status_code=404, detail="Checkout session not found")
 
     # Idempotency gate — already fulfilled
     if record.status == BillingRecordStatus.paid:
@@ -193,6 +210,13 @@ def fulfill_checkout_by_session_id(db: Session, session_id: str, *, raise_on_str
 
     if session.payment_status != "paid":
         return False
+
+    if (
+        getattr(session, "amount_total", None) != record.amount_cents
+        or (getattr(session, "currency", "") or "").upper() != record.currency.upper()
+        or getattr(session, "client_reference_id", None) != str(record.institution_id)
+    ):
+        raise HTTPException(status_code=409, detail="Checkout details do not match the recorded payment")
 
     plan = db.query(SubscriptionPlan).filter(SubscriptionPlan.id == record.plan_id).first()
     if not plan:
@@ -223,18 +247,19 @@ def handle_stripe_webhook(db: Session, payload: bytes, signature: str | None) ->
         raise HTTPException(status_code=400, detail="Invalid webhook signature") from exc
 
     handled = False
-    if event.type == "checkout.session.completed":
+    if event.type in {"checkout.session.completed", "checkout.session.async_payment_succeeded"}:
         session = event.data.object
         session_id = getattr(session, "id", None)
         if session_id:
-            handled = fulfill_checkout_by_session_id(db, session_id)
+            handled = fulfill_checkout_by_session_id(db, session_id, raise_on_stripe_error=True)
     elif event.type == "checkout.session.expired":
         session = event.data.object
         session_id = getattr(session, "id", None)
         if session_id:
             record = (
                 db.query(BillingRecord)
-                .filter(BillingRecord.provider_reference == session_id)
+                .filter(BillingRecord.provider_reference == session_id, BillingRecord.payment_provider == "stripe")
+                .with_for_update()
                 .first()
             )
             if record and record.status == BillingRecordStatus.pending:

@@ -45,6 +45,13 @@ export const BACKEND_ORIGIN = DEFAULT_API_BASE.replace(/\/api\/v\d+$/, "");
 
 const REQUEST_TIMEOUT_MS = 25_000;
 
+export class ApiError extends Error {
+  constructor(message: string, public readonly status: number) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
 async function fetchWithTimeout(url: string, init?: RequestInit): Promise<Response> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
@@ -72,18 +79,17 @@ async function fetchWithTimeout(url: string, init?: RequestInit): Promise<Respon
   }
 }
 
-function getCsrfToken(): string | null {
+function getCsrfToken(path: string): string | null {
   if (typeof document === "undefined") return null;
   // R07: Prefer holder CSRF token for student portal requests, otherwise staff token
-  const isStudent = typeof window !== "undefined" && window.location.pathname.startsWith("/student");
+  const isStudent = path.startsWith("/student-portal/");
   if (isStudent) {
     const mHolder = document.cookie.match(/(?:^|; )csrf_token_holder=([^;]*)/);
-    if (mHolder) return decodeURIComponent(mHolder[1]);
+    return mHolder ? decodeURIComponent(mHolder[1]) : null;
   }
   const m = document.cookie.match(/(?:^|; )csrf_token=([^;]*)/);
   if (m) return decodeURIComponent(m[1]);
-  const mHolderFallback = document.cookie.match(/(?:^|; )csrf_token_holder=([^;]*)/);
-  return mHolderFallback ? decodeURIComponent(mHolderFallback[1]) : null;
+  return null;
 }
 
 async function _parseErrorMessage(res: Response, fallback: string): Promise<string> {
@@ -119,11 +125,11 @@ async function _parseErrorMessage(res: Response, fallback: string): Promise<stri
 
 async function _throwApiError(res: Response, fallback: string): Promise<never> {
   const message = await _parseErrorMessage(res, httpStatusUserMessage(res.status));
-  throw new Error(message);
+  throw new ApiError(message, res.status);
 }
 
-function _buildHeaders(init: RequestInit | undefined, method: string): Headers {
-  const csrf = getCsrfToken();
+function _buildHeaders(init: RequestInit | undefined, method: string, path: string): Headers {
+  const csrf = getCsrfToken(path);
   const headers = new Headers(init?.headers);
   if (method !== "GET" && method !== "HEAD" && csrf) headers.set("X-CSRF-Token", csrf);
   return headers;
@@ -148,7 +154,7 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   try {
     res = await fetchWithTimeout(`${resolveApiBase()}${path}`, {
       ...init,
-      headers: _buildHeaders(init, method),
+      headers: _buildHeaders(init, method, path),
       cache: "no-store",
       credentials: "include",
     });
@@ -176,9 +182,10 @@ function tryRefreshViaCookie(): Promise<boolean> {
 }
 
 async function refreshViaCookie(): Promise<boolean> {
+  let res: Response;
   try {
-    const csrf = getCsrfToken();
-    const res = await fetchWithTimeout(`${resolveApiBase()}/auth/refresh`, {
+    const csrf = getCsrfToken("/auth/refresh");
+    res = await fetchWithTimeout(`${resolveApiBase()}/auth/refresh`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -188,10 +195,12 @@ async function refreshViaCookie(): Promise<boolean> {
       cache: "no-store",
       credentials: "include",
     });
-    return res.ok;
-  } catch {
-    return false;
+  } catch (err) {
+    rethrowFetchError(err);
   }
+  if (res.status === 401) return false;
+  if (!res.ok) await _throwApiError(res, httpStatusUserMessage(res.status));
+  return true;
 }
 
 // Authenticated requests — token comes from httpOnly cookie automatically.
@@ -203,7 +212,7 @@ export async function apiFetchWithAuth<T>(path: string, init?: RequestInit): Pro
   try {
     res = await fetchWithTimeout(`${resolveApiBase()}${path}`, {
       ...init,
-      headers: _buildHeaders(init, method),
+      headers: _buildHeaders(init, method, path),
       cache: "no-store",
       credentials: "include",
     });
@@ -229,14 +238,14 @@ export async function apiFetchWithAuth<T>(path: string, init?: RequestInit): Pro
       const isProtectedStaffRoute =
         typeof window !== "undefined" &&
         (window.location.pathname.startsWith("/dashboard") || window.location.pathname.startsWith("/admin"));
-      clearAccessToken(sessionType ?? undefined, isProtectedStaffRoute);
-      throw new Error("Session expired. Please login again.");
+      if (path !== "/auth/me") clearAccessToken(sessionType ?? undefined, isProtectedStaffRoute);
+      throw new ApiError("Session expired. Please sign in again.", 401);
     }
     let retryRes: Response;
     try {
       retryRes = await fetchWithTimeout(`${resolveApiBase()}${path}`, {
         ...init,
-        headers: _buildHeaders(init, method),
+        headers: _buildHeaders(init, method, path),
         cache: "no-store",
         credentials: "include",
       });

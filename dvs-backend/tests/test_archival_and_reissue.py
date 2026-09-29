@@ -247,3 +247,9 @@ def test_documents_reissue_endpoint(mock_audit, client):
         assert body["data"]["holder_name"] == "Jean-Pierre Ndayisaba"
     finally:
         app.dependency_overrides.clear()
+
+
+@pytest.fixture(autouse=True)
+def _isolate_billing_for_document_unit_tests(monkeypatch):
+    """These DB stubs model documents only; persisted billing is tested separately."""
+    monkeypatch.setattr("app.services.billing_service.assert_can_issue_document", lambda *args: None)

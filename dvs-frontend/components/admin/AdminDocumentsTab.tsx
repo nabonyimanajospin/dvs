@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import AdminActionDialog from "@/components/admin/AdminActionDialog";
 import StatusBadge from "@/components/StatusBadge";
 import { TableSkeleton } from "@/components/Skeleton";
-import { listAdminGlobalDocuments, type AdminGlobalDocumentItem } from "@/lib/services/admin";
+import { adminForceApproveDocument, adminRevokeDocument, listAdminGlobalDocuments, type AdminGlobalDocumentItem } from "@/lib/services/admin";
 import { showToast } from "@/lib/toast";
 
 const PAGE_SIZE = 50;
@@ -16,6 +17,7 @@ const DOCUMENT_TYPES = [
   { value: "CRS", label: "Course (CRS)" },
   { value: "LIC", label: "License (LIC)" },
   { value: "CRT", label: "Certificate (CRT)" },
+  { value: "DIP", label: "Diploma (DIP)" },
 ];
 
 const STATUSES = [
@@ -36,29 +38,66 @@ export default function AdminDocumentsTab() {
   const [statusFilter, setStatusFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
 
-  async function loadData(newOffset = offset) {
-    setLoading(true);
-    try {
-      const page = await listAdminGlobalDocuments({
-        search,
-        status: statusFilter,
-        document_type: typeFilter,
-        limit: PAGE_SIZE,
-        offset: newOffset,
-      });
-      setDocuments(page.items);
-      setTotal(page.total);
-      setOffset(page.offset);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "Failed to load global documents.", "error");
-    } finally {
-      setLoading(false);
-    }
-  }
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [action, setAction] = useState<{ type: "revoke" | "approve"; document: AdminGlobalDocumentItem } | null>(null);
+  const [reason, setReason] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [actionError, setActionError] = useState("");
 
   useEffect(() => {
-    void loadData(0);
-  }, [search, statusFilter, typeFilter]);
+    const timeout = setTimeout(() => { setDebouncedSearch(search); setOffset(0); }, 300);
+    return () => clearTimeout(timeout);
+  }, [search]);
+
+  useEffect(() => {
+    let current = true;
+    setLoading(true);
+    setLoadError("");
+    listAdminGlobalDocuments({ search: debouncedSearch, status: statusFilter, document_type: typeFilter, limit: PAGE_SIZE, offset })
+      .then((page) => {
+        if (!current) return;
+        if (offset > 0 && page.items.length === 0) {
+          setOffset(Math.max(0, Math.ceil(page.total / PAGE_SIZE) * PAGE_SIZE - PAGE_SIZE));
+          return;
+        }
+        setDocuments(page.items);
+        setTotal(page.total);
+      })
+      .catch((error) => {
+        if (current) setLoadError(error instanceof Error ? error.message : "Failed to load documents. Please try again.");
+      })
+      .finally(() => { if (current) setLoading(false); });
+    return () => { current = false; };
+  }, [debouncedSearch, statusFilter, typeFilter, offset, refreshKey]);
+
+  function openAction(type: "revoke" | "approve", document: AdminGlobalDocumentItem) {
+    setReason("");
+    setActionError("");
+    setAction({ type, document });
+  }
+
+  async function submitAction() {
+    if (!action || submitting) return;
+    if (reason.trim().length < 3) {
+      setActionError("Enter a reason of at least 3 characters for the audit log.");
+      return;
+    }
+    setSubmitting(true);
+    setActionError("");
+    try {
+      if (action.type === "revoke") await adminRevokeDocument(action.document.public_document_id, reason.trim());
+      else await adminForceApproveDocument(action.document.public_document_id, reason.trim());
+      showToast(`Document ${action.document.public_document_id} ${action.type === "revoke" ? "revoked" : "approved"}.`, "success");
+      setAction(null);
+      setRefreshKey((value) => value + 1);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "The document could not be updated. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   const statusFor = (statusStr: string) =>
     statusStr === "active" ? "VERIFIED" :
@@ -71,11 +110,11 @@ export default function AdminDocumentsTab() {
       {/* Header & Controls */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-lg font-bold text-slate-900">Global Cross-Institution Document Explorer</h2>
+          <h2 className="text-lg font-bold text-slate-900">Documents across institutions</h2>
           <p className="text-xs text-slate-500">Search and inspect all registered credentials across every institution on DDVS.</p>
         </div>
         <div className="flex items-center gap-2 text-xs font-semibold text-slate-600 bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200">
-          <span>Total Platform Documents:</span>
+          <span>Matching documents:</span>
           <span className="font-bold text-brand-700">{total}</span>
         </div>
       </div>
@@ -83,7 +122,8 @@ export default function AdminDocumentsTab() {
       {/* Filter Bar */}
       <div className="grid gap-3 sm:grid-cols-4">
         <input
-          type="text"
+          type="search"
+          aria-label="Search documents"
           className="input sm:col-span-2"
           placeholder="Search by Document ID, holder name, department, or institution..."
           value={search}
@@ -91,8 +131,9 @@ export default function AdminDocumentsTab() {
         />
         <select
           className="input"
+          aria-label="Filter by document status"
           value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
+          onChange={(e) => { setStatusFilter(e.target.value); setOffset(0); }}
         >
           {STATUSES.map((s) => (
             <option key={s.value || "all"} value={s.value}>{s.label}</option>
@@ -100,8 +141,9 @@ export default function AdminDocumentsTab() {
         </select>
         <select
           className="input"
+          aria-label="Filter by document type"
           value={typeFilter}
-          onChange={(e) => setTypeFilter(e.target.value)}
+          onChange={(e) => { setTypeFilter(e.target.value); setOffset(0); }}
         >
           {DOCUMENT_TYPES.map((t) => (
             <option key={t.value || "all"} value={t.value}>{t.label}</option>
@@ -110,7 +152,12 @@ export default function AdminDocumentsTab() {
       </div>
 
       {/* Table */}
-      {loading ? (
+      {loadError ? (
+        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+          <p>{loadError}</p>
+          <button type="button" className="btn btn-outline mt-3" onClick={() => setRefreshKey((value) => value + 1)}>Try again</button>
+        </div>
+      ) : loading ? (
         <TableSkeleton rows={6} />
       ) : documents.length === 0 ? (
         <div className="rounded-lg border border-dashed border-slate-200 p-8 text-center text-sm text-slate-500">
@@ -136,9 +183,9 @@ export default function AdminDocumentsTab() {
                 <tr key={doc.id} className="hover:bg-slate-50/60 transition-colors">
                   <td className="py-2.5 px-3 font-mono font-bold text-slate-900">{doc.public_document_id}</td>
                   <td className="py-2.5 px-3">
-                    <span className="inline-flex items-center rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-800 border border-brand-200">
+                    <Link href={`/admin/institutions/${doc.institution_id}`} className="font-semibold text-brand-700 hover:underline">
                       {doc.institution_name}
-                    </span>
+                    </Link>
                   </td>
                   <td className="py-2.5 px-3 font-medium text-slate-800">{doc.holder_name}</td>
                   <td className="py-2.5 px-3 text-slate-600">
@@ -147,16 +194,32 @@ export default function AdminDocumentsTab() {
                   <td className="py-2.5 px-3 text-slate-600">{doc.issue_year}</td>
                   <td className="py-2.5 px-3">
                     <StatusBadge status={statusFor(doc.status)} />
+                    {doc.revoke_reason && <p className="mt-1 max-w-48 text-xs text-slate-500" title={doc.revoke_reason}>{doc.revoke_reason}</p>}
                   </td>
                   <td className="py-2.5 px-3 text-slate-500">{new Date(doc.created_at).toLocaleDateString()}</td>
                   <td className="py-2.5 px-3">
                     <Link
                       href={`/verify/${encodeURIComponent(doc.public_document_id)}`}
                       target="_blank"
+                      rel="noopener noreferrer"
                       className="font-semibold text-brand-700 underline hover:text-brand-900"
                     >
                       Verify Link ↗
                     </Link>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {doc.status === "pending_approval" && (
+                        <button type="button" className="btn btn-outline px-2 py-1 text-xs"
+                          disabled={!doc.has_source_file || doc.institution_status !== "approved"}
+                          title={!doc.has_source_file ? "The institution must attach the original PDF first." : doc.institution_status !== "approved" ? "The institution must be approved first." : "Approve with an audited administrative override"}
+                          onClick={() => openAction("approve", doc)}>Force approve</button>
+                      )}
+                      {(doc.status === "active" || doc.status === "disputed") && (
+                        <button type="button" className="btn-danger-outline px-2 py-1 text-xs" onClick={() => openAction("revoke", doc)}>Revoke</button>
+                      )}
+                    </div>
+                    {doc.status === "pending_approval" && !doc.has_source_file && <p className="mt-1 text-xs text-amber-800">Source PDF required</p>}
+                    {doc.status === "pending_approval" && doc.institution_status !== "approved" && <p className="mt-1 text-xs text-amber-800">Institution must be approved</p>}
+
                   </td>
                 </tr>
               ))}
@@ -166,7 +229,7 @@ export default function AdminDocumentsTab() {
       )}
 
       {/* Pagination */}
-      {!loading && total > 0 && (
+      {!loading && !loadError && total > 0 && (
         <div className="flex items-center justify-between border-t border-slate-200 pt-4 text-xs text-slate-500">
           <span>
             Showing {offset + 1}-{Math.min(offset + documents.length, total)} of {total} documents
@@ -175,19 +238,37 @@ export default function AdminDocumentsTab() {
             <button
               className="btn btn-outline text-xs"
               disabled={offset === 0}
-              onClick={() => void loadData(Math.max(0, offset - PAGE_SIZE))}
+              onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
             >
               Previous
             </button>
             <button
               className="btn btn-outline text-xs"
               disabled={offset + PAGE_SIZE >= total}
-              onClick={() => void loadData(offset + PAGE_SIZE)}
+              onClick={() => setOffset(offset + PAGE_SIZE)}
             >
               Next
             </button>
           </div>
         </div>
+      )}
+      {action && (
+        <AdminActionDialog
+          title={action.type === "revoke" ? "Revoke document" : "Force approve document"}
+          description={`${action.document.public_document_id} ? ${action.document.holder_name} at ${action.document.institution_name}. ${action.type === "revoke" ? "Verification will immediately show this credential as revoked. The reason is recorded in the audit log." : "This overrides the institution review step. The original PDF, institution eligibility and issuance allowance must still pass validation."}`}
+          busy={submitting}
+          error={actionError}
+          danger={action.type === "revoke"}
+          confirmLabel={action.type === "revoke" ? "Revoke document" : "Approve document"}
+          onCancel={() => setAction(null)}
+          onSubmit={() => void submitAction()}
+        >
+          <label className="block text-sm font-medium text-slate-700">
+            Reason for this action
+            <textarea required minLength={3} maxLength={500} autoFocus rows={3} className="input mt-1 w-full"
+              value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Explain why this administrative action is needed." />
+          </label>
+        </AdminActionDialog>
       )}
     </div>
   );

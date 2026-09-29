@@ -69,6 +69,7 @@ class Institution(Base):
 
     # Self-reported payment claim tracking (Additive)
     payment_claim_reference: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    payment_claim_interval: Mapped[str | None] = mapped_column(String(10), nullable=True)
     payment_claim_payer_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
     payment_claim_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     payment_rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)

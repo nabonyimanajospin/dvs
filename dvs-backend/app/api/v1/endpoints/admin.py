@@ -7,7 +7,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
@@ -1041,88 +1041,37 @@ def admin_reset_user_password(
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.super_admin)),
 ):
-    """Super admin sets a new temporary password for any non-super-admin user."""
-    from app.core.security import hash_password
-    from app.services.refresh_session_service import revoke_user_sessions
+    from app.services.admin_action_service import reset_institution_user_password
 
-    target = db.query(User).filter(User.id == user_id).first()
-    if not target:
-        raise HTTPException(status_code=404, detail="User not found")
-    if target.role == UserRole.super_admin:
-        raise HTTPException(status_code=400, detail="Cannot reset another super admin's password")
-    if target.id == actor.id:
-        raise HTTPException(status_code=400, detail="Use the Security tab to change your own password")
-
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
-    target.password_hash = hash_password(payload.new_password)
-    target.password_changed_at = now
-    # Force the user to change password on next login
-    revoke_user_sessions(db, target.id)
-
-    write_audit_log(
-        db,
-        action="admin.user.password_reset",
-        target_type="user",
-        target_id=target.email,
-        actor_user_id=actor.id,
-        actor_role=actor.role.value,
-        metadata={"target_user_id": str(target.id), "target_email": target.email},
-    )
-    db.commit()
+    target = reset_institution_user_password(db, actor, user_id, payload.new_password)
     return success_response(
         data={"status": "password_reset", "user_id": str(target.id), "email": target.email},
         request_id=getattr(request.state, "request_id", None),
     )
 
 
-class AdminRevokeDocumentPayload(BaseModel):
+class AdminDocumentActionPayload(BaseModel):
     reason: str = Field(..., min_length=3, max_length=500)
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def strip_reason(cls, value):
+        return value.strip() if isinstance(value, str) else value
 
 
 @router.post("/documents/{public_document_id}/revoke")
 def admin_revoke_document(
     public_document_id: str,
-    payload: AdminRevokeDocumentPayload,
+    payload: AdminDocumentActionPayload,
     request: Request,
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.super_admin)),
 ):
-    """Super admin revokes any document platform-wide regardless of institution."""
-    from app.models.enums import DocumentStatus
-    from app.services.verify_cache import invalidate_verify_cache
-    from app.services.stats_cache import invalidate_institution_stats
+    from app.services.document_service import revoke_document_record
 
-    row = db.query(Document).filter(Document.public_document_id == public_document_id).first()
-    if not row:
-        raise HTTPException(status_code=404, detail="Document not found")
-    if row.status == DocumentStatus.revoked:
-        raise HTTPException(status_code=400, detail="Document is already revoked")
-    if row.status == DocumentStatus.expired:
-        raise HTTPException(status_code=400, detail="Cannot revoke an expired document")
-
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
-    row.status = DocumentStatus.revoked
-    row.revoke_reason = payload.reason.strip()
-    row.revoked_at = now
-    row.last_modified_at = now
-    row.last_modified_by = actor.id
-
-    write_audit_log(
-        db,
-        action="admin.document.revoke",
-        target_type="document",
-        target_id=public_document_id,
-        actor_user_id=actor.id,
-        actor_role=actor.role.value,
-        metadata={"reason": payload.reason.strip(), "institution_id": str(row.institution_id)},
-    )
-    db.commit()
-    invalidate_verify_cache(public_document_id)
-    if row.institution_id:
-        invalidate_institution_stats(str(row.institution_id))
-
+    row = revoke_document_record(db, actor, public_document_id, payload.reason)
     return success_response(
-        data={"status": "revoked", "public_document_id": public_document_id},
+        data={"status": row.status.value, "public_document_id": row.public_document_id},
         request_id=getattr(request.state, "request_id", None),
     )
 
@@ -1130,116 +1079,16 @@ def admin_revoke_document(
 @router.post("/documents/{public_document_id}/force-approve")
 def admin_force_approve_document(
     public_document_id: str,
+    payload: AdminDocumentActionPayload,
     request: Request,
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.super_admin)),
 ):
-    """Super admin force-approves a pending document, bypassing maker-checker."""
-    from app.models.enums import DocumentStatus
-    from app.services.verify_cache import invalidate_verify_cache
-    from app.services.stats_cache import invalidate_institution_stats
-    from app.services.document_service import _stamp_pdf_or_raise, _safe_storage_id
-    from app.services.file_integrity import sha256_bytes
-    from app.services.qr import generate_qr_bytes
-    from app.services.signing import freeze_credential_snapshot, sign_document_for_institution
-    from app.services.storage import storage
-    from app.services.upload_validation import validate_pdf_content
-    from app.services.evidence_metadata import metadata_canonical_hash
-    from urllib.parse import quote
+    from app.services.document_service import approve_document_record
 
-    row = db.query(Document).filter(Document.public_document_id == public_document_id).first()
-    if not row:
-        raise HTTPException(status_code=404, detail="Document not found")
-    if row.status != DocumentStatus.pending_approval:
-        raise HTTPException(status_code=400, detail=f"Document is not pending approval (status: {row.status.value})")
-    if not row.file_object_key:
-        raise HTTPException(status_code=422, detail="Cannot approve: original PDF is missing from this document")
-
-    storage_backend = storage()
-    try:
-        content = storage_backend.read(row.file_object_key)
-    except Exception as exc:
-        raise HTTPException(status_code=503, detail="Document storage temporarily unavailable") from exc
-
-    validate_pdf_content(content)
-    if row.file_sha256 and sha256_bytes(content) != row.file_sha256:
-        raise HTTPException(status_code=409, detail="PDF integrity check failed — stored file has changed since registration")
-
-    verify_url = f"{settings.VERIFY_BASE_URL}/{quote(public_document_id, safe='')}"
-    qr_bytes = generate_qr_bytes(verify_url)
-    safe_file_id = _safe_storage_id(public_document_id)
-    meta = row.document_metadata or {}
-    qr_pos = meta.get("qr_position", "bottom_right")
-
-    stamped_pdf_key, stamped_hash = _stamp_pdf_or_raise(
-        content=content,
-        qr_bytes=qr_bytes,
-        public_id=public_document_id,
-        storage_backend=storage_backend,
-        safe_file_id=safe_file_id,
-        position=qr_pos,
-    )
-
-    inst = db.query(InstitutionModel).filter(InstitutionModel.id == row.institution_id).first()
-    if not inst:
-        raise HTTPException(status_code=404, detail="Institution not found")
-
-    meta_hash = metadata_canonical_hash(row.document_metadata or {})
-    row.credential_snapshot = freeze_credential_snapshot(
-        public_document_id=public_document_id,
-        holder_name=row.holder_name,
-        document_type=row.document_type,
-        department=row.department,
-        issue_year=row.issue_year,
-        grade_class=getattr(row, "grade_class", None),
-        evidence_type=getattr(row, "evidence_type", None) or "full_transcript",
-        expires_at=getattr(row, "expires_at", None),
-        stamped_file_sha256=stamped_hash,
-        file_sha256=getattr(row, "file_sha256", None),
-        metadata_hash=meta_hash,
-        institution_code=inst.code,
-        academic_records=[],
-    )
-    row.snapshot_version = 2
-    row.signature = sign_document_for_institution(
-        db=db,
-        institution=inst,
-        public_document_id=public_document_id,
-        holder_name=row.holder_name,
-        document_type=row.document_type,
-        department=row.department,
-        issue_year=row.issue_year,
-        file_sha256=stamped_hash,
-        metadata_hash=meta_hash,
-        credential_snapshot=row.credential_snapshot,
-    )
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
-    row.stamped_pdf_key = stamped_pdf_key
-    row.stamped_file_sha256 = stamped_hash
-    row.qr_code_path = f"{safe_file_id}_qr.png"
-    row.status = DocumentStatus.active
-    row.last_modified_at = now
-    row.last_modified_by = actor.id
-
-    from app.services.trial_service import atomic_increment_document_count
-    atomic_increment_document_count(db, inst)
-
-    write_audit_log(
-        db,
-        action="admin.document.force_approve",
-        target_type="document",
-        target_id=public_document_id,
-        actor_user_id=actor.id,
-        actor_role=actor.role.value,
-        metadata={"institution_id": str(row.institution_id), "note": "Force-approved by super admin"},
-    )
-    db.commit()
-    invalidate_verify_cache(public_document_id)
-    if row.institution_id:
-        invalidate_institution_stats(str(row.institution_id))
-
+    row = approve_document_record(db, actor, public_document_id, admin_reason=payload.reason)
     return success_response(
-        data={"status": "active", "public_document_id": public_document_id},
+        data={"status": row.status.value, "public_document_id": row.public_document_id},
         request_id=getattr(request.state, "request_id", None),
     )
 
@@ -1415,6 +1264,8 @@ def admin_list_all_documents(
             "public_document_id": doc.public_document_id,
             "institution_id": str(doc.institution_id),
             "institution_name": inst.name,
+            "institution_status": inst.status.value,
+            "revoke_reason": doc.revoke_reason,
             "holder_name": doc.holder_name,
             "document_type": doc.document_type,
             "department": doc.department,

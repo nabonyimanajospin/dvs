@@ -1,0 +1,170 @@
+"""Persisted-state regressions for admin recovery, notices and manual billing."""
+from datetime import datetime, timedelta, timezone
+from uuid import uuid4
+
+import pytest
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
+
+from app.api.deps import get_current_user, require_active_institution_user
+from app.api.v1.endpoints.admin_operations import router
+from app.core.config import settings
+from app.core.database import Base, get_db
+from app.core.security import verify_password
+from app.models.announcement import Announcement
+from app.models.billing import BillingRecord, InstitutionSubscription
+from app.models.enums import InstitutionStatus, UserRole
+from app.models.institution import Institution
+from app.models.logs import AuditLog
+from app.models.refresh_session import RefreshSession
+from app.models.support import PasswordResetToken
+from app.models.user import User
+from app.schemas.admin_operations import AnnouncementCreate
+from app.services.admin_action_service import reset_institution_user_password
+from app.services.announcement_service import list_announcements, publish_announcement, withdraw_announcement
+from app.services.billing_service import confirm_institution_payment_claim, get_institution_billing, seed_subscription_plans
+from app.services.support_view_service import build_support_view
+
+
+@pytest.fixture
+def state(monkeypatch):
+    monkeypatch.setattr(settings, "BILLING_CHARGES_ENABLED", True)
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        inst = Institution(name="Regression College", code="REG", official_email="office@reg.test",
+                           status=InstitutionStatus.approved, terms_agreed_at=datetime.now(timezone.utc),
+                           selected_tier="starter", payment_claim_interval="monthly", paid_status="payment_claimed")
+        admin = User(email="admin@reg.test", role=UserRole.super_admin, password_hash="old")
+        staff = User(email="staff@reg.test", role=UserRole.institution_admin, institution=inst, password_hash="old")
+        db.add_all([inst, admin, staff]); db.commit()
+        yield db, inst, admin, staff
+    engine.dispose()
+
+
+def test_reset_invalidates_sessions_and_pending_reset_links(state):
+    db, inst, admin, staff = state
+    expires = datetime.now(timezone.utc) + timedelta(days=1)
+    session = RefreshSession(user_id=staff.id, family_id=uuid4(), expires_at=expires)
+    reset = PasswordResetToken(user_id=staff.id, token_hash="old-reset", expires_at=expires)
+    db.add_all([session, reset]); db.commit()
+    reset_institution_user_password(db, admin, staff.id, "Temporary-123!")
+    db.refresh(session); db.refresh(reset)
+    assert staff.must_change_password is True
+    assert staff.password_changed_at is not None
+    assert verify_password("Temporary-123!", staff.password_hash)
+    assert session.revoked_at is not None and reset.used_at is not None
+    assert db.query(AuditLog).filter_by(action="admin.user.password_reset").count() == 1
+    with pytest.raises(HTTPException) as denied:
+        require_active_institution_user(staff, db)
+    assert denied.value.status_code == 403
+
+
+def test_reset_cannot_target_superadmin(state):
+    db, inst, admin, staff = state
+    with pytest.raises(HTTPException):
+        reset_institution_user_password(db, admin, admin.id, "Temporary-123!")
+    assert admin.password_hash == "old"
+
+
+def test_reset_audit_failure_rolls_back_password(state, monkeypatch):
+    db, inst, admin, staff = state
+    import app.services.admin_action_service as service
+    def fail(*args, **kwargs):
+        raise RuntimeError("audit unavailable")
+    monkeypatch.setattr(service, "write_audit_log", fail)
+    with pytest.raises(RuntimeError):
+        reset_institution_user_password(db, admin, staff.id, "Temporary-123!")
+    db.rollback(); db.refresh(staff)
+    assert staff.password_hash == "old"
+    assert not staff.must_change_password
+
+
+def test_announcements_hide_expired_and_withdrawn_records_and_preserve_history(state):
+    db, inst, admin, staff = state
+    visible = publish_announcement(db, AnnouncementCreate(title="Scheduled update", body="Maintenance starts on Saturday."), admin)
+    old = Announcement(title="Expired notice", body="Historical notice", created_by=admin.id,
+                       expires_at=datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=1))
+    db.add(old); db.commit()
+    assert [row["id"] for row in list_announcements(db)["items"]] == [visible["id"]]
+    from uuid import UUID
+    withdraw_announcement(db, UUID(visible["id"]), admin)
+    withdraw_announcement(db, UUID(visible["id"]), admin)
+    assert list_announcements(db)["total"] == 0
+    assert list_announcements(db, include_inactive=True)["total"] == 2
+    assert db.query(AuditLog).filter_by(action="announcement.withdrawn").count() == 1
+
+
+def test_expired_announcement_is_rejected_without_publishing(state):
+    db, inst, admin, staff = state
+    with pytest.raises(HTTPException):
+        publish_announcement(db, AnnouncementCreate(title="Expired notice", body="Do not publish this message.",
+                             expires_at=datetime.now(timezone.utc) - timedelta(minutes=1)), admin)
+    assert db.query(Announcement).count() == 0
+
+
+def test_announcement_http_permissions_and_trim_validation(state):
+    db, inst, admin, staff = state
+    app = FastAPI()
+    app.include_router(router, prefix="/api/v1")
+    @app.middleware("http")
+    async def request_id(request, call_next):
+        request.state.request_id = "regression"
+        return await call_next(request)
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_current_user] = lambda: staff
+    client = TestClient(app)
+    assert client.post("/api/v1/admin/announcements", json={"title": "Notice", "body": "A platform announcement"}).status_code == 403
+    assert client.get("/api/v1/institutions/announcements").status_code == 200
+    app.dependency_overrides[get_current_user] = lambda: admin
+    assert client.post("/api/v1/admin/announcements", json={"title": "   ", "body": "         "}).status_code == 422
+    assert client.post("/api/v1/admin/announcements", json={"title": "Notice", "body": "A platform announcement"}).status_code == 201
+
+
+def test_support_view_does_not_change_expired_trial_or_identity(state):
+    db, inst, admin, staff = state
+    inst.trial_start_date = datetime.now(timezone.utc) - timedelta(days=100)
+    inst.trial_end_date = datetime.now(timezone.utc) - timedelta(days=10)
+    inst.billing_status = "trial"
+    db.commit()
+    snapshot = build_support_view(db, inst.id, actor=admin, reason="Investigate issuance failure")
+    db.refresh(inst)
+    assert snapshot["read_only"] and snapshot["blockers"]
+    assert inst.billing_status == "trial"
+    assert admin.institution_id is None and admin.role == UserRole.super_admin
+    assert db.query(AuditLog).filter_by(action="admin.support_view_opened").count() == 1
+
+
+def test_manual_payment_records_finite_monthly_period_and_is_idempotent(state):
+    db, inst, admin, staff = state
+    seed_subscription_plans(db)
+    confirm_institution_payment_claim(db, inst.id, "MOMO-123", "momo_personal", actor=admin)
+    sub = db.query(InstitutionSubscription).filter_by(institution_id=inst.id).one()
+    assert not sub.is_comped
+    assert (sub.current_period_end - sub.current_period_start).days == 30
+    assert inst.billing_status == "active_paid" and inst.paid_status == "paid"
+    row = db.query(BillingRecord).filter_by(institution_id=inst.id).one()
+    assert row.currency == "RWF" and row.amount_cents == 15000
+    original_end = sub.current_period_end
+    confirm_institution_payment_claim(db, inst.id, "MOMO-123", "momo_personal", actor=admin)
+    db.refresh(sub)
+    assert db.query(BillingRecord).count() == 1
+    assert sub.current_period_end == original_end
+    confirm_institution_payment_claim(db, inst.id, "MOMO-456", "momo_personal", actor=admin)
+    assert sub.current_period_end == original_end + timedelta(days=30)
+
+
+def test_expired_subscription_does_not_reactivate_from_legacy_flags(state):
+    db, inst, admin, staff = state
+    seed_subscription_plans(db)
+    confirm_institution_payment_claim(db, inst.id, "MOMO-expiry", "momo_personal", actor=admin)
+    sub = db.query(InstitutionSubscription).filter_by(institution_id=inst.id).one()
+    sub.current_period_end = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=1)
+    db.commit()
+    first = get_institution_billing(db, inst.id)
+    second = get_institution_billing(db, inst.id)
+    assert first["subscription"]["status"] == second["subscription"]["status"] == "past_due"
+    assert inst.billing_status == "expired"

@@ -121,16 +121,17 @@ def test_authenticated_pdf_trust_gate(audit_http, monkeypatch, route, issue, exp
 
 
 def test_approval_rejects_replaced_source_before_signing(monkeypatch):
+    monkeypatch.setattr("app.services.billing_service.assert_can_issue_document", lambda *args: None)
     inst = SimpleNamespace(id=uuid4(), status=InstitutionStatus.approved, terms_agreed_at=datetime.now(timezone.utc))
     actor = SimpleNamespace(id=uuid4(), role=UserRole.institution_admin, institution=inst, institution_id=inst.id)
-    row = SimpleNamespace(status=DocumentStatus.pending_approval, created_by=uuid4(),
+    row = SimpleNamespace(status=DocumentStatus.pending_approval, created_by=uuid4(), institution_id=inst.id,
                           file_object_key="source.pdf", file_sha256=hashlib.sha256(b"original").hexdigest())
     db = MagicMock()
     q = MagicMock()
     db.query.return_value = q
     q.filter.return_value = q
     q.with_for_update.return_value = q
-    q.first.return_value = row
+    q.first.side_effect = [row, inst]
     backend = MagicMock()
     backend.read.return_value = b"replaced"
     monkeypatch.setattr(document_service, "storage", lambda: backend)

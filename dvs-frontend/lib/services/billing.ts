@@ -45,14 +45,32 @@ export type InstitutionBilling = {
   publishable_key: string | null;
   accepted_methods: string[];
   manual_payment_instructions: string;
+  manual_payment_recipient?: string | null;
+  manual_payment_number?: string | null;
+  manual_payment_bank_account?: string | null;
   institution?: {
     name: string;
     code: string;
+    billing_status?: string;
+    paid_status?: string;
+    selected_tier?: string;
+    payment_claim_interval?: "monthly" | "annual";
+    trial_start_date?: string | null;
+    trial_end_date?: string | null;
+    trial_doc_quota?: number;
+    docs_issued_count?: number;
+    trial_paused?: boolean;
+    trial_paused_at?: string | null;
+    payment_claim_reference?: string | null;
+    payment_claim_submitted_at?: string | null;
+    payment_rejection_reason?: string | null;
+    payment_confirmed_at?: string | null;
   };
   subscription: {
     status: string;
     is_comped: boolean;
     comp_reason: string | null;
+    comp_end_date?: string | null;
     started_at: string | null;
     current_period_start: string | null;
     current_period_end: string | null;
@@ -162,10 +180,55 @@ export function formatPriceLine(amount: number, currency: string, interval = "mo
   return `${money} / ${interval}`;
 }
 
-export async function getInstitutionBilling(): Promise<InstitutionBilling> {
-  const res = await apiFetchWithAuth<ApiEnvelope<InstitutionBilling>>("/institutions/billing");
+export async function getInstitutionBilling(signal?: AbortSignal): Promise<InstitutionBilling> {
+  const res = await apiFetchWithAuth<ApiEnvelope<InstitutionBilling>>("/institutions/billing", { signal });
   if (!res.success) throw new Error(res.error?.message || "Failed to load billing");
   return res.data;
+}
+
+export type PricingTier = {
+  id: string;
+  tier_key: string;
+  name: string;
+  description: string;
+  price_rwf_monthly?: number;
+  price_rwf_annual: number;
+  doc_quota_monthly?: number;
+  doc_quota_annual: number;
+  overage_per_doc_rwf: number;
+};
+
+export async function getPricingTiers(signal?: AbortSignal): Promise<PricingTier[]> {
+  const res = await apiFetchWithAuth<ApiEnvelope<{ items: PricingTier[] }>>(
+    "/institutions/pricing-tiers", { signal },
+  );
+  if (!res.success) throw new Error(res.error?.message || "Failed to load pricing options");
+  if (!res.data.items.length) throw new Error("No plans are currently available. Please contact DDVS support.");
+  return res.data.items;
+}
+
+export async function submitPaymentClaim(payload: {
+  selected_tier: string;
+  selected_interval: "monthly" | "annual";
+  momo_reference: string;
+  payer_name: string;
+  note?: string;
+}): Promise<void> {
+  const res = await apiFetchWithAuth<ApiEnvelope<unknown>>("/institutions/claim-payment", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.success) throw new Error(res.error?.message || "Failed to submit payment notice");
+}
+
+export async function rejectAdminPaymentClaim(institutionId: string, reason: string): Promise<void> {
+  const res = await apiFetchWithAuth<ApiEnvelope<unknown>>("/admin/payments/reject", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ institution_id: institutionId, rejection_reason: reason }),
+  });
+  if (!res.success) throw new Error(res.error?.message || "Failed to reject payment notice");
 }
 
 export async function getAdminBillingOverview(): Promise<AdminBillingOverview> {

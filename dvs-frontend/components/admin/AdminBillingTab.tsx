@@ -24,6 +24,7 @@ export type AdminPaymentInstitutionWithClaim = AdminPaymentInstitutionItem & {
 export default function AdminBillingTab() {
   const [institutions, setInstitutions] = useState<AdminPaymentInstitutionWithClaim[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [search, setSearch] = useState("");
 
   const [confirmModal, setConfirmModal] = useState<{
@@ -45,7 +46,7 @@ export default function AdminBillingTab() {
   } | null>(null);
 
   async function handleExtendTrialSubmit() {
-    if (!extendModal) return;
+    if (!extendModal || submitting) return;
     if (extendModal.extraDays <= 0 || extendModal.extraDays > 365) {
       showToast("Please enter a valid number of days between 1 and 365.", "error");
       return;
@@ -75,11 +76,12 @@ export default function AdminBillingTab() {
 
   async function loadData() {
     setLoading(true);
+    setLoadError("");
     try {
       const items = await listAdminInstitutionPayments();
       setInstitutions(items as AdminPaymentInstitutionWithClaim[]);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Failed to load payment records", "error");
+      setLoadError(err instanceof Error ? err.message : "Failed to load payment records");
     } finally {
       setLoading(false);
     }
@@ -90,7 +92,7 @@ export default function AdminBillingTab() {
   }, []);
 
   async function handleConfirmPayment() {
-    if (!confirmModal) return;
+    if (!confirmModal || submitting) return;
     if (!confirmModal.momoReference.trim()) {
       showToast("Please enter a MoMo transaction reference ID.", "error");
       return;
@@ -114,7 +116,7 @@ export default function AdminBillingTab() {
   }
 
   async function handleRejectClaim() {
-    if (!rejectModal) return;
+    if (!rejectModal || submitting) return;
     if (!rejectModal.reason.trim()) {
       showToast("Please provide a rejection reason.", "error");
       return;
@@ -141,6 +143,8 @@ export default function AdminBillingTab() {
   }
 
   async function handleTogglePause(inst: AdminPaymentInstitutionWithClaim) {
+    if (submitting) return;
+    setSubmitting(true);
     try {
       if (inst.trial_paused) {
         await resumeAdminTrial(inst.id);
@@ -152,6 +156,8 @@ export default function AdminBillingTab() {
       await loadData();
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to toggle trial pause state", "error");
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -175,6 +181,11 @@ export default function AdminBillingTab() {
         title="Payment & Trial Administration Console"
         subtitle="Verify self-reported MoMo payments, manage trial quotas, and review billing invoices."
       />
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {loadError && <p role="alert" className="text-sm text-red-700">{loadError}</p>}
+        <button type="button" className="btn btn-outline text-xs" disabled={loading || submitting} onClick={() => void loadData()}>{loading ? "Refreshing…" : "Refresh payments"}</button>
+      </div>
 
       {/* Metric Summary Overview */}
       <div className="grid gap-3 sm:grid-cols-4">
@@ -376,12 +387,14 @@ export default function AdminBillingTab() {
                       </button>
                       <button
                         className="btn btn-outline text-[11px] py-1 px-2 text-slate-600"
+                        disabled={submitting || inst.billing_status === "active_paid"}
                         onClick={() => void handleTogglePause(inst)}
                       >
                         {inst.trial_paused ? "Resume" : "Pause"}
                       </button>
                       <button
                         className="btn btn-outline text-[11px] py-1 px-2 text-brand-700 border-brand-200 hover:bg-brand-50"
+                        disabled={submitting || inst.billing_status === "active_paid"}
                         onClick={() => setExtendModal({ institution: inst, extraDays: 14, reason: "" })}
                       >
                         Extend (+Days)

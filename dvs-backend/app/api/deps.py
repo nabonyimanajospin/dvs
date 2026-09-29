@@ -105,6 +105,9 @@ def require_active_institution_user(
     if user.role == UserRole.super_admin:
         return user
 
+    if getattr(user, "must_change_password", False):
+        raise HTTPException(status_code=403, detail="Password change required before accessing this resource")
+
     inst = getattr(user, "institution", None)
     if inst is None and user.institution_id:
         inst = _load_user_institution(db, user)

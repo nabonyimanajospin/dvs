@@ -26,37 +26,10 @@ logger = logging.getLogger("ddvs.trial_service")
 
 
 def seed_default_pricing_tiers(db: Session) -> list[SubscriptionPlan]:
-    """Ensure pricing tiers are seeded in DB without hardcoding prices in business logic.
-
-    Q19 fix: INSERT-ONLY — existing rows are never overwritten so that
-    operator-adjusted prices survive restarts and public pricing requests.
-    """
-    for tier in INITIAL_PRICING_TIERS:
-        exists = (
-            db.query(SubscriptionPlan.id)
-            .filter(SubscriptionPlan.slug == tier["tier_key"])
-            .scalar()
-        )
-        if not exists:
-            plan = SubscriptionPlan(
-                slug=tier["tier_key"],
-                name=tier["name"],
-                description=tier["description"],
-                price_annual_rwf=tier["price_rwf_annual"],
-                overage_per_doc_rwf=tier["overage_per_doc_rwf"],
-                document_limit_monthly=tier["doc_quota_annual"],
-                currency="RWF",
-                billing_interval="year",
-                period_days=365,
-                trial_days=DEFAULT_TRIAL_DAYS,
-                is_public=True,
-                is_active=True,
-                is_selectable=True,
-            )
-            db.add(plan)
-    db.commit()
-    return db.query(SubscriptionPlan).filter(SubscriptionPlan.is_active == True).all()
-
+    """Use one catalog so startup order cannot change prices or quota units."""
+    from app.services.billing_service import seed_subscription_plans
+    seed_subscription_plans(db)
+    return db.query(SubscriptionPlan).filter(SubscriptionPlan.is_active.is_(True)).all()
 
 
 def initialize_institution_trial(
@@ -66,6 +39,8 @@ def initialize_institution_trial(
     actor: User | None = None,
 ) -> Institution:
     """Initialize trial parameters upon institution onboarding acknowledgment."""
+    if institution.trial_start_date is not None:
+        return institution
     now = datetime.now(timezone.utc)
     institution.trial_start_date = now
     institution.trial_end_date = now + timedelta(days=DEFAULT_TRIAL_DAYS)
@@ -125,11 +100,12 @@ def check_issuance_permitted(institution: Institution) -> None:
     trial_end = _to_utc(getattr(institution, "trial_end_date", None))
 
     # If trial parameter is uninitialized (legacy mock data), permit issuance
-    if trial_end is None and docs_issued == 0 and not getattr(institution, "trial_start_date", None):
+    if (trial_end is None and docs_issued == 0 and not getattr(institution, "trial_start_date", None)
+            and getattr(institution, "billing_status", "trial") == "trial"):
         return
 
     is_quota_exceeded = docs_issued >= quota
-    is_date_expired = trial_end is not None and now > trial_end
+    is_date_expired = trial_end is not None and now >= trial_end
     is_billing_expired = getattr(institution, "billing_status", "trial") == "expired"
 
     if is_quota_exceeded or is_date_expired or is_billing_expired:
@@ -158,12 +134,25 @@ def atomic_increment_document_count(db: Session, institution: Institution) -> No
         return
 
     # SQL atomic increment — safe under concurrent transactions
-    db.execute(
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    result = db.execute(
         update(Institution)
-        .where(Institution.id == institution.id)
+        .where(
+            Institution.id == institution.id,
+            Institution.trial_paused.is_(False),
+            (Institution.billing_status == "active_paid") | (
+                (Institution.billing_status == "trial")
+                & (Institution.docs_issued_count < Institution.trial_doc_quota)
+                & ((Institution.trial_end_date.is_(None)) | (Institution.trial_end_date > now))
+            ),
+        )
         .values(docs_issued_count=Institution.docs_issued_count + 1)
         .execution_options(synchronize_session=False)
     )
+    if result.rowcount == 0:
+        db.refresh(institution)
+        check_issuance_permitted(institution)
+        raise HTTPException(status_code=402, detail="Document issuance is unavailable for this billing state")
     db.flush()
     # Refresh to read the committed value for threshold checks.
     # Guard: only call db.refresh on real ORM-managed Institution instances —
@@ -176,7 +165,7 @@ def atomic_increment_document_count(db: Session, institution: Institution) -> No
         new_count = getattr(institution, "docs_issued_count", 0) or 0
     quota = getattr(institution, "trial_doc_quota", DEFAULT_TRIAL_DOC_QUOTA) or DEFAULT_TRIAL_DOC_QUOTA
 
-    if new_count == int(quota * 0.8):
+    if new_count == max(1, int(quota * 0.8)) and institution.billing_status == "trial":
         inst_name = getattr(institution, "name", "Institution")
         inst_id = getattr(institution, "id", "")
         inst_email = getattr(institution, "official_email", None)
@@ -285,80 +274,61 @@ def resume_institution_trial(db: Session, actor: User, institution_id: str) -> I
 
 
 def evaluate_all_institution_trials(db: Session) -> dict:
-    """Scheduled background evaluation for trial thresholds, dual-condition expiry, and silent trials."""
+    """Expire trials and queue durable, deduplicated milestone notifications."""
     if not getattr(settings, "ENABLE_PAYMENT_TRIAL_MODULE", True):
         return {"status": "disabled"}
+    from hashlib import sha256
+    from html import escape
+    from app.models.support import SubscriptionReminderLog
+    from app.services.outbox_service import queue_transactional_email
 
     now = datetime.now(timezone.utc)
-    institutions = db.query(Institution).all()
-
-    evaluated_count = 0
+    institutions = db.query(Institution).filter(
+        Institution.billing_status == "trial", Institution.trial_paused.is_(False),
+    ).with_for_update(skip_locked=True).all()
     expired_count = 0
     silent_trials_flagged = 0
-
     for inst in institutions:
-        evaluated_count += 1
-        if inst.trial_paused or inst.billing_status == "active_paid":
-            continue
-
         trial_start = _to_utc(inst.trial_start_date)
         trial_end = _to_utc(inst.trial_end_date)
-
-        if not trial_start:
+        if trial_start is None:
             continue
-
         days_elapsed = (now - trial_start).days
-        quota = inst.trial_doc_quota or DEFAULT_TRIAL_DOC_QUOTA
+        quota = inst.trial_doc_quota if inst.trial_doc_quota is not None else DEFAULT_TRIAL_DOC_QUOTA
         used = inst.docs_issued_count or 0
-
-        # Milestone notification stubs (Day 30 & Day 60)
-        if days_elapsed in (30, 60):
-            logger.info(
-                f"[BILLING_NOTIFICATION_STUB] Institution {inst.name} milestone alert: {days_elapsed} days in trial "
-                f"({used}/{quota} docs used)."
-            )
-
-        # Silent trial check (0 docs issued near day 75+)
-        if days_elapsed >= 75 and used == 0:
-            silent_trials_flagged += 1
-            logger.info(
-                f"[BILLING_NOTIFICATION_STUB] Silent trial flagged for manual founder review: Institution {inst.name} "
-                f"has issued 0 documents after {days_elapsed} days."
-            )
-
-        # Dual condition expiry check
-        is_quota_exceeded = used >= quota
-        is_date_expired = trial_end is not None and now > trial_end
-
-        if (is_quota_exceeded or is_date_expired) and inst.billing_status == "trial":
+        quota_exceeded = used >= quota
+        expired = quota_exceeded or (trial_end is not None and now >= trial_end)
+        silent = days_elapsed >= 75 and used == 0
+        notice = "expired" if expired else "silent" if silent else "d60" if days_elapsed >= 60 else "d30" if days_elapsed >= 30 else None
+        if notice:
+            key = "t" + sha256(trial_start.isoformat().encode()).hexdigest()[:10] + ":" + notice
+            sent = db.query(SubscriptionReminderLog).filter(
+                SubscriptionReminderLog.institution_id == inst.id,
+                SubscriptionReminderLog.reminder_key == key,
+            ).first()
+            if not sent:
+                subject = "DDVS trial expired" if expired else "DDVS trial progress"
+                message = "Your free trial has ended. Choose a plan in Billing to keep issuing documents." if expired else (
+                    "You have not issued a document yet. Contact support if you need help getting started." if silent else
+                    f"You have used {used} of {quota} trial documents. Review your trial and available plans in Billing."
+                )
+                queue_transactional_email(db, inst.official_email, subject,
+                    f"<p>Hello {escape(inst.name)},</p><p>{message}</p>",
+                    {"institution_id": str(inst.id), "notice": f"trial_{notice}"})
+                db.add(SubscriptionReminderLog(institution_id=inst.id, reminder_key=key))
+                if silent:
+                    silent_trials_flagged += 1
+        if expired:
             inst.billing_status = "expired"
-            inst.paid_status = "invoiced"
+            # A pending claim remains reviewable when the trial expires.
             expired_count += 1
-            # Q21 fix: commit state AND audit in the same transaction so
-            # a process crash between the two cannot leave an uncommitted audit.
-            write_audit_log(
-                db,
-                action="billing_trial_expired",
-                target_type="Institution",
-                target_id=str(inst.id),
-                actor_user_id=None,
-                actor_role=None,
-                metadata={
-                    "reason": "quota_exceeded" if is_quota_exceeded else "date_expired",
-                    "docs_used": used,
-                    "quota": quota,
-                    "days_elapsed": days_elapsed,
-                },
-            )
-            db.commit()
-
-
-    return {
-        "status": "completed",
-        "evaluated": evaluated_count,
-        "newly_expired": expired_count,
-        "silent_trials_flagged": silent_trials_flagged,
-    }
+            write_audit_log(db, action="billing_trial_expired", target_type="Institution",
+                target_id=str(inst.id), actor_user_id=None, actor_role=None,
+                metadata={"reason": "quota_exceeded" if quota_exceeded else "date_expired",
+                    "docs_used": used, "quota": quota, "days_elapsed": days_elapsed})
+    db.commit()
+    return {"status": "completed", "evaluated": len(institutions),
+        "newly_expired": expired_count, "silent_trials_flagged": silent_trials_flagged}
 
 
 def submit_payment_claim(
@@ -376,7 +346,23 @@ def submit_payment_claim(
     if not momo_reference or not momo_reference.strip():
         raise HTTPException(status_code=400, detail="MoMo transaction reference is required")
 
-    institution.selected_tier = selected_tier
+    from app.services.billing_service import _validate_paid_plan_slug, seed_subscription_plans
+    if selected_interval not in {"monthly", "annual"}:
+        raise HTTPException(status_code=400, detail="Choose monthly or annual billing")
+    if len(momo_reference.strip()) > 100:
+        raise HTTPException(status_code=400, detail="Payment reference is too long")
+    seed_subscription_plans(db)
+    plan = _validate_paid_plan_slug(db, selected_tier)
+    institution = db.query(Institution).filter(Institution.id == institution.id).with_for_update().one()
+    if institution.paid_status == "payment_claimed":
+        if (institution.payment_claim_reference == momo_reference.strip()
+                and institution.selected_tier == plan.slug
+                and institution.payment_claim_interval == selected_interval):
+            return institution
+        raise HTTPException(status_code=409, detail="A payment claim is already awaiting review")
+    institution.selected_tier = plan.slug
+    institution.payment_claim_interval = selected_interval
+    institution.payment_rejection_reason = None
     institution.payment_claim_reference = momo_reference.strip()
     institution.payment_claim_payer_name = payer_name.strip() if payer_name else None
     institution.payment_claim_note = note.strip() if note else None
@@ -416,6 +402,8 @@ def reject_payment_claim(
     if not institution:
         raise HTTPException(status_code=404, detail="Institution not found")
 
+    if institution.paid_status != "payment_claimed":
+        raise HTTPException(status_code=409, detail="There is no payment claim awaiting review")
     institution.paid_status = "unpaid"
     institution.payment_rejection_reason = rejection_reason.strip() if rejection_reason else "Payment claim could not be verified."
 
