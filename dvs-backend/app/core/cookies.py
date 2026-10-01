@@ -11,6 +11,29 @@ from fastapi.responses import Response
 
 from app.core.config import settings
 
+PROOF_ACCESS_COOKIE = "dvs_proof_token"
+
+
+def set_proof_access_cookies(response: Response, document_id: str, token: str) -> None:
+    """Scope short lived proof access to the PDF and dispute routes for one document."""
+    from urllib.parse import quote
+
+    encoded_id = quote(document_id, safe="")
+    paths = (
+        f"/api/v1/verification/{encoded_id}/pdf",
+        f"/api/v1/documents/{encoded_id}/dispute",
+    )
+    for path in paths:
+        response.set_cookie(
+            PROOF_ACCESS_COOKIE,
+            token,
+            max_age=settings.OTP_CODE_TTL_SECONDS,
+            httponly=True,
+            secure=cookies_are_secure(),
+            samesite="strict",
+            path=path,
+        )
+
 
 def cookies_are_secure() -> bool:
     return bool(settings.ENV and settings.ENV.lower() == "production")
