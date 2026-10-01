@@ -12,6 +12,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_compliant_roles
+from app.core.cookies import PROOF_ACCESS_COOKIE
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.responses import success_response
@@ -31,14 +32,12 @@ from app.services.bulk_document_service import (
 from app.services.document_service import (
     create_document_record,
     dispute_document_record,
-    list_documents_for_actor,
     revoke_document_record,
     reissue_document_record,
     approve_document_record,
     approve_documents_bulk,
     attach_source_pdf_to_pending_document,
 )
-from app.services.email_service import send_document_registered_student_notice
 from app.services.rate_limit import InMemoryRateLimiter
 from app.services.rate_limit_redis import RedisRateLimiter
 from app.services.storage import stamped_asset_url
@@ -827,7 +826,6 @@ def reissue_document(
 
 class _DisputeBody(BaseModel):
     contact_email: EmailStr
-    token: str | None = None
 
 
 @router.post("/{public_document_id:path}/dispute", response_model=ApiResponse[StatusResponse])
@@ -851,7 +849,8 @@ def dispute_document(
 
     from app.services.verification_service import document_requires_proof_unlock
     from app.services.otp_service import validate_proof_access_token
-    if document_requires_proof_unlock(row) and not validate_proof_access_token(public_document_id, body.token):
+    proof_token = request.cookies.get(PROOF_ACCESS_COOKIE)
+    if document_requires_proof_unlock(row) and not validate_proof_access_token(public_document_id, proof_token):
         raise HTTPException(
             status_code=403,
             detail="Disputing this document requires a valid verification code.",
