@@ -30,11 +30,11 @@ def _send_email(to: str, subject: str, body: str) -> None:
         )
         import sys, re
         plain_text = re.sub(r"<[^>]+>", "", body).strip()
-        print(f"\n============================================================", file=sys.stdout)
+        print("\n============================================================", file=sys.stdout)
         print(f"MOCK EMAIL SENT TO: {to}", file=sys.stdout)
         print(f"Subject: {subject}", file=sys.stdout)
         print(f"Content:\n{plain_text}", file=sys.stdout)
-        print(f"============================================================\n", file=sys.stdout)
+        print("============================================================\n", file=sys.stdout)
         sys.stdout.flush()
         return
 
@@ -445,7 +445,7 @@ def send_subscription_expired_downgrade(
     previous_plan: str,
     free_doc_limit: int,
 ) -> None:
-    subject = f"Your DDVS plan has moved to Free — action optional"
+    subject = "Your DDVS plan has moved to Free — action optional"
     body = f"""
     <p>Dear {institution_name} team,</p>
     <p>Your <strong>{previous_plan}</strong> subscription has ended. Your institution has been moved to the <strong>Free</strong> plan automatically.</p>
