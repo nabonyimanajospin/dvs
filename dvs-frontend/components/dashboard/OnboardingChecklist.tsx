@@ -97,20 +97,21 @@ export default function OnboardingChecklist({
   }
 
   return (
-    <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-5">
+    <section aria-labelledby="institution-setup-title" className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-amber-700">
-            Getting started
+          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-brand-700">
+            Setup
           </p>
-          <h2 className="mt-1 text-lg font-semibold text-slate-900">
-            Complete your institution setup ({completed}/{steps.length})
+          <h2 id="institution-setup-title" className="mt-1 font-sans text-lg font-semibold text-slate-900">
+            Finish setting up your institution
           </h2>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="mt-1 text-sm text-slate-600" aria-live="polite">
+            {completed} of {steps.length} steps complete. {" "}
             Follow these steps so your team can issue trusted documents right away.
           </p>
         </div>
-        <button type="button" onClick={dismiss} className="text-xs text-slate-500 hover:text-slate-700">
+        <button type="button" onClick={dismiss} className="min-h-10 rounded-md px-3 text-sm text-slate-600 hover:bg-slate-100 hover:text-slate-900">
           Dismiss
         </button>
       </div>
@@ -118,8 +119,8 @@ export default function OnboardingChecklist({
         {steps.map((step, index) => (
           <li
             key={step.id}
-            className={`flex items-center gap-3 rounded-xl border px-4 py-3 ${
-              step.done ? "border-emerald-200 bg-emerald-50/60" : "border-white bg-white"
+            className={`flex items-center gap-3 rounded-lg border px-4 py-3 ${
+              step.done ? "border-emerald-200 bg-emerald-50/60" : "border-slate-200 bg-slate-50/60"
             }`}
           >
             <span
@@ -136,13 +137,13 @@ export default function OnboardingChecklist({
               {!step.done && <p className="text-xs text-slate-500">{step.detail}</p>}
             </div>
             {!step.done && (
-              <Link href={step.href} className="btn btn-primary shrink-0 py-1.5 text-xs">
-                Go
+              <Link href={step.href} className="btn btn-outline min-h-10 shrink-0 py-1.5 text-xs">
+                Continue
               </Link>
             )}
           </li>
         ))}
       </ol>
-    </div>
+    </section>
   );
 }
