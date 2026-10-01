@@ -19,7 +19,6 @@ type AdminInstitutionsTabProps = {
     institutionId: string;
     institutionName: string;
   }) => void;
-  onOpenBilling: () => void;
 };
 
 const COPY: Record<InstitutionTabVariant, { title: string; subtitle: string; emptyTitle: string; emptyDesc: string; emptyIcon: string }> = {
@@ -108,7 +107,6 @@ export default function AdminInstitutionsTab({
   institutions,
   onApprove,
   onSelectAction,
-  onOpenBilling,
 }: AdminInstitutionsTabProps) {
   const copy = COPY[variant];
   const from = variant;

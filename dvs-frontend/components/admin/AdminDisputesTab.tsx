@@ -38,11 +38,9 @@ function relativeTime(iso: string): string {
 
 // Local inline confirmation so the user must explicitly confirm per-row resolve
 function ResolveButton({
-  id,
   resolving,
   onConfirm,
 }: {
-  id: string;
   resolving: boolean;
   onConfirm: () => void;
 }) {
@@ -208,7 +206,6 @@ export default function AdminDisputesTab({
                           Inspect ↗
                         </Link>
                         <ResolveButton
-                          id={d.public_document_id}
                           resolving={resolvingId === d.public_document_id}
                           onConfirm={() => onResolve(d.public_document_id)}
                         />
