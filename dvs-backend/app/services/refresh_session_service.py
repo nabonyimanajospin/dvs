@@ -60,12 +60,14 @@ def revoke_family(db: Session, family_id: UUID) -> None:
         raise
 
 
-def revoke_user_sessions(db: Session, user_id: UUID) -> None:
+def revoke_user_sessions(db: Session, user_id: UUID, *, commit: bool = True) -> None:
     now = _now()
     db.query(RefreshSession).filter(
         RefreshSession.user_id == user_id,
         RefreshSession.revoked_at.is_(None),
     ).update({RefreshSession.revoked_at: now}, synchronize_session=False)
+    if not commit:
+        return
     try:
         db.commit()
     except Exception:

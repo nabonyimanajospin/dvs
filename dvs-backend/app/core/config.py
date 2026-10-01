@@ -46,7 +46,7 @@ class Settings(BaseSettings):
     ]
     SIGNING_KEY_PASSWORD: str = "change-signing-key-password"
     COOKIE_DOMAIN: str = ""  # e.g., ".verify.rw" in production if using subdomains
-    KMS_PROVIDER: str = "envelope"  # "envelope", "local", "vault", or "aws"
+    KMS_PROVIDER: str = "envelope"  # Supported: "envelope", "local", or "aws".
     KMS_MASTER_KEY: str = ""  # If unset, uses SIGNING_KEY_PASSWORD as master secret
     AWS_KMS_KEY_ID: str = ""
     AWS_REGION: str = "us-east-1"
@@ -108,20 +108,30 @@ def _warn_default_secrets(s: Settings) -> None:
     is_prod = s.ENV and s.ENV.lower() == "production"
 
     checks = [
-        (s.SECRET_KEY, _KNOWN_BAD_SECRETS, "SECRET_KEY", "Generate a 32+ char random value: python -c \"import secrets; print(secrets.token_hex(32))\""),
-        (s.AUDIT_HMAC_KEY, _KNOWN_BAD_SECRETS, "AUDIT_HMAC_KEY", "Generate a 32+ char random value"),
-        (s.SIGNING_KEY_PASSWORD, _KNOWN_BAD_SECRETS, "SIGNING_KEY_PASSWORD", "Generate a 24+ char random value"),
-        (s.SUPER_ADMIN_PASSWORD, _KNOWN_BAD_SECRETS, "SUPER_ADMIN_PASSWORD", "Set a strong unique password (16+ chars)"),
+        (s.SECRET_KEY, "SECRET_KEY", 32, "Generate a 32+ char random value: python -c \"import secrets; print(secrets.token_hex(32))\""),
+        (s.AUDIT_HMAC_KEY, "AUDIT_HMAC_KEY", 32, "Generate a 32+ char random value"),
+        (s.SIGNING_KEY_PASSWORD, "SIGNING_KEY_PASSWORD", 24, "Generate a 24+ char random value"),
+        (s.SUPER_ADMIN_PASSWORD, "SUPER_ADMIN_PASSWORD", 16, "Set a strong unique password (16+ chars)"),
     ]
 
-    for value, bad_set, name, hint in checks:
-        if value in bad_set:
-            msg = f"FATAL: {name} is using an insecure default value. {hint}"
+    for value, name, min_length, hint in checks:
+        if value in _KNOWN_BAD_SECRETS or len(value) < min_length:
+            msg = f"FATAL: {name} is a known default or is shorter than {min_length} characters. {hint}"
             if is_prod:
                 raise RuntimeError(msg)
-            warnings.warn(f"{name} is using an insecure default — change before production. {hint}", UserWarning, stacklevel=2)
+            warnings.warn(f"{name} is a known default or is shorter than {min_length} characters — change before production. {hint}", UserWarning, stacklevel=2)
 
     if is_prod:
+        kms_provider = (s.KMS_PROVIDER or "envelope").lower().strip()
+        if kms_provider not in {"envelope", "local", "aws"}:
+            raise RuntimeError(
+                f"FATAL: unsupported KMS_PROVIDER '{s.KMS_PROVIDER}'. "
+                "Choose 'envelope', 'local', or 'aws'."
+            )
+        if kms_provider == "aws" and not s.AWS_KMS_KEY_ID:
+            raise RuntimeError("FATAL: AWS_KMS_KEY_ID is required when KMS_PROVIDER=aws")
+        if s.KMS_MASTER_KEY and len(s.KMS_MASTER_KEY) < 32:
+            raise RuntimeError("FATAL: KMS_MASTER_KEY must be at least 32 characters")
         if not s.REDIS_URL:
             raise RuntimeError("FATAL: REDIS_URL is required for production")
         if not s.MINIO_ENDPOINT:

@@ -87,11 +87,12 @@ def test_otp_request_registered_email(client):
 
     app.dependency_overrides[deps_module.get_db] = mock_db
 
-    with patch("app.api.v1.endpoints.student_portal.send_student_portal_login_otp") as mock_send:
+    with patch("app.services.outbox_service.queue_transactional_email") as mock_queue:
         response = client.post("/api/v1/student-portal/otp/request", json={"email": email})
         assert response.status_code == 200
         assert response.json()["success"] is True
         assert response.json()["data"]["otp_requested"] is True
+        mock_queue.assert_called_once()
 
 
 def test_otp_request_unregistered_email_returns_consistent_success(client):

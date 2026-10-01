@@ -108,7 +108,9 @@ def reset_password_with_token(db: Session, token: str, new_password: str) -> Non
     row.used_at = _now()
 
     from app.services.refresh_session_service import revoke_user_sessions
-    revoke_user_sessions(db, user.id)
+    # Keep the password change, token consumption, refresh revocation, and audit
+    # record in one transaction. The caller's commit below is the transaction boundary.
+    revoke_user_sessions(db, user.id, commit=False)
 
     write_audit_log(
         db,

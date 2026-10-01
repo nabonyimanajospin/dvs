@@ -1,6 +1,23 @@
 # DVS System - Production Readiness Report
 
-**Generated:** September 7, 2026  
+> **Current status (revalidated October 1, 2026): NOT approved for public production yet.**
+> The 80% score and 224-test result in the historical report below are stale and
+> must not be used as a release decision. Current local verification: backend suite
+> (**474 passed, 20 skipped**), frontend unit tests (**27 passed**), lint, production
+> build, Ruff checks, and `alembic check` passed. Production startup now rejects
+> short core secrets, invalid KMS provider names, and incomplete AWS KMS settings;
+> password reset and audit writes share one transaction. The [September readiness review](docs/READINESS-2026-09-21.md)
+> is historical; revalidate its listed gates against current code before treating
+> them as open or resolved. Docker is unavailable here, so production Compose was
+> not validated.
+
+> **Current estimate: about 70%, not a certification.** This reflects strong
+> local build/test evidence and a clean local migration check, while production
+> infrastructure, browser journeys/accessibility, load behavior, backups/restores,
+> and independent security review remain unverified. Do not deploy publicly based
+> on the percentage alone.
+
+**Historical snapshot generated:** September 7, 2026
 **System Status:** 80% Production Ready  
 **Overall Assessment:** Ready for production deployment with deployment checklist completion required
 

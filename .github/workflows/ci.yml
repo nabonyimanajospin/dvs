@@ -46,9 +46,9 @@ jobs:
         pip install -r requirements.txt
         pip install ruff==0.16.6
 
-    - name: Check runtime name errors
+    - name: Check backend imports and runtime errors
       working-directory: ./dvs-backend
-      run: ruff check app --select F821,F822,F823,E9 --no-cache
+      run: ruff check app --select F,E9 --no-cache
         
     - name: Run database migrations
       working-directory: ./dvs-backend
@@ -98,10 +98,6 @@ jobs:
       working-directory: ./dvs-frontend
       run: npm ci
 
-    - name: Install Playwright (type-check only, no browsers)
-      working-directory: ./dvs-frontend
-      run: npm install --save-dev @playwright/test
-      
     - name: Lint
       working-directory: ./dvs-frontend
       run: npm run lint

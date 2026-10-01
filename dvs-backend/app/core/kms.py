@@ -116,7 +116,7 @@ _kms_instance: KMSProvider | None = None
 
 # R17: Enumerated supported KMS provider names.  Adding a new provider requires
 # both a concrete class implementing KMSProvider AND an entry in this set.
-_SUPPORTED_KMS_PROVIDERS = {"envelope", "local", "vault", "aws"}
+_SUPPORTED_KMS_PROVIDERS = {"envelope", "local", "aws"}
 
 
 def get_kms_provider() -> KMSProvider:
@@ -152,7 +152,6 @@ def get_kms_provider() -> KMSProvider:
                     "Run: pip install boto3>=1.34.0"
                 )
         else:
-            # envelope, local, and vault all use the EnvelopeKMSProvider for now.
-            # Vault and external HSM support can be wired here when needed.
+            # "local" remains a compatibility alias for the envelope provider.
             _kms_instance = EnvelopeKMSProvider()
     return _kms_instance

@@ -112,7 +112,6 @@ def test_authenticated_pdf_trust_gate(audit_http, monkeypatch, route, issue, exp
     if issue == "unavailable":
         backend.read.side_effect = OSError("offline")
     monkeypatch.setattr("app.services.storage.storage", lambda: backend)
-    monkeypatch.setattr("app.api.v1.endpoints.student_portal.storage", lambda: backend)
     response = client.get(f"/api/v1/{route}")
     assert response.status_code == expected, response.text
     if expected == 200:
@@ -156,14 +155,12 @@ def test_signed_access_token_must_have_lifetime_claims(missing):
     assert response.status_code == 401
 
 
-def test_warm_verification_cache_cannot_bypass_live_lookup(monkeypatch):
+def test_verification_uses_live_database_lookup():
     db = MagicMock()
     db.query.return_value.options.return_value.filter.return_value.first.return_value = None
-    monkeypatch.setattr(verification_service, "get_cached_verification", lambda _: {
-        "status": "VERIFIED", "public_document_id": "DOC-1"})
-    monkeypatch.setattr(verification_service, "_cached_result_still_authoritative", lambda *_: True)
     result = verification_service.verify_document_and_log(db, "DOC-1", "127.0.0.1", None)
     assert result["status"] == "NOT_FOUND"
+    db.query.assert_called()
 
 
 def test_argon2_passwords_not_truncated_at_72_chars():
@@ -191,7 +188,7 @@ def test_seed_super_admin_forced_recovery_revokes_sessions(monkeypatch):
     monkeypatch.setattr(settings, "FORCE_SUPER_ADMIN_PASSWORD_RESET", True)
 
     revoked = []
-    monkeypatch.setattr("app.services.refresh_session_service.revoke_user_sessions", lambda db, uid: revoked.append(uid))
+    monkeypatch.setattr("app.services.seed_service.revoke_user_sessions", lambda db, uid: revoked.append(uid))
 
     _seed_super_admin()
     assert len(revoked) == 1
@@ -202,7 +199,7 @@ def test_invalid_content_length_header_returns_400():
     with TestClient(app) as client:
         response = client.post("/api/v1/auth/login", headers={"Content-Length": "not-a-number"})
         assert response.status_code == 400
-        assert "Invalid Content-Length" in response.json()["detail"]
+        assert "Invalid Content-Length" in response.json()["error"]["message"]
 
         response_negative = client.post("/api/v1/auth/login", headers={"Content-Length": "-10"})
         assert response_negative.status_code == 400
@@ -212,4 +209,4 @@ def test_excessive_content_length_header_returns_413():
     with TestClient(app) as client:
         response = client.post("/api/v1/auth/login", headers={"Content-Length": str(60 * 1024 * 1024)})
         assert response.status_code == 413
-        assert "Payload too large" in response.json()["detail"]
+        assert "Payload too large" in response.json()["error"]["message"]
