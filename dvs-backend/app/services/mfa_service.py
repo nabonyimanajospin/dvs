@@ -16,7 +16,6 @@ Schema requirements (handled by Alembic migration):
 import base64
 import hashlib
 import hmac
-import json
 import os
 import secrets
 import struct
@@ -25,7 +24,6 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
 
-from jose import jwt
 
 from app.core.config import settings
 
@@ -207,6 +205,6 @@ def decode_mfa_challenge_token(token: str) -> dict[str, Any]:
 
     Raises JWTError if invalid/expired/wrong type.
     """
-    from app.core.security import ALGORITHM, decode_session_token
+    from app.core.security import decode_session_token
     payload = decode_session_token(token, MFA_CHALLENGE_TOKEN_TYPE)
     return payload
