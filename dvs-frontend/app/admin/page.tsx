@@ -2,7 +2,7 @@
 
 import { FormEvent, Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 
 import AdminAuditTab from "@/components/admin/AdminAuditTab";
 import AdminAnnouncementsTab from "@/components/admin/AdminAnnouncementsTab";
@@ -54,7 +54,6 @@ type InlineAction = {
 } | null;
 
 function AdminPageContent() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const { user: currentUser } = useAdminAuth();
   const tabFromUrl = searchParams.get("tab") as Tab | null;
@@ -93,10 +92,6 @@ function AdminPageContent() {
   const [newUserEmail, setNewUserEmail] = useState("");
   const [newUserPassword, setNewUserPassword] = useState("");
   const [newUserRole, setNewUserRole] = useState<Exclude<UserRole, "super_admin">>("institution_admin");
-
-  function switchTab(tab: Tab) {
-    router.replace(`/admin?tab=${tab}`, { scroll: false });
-  }
 
   async function loadAdminData(nextAuditOffset = auditOffset) {
     setLoading(true);
@@ -412,7 +407,6 @@ function AdminPageContent() {
                   institutions={pendingInstitutions}
                   onApprove={(id) => void handleApprove(id)}
                   onSelectAction={setInlineAction}
-                  onOpenBilling={() => switchTab("billing")}
                 />
               </AdminTabErrorBoundary>
             )}
@@ -424,7 +418,6 @@ function AdminPageContent() {
                   institutions={approvedInstitutions}
                   onApprove={() => {}}
                   onSelectAction={setInlineAction}
-                  onOpenBilling={() => switchTab("billing")}
                 />
               </AdminTabErrorBoundary>
             )}
@@ -436,7 +429,6 @@ function AdminPageContent() {
                   institutions={suspendedInstitutions}
                   onApprove={() => {}}
                   onSelectAction={setInlineAction}
-                  onOpenBilling={() => switchTab("billing")}
                 />
               </AdminTabErrorBoundary>
             )}
