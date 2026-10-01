@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from app.core.security import hash_password
 from app.models.institution import Institution
 from app.models.user import User
-from app.models.enums import InstitutionStatus, UserRole
+from app.models.enums import InstitutionStatus
 from app.schemas.institution import InstitutionCreate, InstitutionSettingsUpdate
 from app.services.audit import write_audit_log
 from app.services.email_service import send_institution_registration_received
