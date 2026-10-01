@@ -3,24 +3,18 @@ import io
 import logging
 from uuid import UUID
 from datetime import datetime, timezone
-import traceback
 from reportlab.pdfgen import canvas
-from reportlab.lib.pagesizes import letter
 from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
 import pypdf
-from typing import Dict, Any
+from typing import Dict
 
 from sqlalchemy.orm import Session
-from fastapi import BackgroundTasks
 
 from app.models.document_template import DocumentTemplate
 from app.models.user import User
 from app.services.template_service import get_template
 from app.services.document_service import create_document_record
 from app.services.storage import storage
-from app.models.enums import DocumentStatus
-from fastapi import UploadFile
 
 logger = logging.getLogger(__name__)
 
