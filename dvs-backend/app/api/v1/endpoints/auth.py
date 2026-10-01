@@ -1,11 +1,10 @@
-import json
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 import time
 import logging
 from fastapi.responses import JSONResponse
-from jose import JWTError, jwt
+from jose import JWTError
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -15,13 +14,12 @@ from app.core.cookies import clear_staff_session_cookies, set_staff_session_cook
 from app.core.database import get_db
 from app.core.responses import success_response
 from app.core.security import (
-    ALGORITHM,
     create_access_token,
     hash_password,
     verify_password,
 )
 import httpx
-from app.models.enums import InstitutionStatus, UserRole
+from app.models.enums import InstitutionStatus
 from app.models.institution import Institution
 from app.models.user import User
 from app.schemas.auth import CurrentUserOut, GoogleLoginRequest, LoginRequest, TokenResponse
@@ -406,7 +404,6 @@ def refresh_token(payload: RefreshRequest, request: Request, db: Session = Depen
 
 @router.post("/logout")
 def logout(request: Request, db: Session = Depends(get_db)):
-    from app.services.refresh_session_service import revoke_presented_refresh
     from app.models.refresh_session import RevokedToken
 
     presented_refresh = request.cookies.get("refresh_token") or ""
