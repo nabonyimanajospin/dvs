@@ -104,7 +104,6 @@ class VerificationResponse(BaseModel):
     institution_email: str | None = None
     holder_label: str | None = None
     stamped_pdf_url: str | None = None
-    proof_access_token: str | None = None
     revoked_at: str | None = None
     expires_at: str | None = None
     signature_verified: bool | None = None
