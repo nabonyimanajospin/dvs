@@ -87,10 +87,7 @@ function LoginPageContent() {
       showToast("Signed in successfully.", "success");
       notifyAuthStateChanged();
       const target = nextPath ?? getDefaultRouteForRole(user.role);
-      window.location.assign(target);
-      // Reset loading after a short delay so the button doesn't freeze
-      // if the router transition is slow or the page is already cached.
-      setTimeout(() => setLoading(false), 3000);
+      router.replace(target);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Login failed";
       setFormError(msg);
@@ -151,7 +148,7 @@ function LoginPageContent() {
               }
               showToast("Signed in with Google successfully.", "success");
               const target = nextPath ?? getDefaultRouteForRole(user.role);
-              window.location.assign(target);
+              router.replace(target);
             }}
             onError={(msg) => {
               setFormError(msg);
