@@ -120,10 +120,7 @@ FAKE_UA = "pytest/test"
 
 @pytest.fixture(autouse=True)
 def _mock_valid_signatures():
-    with (
-        patch("app.services.verification_service.verify_signature_for_institution", return_value=True),
-        patch("app.services.verification_service.verify_signature", return_value=False),
-    ):
+    with patch("app.services.verification_service.verify_signature_for_institution", return_value=True):
         yield
 
 
@@ -151,8 +148,7 @@ def test_verify_pending_approval_returns_not_found():
 def test_verify_active_no_signature_returns_tampered():
     doc = _make_document(status=DocumentStatus.active, signature=None)
     db = _make_db(doc)
-    with patch("app.services.verification_service.send_document_verification_notice"):
-        result = verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA)
+    result = verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA)
     assert result["status"] == OUTCOME_TAMPERED
     assert "signature" in result["reason"].lower()
 
@@ -162,7 +158,6 @@ def test_verify_active_with_missing_stamped_pdf_does_not_expose_pdf():
     doc = _make_document(status=DocumentStatus.active, stamped_pdf_key=None, signature="fake-sig-b64")
     db = _make_db(doc)
     with (
-        patch("app.services.verification_service.send_document_verification_notice"),
         patch("app.services.verification_service._stored_file_hash_is_valid", return_value=None),
         patch("app.services.verification_service.verify_signature_for_institution", return_value=True),
     ):
@@ -176,7 +171,6 @@ def test_verify_active_with_existing_stamped_pdf_exposes_pdf():
     doc = _make_document(status=DocumentStatus.active, stamped_pdf_key="exists_stamped.pdf")
     db = _make_db(doc)
     with (
-        patch("app.services.verification_service.send_document_verification_notice"),
         patch("app.services.verification_service._stored_file_hash_is_valid", return_value=True),
     ):
         result = verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA)
@@ -193,7 +187,6 @@ def test_verify_with_pin_set_no_pin_provided_locks_details():
     doc = _make_document(status=DocumentStatus.active, verification_pin_hash=pin_hash)
     db = _make_db(doc)
     with (
-        patch("app.services.verification_service.send_document_verification_notice"),
         patch("app.services.verification_service._stored_file_hash_is_valid", return_value=True),
     ):
         result = verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA, pin=None)
@@ -211,7 +204,6 @@ def test_verify_with_correct_pin_unlocks_details():
     doc = _make_document(status=DocumentStatus.active, verification_pin_hash=pin_hash)
     db = _make_db(doc)
     with (
-        patch("app.services.verification_service.send_document_verification_notice"),
         patch("app.services.verification_service._stored_file_hash_is_valid", return_value=True),
     ):
         result = verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA, pin=raw_pin)
@@ -238,7 +230,6 @@ def test_verify_with_otp_unlocks_details():
     doc.student = student
     db = _make_db(doc)
     with (
-        patch("app.services.verification_service.send_document_verification_notice"),
         patch("app.services.verification_service._stored_file_hash_is_valid", return_value=True),
     ):
         result = verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA, otp_unlocked=True)
@@ -258,7 +249,6 @@ def test_verify_with_otp_holder_email_only_unlocks_details():
     )
     db = _make_db(doc)
     with (
-        patch("app.services.verification_service.send_document_verification_notice"),
         patch("app.services.verification_service._stored_file_hash_is_valid", return_value=True),
     ):
         result = verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA, otp_unlocked=True)
@@ -275,7 +265,6 @@ def test_verify_with_wrong_pin_keeps_details_locked():
     doc = _make_document(status=DocumentStatus.active, verification_pin_hash=pin_hash)
     db = _make_db(doc)
     with (
-        patch("app.services.verification_service.send_document_verification_notice"),
         patch("app.services.verification_service._stored_file_hash_is_valid", return_value=True),
     ):
         result = verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA, pin="000000")
@@ -289,8 +278,7 @@ def test_verify_revoked_document_returns_revoked():
     doc = _make_document(status=DocumentStatus.revoked)
     doc.revoke_reason = "Fraudulent submission"
     db = _make_db(doc)
-    with patch("app.services.verification_service.send_document_verification_notice"):
-        result = verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA)
+    result = verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA)
     assert result["status"] == OUTCOME_REVOKED
     assert "Fraudulent submission" in result["reason"]
     assert result["holder_name"] == "Jean Pierre"
@@ -301,8 +289,7 @@ def test_verify_revoked_document_returns_revoked():
 def test_verify_disputed_document_returns_disputed():
     doc = _make_document(status=DocumentStatus.disputed)
     db = _make_db(doc)
-    with patch("app.services.verification_service.send_document_verification_notice"):
-        result = verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA)
+    result = verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA)
     assert result["status"] == OUTCOME_DISPUTED
     assert "contested" in result["reason"].lower() or "disputed" in result["reason"].lower()
 
@@ -313,8 +300,7 @@ def test_verify_expired_document_returns_expired():
     past = datetime.now(timezone.utc) - timedelta(days=30)
     doc = _make_document(status=DocumentStatus.active, expires_at=past.replace(tzinfo=None))
     db = _make_db(doc)
-    with patch("app.services.verification_service.send_document_verification_notice"):
-        result = verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA)
+    result = verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA)
     assert result["status"] == OUTCOME_EXPIRED
     assert doc.status == DocumentStatus.expired
 
@@ -324,7 +310,6 @@ def test_verify_not_yet_expired_document_is_verified():
     doc = _make_document(status=DocumentStatus.active, expires_at=future.replace(tzinfo=None))
     db = _make_db(doc)
     with (
-        patch("app.services.verification_service.send_document_verification_notice"),
         patch("app.services.verification_service._stored_file_hash_is_valid", return_value=True),
     ):
         result = verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA)
@@ -343,11 +328,7 @@ def test_verify_tampered_file_hash_returns_tampered():
     )
     db = _make_db(doc)
     # Don't patch _stored_file_hash_is_valid — the failed_at timestamp makes it return False
-    with (
-        patch("app.services.verification_service.send_document_verification_notice"),
-        patch("app.services.verification_service.send_admin_security_alert"),
-    ):
-        result = verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA)
+    result = verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA)
     assert result["status"] == OUTCOME_TAMPERED
     assert "hash" in result["reason"].lower() or "tampered" in result["reason"].lower()
 
@@ -361,11 +342,8 @@ def test_verify_tampered_bad_signature_returns_tampered():
     )
     db = _make_db(doc)
     with (
-        patch("app.services.verification_service.send_document_verification_notice"),
-        patch("app.services.verification_service.send_admin_security_alert"),
         patch("app.services.verification_service._stored_file_hash_is_valid", return_value=True),
         patch("app.services.verification_service.verify_signature_for_institution", return_value=False),
-        patch("app.services.verification_service.verify_signature", return_value=False),
     ):
         result = verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA)
     assert result["status"] == OUTCOME_TAMPERED
@@ -379,7 +357,6 @@ def test_verification_always_writes_audit_log():
     doc = _make_document(status=DocumentStatus.active)
     db = _make_db(doc)
     with (
-        patch("app.services.verification_service.send_document_verification_notice"),
         patch("app.services.verification_service._stored_file_hash_is_valid", return_value=True),
     ):
         verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA)
@@ -427,7 +404,6 @@ def test_repeated_verification_requests_within_short_window_are_deduped():
 
     db = RecordingDb(doc)
     with (
-        patch("app.services.verification_service.send_document_verification_notice"),
         patch("app.services.verification_service._stored_file_hash_is_valid", return_value=True),
     ):
         first_result = verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA)
@@ -462,7 +438,6 @@ def test_verify_department_mismatch():
     doc.department = "Mechanical Engineering"
     db = _make_db(doc)
     with (
-        patch("app.services.verification_service.send_document_verification_notice"),
         patch("app.services.verification_service._stored_file_hash_is_valid", return_value=True),
     ):
         result = verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA)
@@ -520,5 +495,4 @@ def test_backfill_stamped_pdf_hashes_legacy_prefixed_key():
     assert doc.stamped_file_sha256 == hashlib.sha256(b"legacy-stamped").hexdigest()
     mock_storage.exists.assert_called_once_with("stamped/legacy.pdf")
     mock_storage.read.assert_called_once_with("stamped/legacy.pdf")
-
 
