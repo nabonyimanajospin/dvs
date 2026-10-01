@@ -30,7 +30,6 @@ export default function NavLinks() {
 
   const closeMobile = () => setMobileOpen(false);
 
-  const isLandingPage = pathname === "/";
   const isDashboard = pathname.startsWith("/dashboard");
   const isAdminConsole = pathname.startsWith("/admin");
   const isPublicPage =
