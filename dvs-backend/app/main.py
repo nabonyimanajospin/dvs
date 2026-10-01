@@ -34,13 +34,10 @@ from app.core.exceptions import (
     unhandled_exception_handler,
     validation_exception_handler,
 )
-from app.core.security import hash_password
 from app import models  # noqa: F401
 from app.middleware.request_id import attach_request_id
 from app.middleware.security_headers import add_security_headers
 from app.middleware.csrf import validate_csrf
-from app.models.enums import UserRole
-from app.models.user import User
 from app.models.institution import Institution
 
 Path(settings.UPLOAD_DIR).mkdir(parents=True, exist_ok=True)
