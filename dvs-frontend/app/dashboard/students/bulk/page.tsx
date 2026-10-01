@@ -1,8 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
 import { downloadFailedRowsCsv } from "@/lib/csv-download";
 import { hasPermission } from "@/lib/permissions";

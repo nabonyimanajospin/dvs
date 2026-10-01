@@ -18,11 +18,9 @@ import { CardSkeleton } from "@/components/Skeleton";
 import { showToast } from "@/lib/toast";
 import GradeSpreadsheet from "@/components/GradeSpreadsheet";
 import { listDocumentPage, linkDocumentStudent, type DocumentListItem } from "@/lib/services/documents";
-import { resolveApiBase } from "@/lib/api";
 
 const LEVELS = ["Undergraduate", "Postgraduate", "Doctoral", "Diploma", "Certificate", "Short Course"];
 
-type TabType = "overview" | "transcript" | "credentials" | "audit";
 
 import { use } from "react";
 
@@ -100,12 +98,11 @@ export default function StudentDetailPage({ params }: { params: Promise<{ studen
       showToast("Student number and full name are required.", "error");
       return;
     }
-    const currentYear = new Date().getFullYear();
     const enrollmentYear = form.enrollment_year ? parseInt(form.enrollment_year) : undefined;
     const graduationYear = form.graduation_year ? parseInt(form.graduation_year) : undefined;
     setSaving(true);
     try {
-      const updated = await updateStudent(studentId, {
+      await updateStudent(studentId, {
         student_number: form.student_number.trim(),
         full_name: form.full_name.trim(),
         national_id: form.national_id.trim() || undefined,
