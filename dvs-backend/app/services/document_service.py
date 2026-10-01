@@ -25,7 +25,7 @@ from app.services.email_service import (
 from app.services.evidence_metadata import metadata_canonical_hash, validate_metadata
 from app.services.file_integrity import sha256_bytes
 from app.services.pdf_embed import embed_qr_in_pdf
-from app.services.qr import generate_qr_image, generate_qr_bytes
+from app.services.qr import generate_qr_bytes
 from app.services.signing import freeze_credential_snapshot, sign_document_for_institution
 from app.services.storage import storage
 from app.services.text_sanitizer import normalize_for_matching, sanitize_text

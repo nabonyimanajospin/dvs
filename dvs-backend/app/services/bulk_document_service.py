@@ -18,7 +18,6 @@ from app.models.student import Student
 from app.models.user import User
 from app.services.document_service import create_document_record
 from app.services.email_service import send_document_registered_student_notice
-from app.services.storage import storage
 from app.services import upload_validation
 
 REQUIRED_COLUMNS = {
