@@ -7,14 +7,12 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException
-from sqlalchemy import select, update
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.core.billing_config import (
-    DEFAULT_GRACE_PERIOD_DAYS,
     DEFAULT_TRIAL_DAYS,
     DEFAULT_TRIAL_DOC_QUOTA,
-    INITIAL_PRICING_TIERS,
 )
 from app.core.config import settings
 from app.models.billing import SubscriptionPlan
