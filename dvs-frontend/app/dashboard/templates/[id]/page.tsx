@@ -1,10 +1,9 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { useParams } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
-import SubmitButton from "@/components/form/SubmitButton";
-import { apiFetchWithAuth, resolveApiBase } from "@/lib/api";
+import { apiFetchWithAuth } from "@/lib/api";
 import { showToast } from "@/lib/toast";
 
 type TemplateField = {
@@ -21,7 +20,6 @@ type TemplateField = {
 type Template = {
   id: string;
   name: string;
-  template_file_url: string;
   fields: TemplateField[];
 };
 
@@ -33,12 +31,10 @@ type ApiEnvelope<T> = {
 
 export default function TemplateEditorPage() {
   const { id } = useParams() as { id: string };
-  const router = useRouter();
   const [template, setTemplate] = useState<Template | null>(null);
   const [fields, setFields] = useState<TemplateField[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const imgRef = useRef<HTMLImageElement>(null);
   const [selectedFieldIndex, setSelectedFieldIndex] = useState<number | null>(null);
 
   useEffect(() => {
@@ -59,29 +55,6 @@ export default function TemplateEditorPage() {
     }
     init();
   }, [id]);
-
-  const handleImageClick = (e: React.MouseEvent<HTMLImageElement>) => {
-    if (selectedFieldIndex === null || !imgRef.current) return;
-    
-    const rect = imgRef.current.getBoundingClientRect();
-    
-    // Calculate intrinsic vs rendered scale
-    const scaleX = imgRef.current.naturalWidth / rect.width;
-    const scaleY = imgRef.current.naturalHeight / rect.height;
-    
-    // Get coordinates relative to the image
-    const x = (e.clientX - rect.left) * scaleX;
-    const y = (e.clientY - rect.left) * scaleY; // Note: using left here is a typo, it should be top! Wait, no, I'll fix this:
-    const correctY = (e.clientY - rect.top) * scaleY;
-    
-    const newFields = [...fields];
-    newFields[selectedFieldIndex] = {
-      ...newFields[selectedFieldIndex],
-      x: Math.round(x),
-      y: Math.round(correctY),
-    };
-    setFields(newFields);
-  };
 
   const addField = () => {
     setFields([
@@ -131,18 +104,6 @@ export default function TemplateEditorPage() {
   if (!template) {
     return <div className="container-page py-8">Template not found.</div>;
   }
-
-  // To display the PDF as an image for mapping in MVP, we can just use an iframe for PDF or render it.
-  // Wait, reportlab coordinates are usually from bottom-left for PDF (pt), but frontend image coords are top-left (px).
-  // In `bulk_document_service`, we did: y_inverted = page_height - y. This assumes `y` in DB is from top!
-  // If the uploaded file is a PDF, displaying it as an image natively is hard.
-  // We can just ask them to upload a PNG/JPG for the template if they want visual mapping, or use an iframe.
-  // For now, let's use a proxy URL to fetch the file, if it's an image we show it, if PDF we show embed.
-
-  const fileUrl = `${resolveApiBase()}/documents/preview/${encodeURIComponent(template.template_file_url)}`;
-  // Wait, we don't have a generic file preview endpoint that is authenticated for templates.
-  // We can just use the public bucket URL if it's public, or build a simple auth URL.
-  // For MVP, we can assume the UI works by specifying points.
 
   return (
     <div className="container-page flex flex-col h-screen max-h-screen">

@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import PageHeader from "@/components/PageHeader";
-import { useDashboardAuth } from "@/lib/dashboard-auth";
 import { apiFetchWithAuth } from "@/lib/api";
 import { showToast } from "@/lib/toast";
 import { getInstitutionBilling } from "@/lib/services/billing";
@@ -11,7 +10,6 @@ import { getInstitutionBilling } from "@/lib/services/billing";
 type Template = {
   id: string;
   name: string;
-  template_file_url: string;
   created_at: string;
 };
 
@@ -22,7 +20,6 @@ type ApiEnvelope<T> = {
 };
 
 export default function TemplatesPage() {
-  const { user } = useDashboardAuth();
   const [templates, setTemplates] = useState<Template[]>([]);
   const [loading, setLoading] = useState(true);
   const [allowed, setAllowed] = useState<boolean | null>(null);
