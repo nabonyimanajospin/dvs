@@ -13,7 +13,6 @@ from app.models.enums import UserRole
 from app.models.support import PasswordResetToken
 from app.models.user import User
 from app.services.audit import write_audit_log
-from app.services.email_service import send_password_reset_email
 
 
 def _now() -> datetime:
