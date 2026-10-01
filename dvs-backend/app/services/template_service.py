@@ -4,7 +4,7 @@ from fastapi import HTTPException, UploadFile
 from pathlib import Path
 
 from app.models.document_template import DocumentTemplate
-from app.schemas.template import TemplateUpdate, TemplateResponse
+from app.schemas.template import TemplateUpdate
 from app.services.storage import storage
 
 
