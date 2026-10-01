@@ -3,12 +3,11 @@ from uuid import UUID
 from datetime import datetime, timezone
 
 from fastapi import Depends, HTTPException, Request, status
-from jose import JWTError, jwt
+from jose import JWTError
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
 from app.core.database import get_db
-from app.core.security import ALGORITHM, decode_session_token
+from app.core.security import decode_session_token
 from app.models.enums import InstitutionStatus, UserRole
 from app.models.institution import Institution
 from app.models.user import User
