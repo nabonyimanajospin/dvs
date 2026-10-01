@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, Enum, String, Text, Uuid, Integer
+from sqlalchemy import DateTime, String, Text, Uuid, Integer
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base, JSONB_Type
