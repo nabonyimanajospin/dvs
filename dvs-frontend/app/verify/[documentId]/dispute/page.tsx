@@ -132,7 +132,6 @@ export default function DisputePage({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           contact_email: contactEmail.trim(),
-          token: data?.proof_access_token || null,
         }),
       });
       if (!res.success) throw new Error(res.error?.message || "Failed to submit dispute");

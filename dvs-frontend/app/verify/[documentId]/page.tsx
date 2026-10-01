@@ -4,7 +4,6 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { Lock, KeyRound, RefreshCw, WifiOff } from "lucide-react";
-import InstitutionLogo from "@/components/InstitutionLogo";
 import VerificationResultCard from "@/components/verify/VerificationResultCard";
 import VerificationQrModal from "@/components/verify/VerificationModal";
 import { resolveApiBase } from "@/lib/api";
