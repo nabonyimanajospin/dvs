@@ -25,6 +25,6 @@ if (-not $SkipClean -and (Test-Path ".next")) {
 
 Write-Host "Starting DDVS frontend on http://localhost:3000" -ForegroundColor Cyan
 $env:PORT = "3000"
-npm run dev
+npm.cmd run dev
 
 Pop-Location

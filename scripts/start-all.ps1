@@ -11,18 +11,22 @@ function Test-PortListening([int]$Port) {
 }
 
 function Test-DdvsBackend() {
-    for ($retry = 1; $retry -le 3; $retry++) {
-        try {
-            $res = Invoke-RestMethod -Uri "http://127.0.0.1:8000/health" -TimeoutSec 4 -ErrorAction Stop
-            # Must be DDVS JSON health — not another app that merely listens on 8000.
-            if ($res.status -eq "ok" -and ("$($res.app)" -match "DVS|DDVS")) {
-                return $true
-            }
-        } catch {
-            if ($retry -lt 3) { Start-Sleep -Milliseconds 1200 }
-        }
+    try {
+        $res = Invoke-RestMethod -Uri "http://127.0.0.1:8000/health" -TimeoutSec 2 -ErrorAction Stop
+        # Must be DDVS JSON — not another app that merely listens on 8000.
+        return $res.status -eq "ok" -and ("$($res.app)" -match "DVS|DDVS")
+    } catch {
+        return $false
     }
-    return $false
+}
+
+function Test-DdvsFrontend() {
+    try {
+        $response = Invoke-WebRequest -Uri "http://127.0.0.1:3000" -TimeoutSec 2 -UseBasicParsing -ErrorAction Stop
+        return $response.StatusCode -ge 200 -and $response.StatusCode -lt 500 -and $response.Content -match "DDVS|Digital Document Verification"
+    } catch {
+        return $false
+    }
 }
 
 function Open-DdvsWindow([string]$ScriptPath, [string]$Title) {
@@ -32,6 +36,7 @@ function Open-DdvsWindow([string]$ScriptPath, [string]$Title) {
 $backendUp = Test-PortListening 8000
 $frontendUp = Test-PortListening 3000
 $ddvsBackendUp = if ($backendUp) { Test-DdvsBackend } else { $false }
+$ddvsFrontendUp = if ($frontendUp) { Test-DdvsFrontend } else { $false }
 
 if ($backendUp -and -not $ddvsBackendUp) {
     Write-Host "Port 8000 is already used, but it is NOT the DDVS backend." -ForegroundColor Red
@@ -41,7 +46,13 @@ if ($backendUp -and -not $ddvsBackendUp) {
     exit 1
 }
 
-if ($ddvsBackendUp -and $frontendUp) {
+if ($frontendUp -and -not $ddvsFrontendUp) {
+    Write-Host "Port 3000 is already used, but it does not look like the DDVS frontend." -ForegroundColor Red
+    Write-Host "Close the other app or configure DDVS to use another port, then start again." -ForegroundColor Yellow
+    exit 1
+}
+
+if ($ddvsBackendUp -and $ddvsFrontendUp) {
     Write-Host "DDVS is already running." -ForegroundColor Green
     Write-Host "  Website:  http://localhost:3000" -ForegroundColor Gray
     Write-Host "  API docs: http://localhost:8000/docs" -ForegroundColor Gray
@@ -51,21 +62,17 @@ if ($ddvsBackendUp -and $frontendUp) {
 if ($ddvsBackendUp) {
     Write-Host "Backend already on port 8000 - starting frontend only." -ForegroundColor Yellow
     Open-DdvsWindow $FrontendScript "DDVS Frontend"
-    exit 0
-}
-
-if ($frontendUp) {
+} elseif ($frontendUp) {
     Write-Host "Frontend already on port 3000 - starting backend only." -ForegroundColor Yellow
     Open-DdvsWindow $BackendScript "DDVS Backend"
-    exit 0
+} else {
+    Write-Host "Opening DDVS backend window..." -ForegroundColor Cyan
+    Open-DdvsWindow $BackendScript "DDVS Backend"
+    Start-Sleep -Seconds 5
+
+    Write-Host "Opening DDVS frontend window..." -ForegroundColor Cyan
+    Open-DdvsWindow $FrontendScript "DDVS Frontend"
 }
-
-Write-Host "Opening DDVS backend window..." -ForegroundColor Cyan
-Open-DdvsWindow $BackendScript "DDVS Backend"
-Start-Sleep -Seconds 5
-
-Write-Host "Opening DDVS frontend window..." -ForegroundColor Cyan
-Open-DdvsWindow $FrontendScript "DDVS Frontend"
 
 Write-Host ""
 Write-Host "Look on the taskbar for TWO new PowerShell windows." -ForegroundColor Green
@@ -73,11 +80,13 @@ Write-Host "  Website:  http://localhost:3000" -ForegroundColor Gray
 Write-Host "  API docs: http://localhost:8000/docs" -ForegroundColor Gray
 Write-Host ""
 
-Write-Host "Waiting for servers (up to 30 seconds)..." -ForegroundColor Yellow
+Write-Host "Waiting for backend health and frontend compilation (up to 2 minutes)..." -ForegroundColor Yellow
 $ready = $false
-for ($i = 0; $i -lt 15; $i++) {
+for ($i = 0; $i -lt 60; $i++) {
     Start-Sleep -Seconds 2
-    if ((Test-PortListening 8000) -and (Test-PortListening 3000)) {
+    $backendReady = Test-DdvsBackend
+    $frontendReady = Test-DdvsFrontend
+    if ($backendReady -and $frontendReady) {
         $ready = $true
         break
     }
@@ -86,8 +95,6 @@ for ($i = 0; $i -lt 15; $i++) {
 if ($ready) {
     Write-Host "Both servers are up. Open http://localhost:3000 in your browser." -ForegroundColor Green
 } else {
-    Write-Host "Servers not detected yet." -ForegroundColor Red
-    Write-Host "If no windows appeared, try instead:" -ForegroundColor Yellow
-    Write-Host "  Double-click: scripts\start-all.bat" -ForegroundColor Cyan
-    Write-Host "  Or run backend and frontend in two terminals manually (see Running.txt)." -ForegroundColor Cyan
+    Write-Host "One or both servers did not become ready. Check the Backend and Frontend windows for the error." -ForegroundColor Red
+    exit 1
 }

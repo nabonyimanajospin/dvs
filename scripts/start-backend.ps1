@@ -53,7 +53,9 @@ Write-Host "API docs: http://127.0.0.1:8000/docs" -ForegroundColor DarkGray
 Write-Host "Press Ctrl+C to stop." -ForegroundColor DarkGray
 Write-Host ""
 
-# Bind 0.0.0.0 so browser "localhost" (IPv4/IPv6) and LAN clients can reach the API.
-& $VenvPython -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000 --no-use-colors --log-level info
+# This launcher is for local development. Keep the API off the LAN and watch
+# only application source, so database files, uploads, and generated artifacts
+# cannot trigger backend reloads.
+& $VenvPython -m uvicorn app.main:app --reload --reload-dir app --host 127.0.0.1 --port 8000 --no-use-colors --log-level info
 
 Pop-Location

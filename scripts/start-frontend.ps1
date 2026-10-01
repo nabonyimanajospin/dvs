@@ -25,6 +25,6 @@ Write-Host "Press Ctrl+C to stop." -ForegroundColor DarkGray
 Write-Host ""
 
 $env:PORT = "3000"
-npm run dev
+npm.cmd run dev
 
 Pop-Location

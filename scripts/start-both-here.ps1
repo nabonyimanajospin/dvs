@@ -28,7 +28,7 @@ $frontendJob = Start-Job -ScriptBlock {
     param($Dir)
     Set-Location $Dir
     $env:PORT = "3000"
-    npm run dev 2>&1
+    npm.cmd run dev 2>&1
 } -ArgumentList $Frontend
 
 function Show-Recent([string]$Label, [int]$Id) {
