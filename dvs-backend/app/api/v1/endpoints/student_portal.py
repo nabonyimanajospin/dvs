@@ -17,12 +17,10 @@ from app.models.document import Document
 from app.models.enums import DocumentStatus
 from app.models.student import Student
 from app.schemas.common import ApiResponse
-from app.services.email_service import send_student_portal_login_otp
 from app.services.otp_service import generate_otp_code, store_otp_code, validate_otp_code
 from app.services.rate_limit import InMemoryRateLimiter
 from app.services.rate_limit_redis import RedisRateLimiter
 from app.services.document_service import dispute_document_record
-from app.services.storage import storage
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -146,7 +144,6 @@ def verify_student_login_otp(
             student_token=token,
         )
 
-    primary = students[0]
     token = create_access_token(subject=f"student:{email}", expires_minutes=30 * 24 * 60)
     profiles = [
         {

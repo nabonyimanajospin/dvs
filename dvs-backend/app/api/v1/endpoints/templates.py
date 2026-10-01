@@ -11,7 +11,7 @@ from app.models.user import User
 from app.api.deps import require_compliant_roles
 from app.core.responses import success_response
 from app.schemas.common import ApiResponse
-from app.schemas.template import TemplateCreate, TemplateUpdate, TemplateResponse
+from app.schemas.template import TemplateUpdate, TemplateResponse
 from app.services.template_service import create_template, get_templates, get_template, update_template_fields
 from app.services.template_generation_service import process_template_bulk_job
 from app.models.billing import InstitutionSubscription

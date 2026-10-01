@@ -2,7 +2,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from sqlalchemy.orm import Session
-from datetime import date, datetime
+from datetime import date
 from email_validator import EmailNotValidError, validate_email
 
 from app.api.deps import require_compliant_roles
