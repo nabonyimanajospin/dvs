@@ -1,5 +1,5 @@
 import { apiFetchWithAuth, resolveApiBase } from "@/lib/api";
-import type { ApiEnvelope, Paginated } from "@/lib/api-types";
+import type { ApiEnvelope } from "@/lib/api-types";
 
 type RegisterDocumentResult = {
   public_document_id: string;

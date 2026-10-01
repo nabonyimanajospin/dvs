@@ -33,7 +33,6 @@ export type VerifyData = {
   institution_email?: string | null;
   holder_label?: string | null;
   stamped_pdf_url?: string;
-  proof_access_token?: string | null;
   file_sha256?: string | null;
   revoked_at?: string;
   expires_at?: string;

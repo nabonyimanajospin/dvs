@@ -124,7 +124,7 @@ async function _parseErrorMessage(res: Response, fallback: string): Promise<stri
 }
 
 async function _throwApiError(res: Response, fallback: string): Promise<never> {
-  const message = await _parseErrorMessage(res, httpStatusUserMessage(res.status));
+  const message = await _parseErrorMessage(res, fallback);
   throw new ApiError(message, res.status);
 }
 

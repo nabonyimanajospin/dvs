@@ -14,7 +14,7 @@ import { usePathname, useRouter } from "next/navigation";
 
 import { CardSkeleton } from "@/components/Skeleton";
 import SessionRecovery from "@/components/auth/SessionRecovery";
-import { clearAccessToken, subscribeToAuthState } from "@/lib/auth";
+import { subscribeToAuthState } from "@/lib/auth";
 import {
   clearAuthCache,
   getCachedUser,

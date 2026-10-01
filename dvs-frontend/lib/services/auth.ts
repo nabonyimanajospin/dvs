@@ -1,5 +1,5 @@
 import { ApiError, apiFetch, apiFetchWithAuth } from "@/lib/api";
-import { clearAccessToken, notifyAuthStateChanged } from "@/lib/auth";
+import { notifyAuthStateChanged } from "@/lib/auth";
 import type { ApiEnvelope } from "@/lib/api-types";
 import { hasPermission } from "@/lib/permissions";
 
