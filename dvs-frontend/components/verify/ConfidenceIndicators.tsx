@@ -1,4 +1,3 @@
-import React from "react";
 import type { VerifyData } from "@/lib/services/verification";
 
 export default function ConfidenceIndicators({ data }: { data: VerifyData }) {

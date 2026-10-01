@@ -1,4 +1,3 @@
-import React from "react";
 
 export default function HashTamperSeal({ hash }: { hash?: string | null }) {
   if (!hash) return null;

@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { X, QrCode, Copy, Check, ExternalLink, ShieldCheck, Download } from "lucide-react";
+import { useEffect, useState } from "react";
+import { X, QrCode, Copy, Check, Download } from "lucide-react";
 import { resolveBackendOrigin } from "@/lib/api";
 
 type VerificationQrModalProps = {

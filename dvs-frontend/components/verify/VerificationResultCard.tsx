@@ -13,24 +13,20 @@ import {
   CheckCircle2,
   Copy,
   Check,
-  Share2,
   QrCode,
   FileText,
   Printer,
   ExternalLink,
   ChevronDown,
   Info,
-  Building2,
-  Lock,
 } from "lucide-react";
 import InstitutionLogo from "@/components/InstitutionLogo";
-import { resolveApiBase, resolveBackendOrigin } from "@/lib/api";
+import { resolveApiBase } from "@/lib/api";
 import type { VerifyData } from "@/lib/services/verification";
 
 type VerificationResultCardProps = {
   data: VerifyData;
   onOpenQrModal?: () => void;
-  compact?: boolean;
 };
 
 export const STATUS_CONFIG: Record<
@@ -172,7 +168,6 @@ function ClockIcon({ className }: { className?: string }) {
 export default function VerificationResultCard({
   data,
   onOpenQrModal,
-  compact = false,
 }: VerificationResultCardProps) {
   const [copied, setCopied] = useState(false);
   const [showTechDetails, setShowTechDetails] = useState(false);
