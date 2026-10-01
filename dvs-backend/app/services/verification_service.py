@@ -1,7 +1,6 @@
 import hashlib
 import hmac
 import json
-import threading
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
@@ -10,7 +9,6 @@ from sqlalchemy.orm import Session
 from app.models.document import Document
 from app.models.enums import DocumentStatus, InstitutionStatus
 from app.models.logs import VerificationLog
-from app.services.email_service import send_admin_security_alert, send_document_verification_notice
 from app.services.evidence_metadata import (
     compute_clearance_status,
     compute_membership_status,
@@ -18,9 +16,9 @@ from app.services.evidence_metadata import (
 )
 from app.services.file_integrity import sha256_bytes
 from app.services.otp_service import issue_proof_access_token
-from app.services.signing import verify_signature, verify_signature_for_institution, snapshot_diverged_fields
+from app.services.signing import verify_signature_for_institution, snapshot_diverged_fields
 from app.services.storage import stamped_storage_key, storage
-from app.services.verify_cache import get_cached_verification, set_cached_verification, invalidate_verify_cache
+from app.services.verify_cache import invalidate_verify_cache
 
 from app.core.config import settings
 
@@ -284,7 +282,6 @@ def _base_doc_data(row: Document, lock_details: bool = False) -> dict:
         "has_academic_records": has_academic_records,
         "otp_available": otp_available,
         "details_locked": lock_details,
-        "proof_access_token": None,
         **{**student_data, "academic_records": snap.get("academic_records", student_data.get("academic_records", [])) if snap and not lock_details else student_data.get("academic_records", [])},
     }
 
@@ -299,7 +296,6 @@ def _cached_result_still_authoritative(
     Returns False (and invalidates the cache) when the authoritative state has changed.
     This is deliberately a minimal DB read (only status columns, no joins).
     """
-    from sqlalchemy import text as _sa_text
 
     try:
         # Fetch only the two status fields we need — avoids a full ORM load.
@@ -564,7 +560,6 @@ def verify_document_and_log(
                     result["key_warning"] = "Warning: The issuing institution's signing key has been revoked due to policy or security action."
                 elif key_state == "retired":
                     result["key_warning"] = "Notice: The document was signed with a key that has since been rotated and retired."
-                result["proof_access_token"] = None  # token delivered via HttpOnly cookie only
     elif row.status == DocumentStatus.revoked:
         outcome = OUTCOME_REVOKED
         result = {
@@ -572,7 +567,6 @@ def verify_document_and_log(
             "reason": "This document was revoked by the issuing institution. " + otp_unlock_instruction if lock_details else (row.revoke_reason or "This document has been revoked by the issuing institution."),
             **_base_doc_data(row, lock_details),
             "revoked_at": row.revoked_at.isoformat() if row.revoked_at else None,
-            "proof_access_token": None,  # token delivered via HttpOnly cookie only
         }
     elif row.status == DocumentStatus.disputed:
         outcome = OUTCOME_DISPUTED
@@ -592,6 +586,11 @@ def verify_document_and_log(
             "reason": "This document is no longer valid.",
             **_base_doc_data(row, lock_details),
         }
+
+    # Keep the token on an internal result key. The HTTP endpoint removes it
+    # before serializing JSON and places it only in scoped HttpOnly cookies.
+    if proof_access_token and outcome == OUTCOME_VERIFIED and not lock_details:
+        result["_proof_access_token"] = proof_access_token
 
     recent_log = _find_recent_verification_log(db, public_document_id, requester_ip, checked_at)
     if recent_log is not None:
