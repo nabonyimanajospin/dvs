@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Upl
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_active_roles, require_compliant_roles, require_password_changed_roles
+from app.api.deps import require_active_roles, require_compliant_roles
 from app.core.responses import success_response
 from app.core.database import get_db
 from app.core.config import settings
@@ -24,7 +24,6 @@ from app.services.institution_service import (
 from app.services.billing_service import (
     create_institution_plan_checkout,
     get_institution_billing,
-    institution_subscribe_to_plan,
 )
 from app.services.support_service import create_support_message, list_institution_support_messages
 from app.services.upload_validation import MAX_LOGO_BYTES, read_upload_bytes
