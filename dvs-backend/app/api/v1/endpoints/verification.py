@@ -1,9 +1,10 @@
 import secrets
+from urllib.parse import quote
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response, File, UploadFile
 from fastapi.responses import Response as _FastAPIResponse
-from urllib.parse import quote
 from sqlalchemy.orm import Session
 
+from app.core.cookies import PROOF_ACCESS_COOKIE, set_proof_access_cookies
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.responses import success_response
@@ -15,20 +16,12 @@ from app.services.artifact_access import check_pdf_access
 from app.services.email_service import send_document_otp_code
 from app.services.otp_service import (
     generate_otp_code,
-    issue_proof_access_token,
     store_otp_code,
     validate_otp_code,
-    validate_proof_access_token,
 )
 from app.services.rate_limit import InMemoryRateLimiter
 from app.services.rate_limit_redis import RedisRateLimiter
-from app.services.storage import storage
-from app.services.verification_service import document_requires_proof_unlock, verify_document_and_log
-
-# T06 — Proof-unlock token cookie name.  HttpOnly keeps it out of JS and URLs.
-_PROOF_TOKEN_COOKIE = "dvs_proof_token"
-# Proof tokens share the same TTL as OTP codes.
-_PROOF_TOKEN_COOKIE_TTL = getattr(settings, "OTP_CODE_TTL_SECONDS", 300)
+from app.services.verification_service import verify_document_and_log
 
 router = APIRouter()
 _qr_cache: dict[str, bytes] = {}
@@ -84,7 +77,7 @@ def public_stats(request: Request, db: Session = Depends(get_db)):
         raise HTTPException(status_code=429, detail="Rate limit exceeded")
     
     from app.models.institution import Institution
-    from app.models.enums import InstitutionStatus, DocumentStatus
+    from app.models.enums import DocumentStatus
     from app.models.logs import VerificationLog
     from app.services.stats_cache import get_public_stats, set_public_stats
 
@@ -119,9 +112,7 @@ def public_institutions(request: Request, db: Session = Depends(get_db)):
     if not _public_institutions_limiter.allow_request(f"institutions:{client_ip}"):
         raise HTTPException(status_code=429, detail="Rate limit exceeded")
     
-    from sqlalchemy import or_
     from app.models.institution import Institution
-    from app.models.enums import InstitutionStatus
     from app.services.stats_cache import get_public_institutions, set_public_institutions
 
     # Only return cached list if it has items (do not lock in an empty list)
@@ -220,7 +211,7 @@ def public_pdf(
         raise HTTPException(status_code=400, detail="Invalid document ID")
 
     # T06: read proof token from HttpOnly cookie, not query string.
-    proof_token = request.cookies.get(_PROOF_TOKEN_COOKIE)
+    proof_token = request.cookies.get(PROOF_ACCESS_COOKIE)
 
     pdf_bytes = check_pdf_access(
         db,
@@ -278,7 +269,7 @@ def request_document_otp(
     challenge_id = secrets.token_urlsafe(16)
     store_otp_code(f"{public_document_id}:{challenge_id}", otp_code)
 
-    from app.services.email_service import dispatch_email_async, send_document_otp_code
+    from app.services.email_service import dispatch_email_async
     dispatch_email_async(send_document_otp_code, otp_email, public_document_id, otp_code)
 
     return success_response(data={"otp_requested": True, "challenge_id": challenge_id}, request_id=getattr(request.state, "request_id", None))
@@ -319,20 +310,10 @@ def verify_document_with_pin(
         pin=pin,
     )
 
-    # T06: deliver proof-access token as a short-lived HttpOnly cookie.
-    # The token is still returned in the JSON body for backward compat with
-    # existing frontend code, but the cookie is the canonical path for /pdf.
-    proof_token = result.get("proof_access_token")
+    # Proof tokens are transported only in scoped HttpOnly cookies, never JSON.
+    proof_token = result.pop("_proof_access_token", None)
     if proof_token:
-        response.set_cookie(
-            key=_PROOF_TOKEN_COOKIE,
-            value=proof_token,
-            max_age=_PROOF_TOKEN_COOKIE_TTL,
-            httponly=True,
-            secure=settings.ENV.lower() == "production",
-            samesite="strict",
-            path=f"/api/v1/verification/{quote(public_document_id, safe='')}/pdf",
-        )
+        set_proof_access_cookies(response, public_document_id, proof_token)
 
     return success_response(
         data=result,
@@ -386,18 +367,10 @@ def verify_document_otp(
         otp_unlocked=True,
     )
 
-    # T06: deliver proof-access token as a short-lived HttpOnly cookie.
-    proof_token = result.get("proof_access_token")
+    # Proof tokens are transported only in scoped HttpOnly cookies, never JSON.
+    proof_token = result.pop("_proof_access_token", None)
     if proof_token:
-        response.set_cookie(
-            key=_PROOF_TOKEN_COOKIE,
-            value=proof_token,
-            max_age=_PROOF_TOKEN_COOKIE_TTL,
-            httponly=True,
-            secure=settings.ENV.lower() == "production",
-            samesite="strict",
-            path=f"/api/v1/verification/{quote(public_document_id, safe='')}/pdf",
-        )
+        set_proof_access_cookies(response, public_document_id, proof_token)
 
     return success_response(data=result, request_id=getattr(request.state, "request_id", None))
 
