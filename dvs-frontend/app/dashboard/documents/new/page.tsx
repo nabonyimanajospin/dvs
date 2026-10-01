@@ -2,7 +2,7 @@
 
 import { FormEvent, Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
 import SubmitButton from "@/components/form/SubmitButton";
 import TextField from "@/components/form/TextField";
@@ -76,7 +76,6 @@ type RegisteredDoc = {
 };
 
 function RegisterDocumentWizardPage() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const { user: currentUser } = useDashboardAuth();
   const queryStudentId = searchParams.get("studentId");

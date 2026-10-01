@@ -6,7 +6,6 @@ import EmptyState from "@/components/EmptyState";
 import PageHeader from "@/components/PageHeader";
 import { TableSkeleton } from "@/components/Skeleton";
 import StatusBadge from "@/components/StatusBadge";
-import ConfirmDialog from "@/components/ConfirmDialog";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
 import {
   attachDocumentPdf,
