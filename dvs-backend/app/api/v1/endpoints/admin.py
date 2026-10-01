@@ -1,5 +1,4 @@
 import csv
-import hashlib
 import io
 from datetime import date, datetime, timedelta, timezone
 from typing import Literal
@@ -235,7 +234,7 @@ def get_stats(
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.super_admin)),
 ):
-    from sqlalchemy import case, func
+    from sqlalchemy import case
 
     from app.services.stats_cache import get_admin_stats, set_admin_stats
 
@@ -312,7 +311,7 @@ def get_multi_institution_analytics(
     actor: User = Depends(require_roles(UserRole.super_admin)),
 ):
     """Aggregate per-institution breakdown and platform-wide 30-day issuance trend."""
-    from sqlalchemy import case, func
+    from sqlalchemy import case
 
     institutions = db.query(InstitutionModel).order_by(InstitutionModel.name.asc()).all()
 
