@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 import app.services.email_service as email_mod
 from app.services.email_service import (
+    send_bulk_pending_approval_admin_notice,
     send_document_verification_notice,
     _VERIFICATION_NOTICE_MAX_ENTRIES,
 )
@@ -85,3 +86,20 @@ def test_verification_notice_dict_evicts_oldest_when_cap_hit():
     assert evict_candidate not in email_mod._verification_notice_sent
 
     email_mod._verification_notice_sent.clear()
+
+
+def test_bulk_pending_approval_notice_summarizes_batch_and_escapes_html():
+    with patch.object(email_mod, "_send_email") as send_email:
+        send_bulk_pending_approval_admin_notice(
+            institution_name="<script>School</script>",
+            to_email="admin@example.test",
+            pending_count=2,
+            submitted_by_email="registrar@example.test",
+            dashboard_url="https://example.test/dashboard/documents/pending?a=1&b=2",
+        )
+
+    subject, body = send_email.call_args.args[1:]
+    assert "2 new documents" in subject
+    assert "<script>" not in body
+    assert "&lt;script&gt;School&lt;/script&gt;" in body
+    assert "a=1&amp;b=2" in body

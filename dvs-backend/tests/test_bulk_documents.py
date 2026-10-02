@@ -451,6 +451,69 @@ def test_bulk_registration_cleans_staged_storage_when_transaction_is_not_committ
     mock_storage.return_value.delete.assert_called_once_with("Preview Holder-source.pdf")
 
 
+def test_registrar_bulk_registration_sends_one_admin_notice_after_commit():
+    actor = _admin_actor()
+    actor.role = UserRole.registrar
+    actor.email = "registrar@example.test"
+    db = MagicMock()
+    event_order = []
+    db.commit.side_effect = lambda: event_order.append("commit")
+    parsed_rows = [
+        {
+            "row": row_number,
+            "holder_name": f"Holder {row_number}",
+            "document_type": "DEG",
+            "department": "Computer Science",
+            "issue_year": 2026,
+            "grade_class": None,
+            "custom_document_id": None,
+            "evidence_type": None,
+            "holder_email": None,
+            "student_number": None,
+            "pdf_filename": f"doc{row_number}.pdf",
+            "pdf_key": f"doc{row_number}.pdf",
+        }
+        for row_number in (1, 2)
+    ]
+
+    def create_document(**kwargs):
+        return SimpleNamespace(
+            holder_name=kwargs["holder_name"],
+            document_type="DEG",
+            department="Computer Science",
+            issue_year=2026,
+            grade_class=None,
+            public_document_id=f"DOC-{kwargs['holder_name']}",
+            status=SimpleNamespace(value="pending_approval"),
+            holder_email=None,
+            student=None,
+        )
+
+    def record_notification(*_args, **_kwargs):
+        event_order.append("notification")
+
+    with (
+        patch("app.services.bulk_document_service.create_document_record", side_effect=create_document),
+        patch("app.services.bulk_document_service.dispatch_email_async", side_effect=record_notification) as dispatch,
+    ):
+        result = register_bulk_documents(
+            db=db,
+            actor=actor,
+            parsed_rows=parsed_rows,
+            failed=[],
+            pdfs={"doc1.pdf": _pdf_bytes(), "doc2.pdf": _pdf_bytes()},
+            dry_run=False,
+        )
+
+    assert result["registered_count"] == 2
+    assert event_order == ["commit", "notification"]
+    dispatch.assert_called_once()
+    assert dispatch.call_args.args[1].__name__ == "send_bulk_pending_approval_admin_notice"
+    assert dispatch.call_args.kwargs["pending_count"] == 2
+    assert dispatch.call_args.kwargs["to_email"] == actor.institution.official_email
+    assert dispatch.call_args.kwargs["dashboard_url"].endswith("/dashboard/documents/pending")
+
+
 def test_bulk_template_includes_pdf_filename(client):
     actor = _admin_actor()
     app.dependency_overrides[deps_module.get_current_user] = lambda: actor
