@@ -15,35 +15,26 @@ depends_on = None
 
 
 def upgrade() -> None:
-    # Index: audit_logs by institution_id + created_at (dashboard admin queries)
-    # Guard: this index may already exist from an earlier migration on some
-    # installations, so we use IF NOT EXISTS via raw DDL to be safe.
+    # Index: audit_logs by target_id + created_at
     op.execute("""
-        CREATE INDEX IF NOT EXISTS ix_audit_logs_institution_created_at
-        ON audit_logs (institution_id, created_at)
+        CREATE INDEX IF NOT EXISTS ix_audit_logs_target_created_at
+        ON audit_logs (target_id, created_at)
     """)
 
-    # Index: audit_logs by institution_id + action (security audit filtering)
+    # Index: audit_logs by target_id + action
     op.execute("""
-        CREATE INDEX IF NOT EXISTS ix_audit_logs_institution_action
-        ON audit_logs (institution_id, action)
+        CREATE INDEX IF NOT EXISTS ix_audit_logs_target_action
+        ON audit_logs (target_id, action)
     """)
 
-    # Index: verification_logs by public_document_id (student history queries)
+    # Index: verification_logs by public_document_id
     op.execute("""
         CREATE INDEX IF NOT EXISTS ix_verification_logs_public_document_id
         ON verification_logs (public_document_id)
     """)
 
-    # Index: verification_logs by institution_id + checked_at (institution dashboards)
-    op.execute("""
-        CREATE INDEX IF NOT EXISTS ix_verification_logs_institution_checked_at
-        ON verification_logs (institution_id, checked_at)
-    """)
-
 
 def downgrade() -> None:
-    op.execute("DROP INDEX IF EXISTS ix_verification_logs_institution_checked_at")
     op.execute("DROP INDEX IF EXISTS ix_verification_logs_public_document_id")
-    op.execute("DROP INDEX IF EXISTS ix_audit_logs_institution_action")
-    op.execute("DROP INDEX IF EXISTS ix_audit_logs_institution_created_at")
+    op.execute("DROP INDEX IF EXISTS ix_audit_logs_target_action")
+    op.execute("DROP INDEX IF EXISTS ix_audit_logs_target_created_at")
