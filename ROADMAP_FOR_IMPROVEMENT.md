@@ -42,7 +42,8 @@ This document is the working handoff for improving DVS in small, verifiable step
 - Change: background revalidation now emits the existing auth-state event only after a confirmed unauthenticated result. Network errors and 5xx responses still preserve cached identity and do not trigger a logout.
 - Regression coverage: `dvs-frontend/lib/__tests__/auth-session.test.ts` checks that a failed access-token refresh clears cached identity and notifies auth listeners, while the existing temporary-refresh-failure test confirms identity is preserved.
 - Evidence: targeted session tests passed (6 tests); full frontend unit suite passed (6 files, 28 tests); frontend lint passed; optimized production build passed. The build still reports the pre-existing Next.js `middleware` convention deprecation.
-- Follow-up: verify the auth listener's redirect behavior in a browser against a mocked expired cookie session, then continue tracing sign-in, logout, password recovery, and server-side role boundaries. Push this milestone and record the GitHub Actions result.
+- Delivery: commit `1ca9226` is pushed to `main`. The unauthenticated GitHub Actions API returned 404 for the repository, so remote status is still unverified; inspect the run through the authenticated [Actions page](https://github.com/nabonyimanajospin/dvs/actions).
+- Follow-up: verify the auth listener's redirect behavior in a browser against a mocked expired cookie session, then continue tracing sign-in, logout, password recovery, and server-side role boundaries.
 
 ## Handoff notes
 
