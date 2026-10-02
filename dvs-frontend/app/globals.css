@@ -36,10 +36,6 @@ body {
   max-width: 100%;
 }
 
-html {
-  overflow-x: clip;
-}
-
 h1, h2, h3, .font-display {
   font-family: var(--font-display), "Georgia", serif;
   letter-spacing: -0.02em;
@@ -83,14 +79,21 @@ button,
 @media (prefers-reduced-motion: reduce) {
   .animate-ddvs-rise,
   .animate-ddvs-fade,
-  .animate-ddvs-rule {
-    animation: none;
+  .animate-ddvs-rule,
+  .animate-fade-in,
+  .animate-slide-up,
+  .stagger-children > * {
+    animation: none !important;
     opacity: 1;
     transform: none;
   }
   .animate-marquee-slow {
     animation: none !important;
     overflow-x: auto;
+  }
+  .shimmer {
+    animation: none;
+    background: #e2e8f0;
   }
 }
 
@@ -147,19 +150,23 @@ button,
 }
 
 .btn-primary {
-  @apply bg-brand-700 text-white
-         hover:bg-brand-800
-         active:bg-brand-900;
+  @apply bg-brand-700 text-white shadow-sm
+         hover:bg-brand-800 hover:shadow
+         active:bg-brand-900 active:scale-[0.98]
+         focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2;
 }
 
 .btn-outline {
   @apply border border-slate-300 bg-white text-slate-800
-         hover:bg-slate-50 hover:border-slate-400 hover:text-brand-800;
+         hover:bg-slate-50 hover:border-slate-400 hover:text-brand-800
+         active:scale-[0.98]
+         focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2;
 }
 
 .btn-danger {
-  @apply bg-red-700 text-white
-         hover:bg-red-800;
+  @apply bg-red-700 text-white shadow-sm
+         hover:bg-red-800 active:scale-[0.98]
+         focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-2;
 }
 
 /* Tables */
@@ -223,7 +230,8 @@ tbody td {
 
 /* Portal stat card */
 .stat-card {
-  @apply relative overflow-hidden rounded-lg border border-slate-200 bg-white p-5 shadow-sm;
+  @apply relative overflow-hidden rounded-lg border border-slate-200 bg-white p-5 shadow-sm
+         transition-all duration-200 hover:shadow-md hover:-translate-y-px;
 }
 
 /* Admin chain verification panel */
@@ -266,7 +274,8 @@ tbody td {
 
 /* Mobile document/student card — hidden on sm+ where table takes over */
 .mobile-card {
-  @apply rounded-xl border border-slate-200 bg-white p-4 shadow-sm;
+  @apply rounded-xl border border-slate-200 bg-white p-4 shadow-sm
+         transition-shadow duration-150 hover:shadow-md;
 }
 
 /* Institutional motion — presence, not noise */
@@ -307,4 +316,45 @@ tbody td {
 .animate-marquee-slow:hover {
   animation-play-state: paused;
 }
+
+/* Fade-in — used by VerificationResultCard and other reveal moments */
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.animate-fade-in {
+  animation: fade-in 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Shimmer — richer skeleton loading */
+@keyframes shimmer {
+  0%   { background-position: -200% 0; }
+  100% { background-position:  200% 0; }
+}
+
+.shimmer {
+  background: linear-gradient(90deg, #e2e8f0 25%, #f1f5f9 50%, #e2e8f0 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+
+/* Slide-up — page section entrance */
+@keyframes slide-up {
+  from { opacity: 0; transform: translateY(16px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.animate-slide-up {
+  animation: slide-up 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Stagger helpers */
+.stagger-children > *:nth-child(1) { animation-delay: 0ms; }
+.stagger-children > *:nth-child(2) { animation-delay: 60ms; }
+.stagger-children > *:nth-child(3) { animation-delay: 120ms; }
+.stagger-children > *:nth-child(4) { animation-delay: 180ms; }
+
+/* Smooth scroll */
+html { scroll-behavior: smooth; overflow-x: clip; }
 
