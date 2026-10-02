@@ -213,7 +213,14 @@ function revalidateSessionInBackground() {
   activeUserPromise = (async () => {
     try {
       const user = await probeSessionUser();
-      if (generation === authGeneration) userCache = { user, timestamp: Date.now() };
+      if (generation === authGeneration) {
+        userCache = { user, timestamp: Date.now() };
+        if (!user) {
+          // A confirmed 401 is different from a timeout/5xx: stop rendering the
+          // stale identity and let auth providers send protected pages to login.
+          notifyAuthStateChanged();
+        }
+      }
       return user;
     } catch {
       return userCache?.user ?? null;

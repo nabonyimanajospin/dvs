@@ -16,7 +16,7 @@ This document is the working handoff for improving DVS in small, verifiable step
 |---|---|---|---|
 | 0 | Baseline and CI | In progress | Current `.github/workflows/ci.yml` runs backend unit/integration, frontend lint/unit/build, and Docker builds. A focused Chromium navigation check is now part of CI; broader browser coverage remains future work. |
 | 1 | Institution portal navigation and shell | Implemented; remote CI status unverified | Desktop sidebar collapses to an icon rail, expands on pointer/focus, can be pinned, remains keyboard accessible, and preserves role-based links. Keep mobile navigation independent. Verify desktop and mobile behavior. |
-| 2 | Authentication, sessions, and authorization | Planned | Trace sign-in, refresh, expiry, logout, password recovery, and role guards end to end. Fail closed, explain recoverable errors, prevent stale-session loops, and test every protected role boundary. |
+| 2 | Authentication, sessions, and authorization | In progress | Trace sign-in, refresh, expiry, logout, password recovery, and role guards end to end. Fail closed, explain recoverable errors, prevent stale-session loops, and test every protected role boundary. |
 | 3 | Institution dashboard and settings | Planned | Verify institution context, settings, overview metrics, user management, and saved preferences use consistent data and permissions; remove duplicate requests and stale state. |
 | 4 | Document lifecycle | Planned | Trace create/upload, bulk upload, validation, pending review, approval/rejection, edits, storage, and audit records. Make retries/idempotency safe and give users clear progress and errors. |
 | 5 | Verification and tamper evidence | Planned | Trace public and authenticated verification, QR/link behavior, signatures/hashes, revocation, and audit evidence. Validate inputs and make invalid, revoked, and unavailable states unambiguous. |
@@ -35,6 +35,14 @@ This document is the working handoff for improving DVS in small, verifiable step
 - Acceptance checks: keyboard can reach and operate every destination and the pin control; collapsed links and overflow have accessible names; navigation remains usable at desktop widths; no horizontal overflow or regression in mobile navigation; lint, unit tests, and production build pass.
 - Evidence: `npm.cmd run lint` passed; `npm.cmd test` passed (6 files, 27 tests); `npm.cmd run build` passed (Next.js 16.3.4); `npm.cmd exec -- playwright test e2e/institution-sidebar.spec.ts --project=chromium` passed (1 test); `git diff --check` passed. Commit `27eab89` is pushed to `main`. Production build reports the existing Next.js `middleware` convention deprecation warning. The unauthenticated GitHub Actions API returned 404 for this repository, so the remote run status could not be read from this environment.
 - Follow-up: review mobile navigation at a narrow viewport and confirm the GitHub Actions run passes in the repository's Actions page before closing this milestone. Keep the middleware migration as a separate roadmap item.
+
+### 2026-10-02 — Stale dashboard session recovery
+
+- Finding: stale-while-revalidate correctly kept cached identity during temporary failures, but a definitive 401 during its background `/auth/me` refresh only cleared the auth service cache. The mounted dashboard provider could continue rendering the stale signed-in UI because it was not notified.
+- Change: background revalidation now emits the existing auth-state event only after a confirmed unauthenticated result. Network errors and 5xx responses still preserve cached identity and do not trigger a logout.
+- Regression coverage: `dvs-frontend/lib/__tests__/auth-session.test.ts` checks that a failed access-token refresh clears cached identity and notifies auth listeners, while the existing temporary-refresh-failure test confirms identity is preserved.
+- Evidence: targeted session tests passed (6 tests); full frontend unit suite passed (6 files, 28 tests); frontend lint passed; optimized production build passed. The build still reports the pre-existing Next.js `middleware` convention deprecation.
+- Follow-up: verify the auth listener's redirect behavior in a browser against a mocked expired cookie session, then continue tracing sign-in, logout, password recovery, and server-side role boundaries. Push this milestone and record the GitHub Actions result.
 
 ## Handoff notes
 

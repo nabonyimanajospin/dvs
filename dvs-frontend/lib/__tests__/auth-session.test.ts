@@ -32,6 +32,30 @@ describe("session recovery", () => {
     expect(getCachedUser()).toEqual(user);
   });
 
+  it("clears stale identity and notifies auth listeners after confirmed session expiry", async () => {
+    const dispatchEvent = vi.fn();
+    vi.stubGlobal("window", {
+      location: { origin: "http://localhost:3000", pathname: "/dashboard" },
+      dispatchEvent,
+    });
+    vi.useFakeTimers();
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(new Response(null, { status: 401 }));
+    vi.stubGlobal("fetch", fetch);
+
+    const { resolveCurrentUser, seedAuthCache, getCachedUser } = await import("../services/auth");
+    seedAuthCache(user);
+    vi.setSystemTime(Date.now() + 11 * 60 * 1000);
+
+    expect(await resolveCurrentUser()).toEqual(user);
+    await vi.runAllTimersAsync();
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+
+    expect(getCachedUser()).toBeNull();
+    expect(dispatchEvent).toHaveBeenCalledTimes(1);
+  });
+
   it("does not let an old session response overwrite a new login", async () => {
     let respond!: (response: Response) => void;
     vi.stubGlobal("fetch", vi.fn().mockImplementation(() => new Promise<Response>(resolve => { respond = resolve; })));
