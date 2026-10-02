@@ -1,3 +1,5 @@
+import csv
+import io
 from typing import List
 from uuid import UUID
 import uuid
@@ -5,8 +7,9 @@ import uuid
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, BackgroundTasks
 from sqlalchemy.orm import Session, joinedload
 
+from app.core.config import settings
 from app.core.database import get_db
-from app.models.enums import UserRole
+from app.models.enums import SubscriptionStatus, UserRole
 from app.models.user import User
 from app.api.deps import require_compliant_roles
 from app.core.responses import success_response
@@ -15,10 +18,19 @@ from app.schemas.template import TemplateUpdate, TemplateResponse
 from app.services.template_service import create_template, get_templates, get_template, update_template_fields
 from app.services.template_generation_service import process_template_bulk_job
 from app.models.billing import InstitutionSubscription
+from app.services.billing_service import evaluate_subscription_period
 
 router = APIRouter()
 
-def require_pro_or_enterprise(user: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)), db: Session = Depends(get_db)):
+TEMPLATE_PLAN_SLUGS = frozenset({"professional", "enterprise", "growth", "institutional"})
+MAX_TEMPLATE_CSV_BYTES = 10 * 1024 * 1024
+MAX_TEMPLATE_CSV_ROWS = 2_000
+ALLOWED_QR_POSITIONS = frozenset({"bottom_right", "bottom_left", "top_right", "top_left"})
+background_jobs: dict[str, dict] = {}
+background_job_institutions: dict[str, uuid.UUID] = {}
+
+def require_template_entitlement(user: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)), db: Session = Depends(get_db)):
+    """Enforce role, subscription status, and the institution's template plan entitlement."""
     if not user.institution_id:
         raise HTTPException(status_code=403, detail="Institution required")
         
@@ -28,18 +40,55 @@ def require_pro_or_enterprise(user: User = Depends(require_compliant_roles(UserR
     
     if not sub or not sub.plan:
         raise HTTPException(status_code=403, detail="No active subscription found")
-        
-    if sub.plan.slug not in ["professional", "enterprise", "growth", "institutional"]:
+
+    evaluate_subscription_period(db, sub)
+    if (
+        settings.BILLING_CHARGES_ENABLED
+        and not sub.is_comped
+        and sub.status != SubscriptionStatus.active
+    ):
+        raise HTTPException(status_code=402, detail="Your subscription is past due. Update billing to use template generation.")
+
+    if sub.plan.slug not in TEMPLATE_PLAN_SLUGS:
         raise HTTPException(status_code=403, detail="Template generation is only available on Professional or Enterprise tiers.")
         
     return user
+
+
+def read_template_csv(file: UploadFile) -> str:
+    """Read a bounded UTF-8 CSV before enqueueing work; reject oversized batches early."""
+    if not (file.filename or "").lower().endswith(".csv"):
+        raise HTTPException(status_code=400, detail="Must upload a CSV file")
+
+    raw_content = file.file.read(MAX_TEMPLATE_CSV_BYTES + 1)
+    if len(raw_content) > MAX_TEMPLATE_CSV_BYTES:
+        raise HTTPException(status_code=413, detail="CSV file exceeds the 10 MB limit")
+    try:
+        content = raw_content.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise HTTPException(status_code=400, detail="CSV file must use UTF-8 encoding") from exc
+
+    reader = csv.DictReader(io.StringIO(content))
+    headers = reader.fieldnames or []
+    normalized_headers = [header.strip() for header in headers]
+    if not headers or any(not header for header in normalized_headers):
+        raise HTTPException(status_code=400, detail="CSV file must include non-empty column headers")
+    if len(set(normalized_headers)) != len(normalized_headers):
+        raise HTTPException(status_code=400, detail="CSV file cannot contain duplicate column headers")
+
+    row_count = sum(1 for _ in reader)
+    if row_count == 0:
+        raise HTTPException(status_code=400, detail="CSV file must include at least one data row")
+    if row_count > MAX_TEMPLATE_CSV_ROWS:
+        raise HTTPException(status_code=400, detail="CSV file cannot contain more than 2,000 data rows")
+    return content
 
 
 @router.post("/", response_model=ApiResponse[TemplateResponse])
 def upload_template(
     name: str = Form(...),
     file: UploadFile = File(...),
-    user: User = Depends(require_pro_or_enterprise),
+    user: User = Depends(require_template_entitlement),
     db: Session = Depends(get_db)
 ):
     """Upload a new template file (PDF/Image)"""
@@ -49,7 +98,7 @@ def upload_template(
 
 @router.get("/", response_model=ApiResponse[List[TemplateResponse]])
 def list_templates(
-    user: User = Depends(require_pro_or_enterprise),
+    user: User = Depends(require_template_entitlement),
     db: Session = Depends(get_db)
 ):
     """List all templates for the institution"""
@@ -60,7 +109,7 @@ def list_templates(
 @router.get("/{template_id}", response_model=ApiResponse[TemplateResponse])
 def read_template(
     template_id: UUID,
-    user: User = Depends(require_pro_or_enterprise),
+    user: User = Depends(require_template_entitlement),
     db: Session = Depends(get_db)
 ):
     """Get a specific template"""
@@ -72,7 +121,7 @@ def read_template(
 def save_template_fields(
     template_id: UUID,
     data: TemplateUpdate,
-    user: User = Depends(require_pro_or_enterprise),
+    user: User = Depends(require_template_entitlement),
     db: Session = Depends(get_db)
 ):
     """Save the field map for a template"""
@@ -80,25 +129,23 @@ def save_template_fields(
     return success_response(data=res)
 
 
-# In-memory store for background job results (for MVP)
-background_jobs = {}
-
 @router.post("/{template_id}/generate", response_model=ApiResponse[dict])
 def generate_from_template(
     template_id: UUID,
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     qr_position: str = Form("bottom_right"),
-    user: User = Depends(require_pro_or_enterprise),
+    user: User = Depends(require_template_entitlement),
     db: Session = Depends(get_db)
 ):
     """Upload a CSV and generate documents from a template"""
-    if not file.filename.endswith(".csv"):
-        raise HTTPException(status_code=400, detail="Must upload a CSV file")
-        
-    content = file.file.read().decode("utf-8")
+    if qr_position not in ALLOWED_QR_POSITIONS:
+        raise HTTPException(status_code=400, detail="Invalid QR code placement")
+
+    content = read_template_csv(file)
     job_id = str(uuid.uuid4())
-    background_jobs[job_id] = {"status": "processing", "success": 0, "failed": 0, "details": []}
+    background_jobs[job_id] = {"status": "processing", "success": 0, "failed": 0}
+    background_job_institutions[job_id] = user.institution_id
     
     background_tasks.add_task(process_template_bulk_job, db, user, template_id, content, background_jobs[job_id], qr_position)
     
@@ -108,9 +155,18 @@ def generate_from_template(
 @router.get("/jobs/{job_id}", response_model=ApiResponse[dict])
 def get_job_status(
     job_id: str,
-    user: User = Depends(require_pro_or_enterprise)
+    user: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar))
 ):
-    """Check the status of a background generation job"""
-    if job_id not in background_jobs:
+    """Allow the owning institution to retrieve a job it already started."""
+    if (
+        job_id not in background_jobs
+        or background_job_institutions.get(job_id) != user.institution_id
+    ):
         raise HTTPException(status_code=404, detail="Job not found")
-    return success_response(data=background_jobs[job_id])
+    result = background_jobs[job_id]
+    public_result = {
+        key: result[key]
+        for key in ("status", "success", "failed", "error")
+        if key in result
+    }
+    return success_response(data=public_result)

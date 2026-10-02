@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import PageHeader from "@/components/PageHeader";
-import { apiFetchWithAuth } from "@/lib/api";
+import TemplateUpgradeNotice from "@/components/dashboard/templates/TemplateUpgradeNotice";
+import { ApiError, apiFetchWithAuth } from "@/lib/api";
 import { showToast } from "@/lib/toast";
-import { getInstitutionBilling } from "@/lib/services/billing";
+import type { ApiEnvelope } from "@/lib/api-types";
 
 type Template = {
   id: string;
@@ -13,43 +14,33 @@ type Template = {
   created_at: string;
 };
 
-type ApiEnvelope<T> = {
-  success: boolean;
-  data: T;
-  error?: { message?: string; code?: string } | null;
-};
-
 export default function TemplatesPage() {
   const [templates, setTemplates] = useState<Template[]>([]);
   const [loading, setLoading] = useState(true);
-  const [allowed, setAllowed] = useState<boolean | null>(null);
+  const [planDenied, setPlanDenied] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  useEffect(() => {
-    async function init() {
-      try {
-        const billing = await getInstitutionBilling();
-        const plan = billing.plan.slug;
-        if (!["professional", "enterprise", "growth", "institutional"].includes(plan)) {
-          setAllowed(false);
-          setLoading(false);
-          return;
-        }
-        setAllowed(true);
-        const res = await apiFetchWithAuth<ApiEnvelope<Template[]>>("/templates/");
-        if (res.success) {
-          setTemplates(res.data);
-        } else {
-          showToast(res.error?.message || "Failed to load templates", "error");
-        }
-      } catch (e) {
-        console.error(e);
-        showToast("Error loading templates", "error");
-      } finally {
-        setLoading(false);
+  const loadTemplates = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const res = await apiFetchWithAuth<ApiEnvelope<Template[]>>("/templates/");
+      setTemplates(res.data);
+      setPlanDenied(false);
+    } catch (error) {
+      if (error instanceof ApiError && (error.status === 402 || error.status === 403)) {
+        setPlanDenied(true);
+      } else {
+        const message = error instanceof Error ? error.message : "Unable to load templates.";
+        setLoadError(message);
+        showToast(message, "error");
       }
+    } finally {
+      setLoading(false);
     }
-    init();
   }, []);
+
+  useEffect(() => { void loadTemplates(); }, [loadTemplates]);
 
   if (loading) {
     return (
@@ -59,14 +50,15 @@ export default function TemplatesPage() {
     );
   }
 
-  if (allowed === false) {
+  if (planDenied) return <TemplateUpgradeNotice />;
+
+  if (loadError) {
     return (
       <div className="container-page py-8">
         <PageHeader title="Document Templates" subtitle="Bulk generate documents from a template" />
-        <div className="mt-8 p-6 bg-amber-50 text-amber-800 border border-amber-200 rounded-lg">
-          <h3 className="font-bold mb-2">Upgrade Required</h3>
-          <p>This feature is only available on the Professional or Enterprise plans.</p>
-          <Link href="/dashboard/billing" className="btn btn-primary mt-4 inline-block">Manage Subscription</Link>
+        <div className="mt-6 rounded-xl border border-red-200 bg-red-50 p-5 text-sm text-red-800" role="alert">
+          <p>{loadError}</p>
+          <button type="button" onClick={() => void loadTemplates()} className="mt-3 font-semibold underline">Try again</button>
         </div>
       </div>
     );

@@ -4,17 +4,23 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
 import SubmitButton from "@/components/form/SubmitButton";
-import { apiFetchWithAuth } from "@/lib/api";
+import TemplateUpgradeNotice from "@/components/dashboard/templates/TemplateUpgradeNotice";
+import { ApiError, apiFetchWithAuth } from "@/lib/api";
+import type { ApiEnvelope } from "@/lib/api-types";
 import { showToast } from "@/lib/toast";
 
 export default function TemplateGeneratePage() {
   const { id } = useParams() as { id: string };
   const router = useRouter();
   const [template, setTemplate] = useState<any>(null);
+  const [loadingTemplate, setLoadingTemplate] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [planDenied, setPlanDenied] = useState(false);
   const [csvFile, setCsvFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
   const [jobId, setJobId] = useState<string | null>(null);
   const [jobStatus, setJobStatus] = useState<any>(null);
+  const [jobPollError, setJobPollError] = useState<string | null>(null);
   const [qrPosition, setQrPosition] = useState<string>("bottom_right");
 
   useEffect(() => {
@@ -24,10 +30,13 @@ export default function TemplateGeneratePage() {
         if (res.success) {
           setTemplate(res.data);
         } else {
-          showToast("Failed to load template", "error");
+          setLoadError("Failed to load template.");
         }
-      } catch (e) {
-        showToast("Error loading template", "error");
+      } catch (error) {
+        if (error instanceof ApiError && (error.status === 402 || error.status === 403)) setPlanDenied(true);
+        else setLoadError(error instanceof Error ? error.message : "Unable to load this template.");
+      } finally {
+        setLoadingTemplate(false);
       }
     }
     init();
@@ -41,12 +50,17 @@ export default function TemplateGeneratePage() {
           const res = await apiFetchWithAuth<any>(`/templates/jobs/${jobId}`);
           if (res.success) {
             setJobStatus(res.data);
+            setJobPollError(null);
             if (res.data.status !== "processing") {
               clearInterval(interval);
             }
           }
-        } catch (e) {
-          // ignore
+        } catch (error) {
+          if (error instanceof ApiError && error.status === 404) {
+            setJobStatus({ status: "failed", error: "This generation job is no longer available." });
+            return;
+          }
+          setJobPollError(error instanceof Error ? error.message : "Unable to check generation progress.");
         }
       }, 2000);
     }
@@ -62,38 +76,31 @@ export default function TemplateGeneratePage() {
 
     setLoading(true);
     try {
-      const token = localStorage.getItem("dvs_session") || sessionStorage.getItem("dvs_session");
-      const headers: any = {};
-      if (token) headers["Authorization"] = `Bearer ${token}`;
-
       const formData = new FormData();
       formData.append("file", csvFile);
       formData.append("qr_position", qrPosition);
 
-      const response = await fetch(`/api/v1/templates/${id}/generate`, {
+      const result = await apiFetchWithAuth<ApiEnvelope<{ job_id: string }>>(`/templates/${id}/generate`, {
         method: "POST",
-        headers,
         body: formData,
       });
-
-      if (!response.ok) {
-        const err = await response.json().catch(() => ({}));
-        throw new Error(err.detail || "Failed to start bulk generation");
-      }
-
-      const data = await response.json();
-      setJobId(data.job_id);
+      setJobId(result.data.job_id);
+      setJobStatus(null);
+      setJobPollError(null);
       showToast("Bulk generation started", "success");
-    } catch (e: any) {
-      showToast(e.message || "Failed to start job", "error");
+    } catch (error) {
+      if (error instanceof ApiError && (error.status === 402 || error.status === 403)) setPlanDenied(true);
+      else showToast(error instanceof Error ? error.message : "Failed to start generation.", "error");
     } finally {
       setLoading(false);
     }
   }
 
-  if (!template) {
+  if (planDenied) return <TemplateUpgradeNotice />;
+  if (loadingTemplate) {
     return <div className="container-page py-8">Loading template...</div>;
   }
+  if (!template) return <div className="container-page py-8" role="alert">{loadError || "Template not found."}</div>;
 
   return (
     <div className="container-page">
@@ -127,6 +134,7 @@ export default function TemplateGeneratePage() {
                 className="block w-full cursor-pointer text-sm text-slate-700 file:mr-3 file:rounded-md file:border-0 file:bg-brand-700 file:px-3 file:py-2 file:text-sm file:font-semibold file:text-white hover:file:bg-brand-800"
                 required
               />
+              <p className="mt-2 text-xs text-slate-500">CSV must be UTF-8, no larger than 10 MB, and contain at most 2,000 data rows.</p>
             </div>
             
             <div>
@@ -167,6 +175,7 @@ export default function TemplateGeneratePage() {
                 <div className="mx-auto w-12 h-12 border-4 border-brand-200 border-t-brand-600 rounded-full animate-spin"></div>
                 <h3 className="text-xl font-bold text-slate-800">Processing Documents...</h3>
                 <p className="text-slate-500">Please wait while documents are being generated and registered.</p>
+                {jobPollError && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800" role="status">{jobPollError} The job may still be running; we will keep checking.</p>}
               </>
             ) : jobStatus.status === "completed" ? (
               <>

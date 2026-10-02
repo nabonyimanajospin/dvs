@@ -129,8 +129,8 @@ def generate_single_document(db: Session, actor: User, template: DocumentTemplat
 
     except Exception as e:
         db.rollback()
-        logger.error(f"Failed to generate row: {e}")
-        return "", False, str(e)
+        logger.error("Failed to generate row (%s)", type(e).__name__)
+        return "", False, "Document could not be generated."
 
 
 def process_template_bulk_job(db: Session, actor: User, template_id: UUID, csv_content: str, result_tracker: dict, qr_position: str = "bottom_right"):
@@ -140,7 +140,8 @@ def process_template_bulk_job(db: Session, actor: User, template_id: UUID, csv_c
         pdf_content = storage_backend.read(template.template_file_url)
         
         reader = csv.DictReader(io.StringIO(csv_content))
-        headers = reader.fieldnames or []
+        headers = [header.strip() if header else "" for header in (reader.fieldnames or [])]
+        reader.fieldnames = headers
         
         required_fields = [f["name"] for f in template.fields]
         for req in required_fields:
@@ -151,25 +152,21 @@ def process_template_bulk_job(db: Session, actor: User, template_id: UUID, csv_c
 
         success_count = 0
         failure_count = 0
-        details = []
         
         for row in reader:
             if "qr_position" not in row:
                 row["qr_position"] = qr_position
-            pub_id, success, err = generate_single_document(db, actor, template, row, pdf_content)
+            _public_document_id, success, _error = generate_single_document(db, actor, template, row, pdf_content)
             if success:
                 success_count += 1
-                details.append({"row": row, "status": "success", "id": pub_id})
             else:
                 failure_count += 1
-                details.append({"row": row, "status": "failed", "error": err})
                 
         result_tracker["status"] = "completed"
         result_tracker["success"] = success_count
         result_tracker["failed"] = failure_count
-        result_tracker["details"] = details
 
     except Exception as e:
-        logger.error(f"Bulk Generation Job Error: {e}")
+        logger.error("Bulk generation job failed (%s)", type(e).__name__)
         result_tracker["status"] = "failed"
-        result_tracker["error"] = str(e)
+        result_tracker["error"] = "Bulk generation failed. Check the CSV and template, then try again."

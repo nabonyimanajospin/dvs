@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
 import SubmitButton from "@/components/form/SubmitButton";
 import TextField from "@/components/form/TextField";
-import { apiFetchWithAuth } from "@/lib/api";
+import TemplateUpgradeNotice from "@/components/dashboard/templates/TemplateUpgradeNotice";
+import { ApiError, apiFetchWithAuth } from "@/lib/api";
 import { showToast } from "@/lib/toast";
 
 export default function NewTemplatePage() {
@@ -13,6 +14,7 @@ export default function NewTemplatePage() {
   const [name, setName] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
+  const [planDenied, setPlanDenied] = useState(false);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -43,12 +45,15 @@ export default function NewTemplatePage() {
       } else {
         router.push("/dashboard/templates");
       }
-    } catch (e: any) {
-      showToast(e.message || "Failed to create template", "error");
+    } catch (error) {
+      if (error instanceof ApiError && (error.status === 402 || error.status === 403)) setPlanDenied(true);
+      else showToast(error instanceof Error ? error.message : "Failed to create template.", "error");
     } finally {
       setLoading(false);
     }
   }
+
+  if (planDenied) return <TemplateUpgradeNotice />;
 
   return (
     <div className="container-page">

@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
-import { apiFetchWithAuth } from "@/lib/api";
+import TemplateUpgradeNotice from "@/components/dashboard/templates/TemplateUpgradeNotice";
+import { ApiError, apiFetchWithAuth } from "@/lib/api";
 import { showToast } from "@/lib/toast";
 
 type TemplateField = {
@@ -34,6 +35,7 @@ export default function TemplateEditorPage() {
   const [template, setTemplate] = useState<Template | null>(null);
   const [fields, setFields] = useState<TemplateField[]>([]);
   const [loading, setLoading] = useState(true);
+  const [planDenied, setPlanDenied] = useState(false);
   const [saving, setSaving] = useState(false);
   const [selectedFieldIndex, setSelectedFieldIndex] = useState<number | null>(null);
 
@@ -47,8 +49,9 @@ export default function TemplateEditorPage() {
         } else {
           showToast("Failed to load template", "error");
         }
-      } catch (e) {
-        showToast("Error loading template", "error");
+      } catch (error) {
+        if (error instanceof ApiError && (error.status === 402 || error.status === 403)) setPlanDenied(true);
+        else showToast(error instanceof Error ? error.message : "Unable to load this template.", "error");
       } finally {
         setLoading(false);
       }
@@ -96,6 +99,8 @@ export default function TemplateEditorPage() {
       setSaving(false);
     }
   };
+
+  if (planDenied) return <TemplateUpgradeNotice />;
 
   if (loading) {
     return <div className="container-page py-8">Loading template editor...</div>;
