@@ -1,6 +1,7 @@
 /** @type {import('next').NextConfig} */
 import path from "path";
 import { fileURLToPath } from "url";
+import { withSentryConfig } from "@sentry/nextjs/config";
 
 const projectRoot = path.dirname(fileURLToPath(import.meta.url));
 const backendOrigin = (
@@ -111,7 +112,6 @@ const nextConfig = {
   },
 };
 
-import { withSentryConfig } from "@sentry/nextjs";
 
 export default withSentryConfig(nextConfig, {
   silent: true,
