@@ -45,15 +45,18 @@ def get_cookie_domain() -> str | None:
 
 
 def attach_csrf_cookie(response: Response, cookie_name: str = "csrf_token") -> None:
+    secure = cookies_are_secure()
     response.set_cookie(
         cookie_name,
         secrets.token_urlsafe(32),
         httponly=False,
-        # SECURITY: Use 'strict' in production to prevent CSRF via cross-site requests
-        samesite="strict" if cookies_are_secure() else "lax",
-        secure=cookies_are_secure(),
+        # SameSite=strict in production prevents CSRF via cross-site requests
+        samesite="strict" if secure else "lax",
+        secure=secure,
         domain=get_cookie_domain(),
         path="/",
+        # CSRF token lifetime matches the access token so it never outlives the session
+        max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
     )
 
 
@@ -64,9 +67,8 @@ def set_staff_session_cookies(
 ) -> None:
     secure = cookies_are_secure()
     domain = get_cookie_domain()
-    # SECURITY: Use 'strict' in production for sensitive auth cookies
     samesite = "strict" if secure else "lax"
-    
+
     response.set_cookie(
         "access_token",
         access_token,
@@ -78,6 +80,7 @@ def set_staff_session_cookies(
         path="/",
     )
     if refresh_token:
+        # Scope refresh token to the refresh endpoint only — limits exposure surface
         response.set_cookie(
             "refresh_token",
             refresh_token,
@@ -86,7 +89,7 @@ def set_staff_session_cookies(
             secure=secure,
             domain=domain,
             max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 24 * 3600,
-            path="/",
+            path="/api/v1/auth",
         )
     attach_csrf_cookie(response, cookie_name="csrf_token")
 
@@ -96,10 +99,10 @@ def clear_staff_session_cookies(response: Response) -> None:
     domain = get_cookie_domain()
     samesite = "strict" if secure else "lax"
     response.delete_cookie("access_token", path="/", domain=domain, httponly=True, samesite=samesite, secure=secure)
-    response.delete_cookie("refresh_token", path="/", domain=domain, httponly=True, samesite=samesite, secure=secure)
+    # Must match the scoped path used when setting
+    response.delete_cookie("refresh_token", path="/api/v1/auth", domain=domain, httponly=True, samesite=samesite, secure=secure)
     # R07: Delete only the staff CSRF cookie; do NOT delete csrf_token_holder.
     response.delete_cookie("csrf_token", path="/", domain=domain, httponly=False, samesite=samesite, secure=secure)
-
 
 
 def set_student_session_cookies(response: Response, student_token: str) -> None:

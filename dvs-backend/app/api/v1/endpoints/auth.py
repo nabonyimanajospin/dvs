@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -31,6 +32,9 @@ from app.services.login_limiter_redis import RedisLoginRateLimiter
 
 router = APIRouter()
 
+# DB-level lockout: 10 consecutive failures → 15-minute account lock
+_DB_LOCKOUT_MAX_ATTEMPTS = 10
+_DB_LOCKOUT_MINUTES = 15
 
 _login_limiter = (
     RedisLoginRateLimiter(max_attempts=5, block_minutes=10)
@@ -49,10 +53,39 @@ _forgot_password_limiter = (
 
 logger = logging.getLogger(__name__)
 
+
 def get_device_fingerprint(request: Request) -> str:
     import hashlib
     user_agent = request.headers.get("user-agent", "unknown")
     return hashlib.sha256(user_agent.encode()).hexdigest()
+
+
+def _check_db_lockout(user: User) -> None:
+    """Raise 401 if the account is currently locked at the DB level."""
+    locked_until = getattr(user, "locked_until", None)
+    if locked_until is None:
+        return
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    if locked_until > now:
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+
+
+def _record_db_login_failure(db: Session, user: User) -> None:
+    """Increment login_attempts; lock the account when threshold is reached."""
+    attempts = (getattr(user, "login_attempts", 0) or 0) + 1
+    user.login_attempts = attempts
+    if attempts >= _DB_LOCKOUT_MAX_ATTEMPTS:
+        user.locked_until = (
+            datetime.now(timezone.utc).replace(tzinfo=None)
+            + timedelta(minutes=_DB_LOCKOUT_MINUTES)
+        )
+
+
+def _clear_db_login_failure(db: Session, user: User) -> None:
+    """Reset lockout counters on successful authentication."""
+    if (getattr(user, "login_attempts", 0) or 0) > 0 or getattr(user, "locked_until", None):
+        user.login_attempts = 0
+        user.locked_until = None
 
 
 class ChangePasswordRequest(BaseModel):
@@ -109,16 +142,20 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
                 if institution.status == InstitutionStatus.needs_info
                 else "Your submission to join is under review. Our admin team will contact you once approval is complete."
             )
-            raise HTTPException(
-                status_code=403,
-                detail=detail_msg,
-            )
+            raise HTTPException(status_code=403, detail=detail_msg)
+
+    # DB-level lockout check before password verify to avoid timing oracle
+    if user:
+        _check_db_lockout(user)
 
     verify_start = time.monotonic()
     password_matches = user and verify_password(payload.password, user.password_hash)
     logger.debug("auth.login: password verify took %.3fms", (time.monotonic() - verify_start) * 1000)
+
     if not user or not password_matches:
         _login_limiter.record_failure(limiter_key)
+        if user:
+            _record_db_login_failure(db, user)
         write_audit_log(
             db,
             action="auth.login.failed",
@@ -130,6 +167,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         )
         db.commit()
         raise HTTPException(status_code=401, detail="Invalid email or password")
+
     if not user.is_active:
         raise HTTPException(status_code=403, detail="User account is disabled")
 
@@ -149,10 +187,9 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
             )
 
     _login_limiter.record_success(limiter_key)
+    _clear_db_login_failure(db, user)
 
-    # R01: MFA gate — if the user has MFA enabled, issue a short-lived challenge
-    # token instead of full session cookies.  The frontend must POST the TOTP
-    # code to /auth/mfa/verify to complete login.
+    # R01: MFA gate
     if getattr(user, "mfa_enabled", False) and getattr(user, "mfa_secret_encrypted", None):
         from app.services.mfa_service import issue_mfa_challenge_token
         challenge_token = issue_mfa_challenge_token(str(user.id))
@@ -178,18 +215,13 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         (time.monotonic() - start) * 1000,
     )
 
-    # Check terms agreement for institution users
     terms_agreed = True
     if institution_id and inst:
         terms_agreed = bool(getattr(inst, "terms_agreed_at", None))
 
-    # Staff with system-assigned temp passwords must change; institution admins who
-    # chose their password at registration are not forced.
     must_change_password = user_must_change_password(user)
 
-    data = {
-        "token_type": "bearer",
-    }
+    data: dict = {"token_type": "bearer"}
     role = getattr(user, "role", None)
     role_value = getattr(role, "value", role)
     if role_value:
@@ -223,24 +255,15 @@ async def _verify_google_token(id_token: str) -> dict:
             )
     if resp.status_code != 200:
         logger.warning("Google token verification failed: status=%d body=%s", resp.status_code, resp.text)
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid or expired Google token.",
-        )
+        raise HTTPException(status_code=401, detail="Invalid or expired Google token.")
     data = resp.json()
     if settings.GOOGLE_CLIENT_ID and data.get("aud") != settings.GOOGLE_CLIENT_ID:
         logger.warning("Google token audience mismatch: expected %s, got %s", settings.GOOGLE_CLIENT_ID, data.get("aud"))
-        raise HTTPException(
-            status_code=401,
-            detail="Google token was not issued for this application.",
-        )
+        raise HTTPException(status_code=401, detail="Google token was not issued for this application.")
     email = data.get("email")
     email_verified = str(data.get("email_verified", "")).lower() == "true"
     if not email or not email_verified:
-        raise HTTPException(
-            status_code=401,
-            detail="Google account email is not verified.",
-        )
+        raise HTTPException(status_code=401, detail="Google account email is not verified.")
     return data
 
 
@@ -281,17 +304,10 @@ async def google_login(payload: GoogleLoginRequest, request: Request, db: Sessio
         if not inst:
             inst = db.query(Institution).filter(Institution.id == institution_id).first()
         if inst and inst.status == InstitutionStatus.suspended:
-            raise HTTPException(
-                status_code=403,
-                detail="Your institution has been suspended. Contact DVS support.",
-            )
+            raise HTTPException(status_code=403, detail="Your institution has been suspended. Contact DVS support.")
         if inst and inst.status == InstitutionStatus.archived:
-            raise HTTPException(
-                status_code=403,
-                detail="Your institution has been archived. Access is restricted.",
-            )
+            raise HTTPException(status_code=403, detail="Your institution has been archived. Access is restricted.")
 
-    # MFA gate if enabled
     if getattr(user, "mfa_enabled", False) and getattr(user, "mfa_secret_encrypted", None):
         from app.services.mfa_service import issue_mfa_challenge_token
         challenge_token = issue_mfa_challenge_token(str(user.id))
@@ -327,9 +343,7 @@ async def google_login(payload: GoogleLoginRequest, request: Request, db: Sessio
 
     must_change_password = user_must_change_password(user)
 
-    data = {
-        "token_type": "bearer",
-    }
+    data: dict = {"token_type": "bearer"}
     role = getattr(user, "role", None)
     role_value = getattr(role, "value", role)
     if role_value:
@@ -365,7 +379,7 @@ def refresh_token(payload: RefreshRequest, request: Request, db: Session = Depen
         if data.get("type") != "refresh":
             raise credentials_exception
         user_id = UUID(data.get("sub"))
-        
+
         token_fp = data.get("fp")
         current_fp = get_device_fingerprint(request)
         if token_fp and token_fp != current_fp:
@@ -373,7 +387,7 @@ def refresh_token(payload: RefreshRequest, request: Request, db: Session = Depen
             revoke_presented_refresh(db, data.get("jti"))
             logger.warning("refresh: device fingerprint mismatch for user %s", user_id)
             raise credentials_exception
-            
+
     except (JWTError, ValueError, TypeError, AttributeError):
         raise credentials_exception
 
@@ -412,21 +426,18 @@ def logout(request: Request, db: Session = Depends(get_db)):
             from app.core.security import decode_session_token
             data = decode_session_token(presented_refresh, "refresh")
             if data.get("type") == "refresh":
-                from uuid import UUID
                 from app.services.refresh_session_service import revoke_user_sessions
                 revoke_user_sessions(db, UUID(data.get("sub")))
         except (JWTError, ValueError, TypeError):
             pass
 
-    # R06: Also revoke the current access token JTI so that a copied access
-    # token cannot be replayed for the remaining lifetime of the token.
+    # R06: Revoke the current access token JTI to prevent replay
     auth_header = request.headers.get("Authorization", "")
     bearer_access = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else ""
     presented_access = request.cookies.get("access_token") or bearer_access
     if presented_access:
         try:
             from app.core.security import decode_session_token
-            from datetime import datetime, timedelta, timezone
             access_data = decode_session_token(presented_access, "access")
             access_jti = access_data.get("jti")
             if access_jti:
@@ -461,7 +472,6 @@ def change_password(
     if payload.current_password == payload.new_password:
         raise HTTPException(status_code=400, detail="New password must be different from current password")
 
-    from datetime import datetime, timezone
     from app.services.refresh_session_service import revoke_user_sessions, issue_refresh_token
 
     user.password_hash = hash_password(payload.new_password)
@@ -478,7 +488,9 @@ def change_password(
         request_id=getattr(request.state, "request_id", None),
     )
     return _staff_cookie_response(
-        content, create_access_token(str(user.id)), issue_refresh_token(db, user.id, fingerprint=get_device_fingerprint(request))
+        content,
+        create_access_token(str(user.id)),
+        issue_refresh_token(db, user.id, fingerprint=get_device_fingerprint(request)),
     )
 
 
@@ -512,10 +524,7 @@ def forgot_password(payload: ForgotPasswordRequest, request: Request, db: Sessio
 
     request_password_reset(db, payload.email)
     return success_response(
-        data={
-            "status": "ok",
-            "message": "If an account exists for that email, a reset link has been sent.",
-        },
+        data={"status": "ok", "message": "If an account exists for that email, a reset link has been sent."},
         request_id=getattr(request.state, "request_id", None),
     )
 
@@ -588,7 +597,7 @@ def verify_mfa_login(
     access_token = create_access_token(str(user.id))
     refresh_token = issue_refresh_token(db, user.id, fingerprint=get_device_fingerprint(request))
 
-    data = {
+    data: dict = {
         "token_type": "bearer",
         "user": build_current_user_payload(db, user),
     }
