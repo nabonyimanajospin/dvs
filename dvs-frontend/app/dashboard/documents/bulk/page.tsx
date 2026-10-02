@@ -38,16 +38,15 @@ export default function BulkDocumentIssuancePage() {
 
   async function handlePreview(e: FormEvent) {
     e.preventDefault();
-    if (!csvFile) {
-      showToast("Please select a CSV file to import.", "error");
+    if (!csvFile || !zipFile) {
+      showToast("Select both the CSV file and its PDF ZIP archive before previewing.", "error");
       return;
     }
     setLoading(true);
     setPreviewResult(null);
     setFinalResult(null);
     try {
-      const zipToUpload = zipFile || new File([], "empty.zip", { type: "application/zip" });
-      const res = await bulkRegisterDocuments(csvFile, zipToUpload, termsAgreed, true, true);
+      const res = await bulkRegisterDocuments(csvFile, zipFile, termsAgreed, true, true);
       setPreviewResult(res);
       showToast(`Preview completed: ${res.registered_count} valid, ${res.failed_count} errors.`, "info");
     } catch (err) {
@@ -58,7 +57,10 @@ export default function BulkDocumentIssuancePage() {
   }
 
   async function handleConfirm() {
-    if (!csvFile) return;
+    if (!csvFile || !zipFile) {
+      showToast("Select both the CSV file and its PDF ZIP archive before registering.", "error");
+      return;
+    }
     if (!termsAgreed) {
       showToast("You must confirm terms agreement before bulk registering documents.", "error");
       return;
@@ -67,10 +69,18 @@ export default function BulkDocumentIssuancePage() {
     setLoading(true);
     setFinalResult(null);
     try {
-      const zipToUpload = zipFile || new File([], "empty.zip", { type: "application/zip" });
-      const res = await bulkRegisterDocuments(csvFile, zipToUpload, termsAgreed, false, createMissing);
+      const res = await bulkRegisterDocuments(csvFile, zipFile, termsAgreed, false, createMissing);
       setFinalResult(res);
-      showToast(`Bulk registration complete: ${res.registered_count} created successfully.`, "success");
+      if (res.failed_count > 0) {
+        showToast(
+          res.registered_count > 0
+            ? `${res.registered_count} documents were saved; ${res.failed_count} rows failed. Review the row details below.`
+            : `No documents were saved. ${res.failed_count} rows need attention below.`,
+          "error",
+        );
+      } else {
+        showToast(`All ${res.registered_count} documents were registered successfully.`, "success");
+      }
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Bulk import failed.", "error");
     } finally {
@@ -85,7 +95,7 @@ export default function BulkDocumentIssuancePage() {
       <div className="mx-auto max-w-4xl space-y-6">
         <PageHeader
           title="Bulk Document Issuance"
-          subtitle="Import multiple documents or certificates at once using a CSV spreadsheet and optional ZIP of PDFs."
+          subtitle="Import multiple documents or certificates using a CSV spreadsheet and a ZIP containing the matching PDFs."
           action={
             <div className="flex gap-2">
               <Link href="/dashboard/documents" className="btn btn-outline text-sm">← Back to Documents</Link>
@@ -106,7 +116,7 @@ export default function BulkDocumentIssuancePage() {
             <h3 className="text-sm font-semibold text-brand-900">Import Instructions</h3>
             <ul className="mt-2 list-disc pl-5 text-xs text-brand-800 space-y-1">
               <li>Upload a CSV file containing columns: <code className="font-mono bg-brand-100 px-1 rounded">holder_name, document_type, department, issue_year, grade_class, student_number, pdf_filename</code>.</li>
-              <li>If attaching PDFs, zip all PDF files into a single <code className="font-mono bg-brand-100 px-1 rounded">.zip</code> archive and ensure filenames match the <code className="font-mono bg-brand-100 px-1 rounded">pdf_filename</code> column.</li>
+              <li>Include one PDF per CSV row in a single <code className="font-mono bg-brand-100 px-1 rounded">.zip</code> archive. Each filename must match that row&apos;s <code className="font-mono bg-brand-100 px-1 rounded">pdf_filename</code> value.</li>
               <li>You can check <strong>Dry Run</strong> first to validate your data without saving records.</li>
             </ul>
           </div>
@@ -125,10 +135,11 @@ export default function BulkDocumentIssuancePage() {
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-medium text-slate-900">PDF ZIP Archive (Optional)</label>
+              <label className="mb-1 block text-sm font-medium text-slate-900">PDF ZIP Archive *</label>
               <input
                 type="file"
                 accept=".zip,application/zip"
+                required
                 className="input cursor-pointer file:mr-4 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-1 file:text-xs file:font-semibold file:text-slate-700"
                 onChange={(e) => setZipFile(e.target.files?.[0] || null)}
               />
@@ -219,6 +230,32 @@ export default function BulkDocumentIssuancePage() {
         {/* Results Overview */}
         {activeResult && (
           <div className="card space-y-6">
+            <div
+              aria-live="polite"
+              className={`rounded-lg border p-3 text-sm ${
+                finalResult && finalResult.failed_count > 0
+                  ? "border-amber-200 bg-amber-50 text-amber-900"
+                  : "border-emerald-200 bg-emerald-50 text-emerald-900"
+              }`}
+            >
+              {finalResult ? (
+                finalResult.failed_count > 0 ? (
+                  <>
+                    <p className="font-semibold">
+                      {finalResult.registered_count > 0 ? "Partial import completed" : "Import needs attention"}
+                    </p>
+                    <p className="mt-1">
+                      {finalResult.registered_count} document(s) were saved and {finalResult.failed_count} row(s) failed.
+                      Saved rows stay registered; review the row errors below before submitting corrected rows.
+                    </p>
+                  </>
+                ) : (
+                  <p className="font-semibold">All {finalResult.registered_count} document(s) were saved successfully.</p>
+                )
+              ) : (
+                <p>Preview only: no records have been saved. Confirm the row results before registering.</p>
+              )}
+            </div>
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-bold text-slate-900">
                 Import Results {!finalResult && <span className="text-xs text-amber-600 font-normal bg-amber-50 px-2 py-0.5 rounded border border-amber-200 ml-2">Preview Mode</span>}

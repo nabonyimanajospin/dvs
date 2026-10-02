@@ -330,60 +330,66 @@ def register_bulk_documents(
             })
             continue
 
-        db.begin_nested()
+        registered_item: dict | None = None
+        notification: dict | None = None
+        matched_student = False
+        created_student = False
         try:
-            student_id = None
-            if parsed.get("student_number"):
-                student = db.query(Student).filter(
-                    Student.student_number == parsed["student_number"],
-                    Student.institution_id == actor.institution_id,
-                ).first()
-                if student:
-                    matched_students += 1
-                elif not create_missing_students:
-                    raise HTTPException(status_code=400, detail="Student profile missing and create_missing_students is false")
-                else:
-                    new_students += 1
-                    student = Student(
-                        institution_id=actor.institution_id,
-                        student_number=parsed["student_number"],
-                        full_name=parsed["holder_name"],
-                        email=parsed.get("holder_email"),
-                        program=parsed["department"],
-                        department=parsed["department"],
-                        created_by=actor.id,
-                    )
-                    db.add(student)
-                    db.flush()
-                student_id = student.id
+            with db.begin_nested():
+                student_id = None
+                if parsed.get("student_number"):
+                    student = db.query(Student).filter(
+                        Student.student_number == parsed["student_number"],
+                        Student.institution_id == actor.institution_id,
+                    ).first()
+                    if student:
+                        matched_student = True
+                    elif not create_missing_students:
+                        raise HTTPException(
+                            status_code=400,
+                            detail="Student profile missing and create_missing_students is false",
+                        )
+                    else:
+                        student = Student(
+                            institution_id=actor.institution_id,
+                            student_number=parsed["student_number"],
+                            full_name=parsed["holder_name"],
+                            email=parsed.get("holder_email"),
+                            program=parsed["department"],
+                            department=parsed["department"],
+                            created_by=actor.id,
+                        )
+                        db.add(student)
+                        db.flush()
+                        created_student = True
+                    student_id = student.id
 
-            source = upload_from_bytes(parsed["pdf_filename"], pdf_bytes)
-            doc = create_document_record(
-                db=db,
-                actor=actor,
-                holder_name=parsed["holder_name"],
-                document_type=parsed["document_type"],
-                department=parsed["department"],
-                issue_year=parsed["issue_year"],
-                grade_class=parsed["grade_class"],
-                source_file=source,
-                commit=False,
-                custom_document_id=parsed["custom_document_id"],
-                custom_id_agreed_at=(
-                    datetime.now(timezone.utc).replace(tzinfo=None)
-                    if parsed["custom_document_id"]
-                    else None
-                ),
-                evidence_type=(
-                    parsed.get("evidence_type")
-                    or getattr(actor.institution, "default_evidence_type", "full_transcript")
-                    or "full_transcript"
-                ),
-                holder_email=parsed.get("holder_email"),
-                student_id=student_id,
-            )
-            registered.append(
-                {
+                source = upload_from_bytes(parsed["pdf_filename"], pdf_bytes)
+                doc = create_document_record(
+                    db=db,
+                    actor=actor,
+                    holder_name=parsed["holder_name"],
+                    document_type=parsed["document_type"],
+                    department=parsed["department"],
+                    issue_year=parsed["issue_year"],
+                    grade_class=parsed["grade_class"],
+                    source_file=source,
+                    commit=False,
+                    custom_document_id=parsed["custom_document_id"],
+                    custom_id_agreed_at=(
+                        datetime.now(timezone.utc).replace(tzinfo=None)
+                        if parsed["custom_document_id"]
+                        else None
+                    ),
+                    evidence_type=(
+                        parsed.get("evidence_type")
+                        or getattr(actor.institution, "default_evidence_type", "full_transcript")
+                        or "full_transcript"
+                    ),
+                    holder_email=parsed.get("holder_email"),
+                    student_id=student_id,
+                )
+                registered_item = {
                     "row": parsed["row"],
                     "holder_name": doc.holder_name,
                     "document_type": doc.document_type,
@@ -393,31 +399,32 @@ def register_bulk_documents(
                     "public_document_id": doc.public_document_id,
                     "pdf_filename": parsed["pdf_filename"],
                     "qr_public_url": (
-                        f"/api/v1/verification/{quote(doc.public_document_id, safe='')}/qr"
-                        if doc.status.value == "active"
-                        else None
+                        f"/api/v1/verification/{quote(doc.public_document_id, safe='')}"
+                        "/qr" if doc.status.value == "active" else None
                     ),
                     "status": doc.status.value,
                 }
-            )
-            if doc.status.value == "active":
-                doc_student = getattr(doc, "student", None)
-                doc_holder_email = getattr(doc, "holder_email", None)
-                student_email = getattr(doc_student, "email", None) if doc_student else None
-                target_email = doc_holder_email or student_email
-                if target_email:
-                    emails_to_send.append({
-                        "holder_name": doc.holder_name,
-                        "to_email": target_email,
-                        "public_document_id": doc.public_document_id,
-                        "institution_name": actor.institution.name,
-                        "document_type": doc.document_type,
-                    })
+                if doc.status.value == "active":
+                    doc_student = getattr(doc, "student", None)
+                    doc_holder_email = getattr(doc, "holder_email", None)
+                    student_email = getattr(doc_student, "email", None) if doc_student else None
+                    target_email = doc_holder_email or student_email
+                    if target_email:
+                        notification = {
+                            "holder_name": doc.holder_name,
+                            "to_email": target_email,
+                            "public_document_id": doc.public_document_id,
+                            "institution_name": actor.institution.name,
+                            "document_type": doc.document_type,
+                        }
+            registered.append(registered_item)
+            if notification:
+                emails_to_send.append(notification)
+            matched_students += int(matched_student)
+            new_students += int(created_student)
         except HTTPException as exc:
-            db.rollback()
             failed.append({"row": parsed["row"], "error": friendly_bulk_error(exc.detail)})
         except Exception as exc:
-            db.rollback()
             logger.error(
                 "Bulk document registration failed on row %s (%s)",
                 parsed["row"],

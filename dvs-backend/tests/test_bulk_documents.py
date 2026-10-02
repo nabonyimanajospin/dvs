@@ -8,6 +8,8 @@ from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import Column, MetaData, String, Table, create_engine, insert, select
+from sqlalchemy.orm import sessionmaker
 from fastapi.testclient import TestClient
 
 from app.api import deps as deps_module
@@ -259,6 +261,73 @@ def test_bulk_registration_hides_unexpected_exception_details(caplog):
 
     assert result["failed"][0]["error"] == "Document could not be registered due to an internal error."
     assert "database password leaked" not in caplog.text
+
+
+def test_bulk_registration_keeps_successful_rows_when_later_row_fails():
+    engine = create_engine("sqlite:///:memory:")
+    metadata = MetaData()
+    rows_table = Table(
+        "bulk_rows",
+        metadata,
+        Column("public_id", String, primary_key=True),
+    )
+    metadata.create_all(engine)
+    db = sessionmaker(bind=engine)()
+    actor = _admin_actor()
+    actor.institution.default_evidence_type = "full_transcript"
+    parsed_rows = [
+        {
+            "row": number,
+            "holder_name": name,
+            "document_type": "DEG",
+            "department": "Computer Science",
+            "issue_year": 2026,
+            "grade_class": None,
+            "custom_document_id": None,
+            "evidence_type": None,
+            "holder_email": None,
+            "student_number": None,
+            "pdf_filename": f"{name}.pdf",
+            "pdf_key": f"{name.casefold()}.pdf",
+        }
+        for number, name in enumerate(("First", "Broken"), start=1)
+    ]
+
+    def create_document(**kwargs):
+        holder_name = kwargs["holder_name"]
+        db.execute(insert(rows_table).values(public_id=holder_name))
+        if holder_name == "Broken":
+            raise RuntimeError("simulated row failure")
+        return SimpleNamespace(
+            holder_name=holder_name,
+            document_type="DEG",
+            department="Computer Science",
+            issue_year=2026,
+            grade_class=None,
+            public_document_id="DOC-FIRST",
+            status=SimpleNamespace(value="pending_approval"),
+            holder_email=None,
+            student=None,
+        )
+
+    try:
+        with patch("app.services.bulk_document_service.create_document_record", side_effect=create_document):
+            result = register_bulk_documents(
+                db=db,
+                actor=actor,
+                parsed_rows=parsed_rows,
+                failed=[],
+                pdfs={"first.pdf": _pdf_bytes(), "broken.pdf": _pdf_bytes()},
+                dry_run=False,
+            )
+
+        committed_ids = db.execute(select(rows_table.c.public_id)).scalars().all()
+        assert committed_ids == ["First"]
+        assert result["registered_count"] == 1
+        assert result["failed_count"] == 1
+    finally:
+        db.close()
+        engine.dispose()
 
 
 def test_bulk_template_includes_pdf_filename(client):

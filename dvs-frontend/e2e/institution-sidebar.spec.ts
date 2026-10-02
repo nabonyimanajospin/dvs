@@ -220,3 +220,83 @@ test("registrars see plan guidance without requesting administrator-only billing
   await expect(page.getByText("Ask your institution administrator to review the subscription.")).toBeVisible();
   expect(billingRequests).toBe(0);
 });
+
+test("bulk document flow requires its PDF archive and explains saved partial results", async ({ page, isMobile }) => {
+  test.skip(isMobile, "This verifies the desktop institution bulk-import screen.");
+
+  await page.context().addCookies([
+    { name: "access_token", value: "test.admin.token", url: "http://localhost:3000" },
+  ]);
+  let bulkRequests = 0;
+  await page.route("**/api/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/auth/me")) {
+      return route.fulfill({
+        json: {
+          success: true,
+          data: {
+            id: "test-institution-admin",
+            email: "admin@example.test",
+            role: "institution_admin",
+            institution_id: "test-institution",
+            terms_agreed: true,
+            must_change_password: false,
+          },
+        },
+      });
+    }
+    if (path.endsWith("/documents/bulk")) {
+      bulkRequests += 1;
+      return route.fulfill({
+        json: {
+          success: true,
+          data: {
+            total: 2,
+            registered_count: 1,
+            failed_count: 1,
+            registered: [{
+              row: 1,
+              holder_name: "Test Holder",
+              document_type: "DEG",
+              department: "Computer Science",
+              issue_year: 2026,
+              grade_class: null,
+              public_document_id: "TEST-DEG-2026-001",
+              status: "pending_approval",
+              qr_public_url: null,
+            }],
+            failed: [{ row: 2, error: "PDF not found in ZIP." }],
+            matched_students: 0,
+            new_students: 0,
+          },
+        },
+      });
+    }
+    return route.fulfill({ status: 503, json: { success: false } });
+  });
+
+  await page.goto("/dashboard/documents/bulk");
+  const files = page.locator('input[type="file"]');
+  await expect(files.nth(1)).toHaveAttribute("required", "");
+  await files.nth(0).setInputFiles({
+    name: "documents.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("holder_name,document_type,department,issue_year,pdf_filename\n"),
+  });
+  await files.nth(1).setInputFiles({
+    name: "documents.zip",
+    mimeType: "application/zip",
+    buffer: Buffer.from("mock zip archive"),
+  });
+
+  await page.getByRole("button", { name: "Preview Import" }).click();
+  await expect(page.getByText("Preview only: no records have been saved.")).toBeVisible();
+  await page.getByText("I confirm that these document records are authorized for issuance.").click();
+  await page.getByRole("button", { name: "Confirm & Register" }).click();
+  await page.waitForTimeout(1000);
+  const resultText = await page.locator("body").innerText();
+  expect(resultText).toContain("Partial import completed");
+  expect(resultText).toContain("1 document(s) were saved and 1 row(s) failed");
+  expect(resultText).toContain("PDF not found in ZIP.");
+  expect(bulkRequests).toBe(2);
+});
