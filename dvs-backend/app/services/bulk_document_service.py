@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import logging
 import zipfile
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -29,7 +30,9 @@ REQUIRED_COLUMNS = {
 }
 ALLOWED_DOCUMENT_TYPES = {"DEG", "TRN", "CRS", "LIC", "CRT"}
 MAX_BULK_ROWS = 200
+MAX_BULK_CSV_BYTES = 2 * 1024 * 1024  # 2 MB
 MAX_ZIP_BYTES = 100 * 1024 * 1024  # 100 MB
+logger = logging.getLogger(__name__)
 
 
 def bulk_result(total: int, registered: list[dict], failed: list[dict], matched_students: int = 0, new_students: int = 0) -> dict:
@@ -415,7 +418,12 @@ def register_bulk_documents(
             failed.append({"row": parsed["row"], "error": friendly_bulk_error(exc.detail)})
         except Exception as exc:
             db.rollback()
-            failed.append({"row": parsed["row"], "error": str(exc)})
+            logger.error(
+                "Bulk document registration failed on row %s (%s)",
+                parsed["row"],
+                type(exc).__name__,
+            )
+            failed.append({"row": parsed["row"], "error": "Document could not be registered due to an internal error."})
 
     total_rows = len(registered) + len(failed)
 

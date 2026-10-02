@@ -23,7 +23,9 @@ from app.schemas.common import ApiResponse, StatusResponse
 from app.schemas.document import DocumentListPage, DocumentOut
 from app.services.bulk_document_service import (
     ALLOWED_DOCUMENT_TYPES,
+    MAX_BULK_CSV_BYTES,
     MAX_BULK_ROWS,
+    MAX_ZIP_BYTES,
     load_pdfs_from_zip,
     parse_bulk_csv,
     register_bulk_documents,
@@ -654,8 +656,17 @@ def bulk_register_documents(
     actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
 ):
     request_id = getattr(request.state, "request_id", None)
-    csv_text = csv_file.file.read().decode("utf-8-sig")
-    zip_bytes = pdf_zip.file.read()
+    csv_bytes = csv_file.file.read(MAX_BULK_CSV_BYTES + 1)
+    if len(csv_bytes) > MAX_BULK_CSV_BYTES:
+        raise HTTPException(status_code=413, detail="CSV file exceeds the maximum size of 2 MB.")
+    try:
+        csv_text = csv_bytes.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise HTTPException(status_code=400, detail="CSV file must use valid UTF-8 encoding.") from exc
+
+    zip_bytes = pdf_zip.file.read(MAX_ZIP_BYTES + 1)
+    if len(zip_bytes) > MAX_ZIP_BYTES:
+        raise HTTPException(status_code=413, detail="ZIP file exceeds the maximum size of 100 MB.")
 
     if not zip_bytes:
         raise HTTPException(

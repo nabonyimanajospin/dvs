@@ -62,6 +62,14 @@ This document is the working handoff for improving DVS in small, verifiable step
 - Remaining design risk: batch job state and institution ownership remain process-local in-memory dictionaries. A server restart loses job progress, and multiple API workers do not share state. Move this to a persistent job store/queue with retention, retries, and idempotency before horizontal scaling.
 - Follow-up: continue document issuance/review/storage lifecycle coverage; verify billing checkout and webhook idempotency/failure recovery; replace in-memory batch state before scaling. Do not mark document lifecycle or billing complete based on this template milestone alone.
 
+### 2026-10-02 — Bulk document upload boundary hardening
+
+- Finding: bulk CSV and ZIP files were read fully into application memory before their existing limits were checked. Invalid CSV bytes raised an unhandled decoding error, and unexpected per-row exceptions were returned verbatim to the caller and could expose internal database details.
+- Changes: enforce a 2 MB CSV cap and the existing 100 MB ZIP cap while reading at most one byte beyond each limit; return a clear client error for invalid UTF-8; return a generic row failure for unexpected exceptions and log only the row number and exception type.
+- Regression coverage: API tests cover oversized CSV and ZIP rejection and malformed UTF-8. A service test verifies unexpected exception text is absent from both the response and captured logs.
+- Evidence: `python -m pytest tests/test_bulk_documents.py -q` passed (10 tests); full backend suite passed (495 passed, 20 skipped); targeted Ruff checks and `git diff --check` passed. Backend warns that local default secrets are weak; set real deployment secrets. Existing pytest-asyncio, passlib, and pypdf deprecations remain.
+- Follow-up: examine per-row savepoint and commit semantics in bulk registration, especially recovery after one failed row, and make the UI clearly distinguish partial success from total failure. Keep document lifecycle in progress until that behavior is covered.
+
 ## Handoff notes
 
 - Start with the module and its existing tests; avoid broad rewrites that combine unrelated behavior.

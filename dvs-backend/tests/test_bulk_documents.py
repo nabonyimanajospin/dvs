@@ -14,7 +14,11 @@ from app.api import deps as deps_module
 from app.api.v1.endpoints import documents as document_endpoints
 from app.main import app
 from app.models.enums import InstitutionStatus, UserRole
-from app.services.bulk_document_service import load_pdfs_from_zip, parse_bulk_csv
+from app.services.bulk_document_service import (
+    load_pdfs_from_zip,
+    parse_bulk_csv,
+    register_bulk_documents,
+)
 
 
 @pytest.fixture
@@ -163,6 +167,98 @@ def test_bulk_endpoint_missing_pdf_in_zip(client):
     assert body["registered_count"] == 0
     assert body["failed_count"] == 1
     assert "not found in ZIP" in body["failed"][0]["error"]
+
+
+def test_bulk_endpoint_rejects_oversized_csv_before_parsing(client, monkeypatch):
+    actor = _admin_actor()
+    app.dependency_overrides[deps_module.get_current_user] = lambda: actor
+    app.dependency_overrides[document_endpoints.get_db] = lambda: iter([MagicMock()])
+    monkeypatch.setattr(document_endpoints, "MAX_BULK_CSV_BYTES", 8)
+
+    response = client.post(
+        "/api/v1/documents/bulk",
+        files={
+            "csv_file": ("bulk.csv", b"holder_name,document_type", "text/csv"),
+            "pdf_zip": ("docs.zip", _zip_bytes({"doc.pdf": _pdf_bytes()}), "application/zip"),
+        },
+    )
+
+    assert response.status_code == 413
+    assert "CSV file exceeds" in response.json()["error"]["message"]
+
+
+def test_bulk_endpoint_rejects_invalid_csv_encoding(client):
+    actor = _admin_actor()
+    app.dependency_overrides[deps_module.get_current_user] = lambda: actor
+    app.dependency_overrides[document_endpoints.get_db] = lambda: iter([MagicMock()])
+
+    response = client.post(
+        "/api/v1/documents/bulk",
+        files={
+            "csv_file": ("bulk.csv", b"\xff\xfe", "text/csv"),
+            "pdf_zip": ("docs.zip", _zip_bytes({"doc.pdf": _pdf_bytes()}), "application/zip"),
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["message"] == "CSV file must use valid UTF-8 encoding."
+
+
+def test_bulk_endpoint_rejects_oversized_zip_before_expansion(client, monkeypatch):
+    actor = _admin_actor()
+    app.dependency_overrides[deps_module.get_current_user] = lambda: actor
+    app.dependency_overrides[document_endpoints.get_db] = lambda: iter([MagicMock()])
+    monkeypatch.setattr(document_endpoints, "MAX_ZIP_BYTES", 8)
+
+    response = client.post(
+        "/api/v1/documents/bulk",
+        files={
+            "csv_file": (
+                "bulk.csv",
+                b"holder_name,document_type,department,issue_year,pdf_filename\n",
+                "text/csv",
+            ),
+            "pdf_zip": ("docs.zip", _zip_bytes({"doc.pdf": _pdf_bytes()}), "application/zip"),
+        },
+    )
+
+    assert response.status_code == 413
+    assert "ZIP file exceeds" in response.json()["error"]["message"]
+
+
+def test_bulk_registration_hides_unexpected_exception_details(caplog):
+    actor = _admin_actor()
+    db = MagicMock()
+    parsed_rows = [{
+        "row": 1,
+        "holder_name": "Jean",
+        "document_type": "DEG",
+        "department": "Computer Science",
+        "issue_year": 2026,
+        "grade_class": None,
+        "custom_document_id": None,
+        "evidence_type": None,
+        "holder_email": None,
+        "student_number": None,
+        "pdf_filename": "doc.pdf",
+        "pdf_key": "doc.pdf",
+    }]
+
+    with patch(
+        "app.services.bulk_document_service.create_document_record",
+        side_effect=RuntimeError("database password leaked"),
+    ):
+        result = register_bulk_documents(
+            db=db,
+            actor=actor,
+            parsed_rows=parsed_rows,
+            failed=[],
+            pdfs={"doc.pdf": _pdf_bytes()},
+            dry_run=False,
+        )
+
+    assert result["failed"][0]["error"] == "Document could not be registered due to an internal error."
+    assert "database password leaked" not in caplog.text
 
 
 def test_bulk_template_includes_pdf_filename(client):
