@@ -11,6 +11,8 @@ _CSRF_EXEMPT_PATHS = {
     "/api/v1/auth/mfa/verify",
     "/api/v1/auth/forgot-password",
     "/api/v1/auth/reset-password",
+    "/api/v1/auth/refresh",
+    "/api/v1/auth/logout",
     "/api/v1/student-portal/otp/request",
     "/api/v1/student-portal/otp/verify",
     "/api/v1/webhooks/stripe",
