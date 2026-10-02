@@ -112,6 +112,14 @@ jobs:
         NEXT_PUBLIC_API_BASE_URL: http://localhost:8000/api/v1
       run: npm run build
 
+    - name: Install Playwright Chromium
+      working-directory: ./dvs-frontend
+      run: npx playwright install --with-deps chromium
+
+    - name: Verify institution portal navigation in a browser
+      working-directory: ./dvs-frontend
+      run: npx playwright test e2e/institution-sidebar.spec.ts --project=chromium
+
   docker-build:
     name: Docker Build (Prod Images)
     runs-on: ubuntu-latest

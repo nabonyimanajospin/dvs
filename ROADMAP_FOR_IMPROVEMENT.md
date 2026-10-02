@@ -1,0 +1,43 @@
+# DVS System Improvement Roadmap
+
+This document is the working handoff for improving DVS in small, verifiable steps. Update the status and evidence in this file whenever a milestone changes. The goal is a dependable system with clear user flows, secure boundaries, and fast responses; do not treat a green build as proof that a business flow is correct.
+
+## How to work through this roadmap
+
+1. Read the current implementation, project guidance, and tests before changing a module. Trace a user action through the UI, API, authorization, persistence, and resulting state.
+2. Keep each change focused and reviewable. Preserve existing contracts unless a contract change is required; update every caller and test when one changes.
+3. For each milestone, add or update focused tests for success, invalid input, unauthorized access, and failure/retry behavior where relevant. Run those tests, the affected package checks, and the full CI checks before calling it complete.
+4. Record the exact commands, results, known limitations, and any required follow-up below. Never describe a check as passing unless it was run successfully.
+5. Protect real user data and secrets. Use test fixtures for destructive flows, validate inputs at trust boundaries, enforce authorization on the server, and avoid logging credentials or personal data.
+
+## Delivery order
+
+| Order | Area | Status | Dependencies and completion criteria |
+|---|---|---|---|
+| 0 | Baseline and CI | In progress | Current `.github/workflows/ci.yml` runs backend unit/integration, frontend lint/unit/build, and Docker builds. A focused Chromium navigation check is now part of CI; broader browser coverage remains future work. |
+| 1 | Institution portal navigation and shell | Implemented locally; GitHub run pending | Desktop sidebar collapses to an icon rail, expands on pointer/focus, can be pinned, remains keyboard accessible, and preserves role-based links. Keep mobile navigation independent. Verify desktop and mobile behavior. |
+| 2 | Authentication, sessions, and authorization | Planned | Trace sign-in, refresh, expiry, logout, password recovery, and role guards end to end. Fail closed, explain recoverable errors, prevent stale-session loops, and test every protected role boundary. |
+| 3 | Institution dashboard and settings | Planned | Verify institution context, settings, overview metrics, user management, and saved preferences use consistent data and permissions; remove duplicate requests and stale state. |
+| 4 | Document lifecycle | Planned | Trace create/upload, bulk upload, validation, pending review, approval/rejection, edits, storage, and audit records. Make retries/idempotency safe and give users clear progress and errors. |
+| 5 | Verification and tamper evidence | Planned | Trace public and authenticated verification, QR/link behavior, signatures/hashes, revocation, and audit evidence. Validate inputs and make invalid, revoked, and unavailable states unambiguous. |
+| 6 | Billing and subscription | Planned | Verify plans, checkout/webhooks, trial/expiry, entitlements, invoices, and portal UI use one authoritative state; verify webhook authentication, idempotency, and failure recovery. |
+| 7 | API/data contracts and security | Planned | Review schemas, validation, tenant isolation, database constraints/migrations, secrets, CORS/CSRF, rate limits, and error handling. Test cross-tenant access and malformed requests. |
+| 8 | Speed and resilience | Planned | Measure real slow paths first. Reduce redundant requests and oversized bundles, add loading feedback, timeouts/retries where safe, and verify behavior under slow/offline/backend-restart conditions. Avoid caching private data across users/tenants. |
+| 9 | Accessibility and visual consistency | Planned | Check keyboard-only use, focus order, labels, contrast, reduced motion, responsive layouts, and clear empty/loading/error/success states across portal modules. |
+| 10 | Operations and release readiness | Planned | Verify CI gates, deployment configuration, migrations, backups/restore, monitoring/alerts, dependency updates, and rollback procedure. Document owners and operational steps. |
+
+## Milestone log
+
+### 2026-10-02 — Institution sidebar interaction (implementation in progress)
+
+- Scope: desktop-only sidebar in `dvs-frontend/components/dashboard/DashboardSidebar.tsx` and compact overflow navigation in `DashboardOverflowMenu.tsx`.
+- Intended behavior: retain a 72px icon rail; expand on mouse/pen hover or keyboard focus; let the navigation control pin/unpin its expanded state; preserve mobile navigation, active route state, and server-side role-filtered links; honor reduced-motion preferences.
+- Acceptance checks: keyboard can reach and operate every destination and the pin control; collapsed links and overflow have accessible names; navigation remains usable at desktop widths; no horizontal overflow or regression in mobile navigation; lint, unit tests, and production build pass.
+- Evidence: `npm.cmd run lint` passed; `npm.cmd test` passed (6 files, 27 tests); `npm.cmd run build` passed (Next.js 16.3.4); `npm.cmd exec -- playwright test e2e/institution-sidebar.spec.ts --project=chromium` passed (1 test); `git diff --check` passed. Production build reports the existing Next.js `middleware` convention deprecation warning. The new browser test is configured in GitHub Actions; the remote run remains pending until pushed.
+- Follow-up: review mobile navigation at a narrow viewport and confirm the GitHub Actions run passes before closing this milestone. Keep the middleware migration as a separate roadmap item.
+
+## Handoff notes
+
+- Start with the module and its existing tests; avoid broad rewrites that combine unrelated behavior.
+- The roadmap is intentionally ordered by user flow and cross-module dependencies. If evidence changes the order, explain why in the milestone log and update the table.
+- A milestone is complete only after implementation, focused checks, relevant regression checks, and evidence are recorded.

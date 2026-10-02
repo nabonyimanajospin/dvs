@@ -21,7 +21,7 @@ function MenuIcon() {
   );
 }
 
-export default function DashboardOverflowMenu() {
+export default function DashboardOverflowMenu({ compact = false }: { compact?: boolean }) {
   const pathname = usePathname();
   const { user } = useDashboardAuth();
   const [open, setOpen] = useState(false);
@@ -45,15 +45,17 @@ export default function DashboardOverflowMenu() {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-500 hover:bg-slate-50 hover:text-slate-800"
+        aria-label="More dashboard sections"
+        title={compact ? "More dashboard sections" : undefined}
+        className={`flex min-h-10 w-full items-center rounded-xl text-sm font-medium text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${compact ? "justify-center px-2" : "gap-2 px-3"}`}
         aria-expanded={open}
         aria-haspopup="true"
       >
         <MenuIcon />
-        More
+        {!compact && "More"}
       </button>
       {open && (
-        <div className="absolute bottom-full left-2 right-2 z-50 mb-1 rounded-xl border border-slate-200 bg-white py-1 shadow-lg">
+        <div className={`absolute z-50 mb-1 rounded-xl border border-slate-200 bg-white py-1 shadow-lg ${compact ? "bottom-0 left-full ml-2 w-48" : "bottom-full left-2 right-2"}`}>
           {links.map((link) => (
             <Link
               key={link.href}
