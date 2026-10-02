@@ -120,7 +120,7 @@ function LoginPageContent() {
 
   return (
     <div className="flex min-h-[calc(100vh-120px)] items-center justify-center px-4">
-      <div className="card w-full max-w-md">
+      <div className="card w-full max-w-md animate-fade-in">
         <div className="mb-4">
           <Link href="/" className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-brand-700 transition-colors">
             ← Back to Home

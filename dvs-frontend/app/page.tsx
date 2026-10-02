@@ -213,13 +213,13 @@ export default function HomePage() {
             <div className="animate-ddvs-rise mt-10 flex flex-wrap gap-3 [animation-delay:220ms]">
               <Link
                 href="/verify"
-                className="inline-flex items-center rounded-md bg-white px-7 py-3 text-sm font-semibold tracking-wide text-[var(--ddvs-ink)] transition-colors hover:bg-brand-50"
+                className="inline-flex items-center rounded-md bg-white px-7 py-3.5 text-sm font-semibold tracking-wide text-[var(--ddvs-ink)] shadow-lg transition-all hover:bg-brand-50 hover:scale-[1.02] active:scale-[0.98]"
               >
                 Verify a document
               </Link>
               <Link
                 href={dashboardHref}
-                className="inline-flex items-center rounded-md border border-white/35 px-7 py-3 text-sm font-semibold tracking-wide text-white transition-colors hover:border-white hover:bg-white/5"
+                className="inline-flex items-center rounded-md border border-white/35 px-7 py-3.5 text-sm font-semibold tracking-wide text-white transition-all hover:border-white hover:bg-white/10 hover:scale-[1.02] active:scale-[0.98]"
               >
                 {loginLabel}
               </Link>
@@ -306,35 +306,35 @@ export default function HomePage() {
             </ul>
           </div>
 
-          <div ref={statsSection.ref} className="flex flex-col justify-center border border-slate-200 bg-[var(--ddvs-paper)] p-8 sm:p-10">
+          <div ref={statsSection.ref} className="flex flex-col justify-center rounded-xl border border-slate-200 bg-[var(--ddvs-paper)] p-8 sm:p-10 shadow-sm">
             <p className="text-[0.65rem] font-semibold uppercase tracking-[0.18em] text-brand-700">
               Platform activity
             </p>
             <p className="mt-3 text-sm leading-relaxed text-slate-600">
               Live figures from the registry. Verification does not require an account.
             </p>
-            <dl className="mt-10 space-y-8">
-              <div>
-                <dt className="text-xs font-medium uppercase tracking-wider text-slate-500">
+            <dl className="mt-10 space-y-6">
+              <div className="flex items-end justify-between border-b border-slate-200 pb-5">
+                <dt className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                   Documents issued
                 </dt>
-                <dd className="font-display mt-1 text-4xl font-semibold text-[var(--ddvs-ink)] tabular-nums">
+                <dd className="font-display text-4xl font-semibold text-[var(--ddvs-ink)] tabular-nums">
                   {docsCount.toLocaleString()}
                 </dd>
               </div>
-              <div>
-                <dt className="text-xs font-medium uppercase tracking-wider text-slate-500">
+              <div className="flex items-end justify-between border-b border-slate-200 pb-5">
+                <dt className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                   Approved institutions
                 </dt>
-                <dd className="font-display mt-1 text-4xl font-semibold text-[var(--ddvs-ink)] tabular-nums">
+                <dd className="font-display text-4xl font-semibold text-[var(--ddvs-ink)] tabular-nums">
                   {instCount.toLocaleString()}
                 </dd>
               </div>
-              <div>
-                <dt className="text-xs font-medium uppercase tracking-wider text-slate-500">
+              <div className="flex items-end justify-between">
+                <dt className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                   Verifications completed
                 </dt>
-                <dd className="font-display mt-1 text-4xl font-semibold text-[var(--ddvs-ink)] tabular-nums">
+                <dd className="font-display text-4xl font-semibold text-[var(--ddvs-ink)] tabular-nums">
                   {verCount.toLocaleString()}
                 </dd>
               </div>
@@ -496,13 +496,13 @@ export default function HomePage() {
           <div className="flex flex-wrap gap-3">
             <Link
               href="/register"
-              className="inline-flex items-center rounded-md bg-white px-7 py-3 text-sm font-semibold tracking-wide text-[var(--ddvs-ink)] transition-colors hover:bg-brand-50"
+              className="inline-flex items-center rounded-md bg-white px-7 py-3.5 text-sm font-semibold tracking-wide text-[var(--ddvs-ink)] shadow-lg transition-all hover:bg-brand-50 hover:scale-[1.02] active:scale-[0.98]"
             >
               Begin application
             </Link>
             <Link
               href="/verify"
-              className="inline-flex items-center rounded-md border border-white/35 px-7 py-3 text-sm font-semibold tracking-wide text-white transition-colors hover:border-white hover:bg-white/5"
+              className="inline-flex items-center rounded-md border border-white/35 px-7 py-3.5 text-sm font-semibold tracking-wide text-white transition-all hover:border-white hover:bg-white/10 hover:scale-[1.02] active:scale-[0.98]"
             >
               Try verification
             </Link>

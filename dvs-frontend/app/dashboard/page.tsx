@@ -13,7 +13,7 @@ import {
   FolderPlus,
 } from "lucide-react";
 import EmptyState from "@/components/EmptyState";
-import { CardSkeleton, TableSkeleton } from "@/components/Skeleton";
+import { StatCardSkeleton, TableSkeleton } from "@/components/Skeleton";
 import StatusBadge from "@/components/StatusBadge";
 import OnboardingChecklist from "@/components/dashboard/OnboardingChecklist";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
@@ -166,12 +166,14 @@ export default function DashboardPage() {
 
         <h2 className="font-sans text-lg font-semibold text-slate-900">Document overview</h2>
         {loading ? (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <CardSkeleton /><CardSkeleton /><CardSkeleton /><CardSkeleton />
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 stagger-children">
+            <StatCardSkeleton /><StatCardSkeleton /><StatCardSkeleton /><StatCardSkeleton />
           </div>
         ) : stats ? (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="stat-card border-slate-200">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 stagger-children">
+            {/* Total */}
+            <div className="stat-card animate-slide-up">
+              <div className="absolute inset-x-0 top-0 h-0.5 rounded-t-lg bg-brand-400" />
               <div className="flex items-start justify-between">
                 <p className="text-sm font-medium text-slate-600">Total documents</p>
                 <FileText className="h-4 w-4 text-brand-300" aria-hidden="true" />
@@ -180,7 +182,9 @@ export default function DashboardPage() {
               <p className="mt-1 text-xs text-slate-500">All time</p>
             </div>
 
-            <div className="stat-card border-slate-200">
+            {/* Active */}
+            <div className="stat-card animate-slide-up">
+              <div className="absolute inset-x-0 top-0 h-0.5 rounded-t-lg bg-emerald-400" />
               <div className="flex items-start justify-between">
                 <p className="text-sm font-medium text-slate-600">Active</p>
                 <CheckCircle2 className="h-4 w-4 text-emerald-300" aria-hidden="true" />
@@ -189,7 +193,9 @@ export default function DashboardPage() {
               <p className="mt-1 text-xs text-slate-500">Publicly verifiable</p>
             </div>
 
-            <div className="stat-card border-slate-200">
+            {/* Pending */}
+            <div className="stat-card animate-slide-up">
+              <div className={`absolute inset-x-0 top-0 h-0.5 rounded-t-lg ${stats.pending_approval > 0 ? "bg-blue-400" : "bg-slate-200"}`} />
               <div className="flex items-start justify-between">
                 <p className="text-sm font-medium text-slate-600">Pending approval</p>
                 <Clock className={`h-4 w-4 ${stats.pending_approval > 0 ? "text-blue-400" : "text-slate-300"}`} aria-hidden="true" />
@@ -206,7 +212,9 @@ export default function DashboardPage() {
               )}
             </div>
 
-            <div className="stat-card border-slate-200">
+            {/* Revoked */}
+            <div className="stat-card animate-slide-up">
+              <div className={`absolute inset-x-0 top-0 h-0.5 rounded-t-lg ${stats.revoked > 0 ? "bg-red-400" : "bg-slate-200"}`} />
               <div className="flex items-start justify-between">
                 <p className="text-sm font-medium text-slate-600">Revoked</p>
                 <ShieldAlert className={`h-4 w-4 ${stats.revoked > 0 ? "text-red-300" : "text-slate-300"}`} aria-hidden="true" />
@@ -233,7 +241,7 @@ export default function DashboardPage() {
                   <Link
                     key={item.href}
                     href={item.href}
-                    className="group relative flex min-h-24 items-center gap-4 rounded-xl border border-slate-200 bg-white p-4 transition-colors hover:border-brand-300 hover:bg-brand-50/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2"
+                    className="group relative flex min-h-24 items-center gap-4 rounded-xl border border-slate-200 bg-white p-4 transition-all duration-150 hover:border-brand-300 hover:bg-brand-50/40 hover:shadow-sm hover:-translate-y-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2"
                   >
                     <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600 transition-colors group-hover:bg-brand-100 group-hover:text-brand-700">
                       <Icon className="h-4 w-4" aria-hidden="true" />
