@@ -88,6 +88,30 @@ def test_parse_bulk_csv_ok():
     assert parsed[0]["pdf_key"] == "jean.pdf"
 
 
+def test_parse_bulk_csv_rejects_header_only_file():
+    csv = "holder_name,document_type,department,issue_year,pdf_filename\n"
+    parsed, failed = parse_bulk_csv(csv, terms_agreed=True)
+    assert parsed == []
+    assert failed == [{"row": 0, "error": "CSV file must contain at least one document row"}]
+
+
+def test_parse_bulk_csv_rejects_duplicate_normalized_headers():
+    csv = "holder_name,HOLDER_NAME,document_type,department,issue_year,pdf_filename\n"
+    parsed, failed = parse_bulk_csv(csv, terms_agreed=True)
+    assert parsed == []
+    assert failed == [{"row": 0, "error": "CSV file contains duplicate column headers"}]
+
+
+def test_parse_bulk_csv_rejects_rows_with_more_values_than_headers():
+    csv = (
+        "holder_name,document_type,department,issue_year,pdf_filename\n"
+        "Jean,DEG,Computer Science,2026,jean.pdf,unexpected\n"
+    )
+    parsed, failed = parse_bulk_csv(csv, terms_agreed=True)
+    assert parsed == []
+    assert failed == [{"row": 1, "error": "Row contains more values than the CSV headers"}]
+
+
 def test_bulk_endpoint_registers_with_zip(client):
     actor = _admin_actor()
     app.dependency_overrides[deps_module.get_current_user] = lambda: actor
@@ -169,6 +193,31 @@ def test_bulk_endpoint_missing_pdf_in_zip(client):
     assert body["registered_count"] == 0
     assert body["failed_count"] == 1
     assert "not found in ZIP" in body["failed"][0]["error"]
+
+
+def test_bulk_endpoint_reports_header_only_csv_as_a_failed_import(client):
+    actor = _admin_actor()
+    app.dependency_overrides[deps_module.get_current_user] = lambda: actor
+    app.dependency_overrides[document_endpoints.get_db] = lambda: iter([MagicMock()])
+
+    response = client.post(
+        "/api/v1/documents/bulk",
+        files={
+            "csv_file": (
+                "bulk.csv",
+                b"holder_name,document_type,department,issue_year,pdf_filename\n",
+                "text/csv",
+            ),
+            "pdf_zip": ("docs.zip", _zip_bytes({"doc.pdf": _pdf_bytes()}), "application/zip"),
+        },
+    )
+
+    assert response.status_code == 200
+    result = response.json()["data"]
+    assert result["registered_count"] == 0
+    assert result["failed_count"] == 1
+    assert result["total"] == result["failed_count"]
+    assert "at least one document row" in result["failed"][0]["error"]
 
 
 def test_bulk_endpoint_rejects_oversized_csv_before_parsing(client, monkeypatch):
@@ -296,7 +345,9 @@ def test_bulk_registration_keeps_successful_rows_when_later_row_fails():
     def create_document(**kwargs):
         holder_name = kwargs["holder_name"]
         db.execute(insert(rows_table).values(public_id=holder_name))
+        kwargs["storage_artifacts"].append(f"{holder_name}-source.pdf")
         if holder_name == "Broken":
+            kwargs["storage_artifacts"].append("stamped/Broken.pdf")
             raise RuntimeError("simulated row failure")
         return SimpleNamespace(
             holder_name=holder_name,
@@ -311,7 +362,10 @@ def test_bulk_registration_keeps_successful_rows_when_later_row_fails():
         )
 
     try:
-        with patch("app.services.bulk_document_service.create_document_record", side_effect=create_document):
+        with (
+            patch("app.services.bulk_document_service.create_document_record", side_effect=create_document),
+            patch("app.services.bulk_document_service.storage") as mock_storage,
+        ):
             result = register_bulk_documents(
                 db=db,
                 actor=actor,
@@ -325,9 +379,76 @@ def test_bulk_registration_keeps_successful_rows_when_later_row_fails():
         assert committed_ids == ["First"]
         assert result["registered_count"] == 1
         assert result["failed_count"] == 1
+        assert [call.args[0] for call in mock_storage.return_value.delete.call_args_list] == [
+            "Broken-source.pdf",
+            "stamped/Broken.pdf",
+        ]
     finally:
         db.close()
         engine.dispose()
+
+
+@pytest.mark.parametrize("dry_run,commit_fails", [(True, False), (False, True)])
+def test_bulk_registration_cleans_staged_storage_when_transaction_is_not_committed(dry_run, commit_fails):
+    actor = _admin_actor()
+    db = MagicMock()
+    if commit_fails:
+        db.commit.side_effect = RuntimeError("simulated commit failure")
+    parsed = {
+        "row": 1,
+        "holder_name": "Preview Holder",
+        "document_type": "DEG",
+        "department": "Computer Science",
+        "issue_year": 2026,
+        "grade_class": None,
+        "custom_document_id": None,
+        "evidence_type": None,
+        "holder_email": None,
+        "student_number": None,
+        "pdf_filename": "preview.pdf",
+        "pdf_key": "preview.pdf",
+    }
+    doc = SimpleNamespace(
+        holder_name="Preview Holder",
+        document_type="DEG",
+        department="Computer Science",
+        issue_year=2026,
+        grade_class=None,
+        public_document_id="DOC-PREVIEW",
+        status=SimpleNamespace(value="pending_approval"),
+        holder_email=None,
+        student=None,
+    )
+
+    def create_document(**kwargs):
+        kwargs["storage_artifacts"].append("Preview Holder-source.pdf")
+        return doc
+
+    with (
+        patch("app.services.bulk_document_service.create_document_record", side_effect=create_document),
+        patch("app.services.bulk_document_service.storage") as mock_storage,
+    ):
+        if commit_fails:
+            with pytest.raises(RuntimeError, match="simulated commit failure"):
+                register_bulk_documents(
+                    db=db,
+                    actor=actor,
+                    parsed_rows=[parsed],
+                    failed=[],
+                    pdfs={"preview.pdf": _pdf_bytes()},
+                    dry_run=dry_run,
+                )
+        else:
+            register_bulk_documents(
+                db=db,
+                actor=actor,
+                parsed_rows=[parsed],
+                failed=[],
+                pdfs={"preview.pdf": _pdf_bytes()},
+                dry_run=dry_run,
+            )
+
+    mock_storage.return_value.delete.assert_called_once_with("Preview Holder-source.pdf")
 
 
 def test_bulk_template_includes_pdf_filename(client):

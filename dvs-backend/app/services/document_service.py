@@ -104,12 +104,17 @@ def _stamp_pdf_or_raise(
     position: str = "bottom_right",
 ) -> tuple[str, str]:
     """Create the official stamped PDF or fail — never silently skip stamping."""
+    stamped_pdf_key = f"{safe_file_id}_stamped.pdf"
+    stamped_object_key = f"stamped/{stamped_pdf_key}"
     try:
         stamped_bytes = embed_qr_in_pdf(content, qr_bytes, public_id, position=position)
-        stamped_pdf_key = f"{safe_file_id}_stamped.pdf"
-        storage_backend.save(f"stamped/{stamped_pdf_key}", stamped_bytes)
+        storage_backend.save(stamped_object_key, stamped_bytes)
         return stamped_pdf_key, sha256_bytes(stamped_bytes)
     except Exception as exc:
+        try:
+            storage_backend.delete(stamped_object_key)
+        except Exception:
+            logger.error("Unable to remove failed stamped PDF artifact (%s)", type(exc).__name__)
         logger.exception("Stamped PDF generation failed for %s", public_id)
         raise HTTPException(
             status_code=422,
@@ -157,6 +162,7 @@ def create_document_record(
     evidence_type: str = "full_transcript",
     document_metadata: dict | None = None,
     holder_email: str | None = None,
+    storage_artifacts: list[str] | None = None,
 ) -> Document:
     require_operational_institution(actor)
 
@@ -292,6 +298,8 @@ def create_document_record(
 
         source_filename = Path(source_file.filename or "document.pdf").name
         object_key = f"{safe_file_id}_original_{source_filename}"
+        if storage_artifacts is not None:
+            storage_artifacts.append(object_key)
         storage_backend.save(object_key, content)
 
     # Signature logic if active immediately (institution_admin)
@@ -315,6 +323,8 @@ def create_document_record(
             safe_file_id=safe_file_id,
             position=clean_metadata.get("qr_position", "bottom_right"),
         )
+        if storage_artifacts is not None:
+            storage_artifacts.append(f"stamped/{stamped_pdf_key}")
 
         academic_records = []
         if student_id:
@@ -1136,4 +1146,3 @@ def reissue_document_record(
         _invalidate_document_read_caches(new_doc.public_document_id, new_doc.institution_id)
 
     return new_doc
-

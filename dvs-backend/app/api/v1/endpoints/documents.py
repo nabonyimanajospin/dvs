@@ -686,7 +686,7 @@ def bulk_register_documents(
     if not parsed_rows and failed and failed[0].get("row") == 0:
         from app.services.bulk_document_service import bulk_result
         return success_response(
-            data=bulk_result(0, [], failed),
+            data=bulk_result(len(failed), [], failed),
             request_id=request_id,
         )
 

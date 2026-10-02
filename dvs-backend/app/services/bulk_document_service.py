@@ -19,6 +19,7 @@ from app.models.student import Student
 from app.models.user import User
 from app.services.document_service import create_document_record
 from app.services.email_service import send_document_registered_student_notice
+from app.services.storage import storage
 from app.services import upload_validation
 
 REQUIRED_COLUMNS = {
@@ -33,6 +34,17 @@ MAX_BULK_ROWS = 200
 MAX_BULK_CSV_BYTES = 2 * 1024 * 1024  # 2 MB
 MAX_ZIP_BYTES = 100 * 1024 * 1024  # 100 MB
 logger = logging.getLogger(__name__)
+
+
+def _cleanup_storage_artifacts(keys: list[str]) -> None:
+    if not keys:
+        return
+    backend = storage()
+    for key in keys:
+        try:
+            backend.delete(key)
+        except Exception as exc:
+            logger.error("Unable to remove staged bulk document object (%s)", type(exc).__name__)
 
 
 def bulk_result(total: int, registered: list[dict], failed: list[dict], matched_students: int = 0, new_students: int = 0) -> dict:
@@ -173,7 +185,10 @@ def parse_bulk_csv(csv_text: str, terms_agreed: bool) -> tuple[list[dict], list[
     if not reader.fieldnames:
         return [], [{"row": 0, "error": "CSV file is empty or has no headers"}]
 
-    headers = {f.strip().lower() for f in reader.fieldnames if f}
+    normalized_headers = [f.strip().lower() if f else "" for f in reader.fieldnames]
+    if len(normalized_headers) != len(set(normalized_headers)):
+        return [], [{"row": 0, "error": "CSV file contains duplicate column headers"}]
+    headers = set(normalized_headers)
     missing = REQUIRED_COLUMNS - headers
     if missing:
         return [], [{
@@ -187,8 +202,13 @@ def parse_bulk_csv(csv_text: str, terms_agreed: bool) -> tuple[list[dict], list[
     seen_pdfs: set[str] = set()
     seen_custom_ids: set[str] = set()
     current_year = date.today().year
+    data_row_count = 0
 
     for row_number, raw_row in enumerate(reader, start=1):
+        data_row_count = row_number
+        if None in raw_row:
+            failed.append({"row": row_number, "error": "Row contains more values than the CSV headers"})
+            continue
         row = {
             (key.strip().lower() if key else ""): (value or "").strip()
             for key, value in raw_row.items()
@@ -294,6 +314,9 @@ def parse_bulk_csv(csv_text: str, terms_agreed: bool) -> tuple[list[dict], list[
             }
         )
 
+    if data_row_count == 0:
+        failed.append({"row": 0, "error": "CSV file must contain at least one document row"})
+
     if len(parsed_rows) > MAX_BULK_ROWS:
         raise HTTPException(
             status_code=413,
@@ -317,6 +340,7 @@ def register_bulk_documents(
     emails_to_send: list[dict] = []
     matched_students = 0
     new_students = 0
+    staged_storage_artifacts: list[str] = []
 
     for parsed in parsed_rows:
         pdf_bytes = pdfs.get(parsed["pdf_key"])
@@ -334,6 +358,7 @@ def register_bulk_documents(
         notification: dict | None = None
         matched_student = False
         created_student = False
+        row_storage_artifacts: list[str] = []
         try:
             with db.begin_nested():
                 student_id = None
@@ -388,6 +413,7 @@ def register_bulk_documents(
                     ),
                     holder_email=parsed.get("holder_email"),
                     student_id=student_id,
+                    storage_artifacts=row_storage_artifacts,
                 )
                 registered_item = {
                     "row": parsed["row"],
@@ -420,11 +446,14 @@ def register_bulk_documents(
             registered.append(registered_item)
             if notification:
                 emails_to_send.append(notification)
+            staged_storage_artifacts.extend(row_storage_artifacts)
             matched_students += int(matched_student)
             new_students += int(created_student)
         except HTTPException as exc:
+            _cleanup_storage_artifacts(row_storage_artifacts)
             failed.append({"row": parsed["row"], "error": friendly_bulk_error(exc.detail)})
         except Exception as exc:
+            _cleanup_storage_artifacts(row_storage_artifacts)
             logger.error(
                 "Bulk document registration failed on row %s (%s)",
                 parsed["row"],
@@ -434,19 +463,31 @@ def register_bulk_documents(
 
     total_rows = len(registered) + len(failed)
 
-    if registered:
-        if dry_run:
+    if dry_run:
+        try:
             db.rollback()
-        else:
+        finally:
+            _cleanup_storage_artifacts(staged_storage_artifacts)
+    elif registered:
+        try:
             db.commit()
-            import threading
-            for mail in emails_to_send:
-                threading.Thread(
-                    target=send_document_registered_student_notice,
-                    kwargs=mail,
-                    daemon=True,
-                ).start()
-    elif dry_run:
-        db.rollback()
+        except Exception:
+            try:
+                db.rollback()
+            except Exception as rollback_error:
+                logger.error(
+                    "Bulk document transaction rollback failed (%s)",
+                    type(rollback_error).__name__,
+                )
+            finally:
+                _cleanup_storage_artifacts(staged_storage_artifacts)
+            raise
+        import threading
+        for mail in emails_to_send:
+            threading.Thread(
+                target=send_document_registered_student_notice,
+                kwargs=mail,
+                daemon=True,
+            ).start()
 
     return bulk_result(total_rows, registered, sorted(failed, key=lambda x: x["row"]), matched_students, new_students)
