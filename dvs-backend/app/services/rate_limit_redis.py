@@ -32,7 +32,8 @@ class RedisRateLimiter:
                     socket_timeout=0.2,
                 )
                 self._client.ping()
-            except Exception:
+            except Exception as e:
+                import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
                 self._client = None
 
     def allow_request(self, key: str) -> bool:
@@ -61,7 +62,8 @@ class RedisRateLimiter:
             pipe.expire(redis_key, self._window_seconds)
             pipe.execute()
             return True
-        except Exception:
+        except Exception as e:
+            import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
             return self._fallback.allow_request(key)
 
     def _record_block(self, key: str) -> None:

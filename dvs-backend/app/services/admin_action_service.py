@@ -50,7 +50,8 @@ def reset_institution_user_password(db: Session, actor: User, user_id: UUID, new
     )
     try:
         db.commit()
-    except Exception:
+    except Exception as e:
+        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
         db.rollback()
         raise
     return target

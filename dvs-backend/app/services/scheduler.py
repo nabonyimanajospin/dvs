@@ -64,7 +64,8 @@ def _job_session():
     try:
         yield db
         db.commit()
-    except Exception:
+    except Exception as e:
+        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
         db.rollback()
         raise
     finally:
@@ -83,7 +84,8 @@ def _job_flush_outbox() -> None:
             count = process_pending_outbox_emails(db, limit=50)
             if count:
                 logger.info("Outbox worker: dispatched %d email(s)", count)
-    except Exception:
+    except Exception as e:
+        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
         logger.exception("Outbox worker job failed — will retry on next tick")
 
 
@@ -94,7 +96,8 @@ def _job_evaluate_trials() -> None:
         with _job_session() as db:
             evaluate_all_institution_trials(db)
             logger.debug("Trial evaluator job completed")
-    except Exception:
+    except Exception as e:
+        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
         logger.exception("Trial evaluator job failed")
 
 
@@ -105,7 +108,8 @@ def _job_subscription_maintenance() -> None:
         with _job_session() as db:
             process_subscription_reminders_and_expiry(db)
             logger.debug("Subscription maintenance job completed")
-    except Exception:
+    except Exception as e:
+        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
         logger.exception("Subscription maintenance job failed")
 
 

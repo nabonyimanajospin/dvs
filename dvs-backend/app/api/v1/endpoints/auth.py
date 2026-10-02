@@ -574,7 +574,8 @@ def verify_mfa_login(
         token_data = decode_mfa_challenge_token(payload.mfa_challenge_token)
         user_id_str = token_data.get("sub")
         user_id = UUID(user_id_str)
-    except Exception:
+    except Exception as e:
+        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
         raise HTTPException(status_code=401, detail="Invalid or expired MFA challenge token")
 
     user = db.query(User).filter(User.id == user_id).first()

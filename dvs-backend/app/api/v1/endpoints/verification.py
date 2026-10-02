@@ -495,7 +495,8 @@ def verify_file(
             if db.query(Document.id).filter(Document.public_document_id == candidate).first():
                 extracted_doc_id = candidate
                 break
-    except Exception:
+    except Exception as e:
+        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
         extracted_doc_id = None
 
     if extracted_doc_id:

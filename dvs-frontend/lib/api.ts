@@ -105,7 +105,18 @@ async function _parseErrorMessage(res: Response, fallback: string): Promise<stri
     }
     if (Array.isArray(apiMessage)) {
       const msgs = apiMessage
-        .map((x: any) => (typeof x === "string" ? x : x?.msg || x?.message || (x?.loc ? `${x.loc.join('.')}: ${x.msg}` : null)))
+        .map((x: unknown) => {
+          if (typeof x === "string") return x;
+          if (typeof x === "object" && x !== null) {
+            const obj = x as Record<string, unknown>;
+            const msgStr = typeof obj.msg === "string" ? obj.msg : typeof obj.message === "string" ? obj.message : null;
+            if (Array.isArray(obj.loc) && obj.loc.length > 0 && msgStr) {
+              return `${obj.loc.join(".")}: ${msgStr}`;
+            }
+            return msgStr;
+          }
+          return null;
+        })
         .filter(Boolean);
       if (msgs.length > 0) return msgs.join("; ");
     }

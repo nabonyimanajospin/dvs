@@ -113,7 +113,8 @@ def _stamp_pdf_or_raise(
     except Exception as exc:
         try:
             storage_backend.delete(stamped_object_key)
-        except Exception:
+        except Exception as e:
+            import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
             logger.error("Unable to remove failed stamped PDF artifact (%s)", type(exc).__name__)
         logger.exception("Stamped PDF generation failed for %s", public_id)
         raise HTTPException(
@@ -431,13 +432,15 @@ def create_document_record(
         try:
             db.commit()
             db.refresh(row)
-        except Exception:
+        except Exception as e:
+            import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
             db.rollback()
             for key in (object_key, f"stamped/{stamped_pdf_key}" if stamped_pdf_key else None):
                 if key:
                     try:
                         storage_backend.delete(key)
-                    except Exception:
+                    except Exception as e:
+                        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
                         pass
             raise
         invalidate_institution_stats(str(actor.institution_id) if actor.institution_id else None)
@@ -658,12 +661,14 @@ def approve_document_record(
     if commit:
         try:
             db.commit()
-        except Exception:
+        except Exception as e:
+            import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
             db.rollback()
             if stamped_pdf_key:
                 try:
                     storage_backend.delete(f"stamped/{stamped_pdf_key}")
-                except Exception:
+                except Exception as e:
+                    import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
                     pass
             raise
         _invalidate_document_read_caches(
@@ -741,12 +746,14 @@ def attach_source_pdf_to_pending_document(
         try:
             db.commit()
             db.refresh(row)
-        except Exception:
+        except Exception as e:
+            import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
             db.rollback()
             if object_key:
                 try:
                     storage().delete(object_key)
-                except Exception:
+                except Exception as e:
+                    import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
                     pass
             raise
         _invalidate_document_read_caches(

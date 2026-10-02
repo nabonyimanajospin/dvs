@@ -18,6 +18,8 @@ export default function StudentLoginPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [isAlreadyLoggedIn, setIsAlreadyLoggedIn] = useState(false);
 
+  const [resendTimer, setResendTimer] = useState(0);
+
   useEffect(() => {
     async function checkSession() {
       const student = await resolveStudentSession();
@@ -29,17 +31,35 @@ export default function StudentLoginPage() {
     void checkSession();
   }, [router]);
 
-  async function handleSendOtp(e: FormEvent) {
-    e.preventDefault();
-    if (!email.trim()) return;
+  // Countdown timer for Resend Code
+  useEffect(() => {
+    if (resendTimer > 0) {
+      const timer = setTimeout(() => setResendTimer(resendTimer - 1), 1000);
+      return () => clearTimeout(timer);
+    }
+  }, [resendTimer]);
+
+  // Auto-submit OTP when 6 digits are entered
+  useEffect(() => {
+    if (step === "otp" && code.length === 6 && !loading) {
+      void handleVerifyOtp();
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [code, step]);
+
+  async function handleSendOtp(e?: FormEvent) {
+    if (e) e.preventDefault();
+    if (!email.trim() || resendTimer > 0) return;
 
     setFormError(null);
     setLoading(true);
     try {
       const ok = await requestStudentOtp(email);
       if (ok) {
-        showToast("Verification code sent to your email.", "success");
+        showToast(step === "email" ? "Verification code sent to your email." : "Code resent successfully.", "success");
         setStep("otp");
+        setResendTimer(180); // Start 3 min cooldown
+        setCode(""); // Clear previous code on resend
       } else {
         const msg = "Could not send code. Please try again.";
         setFormError(msg);
@@ -55,9 +75,12 @@ export default function StudentLoginPage() {
     }
   }
 
-  async function handleVerifyOtp(e: FormEvent) {
-    e.preventDefault();
-    if (!code.trim()) return;
+  async function handleVerifyOtp(e?: FormEvent) {
+    if (e) e.preventDefault();
+    if (code.length !== 6) {
+      if (e) setFormError("Verification code must be exactly 6 digits.");
+      return;
+    }
 
     setFormError(null);
     setLoading(true);
@@ -71,6 +94,7 @@ export default function StudentLoginPage() {
       const msg = err instanceof Error ? err.message : "Verification failed";
       setFormError(msg);
       showToast(msg, "error");
+      setCode(""); // Clear on failure for easy re-entry
     } finally {
       setLoading(false);
     }
@@ -130,7 +154,11 @@ export default function StudentLoginPage() {
             </Link>
           ) : (
             <button
-              onClick={() => setStep("email")}
+              onClick={() => {
+                setStep("email");
+                setCode("");
+                setResendTimer(0);
+              }}
               className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-brand-700 transition-colors"
             >
               ← Change Email
@@ -156,6 +184,7 @@ export default function StudentLoginPage() {
               label="Enter your registered email"
               type="email"
               value={email}
+              autoFocus
               onChange={(value) => {
                 setEmail(value);
                 if (formError) setFormError(null);
@@ -180,12 +209,20 @@ export default function StudentLoginPage() {
             <TextField
               label="6-Digit Verification Code"
               type="text"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              maxLength={6}
+              autoFocus
               value={code}
               onChange={(value) => {
-                setCode(value);
+                // Only allow numbers
+                const numericVal = value.replace(/\D/g, "");
+                if (numericVal.length <= 6) {
+                  setCode(numericVal);
+                }
                 if (formError) setFormError(null);
               }}
-              placeholder="e.g. 123456"
+              placeholder="123456"
               required
             />
             {formError ? (
@@ -196,9 +233,22 @@ export default function StudentLoginPage() {
             <SubmitButton
               label="Verify and Log In"
               loadingLabel="Verifying..."
-              isLoading={loading}
+              isLoading={loading || code.length === 6} // Shows loading during auto-submit
               className="w-full bg-indigo-600 hover:bg-indigo-700 border-indigo-600 text-white"
             />
+            
+            <div className="mt-4 text-center">
+              <button
+                type="button"
+                onClick={() => void handleSendOtp()}
+                disabled={resendTimer > 0 || loading}
+                className={`text-sm ${resendTimer > 0 ? "text-slate-400 cursor-not-allowed" : "text-brand-700 hover:underline font-medium"}`}
+              >
+                {resendTimer > 0 
+                  ? `Resend code in ${Math.floor(resendTimer / 60)}:${(resendTimer % 60).toString().padStart(2, '0')}` 
+                  : "Didn't receive a code? Resend"}
+              </button>
+            </div>
           </form>
         )}
 

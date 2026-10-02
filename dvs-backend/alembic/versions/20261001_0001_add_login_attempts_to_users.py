@@ -8,7 +8,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision = "20261001_0001"
-down_revision = "20260929_0004_require_password_change"
+down_revision = "20260929_0004"
 branch_labels = None
 depends_on = None
 

@@ -63,7 +63,8 @@ def create_support_message(
             to_email=inst.official_email,
             subject=subject,
         )
-    except Exception:
+    except Exception as e:
+        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
         pass
 
     try:
@@ -75,7 +76,8 @@ def create_support_message(
             body=body,
             admin_email=settings.SUPER_ADMIN_EMAIL,
         )
-    except Exception:
+    except Exception as e:
+        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
         pass
 
     return _message_to_dict(row, inst_name=inst.name, sender_email=sender.email)

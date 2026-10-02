@@ -202,7 +202,8 @@ def fulfill_checkout_by_session_id(
     stripe = _stripe_client()
     try:
         session = stripe.checkout.Session.retrieve(session_id)
-    except Exception:
+    except Exception as e:
+        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
         logger.exception("Failed to retrieve Stripe session %s", session_id)
         if raise_on_stripe_error:
             raise  # Let webhook handler return non-2xx so Stripe retries

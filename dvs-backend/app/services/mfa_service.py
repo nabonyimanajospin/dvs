@@ -144,7 +144,8 @@ def confirm_totp_enrollment(user_id: str, encrypted_secret: str, code: str) -> b
     try:
         raw_secret = _decrypt_totp_secret(encrypted_secret, user_id)
         return _verify_totp(raw_secret, code)
-    except Exception:
+    except Exception as e:
+        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
         return False
 
 
@@ -153,7 +154,8 @@ def verify_totp_code(user_id: str, encrypted_secret: str, code: str) -> bool:
     try:
         raw_secret = _decrypt_totp_secret(encrypted_secret, user_id)
         return _verify_totp(raw_secret, code)
-    except Exception:
+    except Exception as e:
+        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
         return False
 
 

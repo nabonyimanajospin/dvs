@@ -213,7 +213,8 @@ def seed_demo_data(db: Session) -> None:
                 content = storage().read("stamped/RTB-DIP-2026-000001.pdf")
                 if len(content) > 100:
                     file_empty_or_missing = False
-        except Exception:
+        except Exception as e:
+            import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
             pass
 
         if not doc or file_empty_or_missing:
@@ -293,7 +294,8 @@ def seed_demo_data(db: Session) -> None:
 
             try:
                 storage().save("stamped/RTB-DIP-2026-000001.pdf", stamped_bytes)
-            except Exception:
+            except Exception as e:
+                import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
                 pass
 
         db.commit()

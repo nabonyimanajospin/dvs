@@ -124,7 +124,8 @@ def _read_pdf_bytes(row: Document) -> bytes:
         raise HTTPException(status_code=409, detail="Official PDF has no registered integrity hash. Contact the issuing institution.")
     try:
         pdf_bytes = storage().read(stamped_storage_key(row.stamped_pdf_key))
-    except Exception:
+    except Exception as e:
+        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
         raise HTTPException(status_code=503, detail="Document storage is temporarily unavailable.")
 
     if hashlib.sha256(pdf_bytes).hexdigest() != expected_hash:

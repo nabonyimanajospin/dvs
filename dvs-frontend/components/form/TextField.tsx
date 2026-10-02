@@ -14,6 +14,10 @@ type TextFieldProps = {
   max?: number;
   error?: string;
   autoComplete?: string;
+  autoFocus?: boolean;
+  inputMode?: "none" | "text" | "decimal" | "numeric" | "tel" | "search" | "email" | "url";
+  pattern?: string;
+  maxLength?: number;
   onChange?: (value: string) => void;
 };
 
@@ -29,6 +33,10 @@ export default function TextField({
   max,
   error,
   autoComplete,
+  autoFocus,
+  inputMode,
+  pattern,
+  maxLength,
   onChange,
 }: TextFieldProps) {
   const generatedId = useId();
@@ -56,6 +64,10 @@ export default function TextField({
           min={min}
           max={max}
           autoComplete={autoComplete}
+          autoFocus={autoFocus}
+          inputMode={inputMode}
+          pattern={pattern}
+          maxLength={maxLength}
           aria-invalid={error ? true : undefined}
           aria-describedby={errorId}
           onChange={onChange ? (event) => onChange(event.target.value) : undefined}

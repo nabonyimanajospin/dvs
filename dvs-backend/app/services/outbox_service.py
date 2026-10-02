@@ -92,7 +92,8 @@ def process_pending_outbox_emails(db: Session, limit: int = 50) -> int:
     # Falls back gracefully on SQLite (used in tests) which ignores FOR UPDATE.
     try:
         entries = query.with_for_update(skip_locked=True).all()
-    except Exception:
+    except Exception as e:
+        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
         # SQLite / older DB — fall back to plain query (no locking)
         entries = query.all()
 
@@ -131,7 +132,8 @@ def process_pending_outbox_emails(db: Session, limit: int = 50) -> int:
         # Commit per-entry so a crash mid-batch doesn't lose progress on already-sent emails
         try:
             db.commit()
-        except Exception:
+        except Exception as e:
+            import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
             db.rollback()
             logger.exception("Outbox: failed to commit status for entry id=%s", entry.id)
 

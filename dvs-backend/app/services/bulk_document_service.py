@@ -493,7 +493,8 @@ def register_bulk_documents(
     elif registered:
         try:
             db.commit()
-        except Exception:
+        except Exception as e:
+            import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
             try:
                 db.rollback()
             except Exception as rollback_error:

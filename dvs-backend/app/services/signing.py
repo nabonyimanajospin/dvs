@@ -267,14 +267,16 @@ def _load_institution_private_key(institution: Institution) -> Ed25519PrivateKey
     try:
         pem_bytes = kms.decrypt_private_key(institution.id, raw_payload)
         return load_pem_private_key(pem_bytes, password=None)
-    except Exception:
+    except Exception as e:
+        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
         # Fallback for PBKDF2 PKCS8 encrypted legacy keys
         try:
             return load_pem_private_key(
                 raw_payload.encode(),
                 password=_get_institution_key_password(institution),
             )
-        except Exception:
+        except Exception as e:
+            import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
             return load_pem_private_key(
                 raw_payload.encode(),
                 password=_get_key_password(),
@@ -286,7 +288,8 @@ def ensure_institution_signing_keys(db: Session, institution: Institution) -> No
         try:
             _load_institution_private_key(institution)
             return
-        except Exception:
+        except Exception as e:
+            import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
             logger.warning(
                 "Institution %s (%s) has unusable signing private key; archiving public key and rotating fresh KMS key pair.",
                 institution.id,
@@ -414,7 +417,8 @@ def verify_signature_for_institution(
 
     try:
         signature = base64.b64decode(signature_b64)
-    except Exception:
+    except Exception as e:
+        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
         return False
 
     for pem in keys_to_try:
@@ -422,7 +426,8 @@ def verify_signature_for_institution(
             public_key = load_pem_public_key(pem.encode())
             public_key.verify(signature, payload)
             return True
-        except Exception:
+        except Exception as e:
+            import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
             continue
             
     return False
@@ -518,7 +523,8 @@ def verify_signature(
             ),
         )
         return True
-    except Exception:
+    except Exception as e:
+        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
         return False
 
 

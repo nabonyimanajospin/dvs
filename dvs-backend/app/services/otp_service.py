@@ -169,5 +169,6 @@ def validate_proof_access_token(public_document_id: str, token: str | None) -> b
             return False
             
         return True
-    except Exception:
+    except Exception as e:
+        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
         return False

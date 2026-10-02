@@ -30,7 +30,8 @@ class RedisLoginRateLimiter:
                     socket_timeout=0.2,
                 )
                 self._client.ping()
-            except Exception:
+            except Exception as e:
+                import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
                 self._client = None
 
 
@@ -40,7 +41,8 @@ class RedisLoginRateLimiter:
 
         try:
             return bool(self._client.exists(self._block_key(key)))
-        except Exception:
+        except Exception as e:
+            import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
             return self._fallback.is_blocked(key)
 
     def record_failure(self, key: str) -> None:
@@ -68,7 +70,8 @@ class RedisLoginRateLimiter:
                     },
                     daemon=True,
                 ).start()
-        except Exception:
+        except Exception as e:
+            import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
             self._fallback.record_failure(key)
 
     def record_success(self, key: str) -> None:
@@ -78,7 +81,8 @@ class RedisLoginRateLimiter:
 
         try:
             self._client.delete(self._attempts_key(key), self._block_key(key))
-        except Exception:
+        except Exception as e:
+            import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
             self._fallback.record_success(key)
 
     @staticmethod

@@ -17,6 +17,7 @@ class Document(Base):
         Index("ix_documents_status", "status"),
         Index("ix_documents_stamped_file_sha256", "stamped_file_sha256"),
         Index("ix_documents_file_sha256", "file_sha256"),
+        Index("ix_documents_deleted_at", "deleted_at"),
         ForeignKeyConstraint(
             ["student_id", "institution_id"],
             ["students.id", "students.institution_id"],
@@ -73,6 +74,12 @@ class Document(Base):
     modification_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     student_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     holder_email: Mapped[str | None] = mapped_column(String(200), nullable=True, index=True)
+
+    # Soft-delete — DATA-03
+    # When set, the document is logically deleted. All list/fetch queries MUST
+    # include .filter(Document.deleted_at.is_(None)) to exclude deleted records.
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    deleted_by: Mapped[str | None] = mapped_column(String(200), nullable=True)
 
     institution = relationship("Institution")
     creator = relationship("User", foreign_keys=[created_by])

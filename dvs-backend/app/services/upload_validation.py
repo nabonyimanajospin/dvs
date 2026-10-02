@@ -110,7 +110,8 @@ def validate_pdf_content(content: bytes) -> None:
             )
     except HTTPException:
         raise
-    except Exception:
+    except Exception as e:
+        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
         # Fallback: if multiprocessing is entirely unavailable (e.g. some constrained
         # environments), run the check inline.  This is better than rejecting all PDFs.
         try:
@@ -121,7 +122,8 @@ def validate_pdf_content(content: bytes) -> None:
             _ = reader.pages[0]
         except HTTPException:
             raise
-        except Exception:
+        except Exception as e:
+            import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
             raise HTTPException(status_code=400, detail="Failed to safely parse PDF file. It may be corrupt or encrypted.")
 
 

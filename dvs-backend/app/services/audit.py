@@ -108,7 +108,8 @@ def write_audit_log(
             bind = db.get_bind()
             if bind and bind.dialect.name == "postgresql":
                 is_postgres = True
-        except Exception:
+        except Exception as e:
+            import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
             pass
 
     if is_postgres:

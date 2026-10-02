@@ -254,7 +254,8 @@ def _base_doc_data(row: Document, lock_details: bool = False) -> dict:
     if snap_ver and snap_ver >= 2 and getattr(row, "credential_snapshot", None):
         try:
             snap = json.loads(row.credential_snapshot)
-        except Exception:
+        except Exception as e:
+            import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
             pass
 
     return {
@@ -304,7 +305,8 @@ def _cached_result_still_authoritative(
             .filter(Document.public_document_id == public_document_id)
             .first()
         )
-    except Exception:
+    except Exception as e:
+        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
         # If we can't check, do not serve the cache — force the full path.
         invalidate_verify_cache(public_document_id)
         return False

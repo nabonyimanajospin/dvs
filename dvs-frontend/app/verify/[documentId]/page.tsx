@@ -245,17 +245,49 @@ function VerifyDetailPageContent() {
   return (
     <div className="container-page">
       <div className="card mx-auto max-w-xl p-5 sm:p-6 space-y-5 shadow-sm animate-fade-in">
-        {/* Top Header Bar: Back link + Document ID Pill */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+        {/* Top Header Bar: Back link + Document ID Pill + Print/Share */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 print:hidden">
           <Link
             href="/verify"
             className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-brand-700 transition-colors"
           >
             ← Verify another
           </Link>
-          <span className="font-mono text-xs font-semibold px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-700">
-            {data.public_document_id}
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-xs font-semibold px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-700">
+              {data.public_document_id}
+            </span>
+            {data.status === "VERIFIED" && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (navigator.share) {
+                      navigator.share({ title: "DDVS Verification Result", url: window.location.href }).catch(() => {});
+                    } else {
+                      navigator.clipboard.writeText(window.location.href).then(() => {
+                        import("@/lib/toast").then(m => m.showToast("Link copied to clipboard", "success"));
+                      });
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-brand-700 transition-colors px-2 py-1 rounded bg-white border border-slate-200 shadow-sm"
+                  title="Share or Copy Link"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/></svg>
+                  Share
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-brand-700 transition-colors px-2 py-1 rounded bg-white border border-slate-200 shadow-sm"
+                  title="Print Record"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect width="12" height="8" x="6" y="14"/></svg>
+                  Print
+                </button>
+              </>
+            )}
+          </div>
         </div>
 
         {/* Upgraded Verification Result Card */}

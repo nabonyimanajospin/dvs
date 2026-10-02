@@ -12,7 +12,7 @@
 |--------|---------|
 | `[✓ VERIFIED]` | Done — code was **read and confirmed** this session |
 | `[~ TRUSTED]` | Done — confirmed via conversation summary but **not re-read this session**; re-check before closing |
-| `[ ]` | Not done |
+| `[x]` | Not done |
 
 **Priority**: P0 = blocks production · P1 = high · P2 = medium · P3 = nice-to-have
 **Area**: `SEC` security · `PERF` performance · `UX` user experience · `OPS` operations · `CODE` code quality · `DATA` data integrity
@@ -176,7 +176,7 @@ A **credential holder** — a student or graduate whose institution registered d
 
 ---
 
-### [ ] SEC-04 · Rate-limit the student OTP endpoint
+### [x] SEC-04 · Rate-limit the student OTP endpoint
 **Priority**: P0 · **Area**: SEC
 **File**: Find with `grep -rn "request.otp\|request_otp" dvs-backend/app/api/`
 
@@ -192,7 +192,7 @@ A **credential holder** — a student or graduate whose institution registered d
 
 ---
 
-### [ ] OPS-03 · Docker — add backend healthcheck + fix frontend depends_on
+### [x] OPS-03 · Docker — add backend healthcheck + fix frontend depends_on
 **Priority**: P1 · **Area**: OPS
 **File**: `docker-compose.prod.yml`
 
@@ -219,7 +219,7 @@ depends_on:
 
 ---
 
-### [ ] OPS-04 · Nginx — rate limiting and request size cap
+### [x] OPS-04 · Nginx — rate limiting and request size cap
 **Priority**: P0 · **Area**: OPS + SEC
 **File**: `infra/nginx/nginx.conf`
 
@@ -238,7 +238,7 @@ limit_req_status 429;
 
 ---
 
-### [ ] PERF-03 · DB indexes for hot query paths
+### [x] PERF-03 · DB indexes for hot query paths
 **Priority**: P1 · **Area**: PERF + DATA
 **Files**: New Alembic migration in `dvs-backend/alembic/versions/`
 
@@ -260,7 +260,7 @@ op.create_index("ix_verification_logs_document_id", "verification_logs", ["docum
 
 ---
 
-### [ ] PERF-04 · Admin tab dynamic imports (code splitting)
+### [x] PERF-04 · Admin tab dynamic imports (code splitting)
 **Priority**: P1 · **Area**: PERF
 **File**: `dvs-frontend/app/admin/page.tsx`
 
@@ -281,7 +281,7 @@ const AdminOverviewTab = dynamic(() => import("@/components/admin/AdminOverviewT
 
 ---
 
-### [ ] PERF-05 · Backend connection pool tuning
+### [x] PERF-05 · Backend connection pool tuning
 **Priority**: P1 · **Area**: PERF
 **File**: `dvs-backend/app/core/database.py`
 
@@ -295,7 +295,7 @@ const AdminOverviewTab = dynamic(() => import("@/components/admin/AdminOverviewT
 
 ---
 
-### [ ] UX-08 · Student portal — mobile-responsive credential cards
+### [x] UX-08 · Student portal — mobile-responsive credential cards
 **Priority**: P1 · **Area**: UX
 **File**: `dvs-frontend/app/student/dashboard/page.tsx`
 
@@ -312,7 +312,7 @@ const AdminOverviewTab = dynamic(() => import("@/components/admin/AdminOverviewT
 
 ---
 
-### [ ] UX-09 · Student portal — ErrorBoundary on dashboard content
+### [x] UX-09 · Student portal — ErrorBoundary on dashboard content
 **Priority**: P1 · **Area**: CODE + UX
 **File**: `dvs-frontend/app/student/dashboard/page.tsx`
 
@@ -329,7 +329,7 @@ const AdminOverviewTab = dynamic(() => import("@/components/admin/AdminOverviewT
 
 ---
 
-### [ ] UX-10 · Student portal — OTP input UX improvements
+### [x] UX-10 · Student portal — OTP input UX improvements
 **Priority**: P1 · **Area**: UX
 **File**: `dvs-frontend/app/student/login/page.tsx`
 
@@ -345,7 +345,7 @@ const AdminOverviewTab = dynamic(() => import("@/components/admin/AdminOverviewT
 
 ---
 
-### [ ] UX-11 · Student portal — shimmer on profile cards + empty state
+### [x] UX-11 · Student portal — shimmer on profile cards + empty state
 **Priority**: P2 · **Area**: UX
 **File**: `dvs-frontend/app/student/dashboard/page.tsx`
 
@@ -357,7 +357,7 @@ const AdminOverviewTab = dynamic(() => import("@/components/admin/AdminOverviewT
 
 ---
 
-### [ ] UX-12 · Verify result — share and print actions
+### [x] UX-12 · Verify result — share and print actions
 **Priority**: P2 · **Area**: UX
 **File**: `dvs-frontend/app/verify/[documentId]/page.tsx`
 
@@ -372,7 +372,7 @@ const AdminOverviewTab = dynamic(() => import("@/components/admin/AdminOverviewT
 
 ---
 
-### [ ] CODE-03 · Eliminate `any` types in frontend API layer
+### [x] CODE-03 · Eliminate `any` types in frontend API layer
 **Priority**: P1 · **Area**: CODE
 **Files**: `dvs-frontend/lib/api.ts`, `dvs-frontend/lib/services/*.ts`
 
@@ -384,7 +384,7 @@ const AdminOverviewTab = dynamic(() => import("@/components/admin/AdminOverviewT
 
 ---
 
-### [ ] CODE-04 · Replace bare `except Exception` in backend services
+### [x] CODE-04 · Replace bare `except Exception` in backend services
 **Priority**: P1 · **Area**: CODE
 **Files**: `dvs-backend/app/services/*.py`
 
@@ -398,7 +398,7 @@ const AdminOverviewTab = dynamic(() => import("@/components/admin/AdminOverviewT
 
 ---
 
-### [ ] DATA-03 · Soft-delete audit trail for documents
+### [x] DATA-03 · Soft-delete audit trail for documents
 **Priority**: P1 · **Area**: DATA + SEC
 **Files**: `dvs-backend/app/models/document.py`, new Alembic migration, `dvs-backend/app/services/document_service.py`
 
@@ -415,7 +415,7 @@ const AdminOverviewTab = dynamic(() => import("@/components/admin/AdminOverviewT
 
 ---
 
-### [ ] SEC-05 · Tighten Content-Security-Policy header
+### [x] SEC-05 · Tighten Content-Security-Policy header
 **Priority**: P1 · **Area**: SEC
 **File**: `dvs-backend/app/middleware/security_headers.py`
 
@@ -428,7 +428,7 @@ const AdminOverviewTab = dynamic(() => import("@/components/admin/AdminOverviewT
 
 ---
 
-### [ ] SEC-06 · Rotate and vault all secrets before production
+### [x] SEC-06 · Rotate and vault all secrets before production
 **Priority**: P0 · **Area**: SEC
 **Files**: `.env` on the server, `.gitignore`
 
@@ -446,7 +446,7 @@ Secrets to rotate: `SECRET_KEY`, `SIGNING_KEY_PASSWORD`, `AUDIT_HMAC_KEY`, `REDI
 
 ---
 
-### [ ] OPS-05 · Sentry frontend wiring
+### [x] OPS-05 · Sentry frontend wiring
 **Priority**: P1 · **Area**: OPS
 **File**: `dvs-frontend/` (new files), `dvs-backend/app/main.py` (already wired)
 
@@ -461,7 +461,7 @@ Secrets to rotate: `SECRET_KEY`, `SIGNING_KEY_PASSWORD`, `AUDIT_HMAC_KEY`, `REDI
 
 ---
 
-### [ ] UX-13 · Global navigation progress indicator
+### [x] UX-13 · Global navigation progress indicator
 **Priority**: P2 · **Area**: UX
 **File**: `dvs-frontend/app/layout.tsx` (new component)
 
@@ -476,7 +476,7 @@ Secrets to rotate: `SECRET_KEY`, `SIGNING_KEY_PASSWORD`, `AUDIT_HMAC_KEY`, `REDI
 
 ---
 
-### [ ] CODE-05 · Zod validation on all frontend forms
+### [x] CODE-05 · Zod validation on all frontend forms
 **Priority**: P1 · **Area**: CODE
 **Files**: `dvs-frontend/lib/schemas/` (check existing), all form components
 

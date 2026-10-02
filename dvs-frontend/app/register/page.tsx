@@ -48,50 +48,14 @@ export default function RegisterInstitutionPage() {
     setLoading(true);
     setError(null);
 
-    // Validation checks
-    if (name.trim().length < 3) {
-      setError("Institution name must be at least 3 characters.");
-      setLoading(false);
-      return;
-    }
-    if (!/^[A-Z0-9]+$/.test(code.trim().toUpperCase())) {
-      setError("Institution code must contain only uppercase letters and numbers (e.g. AUCA, UR2).");
-      setLoading(false);
-      return;
-    }
-    if (code.trim().length < 2 || code.trim().length > 10) {
-      setError("Institution code must be between 2 and 10 characters.");
-      setLoading(false);
-      return;
-    }
-    if (!registrationNumber.trim()) {
-      setError("Official Registration Number (RDB/RTB/MINEDUC) is required for institutional verification.");
-      setLoading(false);
-      return;
-    }
-    if (!phoneNumber.trim()) {
-      setError("Official Institution Phone Number is required.");
-      setLoading(false);
-      return;
-    }
-    if (!applicantName.trim()) {
-      setError("Applicant Full Name is required.");
-      setLoading(false);
-      return;
-    }
-    if (!hasMinLength) {
-      setError("Password must be at least 8 characters.");
-      setLoading(false);
-      return;
-    }
     if (!agreedTerms) {
       setError("Please acknowledge the platform Terms of Service to submit.");
       setLoading(false);
       return;
     }
 
-    try {
-      await requestInstitution({
+    import("@/lib/schemas/institution").then(async ({ requestInstitutionSchema }) => {
+      const parsed = requestInstitutionSchema.safeParse({
         name: name.trim(),
         code: code.trim().toUpperCase(),
         official_email: email.trim().toLowerCase(),
@@ -102,19 +66,32 @@ export default function RegisterInstitutionPage() {
         applicant_name: applicantName.trim(),
         applicant_role: applicantRole.trim(),
       });
-      setSubmitted(true);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "Registration failed";
-      if (message.toLowerCase().includes("suspended") || message.toLowerCase().includes("already") || message.toLowerCase().includes("conflict")) {
-        setBlocked(true);
-        setBlockedName(name.trim());
-        setError(message);
-      } else {
-        setError(message);
+
+      if (!parsed.success) {
+        setError(parsed.error.errors[0].message);
+        setLoading(false);
+        return;
       }
-    } finally {
+
+      try {
+        await requestInstitution(parsed.data);
+        setSubmitted(true);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Registration failed";
+        if (message.toLowerCase().includes("suspended") || message.toLowerCase().includes("already") || message.toLowerCase().includes("conflict")) {
+          setBlocked(true);
+          setBlockedName(name.trim());
+          setError(message);
+        } else {
+          setError(message);
+        }
+      } finally {
+        setLoading(false);
+      }
+    }).catch(() => {
+      setError("Failed to load validation rules");
       setLoading(false);
-    }
+    });
   }
 
   if (submitted) {

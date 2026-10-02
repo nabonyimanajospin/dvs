@@ -27,7 +27,8 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
     except HTTPException:
         # Re-raise FastAPI validation errors (bad payload / signature) as-is
         raise
-    except Exception:
+    except Exception as e:
+        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
         # Q20 fix: any unexpected exception during fulfillment must produce a
         # non-2xx response so Stripe will retry the webhook delivery.
         logger.exception("Stripe webhook processing failed — returning 500 for retry")

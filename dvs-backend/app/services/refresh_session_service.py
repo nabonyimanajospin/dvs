@@ -41,7 +41,8 @@ def issue_refresh_token(db: Session, user_id: UUID, family_id: UUID | None = Non
     )
     try:
         db.commit()
-    except Exception:
+    except Exception as e:
+        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
         db.rollback()
         raise
     return create_refresh_token(str(user_id), jti=str(session_id), fingerprint=fingerprint)
@@ -55,7 +56,8 @@ def revoke_family(db: Session, family_id: UUID) -> None:
     ).update({RefreshSession.revoked_at: now}, synchronize_session=False)
     try:
         db.commit()
-    except Exception:
+    except Exception as e:
+        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
         db.rollback()
         raise
 
@@ -70,7 +72,8 @@ def revoke_user_sessions(db: Session, user_id: UUID, *, commit: bool = True) -> 
         return
     try:
         db.commit()
-    except Exception:
+    except Exception as e:
+        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
         db.rollback()
         raise
 

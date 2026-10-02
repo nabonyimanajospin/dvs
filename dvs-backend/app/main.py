@@ -232,7 +232,8 @@ def detailed_health() -> dict:
             r = redis_lib.Redis.from_url(settings.REDIS_URL, socket_connect_timeout=0.5, socket_timeout=0.5)
             r.ping()
             checks["redis"] = "ok"
-        except Exception:
+        except Exception as e:
+            import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
             checks["redis"] = "error"
     else:
         checks["redis"] = "not_configured"
@@ -250,7 +251,8 @@ def detailed_health() -> dict:
                 "checked_out": pool.checkedout(),
                 "overflow": pool.overflow(),
             }
-    except Exception:
+    except Exception as e:
+        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
         pass
 
     payload = {
