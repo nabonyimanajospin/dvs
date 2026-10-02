@@ -49,3 +49,44 @@ test("institution sidebar collapses to an accessible rail and can stay pinned op
   await page.locator("body").click({ position: { x: 500, y: 100 } });
   await expect(sidebar).toHaveCSS("width", "240px");
 });
+
+test("a mounted institution dashboard returns to sign-in after session expiry", async ({ page, isMobile }) => {
+  test.skip(isMobile, "This verifies the desktop institution dashboard provider.");
+
+  await page.context().addCookies([
+    { name: "access_token", value: "test.access.token", url: "http://localhost:3000" },
+  ]);
+  let expired = false;
+  await page.route("**/api/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/auth/me")) {
+      if (expired) return route.fulfill({ status: 401, json: { detail: "Session expired" } });
+      return route.fulfill({
+        json: {
+          success: true,
+          data: {
+            id: "test-institution-admin",
+            email: "admin@example.test",
+            role: "institution_admin",
+            institution_id: "test-institution",
+            terms_agreed: true,
+            must_change_password: false,
+          },
+        },
+      });
+    }
+    if (path.endsWith("/auth/refresh") && expired) {
+      return route.fulfill({ status: 401, json: { detail: "Refresh session expired" } });
+    }
+    return route.fulfill({ status: 503, json: { success: false } });
+  });
+
+  await page.goto("/dashboard");
+  await expect(page.getByRole("heading", { name: "Your workspace" })).toBeVisible();
+
+  expired = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("dvs-auth-state-changed")));
+
+  await expect(page).toHaveURL(/\/login\?next=%2Fdashboard$/);
+  await expect(page.getByRole("heading", { name: "Institution Login" })).toBeVisible();
+});

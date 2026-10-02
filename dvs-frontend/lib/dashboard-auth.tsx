@@ -160,7 +160,7 @@ function DashboardAuthShell({ children }: { children: ReactNode }) {
       void (async () => {
         const current = await resolveCurrentUser({ force: true });
         if (!current) {
-          router.replace("/login");
+          router.replace(`/login?next=${encodeURIComponent(pathnameRef.current)}`);
           return;
         }
         setUser(current);
