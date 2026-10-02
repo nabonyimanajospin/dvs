@@ -146,14 +146,16 @@ function VerifyDetailPageContent() {
   if (isTimedOut && !data && !error) {
     return (
       <div className="container-page">
-        <div className="card mx-auto max-w-xl text-center space-y-4">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-50 text-amber-600 border border-amber-100">
-            <WifiOff className="h-7 w-7" aria-hidden="true" />
+        <div className="card mx-auto max-w-md text-center space-y-5 animate-fade-in">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border border-amber-200 bg-amber-50">
+            <WifiOff className="h-8 w-8 text-amber-600" aria-hidden="true" />
           </div>
-          <h1 className="text-xl font-bold text-slate-800">Taking too long</h1>
-          <p className="text-sm text-slate-500">
-            The DDVS registry is not responding. This is usually a temporary network issue.
-          </p>
+          <div>
+            <h1 className="text-xl font-bold text-slate-800">Registry not responding</h1>
+            <p className="mt-2 text-sm leading-relaxed text-slate-500">
+              The DDVS registry is taking too long to respond. This is usually a temporary network issue — try again in a moment.
+            </p>
+          </div>
           <div className="flex flex-wrap justify-center gap-3">
             <button
               type="button"
@@ -161,7 +163,7 @@ function VerifyDetailPageContent() {
               className="btn btn-primary gap-2"
             >
               <RefreshCw className="h-4 w-4" aria-hidden="true" />
-              Try Again
+              Try again
             </button>
             <Link href="/verify" className="btn btn-outline">← Back to Verify</Link>
           </div>
@@ -173,14 +175,18 @@ function VerifyDetailPageContent() {
   if (error) {
     return (
       <div className="container-page">
-        <div className="card mx-auto max-w-xl text-center">
-          <h1 className="mt-3 text-xl font-bold text-slate-700">Could not verify this document</h1>
-          <p className="mt-2 text-sm text-slate-500">{toUserFacingError(error, "verify")}</p>
-          <p className="mt-3 text-xs text-slate-400">
-            If you entered a wrong ID and the service is working, you should see a red <strong>NOT VALID</strong> result
-            instead of this message. This screen usually means the phone could not reach the DDVS server.
-          </p>
-          <Link href="/verify" className="btn btn-outline mt-4">Try Again</Link>
+        <div className="card mx-auto max-w-md text-center space-y-5 animate-fade-in">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border border-slate-200 bg-slate-50">
+            <WifiOff className="h-8 w-8 text-slate-500" aria-hidden="true" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold text-slate-800">Could not verify this document</h1>
+            <p className="mt-2 text-sm leading-relaxed text-slate-500">{toUserFacingError(error, "verify")}</p>
+            <p className="mt-3 text-xs text-slate-400">
+              If the service is working, a wrong ID returns a red <strong>NOT FOUND</strong> result — not this screen. This usually means the device could not reach the DDVS server.
+            </p>
+          </div>
+          <Link href="/verify" className="btn btn-outline">Try again</Link>
         </div>
       </div>
     );
@@ -189,22 +195,42 @@ function VerifyDetailPageContent() {
   if (!data) {
     return (
       <div className="container-page" role="status" aria-live="polite" aria-label="Checking document">
-        <div className="card mx-auto max-w-2xl space-y-4 text-center">
-          <div
-            className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-brand-200 border-t-brand-600"
-            aria-hidden="true"
-          />
-          <div>
-            <p className="text-base font-semibold text-slate-700">Checking document…</p>
-            {isSlow ? (
-              <p className="mt-1 text-sm text-amber-600 font-medium">
-                This is taking longer than usual — please keep this page open.
-              </p>
-            ) : (
-              <p className="mt-1 text-sm text-slate-500">
-                Matching the ID against the DDVS registry.
-              </p>
-            )}
+        <div className="card mx-auto max-w-xl space-y-5">
+          {/* Skeleton header */}
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div className="shimmer h-3 w-24 rounded" />
+            <div className="shimmer h-5 w-32 rounded-md" />
+          </div>
+          {/* Skeleton result card */}
+          <div className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="shimmer h-10 w-10 rounded-xl" />
+                <div className="space-y-1.5">
+                  <div className="shimmer h-3 w-28 rounded" />
+                  <div className="shimmer h-4 w-20 rounded" />
+                </div>
+              </div>
+              <div className="shimmer h-6 w-24 rounded-full" />
+            </div>
+            <div className="space-y-2 pt-2">
+              <div className="shimmer h-6 w-48 rounded" />
+              <div className="shimmer h-3 w-full rounded" />
+              <div className="shimmer h-3 w-3/4 rounded" />
+            </div>
+          </div>
+          <div className="flex items-center justify-center gap-2 pt-1">
+            <div
+              className="h-4 w-4 animate-spin rounded-full border-2 border-brand-200 border-t-brand-600"
+              aria-hidden="true"
+            />
+            <p className="text-sm font-medium text-slate-500">
+              {isSlow ? (
+                <span className="text-amber-600">Taking longer than usual — please keep this page open.</span>
+              ) : (
+                "Checking against the DDVS registry…"
+              )}
+            </p>
           </div>
         </div>
       </div>
@@ -218,7 +244,7 @@ function VerifyDetailPageContent() {
 
   return (
     <div className="container-page">
-      <div className="card mx-auto max-w-xl p-5 sm:p-6 space-y-5 shadow-sm">
+      <div className="card mx-auto max-w-xl p-5 sm:p-6 space-y-5 shadow-sm animate-fade-in">
         {/* Top Header Bar: Back link + Document ID Pill */}
         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
           <Link
@@ -499,8 +525,30 @@ function VerifyDetailPageContent() {
 
 function VerifyDetailFallback() {
   return (
-    <div className="container-page py-10">
-      <div className="animate-pulse text-slate-500">Loading verification result...</div>
+    <div className="container-page">
+      <div className="card mx-auto max-w-xl space-y-5">
+        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+          <div className="shimmer h-3 w-20 rounded" />
+          <div className="shimmer h-5 w-32 rounded-md" />
+        </div>
+        <div className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="shimmer h-10 w-10 rounded-xl" />
+              <div className="space-y-1.5">
+                <div className="shimmer h-3 w-28 rounded" />
+                <div className="shimmer h-4 w-20 rounded" />
+              </div>
+            </div>
+            <div className="shimmer h-6 w-24 rounded-full" />
+          </div>
+          <div className="space-y-2 pt-2">
+            <div className="shimmer h-6 w-48 rounded" />
+            <div className="shimmer h-3 w-full rounded" />
+            <div className="shimmer h-3 w-3/4 rounded" />
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

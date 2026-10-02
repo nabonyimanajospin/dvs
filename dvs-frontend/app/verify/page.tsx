@@ -137,7 +137,7 @@ function VerifyIndexContent() {
 
   return (
     <div className="container-page">
-      <div className="card mx-auto max-w-xl space-y-6">
+      <div className="card mx-auto max-w-xl space-y-6 animate-fade-in">
         <div>
           <Link
             href="/"
@@ -393,8 +393,9 @@ function VerifyIndexContent() {
         {/* Recent Verifications */}
         {recent.length > 0 && (
           <nav aria-label="Recent verifications">
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+              <p className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                <span className="inline-block h-1 w-1 rounded-full bg-slate-300" aria-hidden="true" />
                 Recent Verifications
               </p>
               <div className="flex flex-wrap gap-2">
@@ -403,7 +404,7 @@ function VerifyIndexContent() {
                     key={item}
                     type="button"
                     onClick={() => router.push(`/verify/${encodeURIComponent(item)}`)}
-                    className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-600 transition-colors hover:border-brand-300 hover:text-brand-700"
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs text-slate-600 shadow-sm transition-all hover:border-brand-300 hover:text-brand-700 hover:shadow active:scale-[0.97]"
                     aria-label={`Re-verify document ${item}`}
                   >
                     {item}
