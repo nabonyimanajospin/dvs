@@ -1,5 +1,6 @@
 import logging
 import smtplib
+from html import escape
 from concurrent.futures import ThreadPoolExecutor
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
@@ -350,6 +351,32 @@ def send_document_pending_approval_admin_notice(
     <p>Please log in to your dashboard to review and approve or reject this document:</p>
     <p><a href="{dashboard_url}" style="display:inline-block;padding:10px 20px;background:#2563eb;color:#fff;text-decoration:none;border-radius:8px;font-weight:bold;">Review Pending Documents</a></p>
     <p>Until approved, this document will not be publicly visible or verifiable.</p>
+    <br>
+    <p>DDVS Team</p>
+    """
+    _send_email(to_email, subject, body)
+
+
+def send_bulk_pending_approval_admin_notice(
+    institution_name: str,
+    to_email: str,
+    pending_count: int,
+    submitted_by_email: str,
+    dashboard_url: str,
+) -> None:
+    """Notify an institution admin once after a registrar bulk submission commits."""
+    safe_institution_name = escape(institution_name)
+    safe_submitted_by_email = escape(submitted_by_email)
+    safe_dashboard_url = escape(dashboard_url, quote=True)
+    label = "document" if pending_count == 1 else "documents"
+    subject = f"Action required: {pending_count} new {label} pending your approval"
+    body = f"""
+    <p>Dear {safe_institution_name} Admin,</p>
+    <p>A registrar submitted {pending_count} {label} that require review before they become active on DDVS.</p>
+    <p><strong>Submitted by:</strong> {safe_submitted_by_email}</p>
+    <p>Please log in to your dashboard to review the pending documents:</p>
+    <p><a href="{safe_dashboard_url}" style="display:inline-block;padding:10px 20px;background:#2563eb;color:#fff;text-decoration:none;border-radius:8px;font-weight:bold;">Review Pending Documents</a></p>
+    <p>These documents are not publicly visible or verifiable until approved.</p>
     <br>
     <p>DDVS Team</p>
     """

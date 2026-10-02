@@ -15,10 +15,16 @@ from fastapi import HTTPException, UploadFile
 from sqlalchemy.orm import Session
 from starlette.datastructures import Headers
 
+from app.core.config import settings
+from app.models.enums import UserRole
 from app.models.student import Student
 from app.models.user import User
 from app.services.document_service import create_document_record
-from app.services.email_service import send_document_registered_student_notice
+from app.services.email_service import (
+    dispatch_email_async,
+    send_bulk_pending_approval_admin_notice,
+    send_document_registered_student_notice,
+)
 from app.services.storage import storage
 from app.services import upload_validation
 
@@ -45,6 +51,20 @@ def _cleanup_storage_artifacts(keys: list[str]) -> None:
             backend.delete(key)
         except Exception as exc:
             logger.error("Unable to remove staged bulk document object (%s)", type(exc).__name__)
+
+
+def _send_bulk_notification_safely(sender, **kwargs) -> None:
+    try:
+        sender(**kwargs)
+    except Exception as exc:
+        logger.error("Bulk document notification failed (%s)", type(exc).__name__)
+
+
+def _queue_bulk_notification(sender, **kwargs) -> None:
+    try:
+        dispatch_email_async(_send_bulk_notification_safely, sender, **kwargs)
+    except Exception as exc:
+        logger.error("Unable to queue bulk document notification (%s)", type(exc).__name__)
 
 
 def bulk_result(total: int, registered: list[dict], failed: list[dict], matched_students: int = 0, new_students: int = 0) -> dict:
@@ -341,6 +361,7 @@ def register_bulk_documents(
     matched_students = 0
     new_students = 0
     staged_storage_artifacts: list[str] = []
+    pending_approval_count = 0
 
     for parsed in parsed_rows:
         pdf_bytes = pdfs.get(parsed["pdf_key"])
@@ -447,6 +468,7 @@ def register_bulk_documents(
             if notification:
                 emails_to_send.append(notification)
             staged_storage_artifacts.extend(row_storage_artifacts)
+            pending_approval_count += int(registered_item["status"] == "pending_approval")
             matched_students += int(matched_student)
             new_students += int(created_student)
         except HTTPException as exc:
@@ -482,12 +504,21 @@ def register_bulk_documents(
             finally:
                 _cleanup_storage_artifacts(staged_storage_artifacts)
             raise
-        import threading
         for mail in emails_to_send:
-            threading.Thread(
-                target=send_document_registered_student_notice,
-                kwargs=mail,
-                daemon=True,
-            ).start()
+            _queue_bulk_notification(send_document_registered_student_notice, **mail)
+        if (
+            pending_approval_count
+            and actor.role == UserRole.registrar
+            and getattr(actor.institution, "official_email", None)
+        ):
+            base_url = settings.VERIFY_BASE_URL.removesuffix("/verify").rstrip("/")
+            _queue_bulk_notification(
+                send_bulk_pending_approval_admin_notice,
+                institution_name=actor.institution.name,
+                to_email=actor.institution.official_email,
+                pending_count=pending_approval_count,
+                submitted_by_email=getattr(actor, "email", "Unknown User"),
+                dashboard_url=f"{base_url}/dashboard/documents/pending",
+            )
 
     return bulk_result(total_rows, registered, sorted(failed, key=lambda x: x["row"]), matched_students, new_students)
