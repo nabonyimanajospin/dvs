@@ -5,6 +5,7 @@ export type DashboardPermission =
   | "manage_students"
   | "manage_settings"
   | "manage_users"
+  | "manage_templates"
   | "view_verifications"
   | "view_audit_logs"
   | "approve_documents";
@@ -22,6 +23,7 @@ export const DASHBOARD_NAV_ITEMS: DashboardNavItem[] = [
   { href: "/dashboard/documents/new", label: "Upload & Secure", roles: ["institution_admin", "registrar"] },
   { href: "/dashboard/documents/bulk", label: "Bulk Upload", roles: ["institution_admin", "registrar"] },
   { href: "/dashboard/documents/pending", label: "Pending Approvals", roles: ["institution_admin"] },
+  { href: "/dashboard/templates", label: "Templates", roles: ["institution_admin", "registrar"] },
   { href: "/dashboard/students", label: "Holders", roles: ["institution_admin", "registrar"] },
   { href: "/dashboard/verifications", label: "Verifications", roles: ["institution_admin", "registrar"] },
   { href: "/dashboard/audit-logs", label: "Audit Logs", roles: ["institution_admin", "registrar", "auditor"] },
@@ -37,6 +39,7 @@ const ROLE_PERMISSIONS: Record<UserRole, ReadonlySet<DashboardPermission>> = {
     "manage_students",
     "manage_settings",
     "manage_users",
+    "manage_templates",
     "view_verifications",
     "view_audit_logs",
     "approve_documents",
@@ -44,6 +47,7 @@ const ROLE_PERMISSIONS: Record<UserRole, ReadonlySet<DashboardPermission>> = {
   registrar: new Set([
     "register_documents",
     "manage_students",
+    "manage_templates",
     "view_verifications",
     "view_audit_logs",
   ]),
@@ -56,6 +60,7 @@ export const DASHBOARD_ROUTE_RULES: { prefix: string; permission: DashboardPermi
   { prefix: "/dashboard/settings", permission: "manage_settings" },
   { prefix: "/dashboard/billing", permission: "manage_settings" },
   { prefix: "/dashboard/users", permission: "manage_users" },
+  { prefix: "/dashboard/templates", permission: "manage_templates" },
   { prefix: "/dashboard/verifications", permission: "view_verifications" },
   { prefix: "/dashboard/audit-logs", permission: "view_audit_logs" },
   { prefix: "/dashboard/documents/new", permission: "register_documents" },

@@ -90,3 +90,35 @@ test("a mounted institution dashboard returns to sign-in after session expiry", 
   await expect(page).toHaveURL(/\/login\?next=%2Fdashboard$/);
   await expect(page.getByRole("heading", { name: "Institution Login" })).toBeVisible();
 });
+
+test("auditors cannot reach template management from a direct URL", async ({ page, isMobile }) => {
+  test.skip(isMobile, "This verifies the desktop dashboard role guard.");
+
+  await page.context().addCookies([
+    { name: "access_token", value: "test.auditor.token", url: "http://localhost:3000" },
+  ]);
+  await page.route("**/api/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/auth/me")) {
+      return route.fulfill({
+        json: {
+          success: true,
+          data: {
+            id: "test-auditor",
+            email: "auditor@example.test",
+            role: "auditor",
+            institution_id: "test-institution",
+            terms_agreed: true,
+            must_change_password: false,
+          },
+        },
+      });
+    }
+    return route.fulfill({ status: 503, json: { success: false } });
+  });
+
+  await page.goto("/dashboard/templates");
+
+  await expect(page).toHaveURL("http://localhost:3000/dashboard");
+  await expect(page.getByRole("navigation", { name: "Dashboard sections" }).getByRole("link", { name: "Templates" })).toHaveCount(0);
+});

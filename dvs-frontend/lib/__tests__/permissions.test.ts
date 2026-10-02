@@ -26,6 +26,7 @@ describe("Permissions and Navigation Unit Tests", () => {
     expect(hasPermission("auditor", "view_audit_logs")).toBe(true);
     expect(hasPermission("auditor", "register_documents")).toBe(false);
     expect(hasPermission("auditor", "manage_students")).toBe(false);
+    expect(hasPermission("auditor", "manage_templates")).toBe(false);
   });
 
   it("requiredPermissionForPath maps exact and nested routes", () => {
@@ -40,6 +41,9 @@ describe("Permissions and Navigation Unit Tests", () => {
     expect(canAccessDashboardPath("registrar", "/dashboard/settings")).toBe(false);
     expect(canAccessDashboardPath("registrar", "/dashboard/documents/new")).toBe(true);
     expect(canAccessDashboardPath("auditor", "/dashboard/documents/new")).toBe(false);
+    expect(canAccessDashboardPath("institution_admin", "/dashboard/templates/new")).toBe(true);
+    expect(canAccessDashboardPath("registrar", "/dashboard/templates/123/generate")).toBe(true);
+    expect(canAccessDashboardPath("auditor", "/dashboard/templates/new")).toBe(false);
   });
 
   it("isDashboardNavActive highlights correct path without matching overly broad prefixes", () => {
@@ -55,5 +59,7 @@ describe("Permissions and Navigation Unit Tests", () => {
 
     expect(adminItems.some((item) => item.href === "/dashboard/users")).toBe(true);
     expect(registrarItems.some((item) => item.href === "/dashboard/users")).toBe(false);
+    expect(registrarItems.some((item) => item.href === "/dashboard/templates")).toBe(true);
+    expect(getDashboardNavItems("auditor").some((item) => item.href === "/dashboard/templates")).toBe(false);
   });
 });

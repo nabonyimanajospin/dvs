@@ -21,7 +21,7 @@ This document is the working handoff for improving DVS in small, verifiable step
 | 4 | Document lifecycle | Planned | Trace create/upload, bulk upload, validation, pending review, approval/rejection, edits, storage, and audit records. Make retries/idempotency safe and give users clear progress and errors. |
 | 5 | Verification and tamper evidence | Planned | Trace public and authenticated verification, QR/link behavior, signatures/hashes, revocation, and audit evidence. Validate inputs and make invalid, revoked, and unavailable states unambiguous. |
 | 6 | Billing and subscription | Planned | Verify plans, checkout/webhooks, trial/expiry, entitlements, invoices, and portal UI use one authoritative state; verify webhook authentication, idempotency, and failure recovery. |
-| 7 | API/data contracts and security | Planned | Review schemas, validation, tenant isolation, database constraints/migrations, secrets, CORS/CSRF, rate limits, and error handling. Test cross-tenant access and malformed requests. |
+| 7 | API/data contracts and security | In progress | Review schemas, validation, tenant isolation, database constraints/migrations, secrets, CORS/CSRF, rate limits, and error handling. Test cross-tenant access and malformed requests. |
 | 8 | Speed and resilience | Planned | Measure real slow paths first. Reduce redundant requests and oversized bundles, add loading feedback, timeouts/retries where safe, and verify behavior under slow/offline/backend-restart conditions. Avoid caching private data across users/tenants. |
 | 9 | Accessibility and visual consistency | Planned | Check keyboard-only use, focus order, labels, contrast, reduced motion, responsive layouts, and clear empty/loading/error/success states across portal modules. |
 | 10 | Operations and release readiness | Planned | Verify CI gates, deployment configuration, migrations, backups/restore, monitoring/alerts, dependency updates, and rollback procedure. Document owners and operational steps. |
@@ -44,6 +44,14 @@ This document is the working handoff for improving DVS in small, verifiable step
 - Evidence: `npm.cmd run lint` passed; `npm.cmd test` passed (6 files, 28 tests); `npm.cmd run build` passed; `npm.cmd exec -- playwright test e2e/institution-sidebar.spec.ts --project=chromium` passed (2 tests). Running the full unit suite concurrently with build/browser checks caused one 5-second timeout; a standalone rerun passed. The build still reports the existing Next.js `middleware` convention deprecation.
 - Delivery: session service change is pushed in `1ca9226`; browser regression coverage and destination-preserving redirect are being delivered in the current follow-up. The unauthenticated GitHub Actions API returned 404 for the repository, so remote status is still unverified; inspect the run through the authenticated [Actions page](https://github.com/nabonyimanajospin/dvs/actions).
 - Follow-up: continue tracing sign-in, logout, password recovery, and server-side role boundaries. Add equivalent redirect coverage for the admin provider when its login route supports consuming a safe `next` path.
+
+### 2026-10-02 — Template module authorization alignment
+
+- Finding: the template backend already restricted its APIs to institution admins and registrars, but the frontend had no `manage_templates` permission, no matching route rule, and no dashboard navigation entry. An auditor could open the client route directly and reach an unusable page that failed later at the API boundary.
+- Change: added the template management permission for the same two roles, guarded the `/dashboard/templates` route prefix (including nested create/edit/generate routes), exposed the module in both desktop and mobile dashboard navigation, and added its sidebar icon. Backend role enforcement remains authoritative.
+- Regression coverage: frontend permission tests cover allowed/denied roles and nested paths; Chromium verifies an auditor is redirected when opening the templates URL directly; backend route matrix verifies auditor requests are denied at `/api/v1/templates/`.
+- Evidence: frontend lint passed; frontend unit tests passed (28 tests); production build passed; Chromium dashboard suite passed (3 tests); backend route matrix passed (70 tests); full backend suite passed (476 passed, 20 skipped). Backend tests emitted warnings for default local secret values and dependency deprecations; configure real secrets in deployment and track dependency updates separately.
+- Follow-up: test the template module with both eligible plans and ineligible plans; verify the server-side subscription checks cover upload, field updates, generation, and job result retrieval. Continue auditing route permissions against API permissions.
 
 ## Handoff notes
 
