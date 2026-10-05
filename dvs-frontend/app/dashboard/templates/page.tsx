@@ -24,7 +24,7 @@ export default function TemplatesPage() {
     setLoading(true);
     setLoadError(null);
     try {
-      const res = await apiFetchWithAuth<ApiEnvelope<Template[]>>("/templates/");
+      const res = await apiFetchWithAuth<ApiEnvelope<Template[]>>("/templates");
       setTemplates(res.data);
       setPlanDenied(false);
     } catch (error) {

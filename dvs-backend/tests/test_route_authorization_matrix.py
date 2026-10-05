@@ -104,7 +104,7 @@ def _create_user(role: UserRole, inst_id: uuid.UUID | None = None, is_active: bo
         ("GET", "/api/v1/students/00000000-0000-0000-0000-000000000000"),
         ("GET", "/api/v1/students/00000000-0000-0000-0000-000000000000/records"),
         ("GET", "/api/v1/search"),
-        ("GET", "/api/v1/templates/"),
+        ("GET", "/api/v1/templates"),
     ],
 )
 def test_unauthenticated_requests_fail_with_401(client, method, path):
@@ -141,7 +141,7 @@ def test_auditor_cannot_access_template_management(client):
 
     app.dependency_overrides[deps_module.get_current_user] = lambda: auditor
     try:
-        response = client.get("/api/v1/templates/")
+        response = client.get("/api/v1/templates")
         assert response.status_code == 403
     finally:
         app.dependency_overrides.clear()

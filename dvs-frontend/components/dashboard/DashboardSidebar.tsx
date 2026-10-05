@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
 
 import DashboardOverflowMenu from "@/components/dashboard/DashboardOverflowMenu";
 import { getDashboardNavItems, isDashboardNavActive } from "@/lib/permissions";
+import { useCollapsibleSidebar } from "@/lib/hooks/useCollapsibleSidebar";
 import { useInstitutionSettings } from "@/lib/hooks/useInstitutionSettings";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
 
@@ -49,10 +49,15 @@ export default function DashboardSidebar() {
   const { user } = useDashboardAuth();
   const { holderLabelPlural } = useInstitutionSettings();
   const items = getDashboardNavItems(user.role, holderLabelPlural);
-  const [isPinned, setIsPinned] = useState(false);
-  const [isHovered, setIsHovered] = useState(false);
-  const [hasFocus, setHasFocus] = useState(false);
-  const isExpanded = isPinned || isHovered || hasFocus;
+  const {
+    isPinned,
+    isExpanded,
+    togglePinned,
+    onPointerEnter,
+    onPointerLeave,
+    onFocusCapture,
+    onBlurCapture,
+  } = useCollapsibleSidebar();
 
   const initials = user.email ? user.email.slice(0, 2).toUpperCase() : "??";
 
@@ -61,16 +66,10 @@ export default function DashboardSidebar() {
       className={`hidden shrink-0 border-r border-slate-200 bg-white lg:block ${
         isExpanded ? "w-60" : "w-[4.5rem]"
       } transition-[width] duration-200 ease-out motion-reduce:transition-none`}
-      onPointerEnter={(event) => {
-        if (event.pointerType === "mouse" || event.pointerType === "pen") setIsHovered(true);
-      }}
-      onPointerLeave={(event) => {
-        if (event.pointerType === "mouse" || event.pointerType === "pen") setIsHovered(false);
-      }}
-      onFocusCapture={() => setHasFocus(true)}
-      onBlurCapture={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setHasFocus(false);
-      }}
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
+      onFocusCapture={onFocusCapture}
+      onBlurCapture={onBlurCapture}
     >
       <div className="sticky top-[var(--ddvs-dash-top)] flex max-h-[calc(100vh-var(--ddvs-dash-top))] flex-col overflow-y-auto px-2 py-4">
         <div className={`mb-3 flex min-h-10 items-center ${isExpanded ? "justify-between px-1" : "justify-center"}`}>
@@ -79,7 +78,7 @@ export default function DashboardSidebar() {
           </p>
           <button
             type="button"
-            onClick={() => setIsPinned((pinned) => !pinned)}
+            onClick={togglePinned}
             aria-label={isPinned ? "Unpin expanded navigation" : "Pin expanded navigation"}
             aria-expanded={isExpanded}
             aria-controls="institution-dashboard-navigation"

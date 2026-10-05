@@ -214,6 +214,32 @@ async function refreshViaCookie(): Promise<boolean> {
   return true;
 }
 
+/** Raw /auth/me probe — must not go through apiFetchWithAuth (avoids logout recursion). */
+async function staffSessionAlive(): Promise<boolean> {
+  try {
+    const res = await fetchWithTimeout(`${resolveApiBase()}/auth/me`, {
+      cache: "no-store",
+      credentials: "include",
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function retryAuthenticatedRequest(
+  path: string,
+  init: RequestInit | undefined,
+  method: string,
+): Promise<Response> {
+  return fetchWithTimeout(`${resolveApiBase()}${path}`, {
+    ...init,
+    headers: _buildHeaders(init, method, path),
+    cache: "no-store",
+    credentials: "include",
+  });
+}
+
 // Authenticated requests — token comes from httpOnly cookie automatically.
 // On 401, attempts a silent cookie-based token refresh once before giving up.
 export async function apiFetchWithAuth<T>(path: string, init?: RequestInit): Promise<T> {
@@ -236,12 +262,19 @@ export async function apiFetchWithAuth<T>(path: string, init?: RequestInit): Pro
     // Staff (institution_admin, registrar, auditor) → /login
     // Holders (students, institution users) → /student/login
     const sessionType = res.headers.get("X-Session-Type");
-    const isHolder = path.startsWith("/student-portal/") || sessionType === "holder" || sessionType === "student";
+    const isHolderPath = path.startsWith("/student-portal/");
+    const isHolder =
+      isHolderPath || sessionType === "holder" || sessionType === "student";
 
     if (isHolder) {
-      const isProtectedStudentRoute =
-        typeof window !== "undefined" && window.location.pathname.startsWith("/student/dashboard");
-      clearAccessToken("holder", isProtectedStudentRoute);
+      const onStudentPage =
+        typeof window !== "undefined" && window.location.pathname.startsWith("/student/");
+      // Holder 401s on staff pages (e.g. stray /student-portal/me) must not clear
+      // or redirect the institution session — just fail the holder request.
+      if (onStudentPage) {
+        const isProtectedStudentRoute = window.location.pathname.startsWith("/student/dashboard");
+        clearAccessToken("holder", isProtectedStudentRoute);
+      }
       throw new Error("Session expired. Please sign in again with a verification code.");
     }
     const refreshed = await tryRefreshViaCookie();
@@ -249,17 +282,28 @@ export async function apiFetchWithAuth<T>(path: string, init?: RequestInit): Pro
       const isProtectedStaffRoute =
         typeof window !== "undefined" &&
         (window.location.pathname.startsWith("/dashboard") || window.location.pathname.startsWith("/admin"));
+      // A single endpoint 401 + failed refresh is not enough to kill the staff
+      // session (e.g. a proxied slash-redirect that drops cookies). Confirm
+      // death with a raw /auth/me before redirecting.
+      if (path !== "/auth/me" && isProtectedStaffRoute && (await staffSessionAlive())) {
+        let recoveryRes: Response;
+        try {
+          recoveryRes = await retryAuthenticatedRequest(path, init, method);
+        } catch (err) {
+          rethrowFetchError(err);
+        }
+        if (recoveryRes.ok) return recoveryRes.json() as Promise<T>;
+        if (recoveryRes.status !== 401) {
+          await _throwApiError(recoveryRes, httpStatusUserMessage(recoveryRes.status));
+        }
+        throw new ApiError(httpStatusUserMessage(401), 401);
+      }
       if (path !== "/auth/me") clearAccessToken(sessionType ?? undefined, isProtectedStaffRoute);
       throw new ApiError("Session expired. Please sign in again.", 401);
     }
     let retryRes: Response;
     try {
-      retryRes = await fetchWithTimeout(`${resolveApiBase()}${path}`, {
-        ...init,
-        headers: _buildHeaders(init, method, path),
-        cache: "no-store",
-        credentials: "include",
-      });
+      retryRes = await retryAuthenticatedRequest(path, init, method);
     } catch (err) {
       rethrowFetchError(err);
     }

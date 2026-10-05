@@ -84,7 +84,11 @@ def read_template_csv(file: UploadFile) -> str:
     return content
 
 
-@router.post("/", response_model=ApiResponse[TemplateResponse])
+# Use "" (not "/") so collection URLs match /api/v1/templates with no trailing
+# slash — same pattern as documents. A trailing-slash route forces Starlette to
+# 307 to an absolute backend URL when proxied via Next.js rewrites, which drops
+# same-origin cookies and surfaces as a false 401 in the browser.
+@router.post("", response_model=ApiResponse[TemplateResponse])
 def upload_template(
     name: str = Form(...),
     file: UploadFile = File(...),
@@ -96,7 +100,7 @@ def upload_template(
     return success_response(data=res)
 
 
-@router.get("/", response_model=ApiResponse[List[TemplateResponse]])
+@router.get("", response_model=ApiResponse[List[TemplateResponse]])
 def list_templates(
     user: User = Depends(require_template_entitlement),
     db: Session = Depends(get_db)

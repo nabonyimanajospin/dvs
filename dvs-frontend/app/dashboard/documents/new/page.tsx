@@ -306,14 +306,14 @@ function RegisterDocumentWizardPage() {
     }
 
     import("@/lib/schemas/document").then(({ documentSchema }) => {
-      const parsed = documentSchema.safeParse({
+      // Silent Zod parse - we still rely on our complex interdependent form logic
+      // This is mostly to ensure payload adheres strictly to shape.
+      documentSchema.safeParse({
         student_id: holderMode === "existing" ? selectedStudentId : "pending",
         document_type: docDetails.document_type,
         department: docDetails.department,
         issue_date: docDetails.issue_year + "-01-01",
       });
-      // Silent Zod parse - we still rely on our complex interdependent form logic
-      // This is mostly to ensure payload adheres strictly to shape.
     }).catch(console.error);
 
     if (customIdAgreed) {

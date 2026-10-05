@@ -34,9 +34,7 @@ export default function ConfidenceIndicators({ data }: { data: VerifyData }) {
 
       {/* Indicators grid */}
       <div className="grid grid-cols-1 gap-px bg-slate-100 sm:grid-cols-2 lg:grid-cols-3">
-        {indicators.map((item) => {
-          const Icon = item.icon;
-          return (
+        {indicators.map((item) => (
             <div
               key={item.label}
               className={`flex items-center gap-2.5 bg-white px-4 py-3 text-xs font-medium transition-colors ${
@@ -62,8 +60,7 @@ export default function ConfidenceIndicators({ data }: { data: VerifyData }) {
                 {item.label}
               </span>
             </div>
-          );
-        })}
+        ))}
       </div>
     </div>
   );

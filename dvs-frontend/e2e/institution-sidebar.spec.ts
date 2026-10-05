@@ -150,7 +150,7 @@ test("registrars can generate a template batch through the authenticated API flo
         },
       });
     }
-    if (path.endsWith("/templates/") && request.method() === "GET") {
+    if (/\/templates\/?$/.test(path) && request.method() === "GET") {
       return route.fulfill({
         json: { success: true, data: [{ id: "template-1", name: "Degree Certificate", created_at: "2026-01-01", fields: [] }] },
       });
@@ -190,6 +190,7 @@ test("registrars see plan guidance without requesting administrator-only billing
     { name: "access_token", value: "test.registrar.token", url: "http://localhost:3000" },
   ]);
   let billingRequests = 0;
+  let studentPortalRequests = 0;
   await page.route("**/api/v1/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/auth/me")) {
@@ -207,8 +208,9 @@ test("registrars see plan guidance without requesting administrator-only billing
         },
       });
     }
+    if (path.includes("/student-portal/")) studentPortalRequests += 1;
     if (path.endsWith("/institutions/billing")) billingRequests += 1;
-    if (path.endsWith("/templates/")) {
+    if (/\/templates\/?$/.test(path)) {
       return route.fulfill({ status: 403, json: { detail: "Template generation is only available on Professional or Enterprise tiers." } });
     }
     return route.fulfill({ status: 503, json: { success: false } });
@@ -219,6 +221,52 @@ test("registrars see plan guidance without requesting administrator-only billing
   await expect(page.getByRole("heading", { name: "Plan access required" })).toBeVisible();
   await expect(page.getByText("Ask your institution administrator to review the subscription.")).toBeVisible();
   expect(billingRequests).toBe(0);
+  expect(studentPortalRequests).toBe(0);
+  await expect(page).toHaveURL(/\/dashboard\/templates/);
+});
+
+test("institution templates page stays signed in when templates load successfully", async ({ page, isMobile }) => {
+  test.skip(isMobile, "This verifies the desktop institution dashboard template screen.");
+
+  await page.context().addCookies([
+    { name: "access_token", value: "test.admin.token", url: "http://localhost:3000" },
+  ]);
+  let studentPortalRequests = 0;
+  await page.route("**/api/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/auth/me")) {
+      return route.fulfill({
+        json: {
+          success: true,
+          data: {
+            id: "test-institution-admin",
+            email: "admin@example.test",
+            role: "institution_admin",
+            institution_id: "test-institution",
+            terms_agreed: true,
+            must_change_password: false,
+          },
+        },
+      });
+    }
+    if (path.includes("/student-portal/")) {
+      studentPortalRequests += 1;
+      return route.fulfill({ status: 401, json: { detail: "Could not validate student credentials" } });
+    }
+    if (/\/templates\/?$/.test(path)) {
+      return route.fulfill({
+        json: { success: true, data: [{ id: "template-1", name: "Degree Certificate", created_at: "2026-01-01" }] },
+      });
+    }
+    return route.fulfill({ status: 503, json: { success: false } });
+  });
+
+  await page.goto("/dashboard/templates");
+
+  await expect(page.getByRole("heading", { name: "Document Templates" })).toBeVisible();
+  await expect(page.getByText("Degree Certificate")).toBeVisible();
+  await expect(page).toHaveURL(/\/dashboard\/templates/);
+  expect(studentPortalRequests).toBe(0);
 });
 
 test("bulk document flow requires its PDF archive and explains saved partial results", async ({ page, isMobile }) => {

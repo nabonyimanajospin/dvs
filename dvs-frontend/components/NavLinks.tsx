@@ -91,6 +91,12 @@ export default function NavLinks() {
   }, [mobileOpen]);
 
   useEffect(() => {
+    const isStudentPortal = pathname.startsWith("/student/");
+    if (!isStudentPortal) {
+      setStudentEmail(null);
+      return;
+    }
+
     let cancelled = false;
     const syncStudentState = async () => {
       try {
