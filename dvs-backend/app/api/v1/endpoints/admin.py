@@ -41,7 +41,11 @@ from app.services.admin_service import (
 from app.services.audit import write_audit_log, verify_audit_chain as _verify_audit_chain_service
 from app.services.billing_service import admin_assign_plan, get_admin_finance_summary, list_admin_billing, record_manual_institution_payment
 from app.services.bulk_document_service import sanitize_csv_cell
-from app.services.support_service import list_admin_support_messages, mark_support_message_read
+from app.services.support_service import (
+    list_admin_support_messages,
+    mark_support_message_read,
+    reply_to_support_message,
+)
 from app.services.document_service import resolve_dispute_record
 from app.services.verification_service import OUTCOME_VERIFIED, OUTCOME_NOT_FOUND
 
@@ -1273,6 +1277,25 @@ def admin_mark_support_read(
     actor: User = Depends(require_roles(UserRole.super_admin)),
 ):
     data = mark_support_message_read(db, message_id, actor=actor)
+    return success_response(
+        data=data,
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+class AdminSupportReplyPayload(BaseModel):
+    body: str = Field(..., min_length=10, max_length=5000)
+
+
+@router.post("/support/messages/{message_id}/reply")
+def admin_reply_support_message(
+    message_id: UUID,
+    payload: AdminSupportReplyPayload,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    data = reply_to_support_message(db, message_id, actor=actor, body=payload.body)
     return success_response(
         data=data,
         request_id=getattr(request.state, "request_id", None),

@@ -8,7 +8,7 @@ from app.models.logs import AuditLog, VerificationLog
 from app.models.outbox import EmailOutbox
 from app.models.refresh_session import RefreshSession, RevokedToken
 from app.models.student import Student
-from app.models.support import PasswordResetToken, SubscriptionReminderLog, SupportMessage
+from app.models.support import PasswordResetToken, SubscriptionReminderLog, SupportMessage, SupportReply
 from app.models.user import User
 from app.models.role_delegation import RoleDelegation
 
@@ -26,6 +26,7 @@ __all__ = [
     "RoleDelegation",
     "SubscriptionReminderLog",
     "SupportMessage",
+    "SupportReply",
     "Student",
     "SubscriptionPlan",
     "User",

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import PageHeader from "@/components/PageHeader";
 import { TableSkeleton } from "@/components/Skeleton";
-import { getAdminSupportMessages, markSupportMessageRead, type SupportMessage } from "@/lib/services/support";
+import { getAdminSupportMessages, markSupportMessageRead, replyToSupportMessage, type SupportMessage } from "@/lib/services/support";
 import { showToast } from "@/lib/toast";
 
 function ReplyDropdown({ email, subject }: { email: string; subject: string }) {
@@ -118,6 +118,8 @@ export default function AdminSupportTab() {
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<SupportMessage | null>(null);
   const [markingId, setMarkingId] = useState<string | null>(null);
+  const [replyBody, setReplyBody] = useState("");
+  const [replying, setReplying] = useState(false);
 
   async function load() {
     setLoading(true);
@@ -138,6 +140,7 @@ export default function AdminSupportTab() {
 
   async function openMessage(msg: SupportMessage) {
     setSelected(msg);
+    setReplyBody("");
     if (msg.status === "open" && !msg.admin_read_at) {
       setMarkingId(msg.id);
       try {
@@ -150,6 +153,25 @@ export default function AdminSupportTab() {
       } finally {
         setMarkingId(null);
       }
+    }
+  }
+
+  async function sendReply() {
+    if (!selected || replyBody.trim().length < 10) {
+      showToast("Write a reply of at least 10 characters.", "error");
+      return;
+    }
+    setReplying(true);
+    try {
+      const updated = await replyToSupportMessage(selected.id, replyBody.trim());
+      setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+      setSelected(updated);
+      setReplyBody("");
+      showToast("Reply sent to the institution portal and the sender’s email.", "success");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not send reply", "error");
+    } finally {
+      setReplying(false);
     }
   }
 
@@ -167,7 +189,7 @@ export default function AdminSupportTab() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <PageHeader
             title="Institution Messages"
-            subtitle="Support and inquiry messages sent by institution administrators via DDVS support."
+            subtitle="Support messages from institution staff. Reply in DDVS; email remains available as a secondary option."
           />
           {unreadCount > 0 && (
             <span className="badge badge-amber shrink-0 font-bold">
@@ -177,9 +199,9 @@ export default function AdminSupportTab() {
         </div>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid min-w-0 gap-4 lg:grid-cols-2">
         {/* Messages List */}
-        <div className="card max-h-[560px] overflow-y-auto p-0">
+        <div className="card min-w-0 max-h-[560px] overflow-y-auto p-0">
           <div className="border-b border-slate-100 px-4 py-3 bg-slate-50/50">
             <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
               Inbox ({messages.length})
@@ -214,7 +236,7 @@ export default function AdminSupportTab() {
                       onClick={() => void openMessage(msg)}
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <p className={`text-sm ${isUnread ? "font-bold text-slate-900" : "font-medium text-slate-700"}`}>
+                        <p className={`text-sm break-words ${isUnread ? "font-bold text-slate-900" : "font-medium text-slate-700"}`}>
                           {msg.subject}
                         </p>
                         {isUnread && (
@@ -236,37 +258,76 @@ export default function AdminSupportTab() {
         </div>
 
         {/* Selected Message Detail View */}
-        <div className="card min-h-[320px]">
+        <div className="card min-h-[320px] min-w-0">
           {selected ? (
             <div className="space-y-4 text-sm">
               <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3">
-                <div>
+                <div className="min-w-0">
                   <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Subject</p>
-                  <h3 className="text-base font-bold text-slate-900 mt-0.5">{selected.subject}</h3>
+                  <h3 className="text-base font-bold text-slate-900 mt-0.5 break-words">{selected.subject}</h3>
                 </div>
                 <ReplyDropdown email={selected.sender_email} subject={selected.subject} />
               </div>
 
               <div className="grid grid-cols-2 gap-3 rounded-lg border border-slate-100 bg-slate-50 p-3 text-xs">
-                <div>
+                <div className="min-w-0">
                   <p className="font-bold uppercase tracking-widest text-[10px] text-slate-400">Institution</p>
-                  <p className="font-semibold text-slate-800 mt-0.5">
+                  <p className="font-semibold text-slate-800 mt-0.5 break-words">
                     {selected.institution_name}
                     {selected.institution_code ? ` (${selected.institution_code})` : ""}
                   </p>
                 </div>
-                <div>
-                  <p className="font-bold uppercase tracking-widest text-[10px] text-slate-400">From Email</p>
-                  <p className="font-semibold text-slate-800 mt-0.5">{selected.sender_email}</p>
+                <div className="min-w-0">
+                  <p className="font-bold uppercase tracking-widest text-[10px] text-slate-400">From</p>
+                  <p className="font-semibold text-slate-800 mt-0.5 break-words">{selected.sender_email}</p>
+                  {selected.sender_role ? (
+                    <span className="badge badge-slate mt-1">{selected.sender_role.replace(/_/g, " ")}</span>
+                  ) : null}
                 </div>
               </div>
 
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1.5">Message Body</p>
-                <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 text-slate-700 whitespace-pre-wrap leading-relaxed text-sm">
+                <div data-testid="support-message-body" className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 text-slate-700 whitespace-pre-wrap break-words leading-relaxed text-sm">
                   {selected.body}
                 </div>
               </div>
+
+              {(selected.replies ?? []).length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Replies</p>
+                  {selected.replies!.map((reply) => (
+                    <div key={reply.id} className="rounded-xl border border-brand-100 bg-brand-50/40 p-3">
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                        {reply.author_role.replace(/_/g, " ")}
+                        {reply.created_at ? ` · ${new Date(reply.created_at).toLocaleString()}` : ""}
+                      </p>
+                      <p className="mt-1 whitespace-pre-wrap break-words text-slate-800">{reply.body}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <form
+                className="space-y-2 border-t border-slate-100 pt-3"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void sendReply();
+                }}
+              >
+                <label className="label" htmlFor="admin-support-reply">Reply in DDVS</label>
+                <textarea
+                  id="admin-support-reply"
+                  className="input w-full min-h-[100px] resize-y"
+                  value={replyBody}
+                  onChange={(e) => setReplyBody(e.target.value)}
+                  placeholder="Write a reply the institution will see in the portal…"
+                  maxLength={5000}
+                />
+                <button type="submit" className="btn btn-primary w-full sm:w-auto" disabled={replying}>
+                  {replying ? "Sending…" : "Send reply"}
+                </button>
+              </form>
 
               {markingId === selected.id && (
                 <p className="text-xs text-slate-400 flex items-center gap-1.5">

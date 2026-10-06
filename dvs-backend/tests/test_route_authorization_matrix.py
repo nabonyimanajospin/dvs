@@ -61,6 +61,7 @@ def _create_user(role: UserRole, inst_id: uuid.UUID | None = None, is_active: bo
         ("GET", "/api/v1/admin/billing"),
         ("GET", "/api/v1/admin/billing/finance"),
         ("GET", "/api/v1/admin/support/messages"),
+        ("POST", "/api/v1/admin/support/messages/00000000-0000-0000-0000-000000000000/reply"),
         ("GET", "/api/v1/admin/documents"),
         ("GET", "/api/v1/auth/me"),
         ("GET", "/api/v1/auth/mfa/status"),
@@ -79,6 +80,7 @@ def _create_user(role: UserRole, inst_id: uuid.UUID | None = None, is_active: bo
         ("GET", "/api/v1/institutions/settings"),
         ("GET", "/api/v1/institutions/support/messages"),
         ("POST", "/api/v1/institutions/support/messages"),
+        ("PATCH", "/api/v1/institutions/support/messages/00000000-0000-0000-0000-000000000000/replies/read"),
         ("GET", "/api/v1/students"),
         ("POST", "/api/v1/students"),
         ("POST", "/api/v1/students/bulk"),
@@ -112,6 +114,10 @@ def test_unauthenticated_requests_fail_with_401(client, method, path):
         response = client.get(path)
     elif method == "POST":
         response = client.post(path, json={})
+    elif method == "PATCH":
+        response = client.patch(path, json={})
+    else:
+        response = client.request(method, path)
     assert response.status_code in (401, 403)
 
 

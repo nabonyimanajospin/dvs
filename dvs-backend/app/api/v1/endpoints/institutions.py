@@ -26,7 +26,11 @@ from app.services.billing_service import (
     create_institution_plan_checkout,
     get_institution_billing,
 )
-from app.services.support_service import create_support_message, list_institution_support_messages
+from app.services.support_service import (
+    create_support_message,
+    list_institution_support_messages,
+    mark_support_replies_read,
+)
 from app.services.upload_validation import MAX_LOGO_BYTES, read_upload_bytes
 from app.services.rate_limit import InMemoryRateLimiter
 from app.services.rate_limit_redis import RedisRateLimiter
@@ -602,12 +606,17 @@ class SupportMessagePayload(BaseModel):
     body: str = Field(..., min_length=10, max_length=5000)
 
 
+_SUPPORT_STAFF = require_active_roles(
+    UserRole.institution_admin, UserRole.registrar, UserRole.auditor
+)
+
+
 @router.post("/support/messages")
 def post_support_message(
     payload: SupportMessagePayload,
     request: Request,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_active_roles(UserRole.institution_admin)),
+    actor: User = Depends(_SUPPORT_STAFF),
 ):
     data = create_support_message(
         db,
@@ -626,11 +635,25 @@ def post_support_message(
 def get_support_messages(
     request: Request,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_active_roles(UserRole.institution_admin)),
+    actor: User = Depends(_SUPPORT_STAFF),
 ):
-    rows = list_institution_support_messages(db, actor.institution_id)
+    rows = list_institution_support_messages(db, actor)
     return success_response(
         data={"messages": rows},
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.patch("/support/messages/{message_id}/replies/read")
+def mark_my_support_replies_read(
+    message_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(_SUPPORT_STAFF),
+):
+    data = mark_support_replies_read(db, message_id, actor=actor)
+    return success_response(
+        data=data,
         request_id=getattr(request.state, "request_id", None),
     )
 

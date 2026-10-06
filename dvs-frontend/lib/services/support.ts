@@ -1,17 +1,29 @@
 import { apiFetchWithAuth } from "@/lib/api";
 import type { ApiEnvelope } from "@/lib/api-types";
 
+export type SupportReply = {
+  id: string;
+  author_role: string;
+  author_email?: string | null;
+  body: string;
+  created_at: string | null;
+  read_at: string | null;
+};
+
 export type SupportMessage = {
   id: string;
   institution_id: string;
   institution_name: string;
   institution_code?: string;
   sender_email: string;
+  sender_role?: string | null;
   subject: string;
   body: string;
   status: string;
   admin_read_at: string | null;
   created_at: string;
+  replies?: SupportReply[];
+  unread_reply_count?: number;
 };
 
 export async function sendSupportMessage(payload: {
@@ -35,6 +47,15 @@ export async function listMySupportMessages(): Promise<SupportMessage[]> {
   return res.data.messages;
 }
 
+export async function markMySupportRepliesRead(messageId: string): Promise<SupportMessage> {
+  const res = await apiFetchWithAuth<ApiEnvelope<SupportMessage>>(
+    `/institutions/support/messages/${messageId}/replies/read`,
+    { method: "PATCH" },
+  );
+  if (!res.success) throw new Error(res.error?.message || "Failed to update message");
+  return res.data;
+}
+
 export async function getAdminSupportMessages(unreadOnly = false): Promise<{
   unread_count: number;
   messages: SupportMessage[];
@@ -53,5 +74,18 @@ export async function markSupportMessageRead(messageId: string): Promise<Support
     { method: "PATCH" },
   );
   if (!res.success) throw new Error(res.error?.message || "Failed to update message");
+  return res.data;
+}
+
+export async function replyToSupportMessage(messageId: string, body: string): Promise<SupportMessage> {
+  const res = await apiFetchWithAuth<ApiEnvelope<SupportMessage>>(
+    `/admin/support/messages/${messageId}/reply`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ body }),
+    },
+  );
+  if (!res.success) throw new Error(res.error?.message || "Failed to send reply");
   return res.data;
 }
