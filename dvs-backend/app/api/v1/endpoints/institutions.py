@@ -15,6 +15,7 @@ from app.models.institution import Institution
 from app.schemas.common import ApiResponse
 from app.schemas.institution import InstitutionCreate, InstitutionOut, InstitutionSettingsUpdate
 from app.services.audit import write_audit_log
+from app.services.stats_cache import invalidate_admin_stats
 from app.services.user_profile import build_current_user_payload
 from app.services.institution_service import (
     create_institution_request,
@@ -197,23 +198,136 @@ def list_institution_users(
     actor: User = Depends(require_compliant_roles(UserRole.institution_admin)),
 ):
     from app.models.user import User as UserModel
+    from app.services.delegation_service import list_institution_delegations
+
     rows = (
         db.query(UserModel)
-        .filter(UserModel.institution_id == actor.institution_id)
+        .filter(
+            UserModel.institution_id == actor.institution_id,
+            UserModel.deleted_at.is_(None),
+        )
         .order_by(UserModel.created_at.asc())
         .all()
     )
+    delegations = []
+    if actor.institution_id:
+        for d in list_institution_delegations(db, actor.institution_id):
+            if d.revoked_at is not None:
+                continue
+            delegations.append(
+                {
+                    "id": str(d.id),
+                    "grantee_user_id": str(d.grantee_user_id),
+                    "grantor_user_id": str(d.grantor_user_id),
+                    "expires_at": d.expires_at.isoformat(),
+                    "created_at": d.created_at.isoformat(),
+                }
+            )
     return success_response(
-        data=[
-            {
-                "id": str(u.id),
-                "email": u.email,
-                "role": u.role.value,
-                "is_active": u.is_active,
-                "created_at": u.created_at.isoformat(),
-            }
-            for u in rows
-        ],
+        data={
+            "users": [
+                {
+                    "id": str(u.id),
+                    "email": u.email,
+                    "role": u.role.value,
+                    "is_active": u.is_active,
+                    "is_primary_admin": bool(getattr(u, "is_primary_admin", False)),
+                    "created_at": u.created_at.isoformat(),
+                }
+                for u in rows
+            ],
+            "delegations": delegations,
+            "actor_is_primary_admin": bool(getattr(actor, "is_primary_admin", False)),
+        },
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+class CreateInstitutionStaffPayload(BaseModel):
+    email: str = Field(..., min_length=3, max_length=200)
+    role: str = Field(..., description="registrar or auditor")
+
+
+@router.post("/users")
+def create_institution_staff(
+    payload: CreateInstitutionStaffPayload,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin)),
+):
+    from app.services.institution_user_service import create_institution_staff_user
+
+    try:
+        role = UserRole(payload.role)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid role") from exc
+
+    user = create_institution_staff_user(
+        db,
+        actor=actor,
+        email=payload.email,
+        role=role,
+    )
+    return success_response(
+        data={
+            "status": "created",
+            "email": user.email,
+            "role": user.role.value,
+            "message": "A temporary password has been emailed to the new user.",
+        },
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+class ChangeInstitutionUserRolePayload(BaseModel):
+    role: str
+
+
+@router.patch("/users/{user_id}/role")
+def change_institution_user_role_endpoint(
+    user_id: UUID,
+    payload: ChangeInstitutionUserRolePayload,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin)),
+):
+    from app.services.institution_user_service import change_institution_user_role
+
+    try:
+        new_role = UserRole(payload.role)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid role") from exc
+
+    target = change_institution_user_role(
+        db,
+        actor=actor,
+        user_id=user_id,
+        new_role=new_role,
+        allow_primary_change=False,
+    )
+    return success_response(
+        data={"status": "role_updated", "email": target.email, "role": target.role.value},
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.post("/users/{user_id}/soft-delete")
+def soft_delete_institution_user_endpoint(
+    user_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin)),
+):
+    from app.services.institution_user_service import soft_delete_institution_user
+
+    target = soft_delete_institution_user(
+        db,
+        actor=actor,
+        user_id=user_id,
+        allow_primary_removal=False,
+    )
+    return success_response(
+        data={"status": "soft_deleted", "email": target.email},
         request_id=getattr(request.state, "request_id", None),
     )
 
@@ -226,15 +340,20 @@ def toggle_institution_user(
     actor: User = Depends(require_compliant_roles(UserRole.institution_admin)),
 ):
     from app.models.user import User as UserModel
-    from fastapi import HTTPException
     target = db.query(UserModel).filter(
         UserModel.id == user_id,
         UserModel.institution_id == actor.institution_id,
+        UserModel.deleted_at.is_(None),
     ).first()
     if not target:
         raise HTTPException(status_code=404, detail="User not found in your institution")
     if target.id == actor.id:
         raise HTTPException(status_code=400, detail="You cannot disable your own account")
+    if getattr(target, "is_primary_admin", False):
+        raise HTTPException(
+            status_code=403,
+            detail="The primary administrator cannot be disabled by institution staff",
+        )
     target.is_active = not target.is_active
     write_audit_log(
         db,
@@ -245,6 +364,7 @@ def toggle_institution_user(
         actor_role=actor.role.value,
     )
     db.commit()
+    invalidate_admin_stats()  # platform active-user count changed
     return success_response(
         data={"status": "disabled" if not target.is_active else "enabled"},
         request_id=getattr(request.state, "request_id", None),
@@ -260,11 +380,11 @@ def reset_institution_user_password(
 ):
     from app.models.user import User as UserModel
     from app.core.security import hash_password
-    from fastapi import HTTPException
     import secrets, string
     target = db.query(UserModel).filter(
         UserModel.id == user_id,
         UserModel.institution_id == actor.institution_id,
+        UserModel.deleted_at.is_(None),
     ).first()
     if not target:
         raise HTTPException(status_code=404, detail="User not found in your institution")
@@ -274,6 +394,7 @@ def reset_institution_user_password(
     temp_password = "".join(secrets.choice(alphabet) for _ in range(12))
     target.password_hash = hash_password(temp_password)
     target.password_changed_at = None
+    target.must_change_password = True
     write_audit_log(
         db,
         action="user.password_reset",
@@ -306,6 +427,54 @@ def reset_institution_user_password(
     ).start()
     return success_response(
         data={"status": "password_reset", "message": "A temporary password has been sent to the user's email."},
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+class GrantDelegationPayload(BaseModel):
+    grantee_user_id: UUID
+    expires_at: datetime
+
+
+@router.post("/users/delegations")
+def grant_user_delegation(
+    payload: GrantDelegationPayload,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin)),
+):
+    from app.services.delegation_service import grant_admin_delegation
+
+    # Primary-only enforced inside grant_admin_delegation (real role + is_primary_admin).
+    row = grant_admin_delegation(
+        db,
+        actor=actor,
+        grantee_user_id=payload.grantee_user_id,
+        expires_at=payload.expires_at,
+    )
+    return success_response(
+        data={
+            "status": "granted",
+            "id": str(row.id),
+            "grantee_user_id": str(row.grantee_user_id),
+            "expires_at": row.expires_at.isoformat(),
+        },
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.post("/users/delegations/{delegation_id}/revoke")
+def revoke_user_delegation(
+    delegation_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin)),
+):
+    from app.services.delegation_service import revoke_admin_delegation
+
+    row = revoke_admin_delegation(db, actor=actor, delegation_id=delegation_id)
+    return success_response(
+        data={"status": "revoked", "id": str(row.id)},
         request_id=getattr(request.state, "request_id", None),
     )
 

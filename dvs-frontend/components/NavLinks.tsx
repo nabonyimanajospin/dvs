@@ -11,6 +11,7 @@ import {
   canRegisterDocuments,
   clearAuthCache,
   getCachedUser,
+  getEffectiveRole,
   isSuperAdmin,
   resolveCurrentUser,
   type CurrentUser,
@@ -338,19 +339,19 @@ export default function NavLinks() {
             Dashboard
           </Link>
 
-          {canRegisterDocuments(user.role) && (
+          {canRegisterDocuments(getEffectiveRole(user)) && (
             <Link href="/dashboard/documents/new" className="text-slate-700 hover:text-brand-700" onClick={closeMobile}>
               Register Doc
             </Link>
           )}
 
-          {hasPermission(user.role, "manage_students") && (
+          {hasPermission(getEffectiveRole(user), "manage_students") && (
             <Link href="/dashboard/students" className="text-slate-700 hover:text-brand-700" onClick={closeMobile}>
               Students
             </Link>
           )}
 
-          {hasPermission(user.role, "manage_users") && (
+          {hasPermission(getEffectiveRole(user), "manage_users") && (
             <Link href="/dashboard/users" className="text-slate-700 hover:text-brand-700" onClick={closeMobile}>
               Users
             </Link>

@@ -10,7 +10,6 @@ Generate values with:
 """
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-import warnings
 
 _KNOWN_BAD_SECRETS = {
     "change-me",

@@ -98,6 +98,22 @@ def write_audit_log(
     different predecessors and produce a split chain.
     """
     metadata_json = json.dumps(metadata or {}, sort_keys=True, separators=(",", ":"))
+    # Tag delegated actions from the actor's live delegation (no request-local state —
+    # FastAPI sync Depends/endpoints hop threads and drop contextvars/session.info).
+    if actor_user_id is not None:
+        try:
+            from app.models.user import User
+            from app.services.user_access import get_active_delegation
+
+            actor = db.get(User, actor_user_id)
+            delegation = get_active_delegation(db, actor) if actor else None
+            if delegation:
+                merged = dict(metadata or {})
+                merged["acting_as_delegate_of"] = str(delegation.grantor_user_id)
+                merged["delegation_id"] = str(delegation.id)
+                metadata_json = json.dumps(merged, sort_keys=True, separators=(",", ":"))
+        except Exception:
+            pass
     created_at = datetime.now(timezone.utc)
     created_at_iso = _iso_utc(created_at)
     actor_id_str = str(actor_user_id) if actor_user_id else None

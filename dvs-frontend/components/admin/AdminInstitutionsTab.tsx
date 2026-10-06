@@ -6,9 +6,9 @@ import PageHeader from "@/components/PageHeader";
 import StatusBadge from "@/components/StatusBadge";
 import type { InstitutionRecord } from "@/lib/services/admin";
 
-export type InstitutionTabVariant = "pending" | "approved" | "suspended";
+export type InstitutionTabVariant = "pending" | "approved" | "suspended" | "archived";
 
-type InlineActionType = "suspend" | "reactivate" | "delete" | "reject" | "request_info";
+type InlineActionType = "suspend" | "reactivate" | "delete" | "reject" | "request_info" | "restore";
 
 type AdminInstitutionsTabProps = {
   variant: InstitutionTabVariant;
@@ -42,6 +42,13 @@ const COPY: Record<InstitutionTabVariant, { title: string; subtitle: string; emp
     emptyTitle: "No suspended institutions",
     emptyDesc: "All institutions are in good standing.",
     emptyIcon: "check",
+  },
+  archived: {
+    title: "Archived Institutions",
+    subtitle: "Archived institutions are read-only. Their records and audit history are retained. Restore returns one to Suspended.",
+    emptyTitle: "No archived institutions",
+    emptyDesc: "Institutions you archive will appear here.",
+    emptyIcon: "building",
   },
 };
 
@@ -277,6 +284,22 @@ export default function AdminInstitutionsTab({
                             Delete
                           </button>
                         </>
+                      )}
+
+                      {variant === "archived" && (
+                        <button
+                          className="btn btn-primary text-xs py-1.5 px-3"
+                          type="button"
+                          onClick={() =>
+                            onSelectAction({
+                              type: "restore",
+                              institutionId: item.id,
+                              institutionName: item.name,
+                            })
+                          }
+                        >
+                          Restore
+                        </button>
                       )}
                     </div>
                   </td>

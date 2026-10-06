@@ -26,7 +26,7 @@ from app.models.user import User
 from app.schemas.auth import CurrentUserOut, GoogleLoginRequest, LoginRequest, TokenResponse
 from app.schemas.common import ApiResponse
 from app.services.audit import write_audit_log
-from app.services.user_profile import build_current_user_payload, user_must_change_password
+from app.services.user_profile import build_current_user_payload
 from app.services.login_limiter import LoginRateLimiter
 from app.services.login_limiter_redis import RedisLoginRateLimiter
 
@@ -168,7 +168,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         db.commit()
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
-    if not user.is_active:
+    if not user.is_active or getattr(user, "deleted_at", None) is not None:
         raise HTTPException(status_code=403, detail="User account is disabled")
 
     institution_id = getattr(user, "institution_id", None)
@@ -215,25 +215,22 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         (time.monotonic() - start) * 1000,
     )
 
-    terms_agreed = True
-    if institution_id and inst:
-        terms_agreed = bool(getattr(inst, "terms_agreed_at", None))
-
-    must_change_password = user_must_change_password(user)
-
     data: dict = {"token_type": "bearer"}
     role = getattr(user, "role", None)
     role_value = getattr(role, "value", role)
     if role_value:
-        data["user"] = {
-            "id": str(user.id),
-            "email": user.email,
-            "role": role_value,
-            "institution_id": str(institution_id) if institution_id else None,
-            "terms_agreed": terms_agreed,
-            "must_change_password": must_change_password,
-            "mfa_enabled": bool(getattr(user, "mfa_enabled", False)),
-        }
+        data["user"] = build_current_user_payload(db, user)
+
+    write_audit_log(
+        db,
+        action="auth.login.success",
+        target_type="user",
+        target_id=user.email,
+        actor_user_id=user.id,
+        actor_role=str(role_value) if role_value else "unknown",
+        metadata={"ip": client_ip, "method": "password"},
+    )
+    db.commit()
 
     content = success_response(
         data=data,
@@ -296,7 +293,7 @@ async def google_login(payload: GoogleLoginRequest, request: Request, db: Sessio
             detail=f"No DDVS account is registered with {normalized_email}. Please contact your institution administrator or register first.",
         )
 
-    if not user.is_active:
+    if not user.is_active or getattr(user, "deleted_at", None) is not None:
         raise HTTPException(status_code=403, detail="User account is disabled")
 
     institution_id = getattr(user, "institution_id", None)
@@ -337,25 +334,11 @@ async def google_login(payload: GoogleLoginRequest, request: Request, db: Sessio
     )
     db.commit()
 
-    terms_agreed = True
-    if institution_id and inst:
-        terms_agreed = bool(getattr(inst, "terms_agreed_at", None))
-
-    must_change_password = user_must_change_password(user)
-
     data: dict = {"token_type": "bearer"}
     role = getattr(user, "role", None)
     role_value = getattr(role, "value", role)
     if role_value:
-        data["user"] = {
-            "id": str(user.id),
-            "email": user.email,
-            "role": role_value,
-            "institution_id": str(institution_id) if institution_id else None,
-            "terms_agreed": terms_agreed,
-            "must_change_password": must_change_password,
-            "mfa_enabled": bool(getattr(user, "mfa_enabled", False)),
-        }
+        data["user"] = build_current_user_payload(db, user)
 
     content = success_response(
         data=data,
@@ -392,7 +375,7 @@ def refresh_token(payload: RefreshRequest, request: Request, db: Session = Depen
         raise credentials_exception
 
     user = db.query(User).filter(User.id == user_id).first()
-    if not user or not user.is_active:
+    if not user or not user.is_active or getattr(user, "deleted_at", None) is not None:
         raise credentials_exception
 
     if token_issued_before_password_change(data, user):
@@ -579,7 +562,7 @@ def verify_mfa_login(
         raise HTTPException(status_code=401, detail="Invalid or expired MFA challenge token")
 
     user = db.query(User).filter(User.id == user_id).first()
-    if not user or not user.is_active:
+    if not user or not user.is_active or getattr(user, "deleted_at", None) is not None:
         raise HTTPException(status_code=401, detail="User not found or inactive")
 
     if not getattr(user, "mfa_enabled", False) or not getattr(user, "mfa_secret_encrypted", None):
@@ -597,6 +580,23 @@ def verify_mfa_login(
 
     access_token = create_access_token(str(user.id))
     refresh_token = issue_refresh_token(db, user.id, fingerprint=get_device_fingerprint(request))
+
+    client_ip = request.client.host if request.client else "unknown"
+    role_value = getattr(user.role, "value", user.role)
+    write_audit_log(
+        db,
+        action="auth.login.success",
+        target_type="user",
+        target_id=user.email,
+        actor_user_id=user.id,
+        actor_role=str(role_value) if role_value else "unknown",
+        metadata={
+            "ip": client_ip,
+            "method": "mfa",
+            "mfa_via": "recovery_code" if recovery_valid else "totp",
+        },
+    )
+    db.commit()
 
     data: dict = {
         "token_type": "bearer",

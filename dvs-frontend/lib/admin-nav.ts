@@ -1,4 +1,5 @@
 import {
+  Archive,
   Bell,
   Building2,
   CirclePause,
@@ -37,6 +38,7 @@ export const ADMIN_NAV_GROUPS = [
       { id: "pending", label: "Pending applications", icon: ClipboardCheck },
       { id: "approved", label: "Approved institutions", icon: Building2 },
       { id: "suspended", label: "Suspended institutions", icon: CirclePause },
+      { id: "archived", label: "Archived institutions", icon: Archive },
     ],
   },
   {

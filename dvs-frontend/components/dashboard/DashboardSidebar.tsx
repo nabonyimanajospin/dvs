@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 
 import DashboardOverflowMenu from "@/components/dashboard/DashboardOverflowMenu";
 import { getDashboardNavItems, isDashboardNavActive } from "@/lib/permissions";
+import { getEffectiveRole } from "@/lib/services/auth";
 import { useCollapsibleSidebar } from "@/lib/hooks/useCollapsibleSidebar";
 import { useInstitutionSettings } from "@/lib/hooks/useInstitutionSettings";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
@@ -48,7 +49,7 @@ export default function DashboardSidebar() {
   const pathname = usePathname();
   const { user } = useDashboardAuth();
   const { holderLabelPlural } = useInstitutionSettings();
-  const items = getDashboardNavItems(user.role, holderLabelPlural);
+  const items = getDashboardNavItems(getEffectiveRole(user), holderLabelPlural);
   const {
     isPinned,
     isExpanded,
@@ -134,7 +135,10 @@ export default function DashboardSidebar() {
             {isExpanded && (
               <div className="min-w-0">
                 <p className="truncate text-xs font-semibold text-slate-700">{user.email}</p>
-                <p className="text-[10px] capitalize text-slate-400">{user.role.replace(/_/g, " ")}</p>
+                <p className="text-[10px] capitalize text-slate-400">
+                  {user.role.replace(/_/g, " ")}
+                  {user.delegation ? " · temp admin" : ""}
+                </p>
               </div>
             )}
             {!isExpanded && <span className="sr-only">Signed in as {user.email}</span>}

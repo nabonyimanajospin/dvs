@@ -4,10 +4,11 @@ import Link from "next/link";
 
 import PageHeader from "@/components/PageHeader";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
+import { getEffectiveRole } from "@/lib/services/auth";
 
 export default function TemplateUpgradeNotice() {
   const { user } = useDashboardAuth();
-  const canManageBilling = user.role === "institution_admin";
+  const canManageBilling = getEffectiveRole(user) === "institution_admin";
 
   return (
     <div className="container-page py-8">

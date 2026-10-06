@@ -84,6 +84,11 @@ def make_login_db(user):
         def filter(self, *_args, **_kwargs):
             return self
 
+        def order_by(self, *_args, **_kwargs):
+            # Login now appends an audit row; the audit chain looks up the previous
+            # row via query(AuditLog).order_by(...).first() (None here => chain start).
+            return self
+
         def first(self):
             return (self.user_obj, None) if self.joined else None
 

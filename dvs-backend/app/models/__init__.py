@@ -10,6 +10,7 @@ from app.models.refresh_session import RefreshSession, RevokedToken
 from app.models.student import Student
 from app.models.support import PasswordResetToken, SubscriptionReminderLog, SupportMessage
 from app.models.user import User
+from app.models.role_delegation import RoleDelegation
 
 __all__ = [
     "AcademicRecord",
@@ -22,6 +23,7 @@ __all__ = [
     "InstitutionSubscription",
     "RefreshSession",
     "PasswordResetToken",
+    "RoleDelegation",
     "SubscriptionReminderLog",
     "SupportMessage",
     "Student",

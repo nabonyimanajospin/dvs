@@ -9,6 +9,7 @@ import { CardSkeleton } from "@/components/Skeleton";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
 import { useBilling } from "@/lib/billing-context";
 import { getBillingState } from "@/lib/billing-state";
+import { getEffectiveRole } from "@/lib/services/auth";
 import {
   confirmBillingPayment,
   formatMoney,
@@ -174,7 +175,7 @@ function InstitutionBillingPageContent() {
   const payment = searchParams.get("payment");
   const sessionId = searchParams.get("session_id");
   useEffect(() => {
-    if (!payment || user.role !== "institution_admin") return;
+    if (!payment || getEffectiveRole(user) !== "institution_admin") return;
     const key = `${payment}:${sessionId || ""}`;
     if (handledReturn.current === key) return;
     handledReturn.current = key;
@@ -196,9 +197,9 @@ function InstitutionBillingPageContent() {
         })
         .catch((err: unknown) => setConfirmationError(err instanceof Error ? err.message : "Unable to confirm payment. Refresh billing to check its status."));
     }
-  }, [payment, sessionId, user.role, refreshBilling, router]);
+  }, [payment, sessionId, user, refreshBilling, router]);
 
-  if (user.role !== "institution_admin") {
+  if (getEffectiveRole(user) !== "institution_admin") {
     return (
       <div className="container-page">
         <div className="card mx-auto max-w-md text-center text-sm text-slate-600">

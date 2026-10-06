@@ -8,6 +8,7 @@ from app.models.enums import InstitutionStatus
 from app.schemas.institution import InstitutionCreate, InstitutionSettingsUpdate
 from app.services.audit import write_audit_log
 from app.services.email_service import send_institution_registration_received
+from app.services.stats_cache import invalidate_admin_stats
 from app.services.text_sanitizer import sanitize_text
 from app.services.upload_validation import validate_logo_content
 
@@ -63,6 +64,7 @@ def create_institution_request(db: Session, payload: InstitutionCreate) -> Insti
     db.add(row)
     db.commit()
     db.refresh(row)
+    invalidate_admin_stats()  # pending-institution count changed
 
     import threading
     threading.Thread(

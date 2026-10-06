@@ -8,6 +8,7 @@ import { CardSkeleton, TableSkeleton } from "@/components/Skeleton";
 import EmptyState from "@/components/EmptyState";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
 import { apiFetchWithAuth } from "@/lib/api";
+import { getEffectiveRole } from "@/lib/services/auth";
 import { showToast } from "@/lib/toast";
 
 type VerificationItem = {
@@ -47,7 +48,7 @@ export default function VerificationAnalyticsPage() {
 
   async function load(newOffset = 0) {
     setLoading(true);
-    if (currentUser.role === "auditor") {
+    if (getEffectiveRole(currentUser) === "auditor") {
       setLoading(false);
       return;
     }
@@ -67,12 +68,12 @@ export default function VerificationAnalyticsPage() {
   }
 
   useEffect(() => {
-    if (currentUser.role === "auditor") {
+    if (getEffectiveRole(currentUser) === "auditor") {
       router.replace("/dashboard");
       return;
     }
     void load(0);
-  }, [currentUser.role, router]);
+  }, [currentUser, router]);
 
   return (
     <div className="container-page">

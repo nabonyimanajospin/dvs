@@ -22,6 +22,11 @@ type InstitutionDetail = {
   terms_agreed_at: string | null;
   signing_key_created_at: string | null;
   created_at: string;
+  registration_number?: string | null;
+  phone_number?: string | null;
+  physical_address?: string | null;
+  applicant_name?: string | null;
+  applicant_role?: string | null;
   stats: {
     documents: number;
     active_documents: number;
@@ -71,7 +76,7 @@ function InstitutionDetailPageContent({ params }: { params: Promise<{ institutio
   const router = useRouter();
   const searchParams = useSearchParams();
   const requestedTab = searchParams.get("from");
-  const fromTab = requestedTab && ["pending", "approved", "suspended"].includes(requestedTab) ? requestedTab : "approved";
+  const fromTab = requestedTab && ["pending", "approved", "suspended", "archived"].includes(requestedTab) ? requestedTab : "approved";
   const backHref = `/admin?tab=${fromTab}`;
   const { institutionId } = use(params);
   const [detail, setDetail] = useState<InstitutionDetail | null>(null);
@@ -219,6 +224,26 @@ function InstitutionDetailPageContent({ params }: { params: Promise<{ institutio
                 )}
               </p>
             </div>
+          </div>
+
+          {/* Original registration details (as submitted by the applicant) */}
+          <div className="mt-4 grid grid-cols-2 gap-4 rounded-xl border border-slate-100 bg-slate-50 p-4 text-xs sm:grid-cols-3">
+            {(
+              [
+                ["Registration No.", detail.registration_number],
+                ["Institution Phone", detail.phone_number],
+                ["Physical Address", detail.physical_address],
+                ["Applicant", detail.applicant_name],
+                ["Applicant Role", detail.applicant_role],
+              ] as const
+            ).map(([label, value]) => (
+              <div key={label}>
+                <p className="font-bold uppercase tracking-wider text-[10px] text-slate-400">{label}</p>
+                <p className="mt-1 font-semibold text-slate-800 break-words">
+                  {value ? value : <span className="font-normal italic text-slate-400">Not provided</span>}
+                </p>
+              </div>
+            ))}
           </div>
         </div>
 

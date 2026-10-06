@@ -1,4 +1,4 @@
-import csv
+﻿import csv
 import io
 from datetime import date, datetime, timedelta, timezone
 from typing import Literal
@@ -17,10 +17,11 @@ from app.models.document import Document
 from app.models.enums import DocumentStatus, InstitutionStatus, UserRole
 from app.models.institution import Institution as InstitutionModel
 from app.models.logs import AuditLog, VerificationLog
+from app.services.stats_cache import invalidate_admin_stats
 from app.models.student import Student
 from app.models.user import User
 from app.schemas.common import ApiResponse, StatusResponse
-from app.schemas.institution import InstitutionOut, InstitutionUserOut
+from app.schemas.institution import InstitutionAdminOut, InstitutionUserOut
 from app.services.admin_service import (
     approve_institution as approve_institution_service,
     create_institution_user as create_institution_user_service,
@@ -33,6 +34,7 @@ from app.services.admin_service import (
     suspend_institution as suspend_institution_service,
     reactivate_institution as reactivate_institution_service,
     archive_institution as archive_institution_service,
+    restore_institution as restore_institution_service,
     rotate_institution_key as rotate_institution_key_service,
     revoke_institution_key as revoke_institution_key_service,
 )
@@ -152,6 +154,20 @@ def export_audit_logs(
     )
 
 
+@router.get("/audit-logs/actions")
+def list_audit_actions(
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    """Distinct audit action names across the whole log (feeds the audit action filter)."""
+    rows = db.query(AuditLog.action).distinct().order_by(AuditLog.action.asc()).all()
+    return success_response(
+        data=[r[0] for r in rows if r[0]],
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
 @router.get("/audit-logs")
 def list_audit_logs(
     request: Request,
@@ -248,8 +264,16 @@ def get_stats(
             func.sum(case((InstitutionModel.status == InstitutionStatus.pending, 1), else_=0)),
             func.sum(case((InstitutionModel.status == InstitutionStatus.approved, 1), else_=0)),
             func.sum(case((InstitutionModel.status == InstitutionStatus.suspended, 1), else_=0)),
+            func.sum(case((InstitutionModel.status == InstitutionStatus.needs_info, 1), else_=0)),
+            func.sum(case((InstitutionModel.status == InstitutionStatus.archived, 1), else_=0)),
         )
         .one()
+    )
+    # Active = enabled and not soft-removed (soft-deleted rows keep is_active=False, but filter explicitly).
+    active_users = (
+        db.query(func.count(User.id))
+        .filter(User.is_active.is_(True), User.deleted_at.is_(None))
+        .scalar()
     )
     doc_row = (
         db.query(
@@ -277,6 +301,12 @@ def get_stats(
             "pending": int(inst_row[1] or 0),
             "approved": int(inst_row[2] or 0),
             "suspended": int(inst_row[3] or 0),
+            # Additive: together with the four above these now sum to "total".
+            "needs_info": int(inst_row[4] or 0),
+            "archived": int(inst_row[5] or 0),
+        },
+        "users": {
+            "active": int(active_users or 0),
         },
         "documents": {
             "total": int(doc_row[0] or 0),
@@ -487,6 +517,7 @@ def toggle_platform_user_active(
 
     target_user.is_active = not target_user.is_active
     db.commit()
+    invalidate_admin_stats()  # active-user count changed
 
     write_audit_log(
         db=db,
@@ -628,6 +659,7 @@ def list_all_users(
     rows = (
         db.query(User, InstitutionModel.name.label("institution_name"))
         .outerjoin(InstitutionModel, User.institution_id == InstitutionModel.id)
+        .filter(User.deleted_at.is_(None))
         .order_by(User.created_at.desc())
         .all()
     )
@@ -639,6 +671,7 @@ def list_all_users(
                 "role": u.role.value,
                 "institution_name": inst_name,
                 "is_active": u.is_active,
+                "is_primary_admin": bool(getattr(u, "is_primary_admin", False)),
                 "created_at": u.created_at.isoformat(),
             }
             for u, inst_name in rows
@@ -675,7 +708,7 @@ def toggle_user_active(
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.super_admin)),
 ):
-    target = db.query(User).filter(User.id == user_id).first()
+    target = db.query(User).filter(User.id == user_id, User.deleted_at.is_(None)).first()
     if not target:
         raise HTTPException(status_code=404, detail="User not found")
     if target.role == UserRole.super_admin:
@@ -690,13 +723,85 @@ def toggle_user_active(
         actor_role=actor.role.value,
     )
     db.commit()
+    invalidate_admin_stats()  # active-user count changed
     return success_response(
         data={"status": "disabled" if not target.is_active else "enabled", "user_id": str(user_id)},
         request_id=getattr(request.state, "request_id", None),
     )
 
 
+class AdminChangeRolePayload(BaseModel):
+    role: str
+
+
+@router.patch("/users/{user_id}/role")
+def admin_change_user_role(
+    user_id: UUID,
+    payload: AdminChangeRolePayload,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    from app.services.institution_user_service import change_institution_user_role
+
+    try:
+        new_role = UserRole(payload.role)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid role") from exc
+
+    target = change_institution_user_role(
+        db,
+        actor=actor,
+        user_id=user_id,
+        new_role=new_role,
+        allow_primary_change=True,
+    )
+    return success_response(
+        data={"status": "role_updated", "email": target.email, "role": target.role.value},
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.post("/users/{user_id}/soft-delete")
+def admin_soft_delete_user(
+    user_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    from app.services.institution_user_service import soft_delete_institution_user
+
+    target = soft_delete_institution_user(
+        db,
+        actor=actor,
+        user_id=user_id,
+        allow_primary_removal=True,
+    )
+    return success_response(
+        data={"status": "soft_deleted", "email": target.email},
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
 # ── Institutions — STATIC routes MUST come before dynamic /{institution_id} ──
+
+def _institution_admin_row(row) -> dict:
+    """Super-admin list/detail row including original registration details."""
+    return {
+        "id": str(row.id),
+        "name": row.name,
+        "code": row.code,
+        "official_email": row.official_email,
+        "status": row.status.value,
+        "created_at": row.created_at.isoformat(),
+        # Registration details are optional (legacy rows are blank), so read defensively.
+        "registration_number": getattr(row, "registration_number", None),
+        "phone_number": getattr(row, "phone_number", None),
+        "physical_address": getattr(row, "physical_address", None),
+        "applicant_name": getattr(row, "applicant_name", None),
+        "applicant_role": getattr(row, "applicant_role", None),
+    }
+
 
 @router.get("/institutions/all")
 def list_all_institutions(
@@ -706,102 +811,52 @@ def list_all_institutions(
 ):
     rows = db.query(InstitutionModel).order_by(InstitutionModel.created_at.desc()).all()
     return success_response(
-        data=[
-            {
-                "id": str(r.id),
-                "name": r.name,
-                "code": r.code,
-                "official_email": r.official_email,
-                "status": r.status.value,
-                "created_at": r.created_at.isoformat(),
-            }
-            for r in rows
-        ],
+        data=[_institution_admin_row(r) for r in rows],
         request_id=getattr(request.state, "request_id", None),
     )
 
 
-@router.get("/institutions/pending", response_model=ApiResponse[list[InstitutionOut]])
+@router.get("/institutions/pending", response_model=ApiResponse[list[InstitutionAdminOut]])
 def list_pending_institutions(
     request: Request,
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.super_admin)),
 ):
     rows = list_pending_institutions_service(db)
-    data = [
-        {
-            "id": str(row.id),
-            "name": row.name,
-            "code": row.code,
-            "official_email": row.official_email,
-            "status": row.status.value,
-            "created_at": row.created_at.isoformat(),
-        }
-        for row in rows
-    ]
+    data = [_institution_admin_row(row) for row in rows]
     return success_response(data=data, request_id=getattr(request.state, "request_id", None))
 
 
-@router.get("/institutions/approved", response_model=ApiResponse[list[InstitutionOut]])
+@router.get("/institutions/approved", response_model=ApiResponse[list[InstitutionAdminOut]])
 def list_approved_institutions(
     request: Request,
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.super_admin)),
 ):
     rows = list_approved_institutions_service(db)
-    data = [
-        {
-            "id": str(row.id),
-            "name": row.name,
-            "code": row.code,
-            "official_email": row.official_email,
-            "status": row.status.value,
-            "created_at": row.created_at.isoformat(),
-        }
-        for row in rows
-    ]
+    data = [_institution_admin_row(row) for row in rows]
     return success_response(data=data, request_id=getattr(request.state, "request_id", None))
 
 
-@router.get("/institutions/suspended", response_model=ApiResponse[list[InstitutionOut]])
+@router.get("/institutions/suspended", response_model=ApiResponse[list[InstitutionAdminOut]])
 def list_suspended_institutions(
     request: Request,
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.super_admin)),
 ):
     rows = list_suspended_institutions_service(db)
-    data = [
-        {
-            "id": str(row.id),
-            "name": row.name,
-            "code": row.code,
-            "official_email": row.official_email,
-            "status": row.status.value,
-            "created_at": row.created_at.isoformat(),
-        }
-        for row in rows
-    ]
+    data = [_institution_admin_row(row) for row in rows]
     return success_response(data=data, request_id=getattr(request.state, "request_id", None))
 
 
-@router.get("/institutions/archived", response_model=ApiResponse[list[InstitutionOut]])
+@router.get("/institutions/archived", response_model=ApiResponse[list[InstitutionAdminOut]])
 def list_archived_institutions(
     request: Request,
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.super_admin)),
 ):
     rows = list_archived_institutions_service(db)
-    data = [
-        {
-            "id": str(row.id),
-            "name": row.name,
-            "code": row.code,
-            "official_email": row.official_email,
-            "status": row.status.value,
-            "created_at": row.created_at.isoformat(),
-        }
-        for row in rows
-    ]
+    data = [_institution_admin_row(row) for row in rows]
     return success_response(data=data, request_id=getattr(request.state, "request_id", None))
 
 
@@ -836,6 +891,11 @@ def get_institution_detail(
             "terms_agreed_at": inst.terms_agreed_at.isoformat() if inst.terms_agreed_at else None,
             "signing_key_created_at": inst.signing_key_created_at.isoformat() if inst.signing_key_created_at else None,
             "created_at": inst.created_at.isoformat(),
+            "registration_number": inst.registration_number,
+            "phone_number": inst.phone_number,
+            "physical_address": inst.physical_address,
+            "applicant_name": inst.applicant_name,
+            "applicant_role": inst.applicant_role,
             "stats": {
                 "documents": doc_count,
                 "active_documents": active_docs,
@@ -971,6 +1031,22 @@ def archive_institution(
     archive_institution_service(db=db, institution_id=institution_id, actor=actor, reason=reason)
     return success_response(
         data={"status": "archived", "institution_id": str(institution_id)},
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.post("/institutions/{institution_id}/restore", response_model=ApiResponse[StatusResponse])
+def restore_institution(
+    institution_id: UUID,
+    request: Request,
+    payload: ArchiveInstitutionPayload | None = None,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    reason = payload.reason if payload else ""
+    restore_institution_service(db=db, institution_id=institution_id, actor=actor, reason=reason)
+    return success_response(
+        data={"status": "suspended", "institution_id": str(institution_id)},
         request_id=getattr(request.state, "request_id", None),
     )
 

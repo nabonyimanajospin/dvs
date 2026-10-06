@@ -14,6 +14,9 @@ class LoginUserOut(BaseModel):
     id: str
     email: EmailStr
     role: str
+    effective_role: str | None = None
+    is_primary_admin: bool = False
+    delegation: dict | None = None
     institution_id: str | None = None
     terms_agreed: bool = True
     must_change_password: bool = False
@@ -31,6 +34,9 @@ class CurrentUserOut(BaseModel):
     id: str
     email: EmailStr
     role: str
+    effective_role: str | None = None
+    is_primary_admin: bool = False
+    delegation: dict | None = None
     institution_id: str | None = None
     terms_agreed: bool = True
     must_change_password: bool = False

@@ -7,6 +7,7 @@ import PageHeader from "@/components/PageHeader";
 import { TableSkeleton } from "@/components/Skeleton";
 import EmptyState from "@/components/EmptyState";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
+import { getEffectiveRole } from "@/lib/services/auth";
 import {
   approveDocument,
   approveDocumentsBulk,
@@ -29,7 +30,7 @@ export default function PendingDocumentsPage() {
   const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
   const [bulkResult, setBulkResult] = useState<BulkApproveResult | null>(null);
 
-  const canApprove = currentUser?.role === "institution_admin";
+  const canApprove = getEffectiveRole(currentUser) === "institution_admin";
 
   async function loadPending() {
     setLoading(true);

@@ -113,6 +113,22 @@ def _job_subscription_maintenance() -> None:
         logger.exception("Subscription maintenance job failed")
 
 
+def _job_expire_delegations() -> None:
+    """Revoke past-due temporary admin delegations (hourly)."""
+    try:
+        from app.services.delegation_service import expire_due_delegations
+        with _job_session() as db:
+            count = expire_due_delegations(db)
+            if count:
+                db.commit()
+                logger.info("Expired %d role delegation(s)", count)
+            else:
+                logger.debug("Delegation expiry job: nothing due")
+    except Exception as e:
+        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+        logger.exception("Delegation expiry job failed")
+
+
 # ---------------------------------------------------------------------------
 # Lifecycle
 # ---------------------------------------------------------------------------
@@ -168,6 +184,15 @@ def start_scheduler() -> None:
         trigger=IntervalTrigger(hours=6),
         id="subscription_maintenance",
         name="Subscription Maintenance",
+        replace_existing=True,
+    )
+
+    # 4. Role delegation expiry — every 1 hour
+    _scheduler.add_job(
+        _job_expire_delegations,
+        trigger=IntervalTrigger(hours=1),
+        id="delegation_expire",
+        name="Role Delegation Expiry",
         replace_existing=True,
     )
 
