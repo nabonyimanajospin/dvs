@@ -127,7 +127,7 @@ function AdminPageContent() {
   const [auditMetaLoaded, setAuditMetaLoaded] = useState(false);
   const AUDIT_LIMIT = 50;
   const [inlineAction, setInlineAction] = useState<InlineAction>(null);
-  const [chainStatus, setChainStatus] = useState<{ status: string; checked: number; message: string } | null>(null);
+  const [chainStatus, setChainStatus] = useState<SecurityAlerts["audit_chain"] | null>(null);
   const [securityAlerts, setSecurityAlerts] = useState<SecurityAlerts | null>(null);
   const [verifyingChain, setVerifyingChain] = useState(false);
   const [exportingAudit, setExportingAudit] = useState(false);

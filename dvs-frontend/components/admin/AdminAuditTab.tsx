@@ -1,6 +1,7 @@
 "use client";
 
 import PageHeader from "@/components/PageHeader";
+import { describeAuditChain, type AuditChainPayload } from "@/lib/audit-chain-ui";
 import type { AuditLogRecord } from "@/lib/services/admin";
 
 export type AuditInstitutionOption = { id: string; name: string; code: string };
@@ -17,7 +18,7 @@ type AdminAuditTabProps = {
   auditTotal: number;
   auditOffset: number;
   auditLimit: number;
-  chainStatus: { status: string; checked: number; message: string } | null;
+  chainStatus: AuditChainPayload | null;
   verifyingChain: boolean;
   exportingAudit: boolean;
   onVerifyChain: () => void;
@@ -77,7 +78,8 @@ export default function AdminAuditTab({
   // Keep the selected action selectable even if the actions list has not loaded yet.
   const actionOptions = filterAction && !actions.includes(filterAction) ? [filterAction, ...actions] : actions;
 
-  const isOk = chainStatus?.status ? String(chainStatus.status).toLowerCase() === "ok" : false;
+  const chainView = chainStatus ? describeAuditChain(chainStatus) : null;
+  const tone = chainView?.tone;
   const currentPage = Math.floor(auditOffset / auditLimit) + 1;
   const totalPages = Math.max(1, Math.ceil(auditTotal / auditLimit));
 
@@ -137,44 +139,57 @@ export default function AdminAuditTab({
         </div>
 
         {/* Chain verification result — shown only after a check */}
-        {chainStatus && (
-          <div className={`mt-4 ${isOk ? "chain-ok" : "chain-fail"}`}>
+        {chainView && (
+          <div className={`mt-4 ${tone === "protected" ? "chain-ok" : tone === "legacy" ? "chain-legacy" : "chain-fail"}`}>
             <div className="flex items-start gap-3">
               <div
                 className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
-                  isOk ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-700"
+                  tone === "protected"
+                    ? "bg-emerald-100 text-emerald-700"
+                    : tone === "legacy"
+                    ? "bg-amber-100 text-amber-800"
+                    : "bg-red-100 text-red-700"
                 }`}
                 aria-hidden
               >
-                {isOk ? (
-                  <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-                    <path fillRule="evenodd" d="M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143z" clipRule="evenodd" />
-                  </svg>
-                ) : (
+                {tone === "broken" ? (
                   <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
                     <path fillRule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495zM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2z" clipRule="evenodd" />
                   </svg>
+                ) : (
+                  <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                    <path fillRule="evenodd" d="M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143z" clipRule="evenodd" />
+                  </svg>
                 )}
               </div>
-              <div className="flex-1 min-w-0">
+              <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <p className={`text-sm font-bold ${isOk ? "text-emerald-900" : "text-red-900"}`}>
-                    {isOk ? "Chain Integrity Verified" : "Chain Integrity Failure"}
+                  <p className={`text-sm font-bold ${
+                    tone === "protected" ? "text-emerald-900" : tone === "legacy" ? "text-amber-950" : "text-red-900"
+                  }`}>
+                    {chainView.title}
                   </p>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                      isOk ? "bg-emerald-200 text-emerald-800" : "bg-red-200 text-red-800"
-                    }`}
-                  >
-                    {chainStatus.status ? String(chainStatus.status).toUpperCase() : "UNKNOWN"}
+                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                    tone === "protected"
+                      ? "bg-emerald-200 text-emerald-800"
+                      : tone === "legacy"
+                      ? "bg-amber-200 text-amber-900"
+                      : "bg-red-200 text-red-800"
+                  }`}>
+                    {chainView.badge}
                   </span>
                 </div>
-                <p className={`mt-1 text-sm ${isOk ? "text-emerald-800" : "text-red-800"}`}>
-                  {chainStatus.message}
+                <p className={`mt-1 text-sm ${
+                  tone === "protected" ? "text-emerald-800" : tone === "legacy" ? "text-amber-900" : "text-red-800"
+                }`}>
+                  {chainView.detail}
                 </p>
-                <p className={`mt-1 font-mono text-xs ${isOk ? "text-emerald-700" : "text-red-700"}`}>
-                  {(chainStatus.checked ?? 0).toLocaleString()} entries verified · SHA-256 hash chaining
+                <p className={`mt-1 font-mono text-xs ${
+                  tone === "protected" ? "text-emerald-700" : tone === "legacy" ? "text-amber-800" : "text-red-700"
+                }`}>
+                  {chainView.countLine}
                 </p>
+                <p className="mt-2 text-xs text-slate-600">{chainView.tailNote}</p>
               </div>
             </div>
           </div>

@@ -181,7 +181,7 @@ export type SecurityAlerts = {
   tampered_verifications_today: number;
   not_found_verifications_today: number;
   open_disputes: number;
-  audit_chain: { status: string; checked: number; message: string; broken_at_id?: number };
+  audit_chain: import("@/lib/audit-chain-ui").AuditChainPayload;
 };
 
 export async function fetchSecurityAlerts(): Promise<SecurityAlerts> {
