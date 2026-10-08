@@ -18,11 +18,11 @@ from app.schemas.template import TemplateUpdate, TemplateResponse
 from app.services.template_service import create_template, get_templates, get_template, update_template_fields
 from app.services.template_generation_service import process_template_bulk_job
 from app.models.billing import InstitutionSubscription
-from app.services.billing_service import evaluate_subscription_period
+from app.services.billing_service import TEMPLATE_ENTITLED_PLAN_SLUGS, evaluate_subscription_period
 
 router = APIRouter()
 
-TEMPLATE_PLAN_SLUGS = frozenset({"professional", "enterprise", "growth", "institutional"})
+TEMPLATE_PLAN_SLUGS = TEMPLATE_ENTITLED_PLAN_SLUGS
 MAX_TEMPLATE_CSV_BYTES = 10 * 1024 * 1024
 MAX_TEMPLATE_CSV_ROWS = 2_000
 ALLOWED_QR_POSITIONS = frozenset({"bottom_right", "bottom_left", "top_right", "top_left"})
@@ -50,7 +50,10 @@ def require_template_entitlement(user: User = Depends(require_compliant_roles(Us
         raise HTTPException(status_code=402, detail="Your subscription is past due. Update billing to use template generation.")
 
     if sub.plan.slug not in TEMPLATE_PLAN_SLUGS:
-        raise HTTPException(status_code=403, detail="Template generation is only available on Professional or Enterprise tiers.")
+        raise HTTPException(
+            status_code=403,
+            detail="Template generation is only available on the Growth and Institutional plans.",
+        )
         
     return user
 
@@ -140,7 +143,6 @@ def generate_from_template(
     file: UploadFile = File(...),
     qr_position: str = Form("bottom_right"),
     user: User = Depends(require_template_entitlement),
-    db: Session = Depends(get_db)
 ):
     """Upload a CSV and generate documents from a template"""
     if qr_position not in ALLOWED_QR_POSITIONS:
@@ -150,9 +152,16 @@ def generate_from_template(
     job_id = str(uuid.uuid4())
     background_jobs[job_id] = {"status": "processing", "success": 0, "failed": 0}
     background_job_institutions[job_id] = user.institution_id
-    
-    background_tasks.add_task(process_template_bulk_job, db, user, template_id, content, background_jobs[job_id], qr_position)
-    
+
+    background_tasks.add_task(
+        process_template_bulk_job,
+        user.id,
+        template_id,
+        content,
+        background_jobs[job_id],
+        qr_position,
+    )
+
     return success_response(data={"job_id": job_id, "message": "Bulk generation started in the background."})
 
 

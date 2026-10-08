@@ -7,6 +7,9 @@ if [ -n "$DATABASE_URL" ]; then
   else
     echo "Running database migrations..."
     alembic upgrade head
+    if [ -n "${MIGRATION_DATABASE_URL:-}" ] && [ -n "${DVS_APP_DB_PASSWORD:-}" ]; then
+      python scripts/provision_audit_app_role.py
+    fi
     echo "Migrations complete."
   fi
 fi

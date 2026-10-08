@@ -53,19 +53,30 @@ jobs:
     - name: Run database migrations
       working-directory: ./dvs-backend
       env:
+        MIGRATION_DATABASE_URL: postgresql+psycopg://postgres:${{ secrets.CI_POSTGRES_PASSWORD }}@localhost:5432/dvs
         DATABASE_URL: postgresql+psycopg://postgres:${{ secrets.CI_POSTGRES_PASSWORD }}@localhost:5432/dvs
       run: alembic upgrade head
+
+    - name: Provision restricted application role
+      working-directory: ./dvs-backend
+      env:
+        MIGRATION_DATABASE_URL: postgresql+psycopg://postgres:${{ secrets.CI_POSTGRES_PASSWORD }}@localhost:5432/dvs
+        DATABASE_URL: postgresql+psycopg://postgres:${{ secrets.CI_POSTGRES_PASSWORD }}@localhost:5432/dvs
+        DVS_APP_DB_PASSWORD: ci-dvs-app-${{ secrets.CI_POSTGRES_PASSWORD }}
+      run: python scripts/provision_audit_app_role.py
 
     - name: Verify migration and model agreement
       working-directory: ./dvs-backend
       env:
-        DATABASE_URL: postgresql+psycopg://postgres:${{ secrets.CI_POSTGRES_PASSWORD }}@localhost:5432/dvs
+        MIGRATION_DATABASE_URL: postgresql+psycopg://postgres:${{ secrets.CI_POSTGRES_PASSWORD }}@localhost:5432/dvs
+        DATABASE_URL: postgresql+psycopg://dvs_app:ci-dvs-app-${{ secrets.CI_POSTGRES_PASSWORD }}@localhost:5432/dvs
       run: alembic check
 
     - name: Real PostgreSQL integration tests
       working-directory: ./dvs-backend
       env:
-        DATABASE_URL: postgresql+psycopg://postgres:${{ secrets.CI_POSTGRES_PASSWORD }}@localhost:5432/dvs
+        MIGRATION_DATABASE_URL: postgresql+psycopg://postgres:${{ secrets.CI_POSTGRES_PASSWORD }}@localhost:5432/dvs
+        DATABASE_URL: postgresql+psycopg://dvs_app:ci-dvs-app-${{ secrets.CI_POSTGRES_PASSWORD }}@localhost:5432/dvs
         RUN_POSTGRES_TESTS: "1"
         SEED_DEMO_DATA: "false"
       run: pytest integration -q
@@ -73,7 +84,8 @@ jobs:
     - name: Run Backend Tests
       working-directory: ./dvs-backend
       env:
-        DATABASE_URL: postgresql+psycopg://postgres:${{ secrets.CI_POSTGRES_PASSWORD }}@localhost:5432/dvs
+        MIGRATION_DATABASE_URL: postgresql+psycopg://postgres:${{ secrets.CI_POSTGRES_PASSWORD }}@localhost:5432/dvs
+        DATABASE_URL: postgresql+psycopg://dvs_app:ci-dvs-app-${{ secrets.CI_POSTGRES_PASSWORD }}@localhost:5432/dvs
         SECRET_KEY: ${{ secrets.CI_SECRET_KEY }}
         SUPER_ADMIN_EMAIL: admin@dvs.rw
         SUPER_ADMIN_PASSWORD: ${{ secrets.CI_SUPER_ADMIN_PASSWORD }}

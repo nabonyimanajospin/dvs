@@ -46,7 +46,7 @@ describe("templates session isolation", () => {
       vi.fn().mockResolvedValueOnce(
         new Response(
           JSON.stringify({
-            detail: "Template generation is only available on Professional or Enterprise tiers.",
+            detail: "Template generation is only available on the Growth and Institutional plans.",
           }),
           { status: 403, headers: { "Content-Type": "application/json" } },
         ),
@@ -90,7 +90,7 @@ describe("templates session isolation", () => {
       .mockResolvedValueOnce(ok({ id: "admin-1", role: "institution_admin" }))
       // recovery retry — plan blocked
       .mockResolvedValueOnce(
-        new Response(JSON.stringify({ detail: "Template generation is only available on Professional or Enterprise tiers." }), {
+        new Response(JSON.stringify({ detail: "Template generation is only available on the Growth and Institutional plans." }), {
           status: 403,
           headers: { "Content-Type": "application/json" },
         }),

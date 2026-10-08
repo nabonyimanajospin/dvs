@@ -49,3 +49,12 @@ def test_metadata_validation_qr_position():
         validate_metadata("none", {"qr_position": "invalid_pos"})
     assert exc_info.value.status_code == 422
     assert "Invalid qr_position" in exc_info.value.detail
+
+
+def test_metadata_allows_template_created_via():
+    meta = validate_metadata("full_transcript", {"created_via": "bulk_template", "qr_position": "bottom_right"})
+    assert meta["created_via"] == "bulk_template"
+
+    with pytest.raises(HTTPException) as exc_info:
+        validate_metadata("full_transcript", {"created_via": "forged"})
+    assert exc_info.value.status_code == 422

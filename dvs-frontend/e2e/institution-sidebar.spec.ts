@@ -211,7 +211,7 @@ test("registrars see plan guidance without requesting administrator-only billing
     if (path.includes("/student-portal/")) studentPortalRequests += 1;
     if (path.endsWith("/institutions/billing")) billingRequests += 1;
     if (/\/templates\/?$/.test(path)) {
-      return route.fulfill({ status: 403, json: { detail: "Template generation is only available on Professional or Enterprise tiers." } });
+      return route.fulfill({ status: 403, json: { detail: "Template generation is only available on the Growth and Institutional plans." } });
     }
     return route.fulfill({ status: 503, json: { success: false } });
   });

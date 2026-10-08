@@ -39,7 +39,7 @@ def _subscription_db(plan_slug: str, *, is_comped: bool = True, status=Subscript
     return db
 
 
-@pytest.mark.parametrize("slug", ["professional", "enterprise", "growth", "institutional"])
+@pytest.mark.parametrize("slug", ["growth", "institutional"])
 def test_template_access_accepts_enabled_template_plans(monkeypatch, slug):
     monkeypatch.setattr(settings, "BILLING_CHARGES_ENABLED", False)
     user = User(role=UserRole.registrar, institution_id=uuid4())
@@ -55,6 +55,18 @@ def test_template_access_denies_free_plan(monkeypatch):
         require_template_entitlement(user, _subscription_db("free"))
 
     assert exc.value.status_code == 403
+    assert "Growth" in exc.value.detail
+
+
+@pytest.mark.parametrize("slug", ["professional", "enterprise", "starter"])
+def test_template_access_denies_legacy_and_starter_plans(monkeypatch, slug):
+    monkeypatch.setattr(settings, "BILLING_CHARGES_ENABLED", False)
+    user = User(role=UserRole.institution_admin, institution_id=uuid4())
+
+    with pytest.raises(HTTPException) as exc:
+        require_template_entitlement(user, _subscription_db(slug))
+
+    assert exc.value.status_code == 403
 
 
 def test_template_access_denies_past_due_paid_subscription(monkeypatch):
@@ -68,6 +80,15 @@ def test_template_access_denies_past_due_paid_subscription(monkeypatch):
         )
 
     assert exc.value.status_code == 402
+
+
+def test_generate_endpoint_assigns_uuid4_job_ids():
+    import inspect
+    from app.api.v1.endpoints import templates as templates_mod
+
+    source = inspect.getsource(templates_mod.generate_from_template)
+    assert "job_id = str(uuid.uuid4())" in source
+    assert templates_mod.uuid.uuid4().version == 4
 
 
 def test_template_job_status_is_scoped_to_owning_institution():

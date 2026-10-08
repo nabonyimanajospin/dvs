@@ -518,7 +518,7 @@ function RegisterDocumentWizardPage() {
                   <p className="mt-1 text-sm leading-6 text-slate-700">
                     Recommended path: DDVS uses this file to create the stamped, secure version after you confirm the holder and document details.
                   </p>
-                  {planSlug && ["professional", "enterprise", "growth", "institutional"].includes(planSlug) && (
+                  {planSlug && ["growth", "institutional"].includes(planSlug) && (
                     <div className="mt-3">
                       <Link href="/dashboard/templates" className="text-sm font-semibold text-brand-600 hover:text-brand-800 flex items-center gap-1">
                         Don't have finished documents yet? Generate documents from a template →

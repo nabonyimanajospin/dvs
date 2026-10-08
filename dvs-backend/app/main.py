@@ -70,6 +70,14 @@ def _is_development_env() -> bool:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    db: Session = SessionLocal()
+    try:
+        from app.core.audit_privileges import assert_runtime_cannot_mutate_audit_logs
+
+        assert_runtime_cannot_mutate_audit_logs(db)
+    finally:
+        db.close()
+
     _seed_super_admin()
     if _is_development_env() and settings.SEED_DEMO_DATA:
         _seed_demo_data()

@@ -8,10 +8,12 @@ from reportlab.pdfbase import pdfmetrics
 import pypdf
 from typing import Dict
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
+from app.core.database import SessionLocal
 from app.models.document_template import DocumentTemplate
 from app.models.user import User
+from app.services.bulk_document_service import ALLOWED_DOCUMENT_TYPES
 from app.services.template_service import get_template
 from app.services.document_service import create_document_record
 from app.services.storage import storage
@@ -103,7 +105,13 @@ def generate_single_document(db: Session, actor: User, template: DocumentTemplat
         mock_file = MockUploadFile(final_pdf_content)
 
         holder_name = row_data.get("holder_name") or row_data.get("student_name", "Unknown")
-        document_type = row_data.get("document_type", template.name)
+        raw_type = row_data.get("document_type")
+        if raw_type is None or not str(raw_type).strip():
+            raise ValueError("document_type is required")
+        document_type = str(raw_type).strip().upper()
+        if document_type not in ALLOWED_DOCUMENT_TYPES:
+            allowed = ", ".join(sorted(ALLOWED_DOCUMENT_TYPES))
+            raise ValueError(f"document_type must be one of: {allowed}")
         department = row_data.get("department", "General")
         
         try:
@@ -115,7 +123,7 @@ def generate_single_document(db: Session, actor: User, template: DocumentTemplat
             db=db,
             actor=actor,
             holder_name=holder_name,
-            document_type=document_type[:10], # Truncate to ensure it fits or assume mapped
+            document_type=document_type,
             department=department,
             issue_year=issue_year,
             grade_class=row_data.get("grade_class"),
@@ -133,8 +141,21 @@ def generate_single_document(db: Session, actor: User, template: DocumentTemplat
         return "", False, "Document could not be generated."
 
 
-def process_template_bulk_job(db: Session, actor: User, template_id: UUID, csv_content: str, result_tracker: dict, qr_position: str = "bottom_right"):
+def process_template_bulk_job(actor_id: UUID, template_id: UUID, csv_content: str, result_tracker: dict, qr_position: str = "bottom_right"):
+    """Run generation on a fresh session. Do not reuse the request-scoped Session."""
+    db = SessionLocal()
     try:
+        actor = (
+            db.query(User)
+            .options(joinedload(User.institution))
+            .filter(User.id == actor_id)
+            .first()
+        )
+        if not actor or not actor.institution_id:
+            result_tracker["status"] = "failed"
+            result_tracker["error"] = "Bulk generation failed. Check the CSV and template, then try again."
+            return
+
         template = get_template(db, actor.institution_id, template_id)
         storage_backend = storage()
         pdf_content = storage_backend.read(template.template_file_url)
@@ -170,3 +191,5 @@ def process_template_bulk_job(db: Session, actor: User, template_id: UUID, csv_c
         logger.error("Bulk generation job failed (%s)", type(e).__name__)
         result_tracker["status"] = "failed"
         result_tracker["error"] = "Bulk generation failed. Check the CSV and template, then try again."
+    finally:
+        db.close()

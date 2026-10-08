@@ -38,7 +38,8 @@ def test_audit_chain_integrity_survives_backup_and_restore(db):
 
     # 2. Verify initial chain integrity
     initial_verification = verify_audit_chain(db)
-    assert initial_verification["ok"] is True
+    assert initial_verification["integrity_ok"] is True
+    assert initial_verification["protected_ok"] is True
     assert initial_verification["entries_checked"] >= 2
 
     # 3. Simulate database session reset / restore cycle
@@ -46,5 +47,6 @@ def test_audit_chain_integrity_survives_backup_and_restore(db):
 
     # 4. Re-verify chain integrity post-restore
     post_restore_verification = verify_audit_chain(db)
-    assert post_restore_verification["ok"] is True
+    assert post_restore_verification["integrity_ok"] is True
+    assert post_restore_verification["protected_ok"] is True
     assert post_restore_verification["entries_checked"] == initial_verification["entries_checked"]

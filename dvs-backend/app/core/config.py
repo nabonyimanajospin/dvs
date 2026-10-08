@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     # -------------------------------------------------------------------------
     SECRET_KEY: str
     AUDIT_HMAC_KEY: str
+    # Comma-separated retired keys; verify_audit_chain() only — never used when writing rows.
+    AUDIT_HMAC_LEGACY_KEYS: str = ""
     SIGNING_KEY_PASSWORD: str
     SUPER_ADMIN_PASSWORD: str
 
@@ -92,6 +94,10 @@ class Settings(BaseSettings):
     # Database
     # -------------------------------------------------------------------------
     DATABASE_URL: str = "postgresql+psycopg://postgres:postgres@127.0.0.1:5432/dvs"
+    # Superuser URL for Alembic only. Runtime DATABASE_URL must be dvs_app.
+    MIGRATION_DATABASE_URL: str = ""
+    # Used only by scripts/provision_audit_app_role.py. Not a runtime secret.
+    DVS_APP_DB_PASSWORD: str = ""
     DB_POOL_SIZE: int = 10
     DB_MAX_OVERFLOW: int = 20
     DB_POOL_TIMEOUT: int = 30

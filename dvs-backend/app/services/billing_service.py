@@ -21,6 +21,10 @@ def _feat(*labels: str) -> list[dict]:
     return [{"key": f"f{i}", "label": label, "included": True} for i, label in enumerate(labels)]
 
 
+# Live catalog slugs that include template generation (see DEFAULT_PLANS features).
+# Legacy professional/enterprise rows are deactivated on seed and must not grant access.
+TEMPLATE_ENTITLED_PLAN_SLUGS = frozenset({"growth", "institutional"})
+
 # Catalog list prices. Effective charge is $0 while early access / charges off.
 DEFAULT_PLANS = [
     {
@@ -887,6 +891,9 @@ def list_admin_billing(db: Session) -> dict:
                 "effective_price_monthly_cents": effective,
                 "is_comped": sub.is_comped if sub else True,
                 "comp_reason": sub.comp_reason if sub else None,
+                "billing_status": inst.billing_status,
+                "paid_status": inst.paid_status,
+                "selected_tier": inst.selected_tier,
                 "subscription_status": sub.status.value if sub else "active",
                 "period_start": sub.current_period_start.isoformat() if sub and sub.current_period_start else None,
                 "period_end": sub.current_period_end.isoformat() if sub and sub.current_period_end else None,
