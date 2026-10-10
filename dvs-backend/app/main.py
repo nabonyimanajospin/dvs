@@ -1,3 +1,4 @@
+import os
 import json
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -81,6 +82,14 @@ async def lifespan(app: FastAPI):
     _seed_super_admin()
     if _is_development_env() and settings.SEED_DEMO_DATA:
         _seed_demo_data()
+
+    # Start the PDF checker processes now, in the background, so the first upload is not slow.
+    # Tests start the app many times and do not need them.
+    if not os.environ.get("PYTEST_CURRENT_TEST"):
+        import threading
+        from app.services.upload_validation import warm_pdf_sandbox
+
+        threading.Thread(target=warm_pdf_sandbox, name="pdf-sandbox-warmup", daemon=True).start()
 
     # Run self-healing and subscription seeding tasks on startup
     db: Session = SessionLocal()

@@ -1,8 +1,11 @@
-from unittest.mock import MagicMock, patch
+import time
+from multiprocessing import TimeoutError as PoolTimeout
+from unittest.mock import MagicMock
+
 import pytest
 from fastapi import HTTPException
-import queue as stdlib_queue
 
+from app.services import upload_validation as uv
 from app.services.upload_validation import validate_pdf_content
 
 
@@ -36,22 +39,56 @@ def test_corrupt_pdf_fails_in_sandbox():
     assert exc_info.value.status_code == 400
 
 
-def test_sandboxed_worker_timeout_kills_process_and_returns_400():
+def test_the_checker_processes_are_started_once_and_reused():
+    """Starting a fresh Python for every file cost seconds each. After the first file the
+    workers are warm, so checking more files is fast and uses the same worker group."""
     valid_pdf = _make_minimal_pdf()
+    validate_pdf_content(valid_pdf)  # may start the workers
+    first_pool = uv._pool
+    assert first_pool is not None
 
-    mock_process = MagicMock()
-    mock_process.is_alive.return_value = True
+    started = time.time()
+    for _ in range(10):
+        validate_pdf_content(valid_pdf)
+    elapsed = time.time() - started
 
-    mock_queue = MagicMock()
-    mock_queue.get.side_effect = stdlib_queue.Empty
+    assert uv._pool is first_pool
+    assert elapsed < 5, f"10 warm checks took {elapsed:.1f}s (a fresh process per file took 2-4s each)"
 
-    mock_ctx = MagicMock()
-    mock_ctx.Queue.return_value = mock_queue
-    mock_ctx.Process.return_value = mock_process
 
-    with patch("multiprocessing.get_context", return_value=mock_ctx):
-        with pytest.raises(HTTPException) as exc_info:
-            validate_pdf_content(valid_pdf)
-        assert exc_info.value.status_code == 400
-        assert "timed out" in exc_info.value.detail
-        mock_process.kill.assert_called()
+def test_a_parse_that_runs_too_long_is_killed_and_the_next_file_gets_a_fresh_worker_group(monkeypatch):
+    stuck = MagicMock()
+    stuck.apply_async.return_value.get.side_effect = PoolTimeout
+    monkeypatch.setattr(uv, "_pool", stuck)
+    monkeypatch.setattr(uv, "_get_pool", lambda: stuck)
+
+    with pytest.raises(HTTPException) as exc_info:
+        validate_pdf_content(_make_minimal_pdf())
+
+    assert exc_info.value.status_code == 400
+    assert "timed out" in exc_info.value.detail
+    stuck.terminate.assert_called()  # the runaway parse is stopped
+    assert uv._pool is None  # so the next call builds a clean group
+
+
+def test_a_crashed_worker_is_reported_as_a_bad_file_and_replaced(monkeypatch):
+    broken = MagicMock()
+    broken.apply_async.return_value.get.side_effect = RuntimeError("worker died")
+    monkeypatch.setattr(uv, "_pool", broken)
+    monkeypatch.setattr(uv, "_get_pool", lambda: broken)
+
+    with pytest.raises(HTTPException) as exc_info:
+        validate_pdf_content(_make_minimal_pdf())
+
+    assert exc_info.value.status_code == 400
+    broken.terminate.assert_called()
+    assert uv._pool is None
+
+
+def test_too_many_pages_is_a_413(monkeypatch):
+    big = MagicMock()
+    big.apply_async.return_value.get.return_value = {"ok": False, "error": "PDF exceeds maximum allowed pages (500)."}
+    monkeypatch.setattr(uv, "_get_pool", lambda: big)
+    with pytest.raises(HTTPException) as exc_info:
+        validate_pdf_content(_make_minimal_pdf())
+    assert exc_info.value.status_code == 413
