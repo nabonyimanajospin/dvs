@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import PageHeader from "@/components/PageHeader";
 import { TableSkeleton } from "@/components/Skeleton";
@@ -12,6 +12,9 @@ import {
   type InstitutionAuditLogRecord,
 } from "@/lib/services/documents";
 import { showToast } from "@/lib/toast";
+import { useDebounce } from "use-debounce";
+import LogFilters from "@/components/dashboard/LogFilters";
+import { dateRangeProblem, EMPTY_LOG_FILTERS, hasActiveFilters, type LogFilterValues } from "@/lib/log-filters";
 
 const LIMIT = 50;
 
@@ -21,24 +24,35 @@ export default function AuditLogsPage() {
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loadedOnce, setLoadedOnce] = useState(false);
+  const [filters, setFilters] = useState<LogFilterValues>(EMPTY_LOG_FILTERS);
+  const [appliedFilters] = useDebounce(filters, 300);
+  const latestRequest = useRef(0);
+  const filtered = hasActiveFilters(appliedFilters);
 
-  async function loadLogs(newOffset = 0) {
+  async function loadLogs(newOffset = 0, active: LogFilterValues = appliedFilters) {
+    if (dateRangeProblem(active)) return; // the form already explains the problem
+    const requestId = ++latestRequest.current;
     setLoading(true);
     try {
-      const page = await listInstitutionAuditLogs(LIMIT, newOffset);
+      const page = await listInstitutionAuditLogs(LIMIT, newOffset, active);
+      if (requestId !== latestRequest.current) return; // a newer search replaced this one
       setLogs(page.items);
       setTotal(page.total);
       setOffset(newOffset);
+      setLoadedOnce(true);
     } catch (err) {
+      if (requestId !== latestRequest.current) return;
       showToast(err instanceof Error ? err.message : "Failed to load audit logs", "error");
     } finally {
-      setLoading(false);
+      if (requestId === latestRequest.current) setLoading(false);
     }
   }
 
   useEffect(() => {
-    void loadLogs(0);
-  }, []);
+    void loadLogs(0, appliedFilters);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [appliedFilters]);
 
   async function handleExport() {
     try {
@@ -73,15 +87,28 @@ export default function AuditLogsPage() {
           </button>
         </div>
 
-        {loading ? (
+        <div className="mt-6">
+          <LogFilters
+            value={filters}
+            onChange={setFilters}
+            searchLabel="Search the audit log"
+            searchPlaceholder="Search by action or document ID…"
+          />
+        </div>
+
+        {loading && !loadedOnce ? (
           <div className="mt-6"><TableSkeleton rows={6} /></div>
-        ) : logs.length === 0 ? (
+        ) : logs.length === 0 && !loading ? (
           <EmptyState
-            title="No audit logs yet"
-            message="Actions such as document registration and user changes will appear here."
+            title={filtered ? "No entries match these filters" : "No audit logs yet"}
+            message={
+              filtered
+                ? "Try a wider date range or clear the filters."
+                : "Actions such as document registration and user changes will appear here."
+            }
           />
         ) : (
-          <>
+          <div className={`transition-opacity ${loading ? "opacity-50" : ""}`} aria-busy={loading}>
             <div className="mt-6 overflow-x-auto">
               <table className="min-w-full text-left text-sm">
                 <thead className="border-b border-slate-200 text-slate-500">
@@ -114,7 +141,7 @@ export default function AuditLogsPage() {
                   type="button"
                   className="btn btn-outline text-xs"
                   disabled={offset === 0}
-                  onClick={() => void loadLogs(Math.max(0, offset - LIMIT))}
+                  onClick={() => void loadLogs(Math.max(0, offset - LIMIT), appliedFilters)}
                 >
                   Previous
                 </button>
@@ -122,13 +149,13 @@ export default function AuditLogsPage() {
                   type="button"
                   className="btn btn-outline text-xs"
                   disabled={offset + LIMIT >= total}
-                  onClick={() => void loadLogs(offset + LIMIT)}
+                  onClick={() => void loadLogs(offset + LIMIT, appliedFilters)}
                 >
                   Next
                 </button>
               </div>
             </div>
-          </>
+          </div>
         )}
       </div>
     </div>

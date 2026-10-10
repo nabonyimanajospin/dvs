@@ -1,3 +1,4 @@
+import { EMPTY_LOG_FILTERS, logFilterParams, type LogFilterValues } from "@/lib/log-filters";
 import { apiFetchWithAuth, resolveApiBase } from "@/lib/api";
 import type { ApiEnvelope } from "@/lib/api-types";
 
@@ -234,9 +235,16 @@ export type InstitutionAuditLogPage = {
   items: InstitutionAuditLogRecord[];
 };
 
-export async function listInstitutionAuditLogs(limit = 50, offset = 0): Promise<InstitutionAuditLogPage> {
+export async function listInstitutionAuditLogs(
+  limit = 50,
+  offset = 0,
+  filters: LogFilterValues = EMPTY_LOG_FILTERS,
+): Promise<InstitutionAuditLogPage> {
+  const params = logFilterParams({ ...filters, outcome: "" }); // the audit log has no "result" filter
+  params.set("limit", String(limit));
+  params.set("offset", String(offset));
   const res = await apiFetchWithAuth<ApiEnvelope<InstitutionAuditLogPage>>(
-    `/documents/audit-logs?limit=${limit}&offset=${offset}`
+    `/documents/audit-logs?${params.toString()}`
   );
   if (!res.success) throw new Error(res.error?.message || "Failed to load audit logs");
   return res.data;
