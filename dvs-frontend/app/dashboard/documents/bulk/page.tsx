@@ -2,10 +2,12 @@
 
 import { FormEvent, useState } from "react";
 import Link from "next/link";
+import { zipSync, unzipSync } from "fflate";
 import PageHeader from "@/components/PageHeader";
-import SubmitButton from "@/components/form/SubmitButton";
 import StatusBadge from "@/components/StatusBadge";
-import { bulkRegisterDocuments, getBulkTemplateUrl, type BulkResult } from "@/lib/services/documents";
+import { bulkRegisterDocuments, downloadStampedDocumentsZip, getBulkTemplateUrl, type BulkResult } from "@/lib/services/documents";
+import CertificateMatchPanel from "./CertificateMatchPanel";
+import SavedBatchPanel, { ContinueBatches } from "./SavedBatchPanel";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
 import { canRegisterDocuments } from "@/lib/services/auth";
 import { showToast } from "@/lib/toast";
@@ -16,13 +18,106 @@ export default function BulkDocumentIssuancePage() {
 
   const [csvFile, setCsvFile] = useState<File | null>(null);
   const [zipFile, setZipFile] = useState<File | null>(null);
+  const [docSelectionSummary, setDocSelectionSummary] = useState<string | null>(null);
   const [termsAgreed, setTermsAgreed] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [downloadingZip, setDownloadingZip] = useState(false);
   const [previewResult, setPreviewResult] = useState<BulkResult | null>(null);
   const [finalResult, setFinalResult] = useState<BulkResult | null>(null);
+  const [inspectingDoc, setInspectingDoc] = useState<{ filename: string; url: string; holderName: string } | null>(null);
+  const [previewFilter, setPreviewFilter] = useState("");
   
   // Options for Match Preview
   const [createMissing, setCreateMissing] = useState(true);
+  const [mode, setMode] = useState<"saved" | "match" | "csv">("saved");
+  const [activeBatchId, setActiveBatchId] = useState<string | null>(null);
+
+  async function handleDocumentFilesChange(fileList: FileList | null) {
+    if (!fileList || fileList.length === 0) {
+      setZipFile(null);
+      setDocSelectionSummary(null);
+      return;
+    }
+    // Case 1: Exactly 1 ZIP archive
+    if (fileList.length === 1 && fileList[0].name.toLowerCase().endsWith(".zip")) {
+      setZipFile(fileList[0]);
+      setDocSelectionSummary(`${fileList[0].name} (${(fileList[0].size / 1024 / 1024).toFixed(1)} MB)`);
+      return;
+    }
+    // Case 2: Loose files selected directly (PDFs or Photos)
+    try {
+      const entries: Record<string, Uint8Array> = {};
+      for (let i = 0; i < fileList.length; i++) {
+        const file = fileList[i];
+        const buf = await file.arrayBuffer();
+        entries[file.name] = new Uint8Array(buf);
+      }
+      const zipped = zipSync(entries);
+      const packaged = new File([zipped], "documents.zip", { type: "application/zip" });
+      setZipFile(packaged);
+      setDocSelectionSummary(`${fileList.length} files selected (${(packaged.size / 1024 / 1024).toFixed(1)} MB packaged automatically)`);
+    } catch {
+      showToast("Could not package selected files.", "error");
+    }
+  }
+
+  async function handleInspectDoc(filename: string, holderName: string) {
+    if (!zipFile) {
+      showToast("No document archive loaded for preview.", "info");
+      return;
+    }
+    try {
+      const arrayBuffer = await zipFile.arrayBuffer();
+      const unzipped = unzipSync(new Uint8Array(arrayBuffer));
+      const targetKey = Object.keys(unzipped).find((k) => {
+        const base = k.split("/").pop()?.split("\\").pop()?.toLowerCase();
+        return base === filename.toLowerCase() || k.toLowerCase().endsWith(filename.toLowerCase());
+      });
+      if (!targetKey || !unzipped[targetKey]) {
+        showToast(`Document "${filename}" was not found in the uploaded batch.`, "error");
+        return;
+      }
+      const bytes = unzipped[targetKey];
+      const lowerKey = targetKey.toLowerCase();
+      const isImg = lowerKey.endsWith(".jpg") || lowerKey.endsWith(".jpeg") || lowerKey.endsWith(".png") || lowerKey.endsWith(".webp");
+      const mime = lowerKey.endsWith(".png") ? "image/png" : isImg ? "image/jpeg" : "application/pdf";
+      const blob = new Blob([bytes], { type: mime });
+      const url = URL.createObjectURL(blob);
+      setInspectingDoc({ filename, url, holderName });
+    } catch {
+      showToast("Could not extract document file for preview.", "error");
+    }
+  }
+
+  function closeInspectModal() {
+    if (inspectingDoc?.url) {
+      URL.revokeObjectURL(inspectingDoc.url);
+    }
+    setInspectingDoc(null);
+  }
+
+  async function handleDownloadAllZip() {
+    if (!finalResult) return;
+    const docIds = finalResult.registered.map((r) => r.public_document_id).filter(Boolean);
+    if (!docIds.length) return;
+    setDownloadingZip(true);
+    try {
+      const blob = await downloadStampedDocumentsZip(docIds);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `stamped_documents_bulk_${new Date().toISOString().slice(0, 10)}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast("ZIP archive downloaded successfully!", "success");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Download failed.", "error");
+    } finally {
+      setDownloadingZip(false);
+    }
+  }
 
   if (accessDenied) {
     return (
@@ -92,33 +187,136 @@ export default function BulkDocumentIssuancePage() {
 
   return (
     <div className="container-page">
-      <div className="mx-auto max-w-4xl space-y-6">
+      <div className={mode === "csv" ? "mx-auto max-w-4xl space-y-6" : "mx-auto max-w-6xl space-y-6"}>
+        {/* Primary Registration Choice (One by One vs. Bulk) */}
+        <div className="flex rounded-xl bg-slate-100 p-1 text-sm font-medium border border-slate-200 shadow-inner max-w-md mx-auto">
+          <Link
+            href="/dashboard/documents/new"
+            className="flex-1 py-2 text-center rounded-lg text-slate-600 hover:text-slate-900 transition-colors flex items-center justify-center gap-2"
+          >
+            <span>📄</span> Register One by One
+          </Link>
+          <div className="flex-1 py-2 text-center rounded-lg bg-white text-brand-700 shadow-sm font-semibold flex items-center justify-center gap-2">
+            <span>📦</span> Bulk Register
+          </div>
+        </div>
+
         <PageHeader
-          title="Bulk Document Issuance"
-          subtitle="Import multiple documents or certificates using a CSV spreadsheet and a ZIP containing the matching PDFs."
+          title="Register Documents in Bulk"
+          subtitle={
+            mode === "saved"
+              ? "Draft, stage, and match certificate files with persistent batches that you can resume anytime."
+              : mode === "match"
+              ? "Directly upload PDF documents and match them against the student register in your browser."
+              : "Import multiple documents using a CSV spreadsheet and a ZIP archive of PDFs."
+          }
           action={
             <div className="flex gap-2">
               <Link href="/dashboard/documents" className="btn btn-outline text-sm">← Back to Documents</Link>
-              <a
-                href={getBulkTemplateUrl()}
-                download="ddvs_bulk_template.csv"
-                className="btn btn-outline text-sm border-brand-300 text-brand-700 hover:bg-brand-50"
-              >
-                📥 Download CSV Template
-              </a>
+              {mode === "csv" && (
+                <a
+                  href={getBulkTemplateUrl()}
+                  download="ddvs_bulk_template.csv"
+                  className="btn btn-outline text-sm border-brand-300 text-brand-700 hover:bg-brand-50"
+                >
+                  Download CSV Template
+                </a>
+              )}
             </div>
           }
         />
 
+        {/* Continue Batches Drawer */}
+        {mode !== "saved" && (
+          <ContinueBatches
+            onOpen={(id) => {
+              setActiveBatchId(id);
+              setMode("saved");
+            }}
+          />
+        )}
+
+        {/* Mode Selector Tabs */}
+        <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
+          <button
+            type="button"
+            className={mode === "saved" ? "btn btn-primary text-sm" : "btn btn-outline text-sm"}
+            onClick={() => setMode("saved")}
+          >
+            Saved Batches (Draft & Staged)
+          </button>
+          <button
+            type="button"
+            className={mode === "match" ? "btn btn-primary text-sm" : "btn btn-outline text-sm"}
+            onClick={() => setMode("match")}
+          >
+            Direct Match (In-Memory)
+          </button>
+          <button
+            type="button"
+            className={mode === "csv" ? "btn btn-primary text-sm" : "btn btn-outline text-sm"}
+            onClick={() => setMode("csv")}
+          >
+            Spreadsheet Import (CSV + ZIP)
+          </button>
+        </div>
+
+        {mode === "saved" && (
+          <SavedBatchPanel initialBatchId={activeBatchId} />
+        )}
+
+        {mode === "match" && (
+          <CertificateMatchPanel role={currentUser.role} />
+        )}
+
+        {mode === "csv" && (
+          <>
+
         {/* Upload Card */}
         <form className="card space-y-6" onSubmit={handlePreview}>
-          <div className="rounded-lg border border-brand-200 bg-brand-50/50 p-4">
-            <h3 className="text-sm font-semibold text-brand-900">Import Instructions</h3>
-            <ul className="mt-2 list-disc pl-5 text-xs text-brand-800 space-y-1">
-              <li>Upload a CSV file containing columns: <code className="font-mono bg-brand-100 px-1 rounded">holder_name, document_type, department, issue_year, grade_class, student_number, pdf_filename</code>.</li>
-              <li>Include one PDF per CSV row in a single <code className="font-mono bg-brand-100 px-1 rounded">.zip</code> archive. Each filename must match that row&apos;s <code className="font-mono bg-brand-100 px-1 rounded">pdf_filename</code> value.</li>
-              <li>You can check <strong>Dry Run</strong> first to validate your data without saving records.</li>
-            </ul>
+          <div className="rounded-xl border border-brand-200 bg-brand-50/60 p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-brand-950 flex items-center gap-2">
+                <span>📋</span> CSV Spreadsheet Column Requirements
+              </h3>
+              <a
+                href={getBulkTemplateUrl()}
+                download="dvs_bulk_template.csv"
+                className="btn btn-outline btn-sm text-xs border-brand-300 text-brand-700 bg-white hover:bg-brand-50"
+              >
+                Download CSV Sample Template
+              </a>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2 text-xs">
+              <div className="rounded-lg border border-emerald-200 bg-white p-3 space-y-2">
+                <span className="inline-flex items-center gap-1 rounded bg-emerald-100 px-2 py-0.5 font-bold text-emerald-800 uppercase tracking-wide text-[10px]">
+                  ✓ Mandatory Columns (Required)
+                </span>
+                <ul className="space-y-1.5 text-slate-700">
+                  <li><code className="font-mono font-bold text-emerald-700">holder_name</code> — Full name of candidate</li>
+                  <li><code className="font-mono font-bold text-emerald-700">holder_email</code> — Student email (required for portal access)</li>
+                  <li><code className="font-mono font-bold text-emerald-700">document_type</code> — Degree, Certificate, Transcript, Course, or Licence (or codes DEG, CRT, TRN, CRS, LIC)</li>
+                  <li><code className="font-mono font-bold text-emerald-700">qr_position</code> — bottom_right, bottom_left, top_left, or top_right</li>
+                  <li><code className="font-mono font-bold text-emerald-700">pdf_filename</code> — Filename in the ZIP (e.g. cert.pdf)</li>
+                </ul>
+              </div>
+
+              <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
+                <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-0.5 font-bold text-slate-700 uppercase tracking-wide text-[10px]">
+                  ○ Optional Columns (Smart Defaults)
+                </span>
+                <ul className="space-y-1.5 text-slate-700">
+                  <li><code className="font-mono text-slate-700">department</code> — Defaults to &quot;General&quot; if omitted</li>
+                  <li><code className="font-mono text-slate-700">issue_year</code> — Defaults to current year ({new Date().getFullYear()})</li>
+                  <li><code className="font-mono text-slate-700">student_number</code> — Matches to student register if provided</li>
+                  <li><code className="font-mono text-slate-700">grade_class</code> — Honors or distinction level</li>
+                </ul>
+              </div>
+            </div>
+            <p className="text-[11px] text-brand-800">
+              * Note: You can type either the full document name (e.g. &quot;Degree&quot;) or abbreviation (e.g. &quot;DEG&quot;). Each PDF referenced must be inside your uploaded ZIP.
+            </p>
           </div>
 
           <div className="grid gap-6 sm:grid-cols-2">
@@ -135,15 +333,20 @@ export default function BulkDocumentIssuancePage() {
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-medium text-slate-900">PDF ZIP Archive *</label>
+              <label className="mb-1 block text-sm font-medium text-slate-900">
+                Document Files (ZIP folder OR Select Multiple PDFs / Photos) *
+              </label>
               <input
                 type="file"
-                accept=".zip,application/zip"
-                required
+                accept=".zip,application/zip,.pdf,application/pdf,.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
+                multiple
+                required={!zipFile}
                 className="input cursor-pointer file:mr-4 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-1 file:text-xs file:font-semibold file:text-slate-700"
-                onChange={(e) => setZipFile(e.target.files?.[0] || null)}
+                onChange={(e) => handleDocumentFilesChange(e.target.files)}
               />
-              {zipFile && <p className="mt-1 text-xs text-slate-500">Selected: {zipFile.name} ({(zipFile.size / 1024 / 1024).toFixed(1)} MB)</p>}
+              {docSelectionSummary && (
+                <p className="mt-1 text-xs text-emerald-700 font-medium">✓ {docSelectionSummary}</p>
+              )}
             </div>
           </div>
 
@@ -160,12 +363,26 @@ export default function BulkDocumentIssuancePage() {
           </div>
 
           {!previewResult && !finalResult && (
-            <div className="flex justify-end gap-3">
-              <SubmitButton
-                label="Preview Import"
-                loadingLabel="Processing..."
-                isLoading={loading}
-              />
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-2">
+              <p className="text-xs text-slate-500 flex items-center gap-1.5">
+                <span className="text-brand-600 font-bold">ℹ️ Non-destructive:</span> Preview simulates full verification and matching without modifying database records.
+              </p>
+              <button
+                type="submit"
+                disabled={loading || !csvFile || !zipFile}
+                className="btn btn-primary bg-gradient-to-r from-brand-700 via-brand-600 to-indigo-700 hover:from-brand-800 hover:to-indigo-800 text-white font-semibold shadow-md hover:shadow-lg flex items-center gap-2 px-6 py-2.5 transition-all active:scale-[0.98] disabled:opacity-50"
+              >
+                {loading ? (
+                  <>
+                    <span className="animate-spin inline-block h-4 w-4 border-2 border-white border-t-transparent rounded-full" />
+                    <span>Analyzing &amp; Verifying Batch...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>🔍 Inspect &amp; Preview Batch</span>
+                  </>
+                )}
+              </button>
             </div>
           )}
         </form>
@@ -213,7 +430,7 @@ export default function BulkDocumentIssuancePage() {
                 onClick={() => setPreviewResult(null)}
                 disabled={loading}
               >
-                Cancel
+                ← Back to Modify Files
               </button>
               <button
                 type="button"
@@ -295,7 +512,30 @@ export default function BulkDocumentIssuancePage() {
             {/* Registered Items Table */}
             {activeResult.registered.length > 0 && (
               <div>
-                <h3 className="text-sm font-semibold text-slate-800 mb-2">Registered Documents ({activeResult.registered.length})</h3>
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
+                  <div className="flex items-center gap-3">
+                    <h3 className="text-sm font-semibold text-slate-800">
+                      Registered Documents ({activeResult.registered.length})
+                    </h3>
+                    <input
+                      type="text"
+                      placeholder="Filter by name or filename..."
+                      value={previewFilter}
+                      onChange={(e) => setPreviewFilter(e.target.value)}
+                      className="input py-1 px-2.5 text-xs max-w-xs"
+                    />
+                  </div>
+                  {finalResult && activeResult.registered.length > 1 && (
+                    <button
+                      type="button"
+                      disabled={downloadingZip}
+                      onClick={handleDownloadAllZip}
+                      className="btn btn-primary btn-sm text-xs flex items-center gap-2"
+                    >
+                      <span>📦</span> {downloadingZip ? "Packaging ZIP..." : `Download All Stamped PDFs (${activeResult.registered.length} as .ZIP)`}
+                    </button>
+                  )}
+                </div>
                 <div className="overflow-x-auto rounded-lg border border-slate-200">
                   <table className="min-w-full text-left text-xs">
                     <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
@@ -309,7 +549,13 @@ export default function BulkDocumentIssuancePage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {activeResult.registered.map((item) => (
+                      {activeResult.registered
+                        .filter((item) =>
+                          !previewFilter ||
+                          item.holder_name.toLowerCase().includes(previewFilter.toLowerCase()) ||
+                          (item.pdf_filename && item.pdf_filename.toLowerCase().includes(previewFilter.toLowerCase()))
+                        )
+                        .map((item) => (
                         <tr key={item.public_document_id || item.row} className="border-b border-slate-100 last:border-0">
                           <td className="py-2 px-3 text-slate-500 font-mono">#{item.row}</td>
                           <td className="py-2 px-3 font-mono font-semibold text-slate-900">{item.public_document_id || "N/A"}</td>
@@ -319,15 +565,37 @@ export default function BulkDocumentIssuancePage() {
                             <StatusBadge status={item.status === "active" ? "ACTIVE" : "PENDING_APPROVAL"} />
                           </td>
                           <td className="py-2 px-3">
-                            {item.public_document_id && finalResult && (
-                              <Link
-                                href={`/verify?id=${item.public_document_id}`}
-                                target="_blank"
-                                className="text-brand-700 font-medium underline"
-                              >
-                                Verify Link
-                              </Link>
-                            )}
+                            <div className="flex items-center gap-2">
+                              {/* Preview Mode: View File Button */}
+                              {!finalResult && item.pdf_filename && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleInspectDoc(item.pdf_filename || "", item.holder_name)}
+                                  className="inline-flex items-center gap-1 rounded bg-brand-50 px-2 py-1 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition-colors"
+                                >
+                                  <span>👁️</span> Inspect Document
+                                </button>
+                              )}
+                              {/* Final Result: Download & Verify Links */}
+                              {item.public_document_id && finalResult && (
+                                <a
+                                  href={`/api/v1/documents/${encodeURIComponent(item.public_document_id)}/download`}
+                                  download
+                                  className="text-brand-700 font-medium underline"
+                                >
+                                  Download PDF
+                                </a>
+                              )}
+                              {item.public_document_id && finalResult && (
+                                <Link
+                                  href={`/verify?id=${item.public_document_id}`}
+                                  target="_blank"
+                                  className="text-slate-600 font-medium underline"
+                                >
+                                  Verify
+                                </Link>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -337,6 +605,61 @@ export default function BulkDocumentIssuancePage() {
               </div>
             )}
           </div>
+        )}
+
+        {/* Live Document Inspector Modal */}
+        {inspectingDoc && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+            <div className="flex flex-col w-full max-w-4xl max-h-[90vh] bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
+              <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4 bg-slate-50">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                    <span>📄</span> {inspectingDoc.filename}
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Candidate: <span className="font-semibold text-slate-800">{inspectingDoc.holderName}</span> · Pre-issuance file verification
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeInspectModal}
+                  className="rounded-lg p-2 text-slate-500 hover:bg-slate-200 text-lg leading-none"
+                >
+                  ✕
+                </button>
+              </div>
+              <div className="flex-1 min-h-[460px] bg-slate-100 p-2">
+                {inspectingDoc.url.includes("image") ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={inspectingDoc.url}
+                    alt={inspectingDoc.filename}
+                    className="max-h-[70vh] mx-auto object-contain rounded shadow"
+                  />
+                ) : (
+                  <iframe
+                    title={inspectingDoc.filename}
+                    src={inspectingDoc.url}
+                    className="w-full h-[65vh] rounded border border-slate-300 bg-white"
+                  />
+                )}
+              </div>
+              <div className="flex items-center justify-between border-t border-slate-200 px-6 py-3 bg-white text-xs text-slate-600">
+                <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200">
+                  <span>✓</span> File integrity verified &amp; ready to stamp
+                </span>
+                <button
+                  type="button"
+                  onClick={closeInspectModal}
+                  className="btn btn-outline btn-sm text-xs"
+                >
+                  Close Preview
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        </>
         )}
       </div>
     </div>

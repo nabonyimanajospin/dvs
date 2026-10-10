@@ -106,6 +106,91 @@ export async function listDocuments(search?: string): Promise<DocumentListItem[]
   return page.items;
 }
 
+export type CertificateAlternative = {
+  student_number: string;
+  full_name: string;
+  email: string | null;
+  confidence: number;
+  reason: string;
+};
+
+export type CertificateProposal = {
+  filename: string;
+  sha256: string;
+  extracted_name: string | null;
+  extracted_student_number: string | null;
+  document_type: string;
+  document_type_label: string;
+  decision: string;
+  confidence: number;
+  student_number: string | null;
+  student_name: string | null;
+  student_email: string | null;
+  reason: string;
+  alternatives: CertificateAlternative[];
+};
+
+export type CertificateStudent = {
+  student_number: string;
+  full_name: string;
+  email: string | null;
+  department: string | null;
+};
+
+export type CertificateMatchResult = {
+  proposals: CertificateProposal[];
+  students: CertificateStudent[];
+};
+
+export async function matchCertificates(
+  pdfFiles: File[],
+  pdfZip?: File | null,
+  studentIds: string[] = [],
+): Promise<CertificateMatchResult> {
+  const form = new FormData();
+  for (const file of pdfFiles) form.append("pdf_files", file);
+  if (pdfZip) form.append("pdf_zip", pdfZip);
+  if (studentIds.length) form.append("student_ids", studentIds.join(","));
+  const res = await apiFetchWithAuth<ApiEnvelope<CertificateMatchResult>>("/documents/bulk/match", {
+    method: "POST",
+    body: form,
+  });
+  if (!res.success) throw new Error(res.error?.message || "The certificates could not be read");
+  return res.data;
+}
+
+export async function registerMatchedCertificates(
+  pdfFiles: File[],
+  assignments: { filename: string; student_number: string; document_type: string; qr_position?: string }[],
+  pdfZip?: File | null,
+): Promise<BulkResult> {
+  const form = new FormData();
+  form.append("assignments", JSON.stringify(assignments));
+  form.append("terms_agreed", "true");
+  for (const file of pdfFiles) form.append("pdf_files", file);
+  if (pdfZip) form.append("pdf_zip", pdfZip);
+  const res = await apiFetchWithAuth<ApiEnvelope<BulkResult>>("/documents/bulk/register-matched", {
+    method: "POST",
+    body: form,
+  });
+  if (!res.success) throw new Error(res.error?.message || "The batch could not be registered");
+  return res.data;
+}
+
+export async function downloadStampedDocumentsZip(publicDocumentIds: string[]): Promise<Blob> {
+  const res = await fetch(`${resolveApiBase()}/documents/bulk/download-stamped-zip`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ public_document_ids: publicDocumentIds }),
+  });
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({}));
+    throw new Error(errData?.error?.message || errData?.detail || "Could not download stamped ZIP archive");
+  }
+  return await res.blob();
+}
+
 export async function bulkRegisterDocuments(
   csvFile: File,
   pdfZip: File,
