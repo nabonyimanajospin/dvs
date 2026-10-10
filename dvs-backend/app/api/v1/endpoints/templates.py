@@ -18,6 +18,7 @@ from app.schemas.template import TemplateUpdate, TemplateResponse
 from app.services.template_service import create_template, get_templates, get_template, update_template_fields
 from app.services.template_generation_service import process_template_bulk_job
 from app.models.billing import InstitutionSubscription
+from app.models.template_generation_job import TemplateGenerationJob
 from app.services.billing_service import TEMPLATE_ENTITLED_PLAN_SLUGS, evaluate_subscription_period
 
 router = APIRouter()
@@ -26,8 +27,6 @@ TEMPLATE_PLAN_SLUGS = TEMPLATE_ENTITLED_PLAN_SLUGS
 MAX_TEMPLATE_CSV_BYTES = 10 * 1024 * 1024
 MAX_TEMPLATE_CSV_ROWS = 2_000
 ALLOWED_QR_POSITIONS = frozenset({"bottom_right", "bottom_left", "top_right", "top_left"})
-background_jobs: dict[str, dict] = {}
-background_job_institutions: dict[str, uuid.UUID] = {}
 
 def require_template_entitlement(user: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)), db: Session = Depends(get_db)):
     """Enforce role, subscription status, and the institution's template plan entitlement."""
@@ -143,43 +142,67 @@ def generate_from_template(
     file: UploadFile = File(...),
     qr_position: str = Form("bottom_right"),
     user: User = Depends(require_template_entitlement),
+    db: Session = Depends(get_db),
 ):
     """Upload a CSV and generate documents from a template"""
     if qr_position not in ALLOWED_QR_POSITIONS:
         raise HTTPException(status_code=400, detail="Invalid QR code placement")
 
+    # Own-institution check before any job exists: a foreign or unknown template is a 404.
+    get_template(db, user.institution_id, template_id)
+
     content = read_template_csv(file)
-    job_id = str(uuid.uuid4())
-    background_jobs[job_id] = {"status": "processing", "success": 0, "failed": 0}
-    background_job_institutions[job_id] = user.institution_id
+    job_id = uuid.uuid4()
+    job = TemplateGenerationJob(
+        id=job_id,
+        institution_id=user.institution_id,
+        template_id=template_id,
+        actor_user_id=user.id,
+        status="processing",
+        success_count=0,
+        failed_count=0,
+    )
+    db.add(job)
+    db.commit()
 
     background_tasks.add_task(
         process_template_bulk_job,
         user.id,
         template_id,
         content,
-        background_jobs[job_id],
+        job_id,
         qr_position,
     )
 
-    return success_response(data={"job_id": job_id, "message": "Bulk generation started in the background."})
+    return success_response(data={"job_id": str(job_id), "message": "Bulk generation started in the background."})
 
 
 @router.get("/jobs/{job_id}", response_model=ApiResponse[dict])
 def get_job_status(
     job_id: str,
-    user: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar))
+    user: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
+    db: Session = Depends(get_db),
 ):
     """Allow the owning institution to retrieve a job it already started."""
-    if (
-        job_id not in background_jobs
-        or background_job_institutions.get(job_id) != user.institution_id
-    ):
+    try:
+        parsed_id = uuid.UUID(job_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="Job not found") from exc
+    job = (
+        db.query(TemplateGenerationJob)
+        .filter(
+            TemplateGenerationJob.id == parsed_id,
+            TemplateGenerationJob.institution_id == user.institution_id,
+        )
+        .first()
+    )
+    if not job:
         raise HTTPException(status_code=404, detail="Job not found")
-    result = background_jobs[job_id]
     public_result = {
-        key: result[key]
-        for key in ("status", "success", "failed", "error")
-        if key in result
+        "status": job.status,
+        "success": job.success_count,
+        "failed": job.failed_count,
     }
+    if job.error:
+        public_result["error"] = job.error
     return success_response(data=public_result)

@@ -1,4 +1,5 @@
 import io
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
@@ -117,12 +118,27 @@ def test_process_template_bulk_job_opens_own_session_not_request_db(monkeypatch)
     from app.services import template_generation_service as tgs
 
     closed = {"n": 0}
+    job = SimpleNamespace(
+        status="processing",
+        success_count=0,
+        failed_count=0,
+        error=None,
+        finished_at=None,
+        institution_id=uuid4(),
+    )
 
     class OwnSession:
-        def query(self, *_a, **_k):
+        def query(self, model, *_a, **_k):
             q = MagicMock()
-            q.options.return_value.filter.return_value.first.return_value = None
+            if getattr(model, "__name__", "") == "TemplateGenerationJob":
+                q.filter.return_value.first.return_value = job
+            else:
+                q.options.return_value.filter.return_value.first.return_value = None
+                q.filter.return_value.first.return_value = None
             return q
+
+        def commit(self):
+            pass
 
         def close(self):
             closed["n"] += 1
@@ -131,7 +147,17 @@ def test_process_template_bulk_job_opens_own_session_not_request_db(monkeypatch)
             pass
 
     monkeypatch.setattr(tgs, "SessionLocal", OwnSession)
-    tracker = {}
-    tgs.process_template_bulk_job(uuid4(), uuid4(), "holder_name,document_type\nA,DEG\n", tracker)
+    tgs.process_template_bulk_job(uuid4(), uuid4(), "holder_name,document_type\nA,DEG\n", uuid4())
     assert closed["n"] == 1
-    assert tracker["status"] == "failed"
+    assert job.status == "failed"
+
+
+def test_template_file_type_comes_from_bytes_not_the_filename():
+    from fastapi import HTTPException
+    from app.services.template_service import template_extension_from_content
+
+    assert template_extension_from_content(b"\x89PNG\r\n\x1a\nnot-really-used") == ".png"
+    assert template_extension_from_content(b"\xff\xd8\xffnot-really-used") == ".jpg"
+    with pytest.raises(HTTPException) as exc:
+        template_extension_from_content(b"This is a text file renamed to look like a pdf")
+    assert exc.value.status_code == 400

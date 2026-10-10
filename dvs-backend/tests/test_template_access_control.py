@@ -9,8 +9,6 @@ from fastapi import UploadFile
 from unittest.mock import MagicMock
 
 from app.api.v1.endpoints.templates import (
-    background_job_institutions,
-    background_jobs,
     get_job_status,
     MAX_TEMPLATE_CSV_BYTES,
     MAX_TEMPLATE_CSV_ROWS,
@@ -87,33 +85,33 @@ def test_generate_endpoint_assigns_uuid4_job_ids():
     from app.api.v1.endpoints import templates as templates_mod
 
     source = inspect.getsource(templates_mod.generate_from_template)
-    assert "job_id = str(uuid.uuid4())" in source
+    assert "job_id = uuid.uuid4()" in source
+    assert "TemplateGenerationJob" in source
     assert templates_mod.uuid.uuid4().version == 4
 
 
 def test_template_job_status_is_scoped_to_owning_institution():
-    job_id = str(uuid4())
+    job_id = uuid4()
     owner = User(role=UserRole.registrar, institution_id=uuid4())
     other_institution = User(role=UserRole.registrar, institution_id=uuid4())
-    result = {
-        "status": "completed",
-        "success": 1,
-        "failed": 0,
-        "details": [{"row": {"holder_name": "Private Student"}, "id": "DOC-1"}],
-    }
-    background_jobs[job_id] = result
-    background_job_institutions[job_id] = owner.institution_id
+    job = SimpleNamespace(status="completed", success_count=1, failed_count=0, error=None)
 
-    try:
-        response_data = get_job_status(job_id, owner)["data"]
-        assert response_data == {"status": "completed", "success": 1, "failed": 0}
-        assert "details" not in response_data
-        with pytest.raises(HTTPException) as exc:
-            get_job_status(job_id, other_institution)
-        assert exc.value.status_code == 404
-    finally:
-        background_jobs.pop(job_id, None)
-        background_job_institutions.pop(job_id, None)
+    def session_for(institution_id):
+        query = MagicMock()
+        query.filter.return_value.first.return_value = job if institution_id == owner.institution_id else None
+        db = MagicMock()
+        db.query.return_value = query
+        return db
+
+    response_data = get_job_status(str(job_id), owner, session_for(owner.institution_id))["data"]
+    assert response_data == {"status": "completed", "success": 1, "failed": 0}
+    assert "details" not in response_data
+    with pytest.raises(HTTPException) as exc:
+        get_job_status(str(job_id), other_institution, session_for(other_institution.institution_id))
+    assert exc.value.status_code == 404
+    with pytest.raises(HTTPException) as exc:
+        get_job_status("not-a-uuid", owner, session_for(owner.institution_id))
+    assert exc.value.status_code == 404
 
 
 def test_template_csv_reader_accepts_bom_and_case_insensitive_extension():
