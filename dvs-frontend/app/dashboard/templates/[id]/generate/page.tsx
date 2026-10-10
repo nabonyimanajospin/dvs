@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
+import { CardSkeleton } from "@/components/Skeleton";
 import SubmitButton from "@/components/form/SubmitButton";
 import TemplateUpgradeNotice from "@/components/dashboard/templates/TemplateUpgradeNotice";
 import { ApiError, apiFetchWithAuth } from "@/lib/api";
@@ -98,7 +99,11 @@ export default function TemplateGeneratePage() {
 
   if (planDenied) return <TemplateUpgradeNotice />;
   if (loadingTemplate) {
-    return <div className="container-page py-8">Loading template...</div>;
+    return (
+      <div className="container-page py-8" role="status" aria-label="Loading template">
+        <CardSkeleton />
+      </div>
+    );
   }
   if (!template) return <div className="container-page py-8" role="alert">{loadError || "Template not found."}</div>;
 
@@ -176,6 +181,25 @@ export default function TemplateGeneratePage() {
                 <h3 className="text-xl font-bold text-slate-800">Processing Documents...</h3>
                 <p className="text-slate-500">Please wait while documents are being generated and registered.</p>
                 {jobPollError && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800" role="status">{jobPollError} The job may still be running; we will keep checking.</p>}
+              </>
+            ) : jobStatus.status === "interrupted" ? (
+              <>
+                <div className="mx-auto w-16 h-16 bg-amber-100 text-amber-700 rounded-full flex items-center justify-center text-3xl">!</div>
+                <h3 className="text-xl font-bold text-slate-800">Generation stopped</h3>
+                <p className="text-slate-600">{jobStatus.error || "The batch stopped before every row finished. Documents already created are saved."}</p>
+                <div className="flex justify-center gap-6 mt-4">
+                  <div className="text-center">
+                    <p className="text-3xl font-bold text-green-600">{jobStatus.success ?? 0}</p>
+                    <p className="text-sm font-medium text-slate-500 uppercase tracking-widest">Saved</p>
+                  </div>
+                  <div className="text-center">
+                    <p className="text-3xl font-bold text-red-600">{jobStatus.failed ?? 0}</p>
+                    <p className="text-sm font-medium text-slate-500 uppercase tracking-widest">Failed</p>
+                  </div>
+                </div>
+                <div className="mt-8">
+                  <button onClick={() => { setJobId(null); setJobStatus(null); }} className="btn btn-outline">Run the remaining rows</button>
+                </div>
               </>
             ) : jobStatus.status === "completed" ? (
               <>
