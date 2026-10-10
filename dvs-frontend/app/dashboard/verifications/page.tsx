@@ -13,6 +13,7 @@ import { useDebounce } from "use-debounce";
 import LogFilters from "@/components/dashboard/LogFilters";
 import { dateRangeProblem, EMPTY_LOG_FILTERS, hasActiveFilters, logFilterParams, type LogFilterValues } from "@/lib/log-filters";
 import { showToast } from "@/lib/toast";
+import { OUTCOME_LABELS, OUTCOME_STYLE } from "@/lib/outcomes";
 
 type VerificationItem = {
   document_id: string;
@@ -32,32 +33,6 @@ type VerificationPage = {
 type ApiEnvelope<T> = { success: boolean; data: T; error?: { message: string } | null };
 
 const LIMIT = 50;
-
-const OUTCOME_STYLE: Record<string, string> = {
-  VERIFIED: "bg-green-100 text-green-800",
-  NOT_FOUND: "bg-slate-100 text-slate-700",
-  REVOKED: "bg-red-100 text-red-800",
-  DISPUTED: "bg-orange-100 text-orange-800",
-  EXPIRED: "bg-yellow-100 text-yellow-800",
-  TAMPERED: "bg-red-200 text-red-900",
-  ISSUER_SUSPENDED: "bg-red-100 text-red-800",
-  ISSUER_ARCHIVED: "bg-amber-100 text-amber-800",
-  KEY_REVOKED: "bg-red-100 text-red-800",
-  STORAGE_UNAVAILABLE: "bg-amber-100 text-amber-800",
-};
-
-const OUTCOME_LABELS: Record<string, string> = {
-  VERIFIED: "Verified",
-  NOT_FOUND: "Not found",
-  REVOKED: "Revoked",
-  DISPUTED: "Disputed",
-  EXPIRED: "Expired",
-  TAMPERED: "Tampered",
-  ISSUER_SUSPENDED: "Issuer suspended",
-  ISSUER_ARCHIVED: "Issuer archived",
-  KEY_REVOKED: "Signing key revoked",
-  STORAGE_UNAVAILABLE: "Storage problem",
-};
 
 const OUTCOME_CHOICES = Object.entries(OUTCOME_LABELS).map(([value, label]) => ({ value, label }));
 
