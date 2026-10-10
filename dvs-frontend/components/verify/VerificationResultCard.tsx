@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState } from "react";
-import Link from "next/link";
 import {
   ShieldCheck,
   ShieldAlert,
@@ -19,6 +18,7 @@ import {
   ExternalLink,
   ChevronDown,
   Info,
+  Share2,
 } from "lucide-react";
 import InstitutionLogo from "@/components/InstitutionLogo";
 import { resolveApiBase } from "@/lib/api";
@@ -72,7 +72,7 @@ export const STATUS_CONFIG: Record<
   },
   TAMPERED: {
     tone: "danger",
-    borderClass: "border-rose-400 shadow-rose-500/15 animate-pulse",
+    borderClass: "border-rose-400 shadow-rose-500/15",
     bgClass: "bg-gradient-to-b from-rose-50 via-white to-rose-50/40",
     textClass: "text-rose-950",
     badgeBg: "bg-rose-700",
@@ -85,10 +85,10 @@ export const STATUS_CONFIG: Record<
   },
   REVOKED: {
     tone: "danger",
-    borderClass: "border-amber-300 shadow-amber-500/10",
-    bgClass: "bg-gradient-to-b from-amber-50/80 via-white to-amber-50/20",
-    textClass: "text-amber-950",
-    badgeBg: "bg-amber-700",
+    borderClass: "border-rose-300 shadow-rose-500/10",
+    bgClass: "bg-gradient-to-b from-rose-50/80 via-white to-rose-50/20",
+    textClass: "text-rose-950",
+    badgeBg: "bg-rose-700",
     badgeText: "text-white",
     label: "REVOKED",
     title: "Document Officially Revoked",
@@ -121,6 +121,32 @@ export const STATUS_CONFIG: Record<
     description:
       "This credential is under investigation by the issuing institution. Verification is provisionally paused.",
     icon: Scale,
+  },
+  ISSUER_ARCHIVED: {
+    tone: "warning",
+    borderClass: "border-amber-300 shadow-amber-500/10",
+    bgClass: "bg-gradient-to-b from-amber-50/80 via-white to-amber-50/20",
+    textClass: "text-amber-950",
+    badgeBg: "bg-amber-600",
+    badgeText: "text-white",
+    label: "ISSUER ARCHIVED",
+    title: "Authentic as issued",
+    description:
+      "Authentic as issued. The issuer is archived and no longer on the platform, so this credential can't be confirmed as current.",
+    icon: AlertTriangle,
+  },
+  KEY_REVOKED: {
+    tone: "danger",
+    borderClass: "border-rose-300 shadow-rose-500/10",
+    bgClass: "bg-gradient-to-b from-rose-50/80 via-white to-rose-50/20",
+    textClass: "text-rose-950",
+    badgeBg: "bg-rose-700",
+    badgeText: "text-white",
+    label: "SIGNING KEY REVOKED",
+    title: "Issuer signing key revoked",
+    description:
+      "The issuer's signing key has been revoked. This credential cannot be confirmed.",
+    icon: ShieldAlert,
   },
   ISSUER_SUSPENDED: {
     tone: "danger",
@@ -189,6 +215,21 @@ export default function VerificationResultCard({
     }
   };
 
+  const registeredOn = data.created_at ? new Date(data.created_at) : null;
+  const verifiedChecks = [
+    data.signature_verified === true ? "Digital signature is valid" : null,
+    data.has_pdf === true ? "Official PDF matches the registered copy" : null,
+    data.institution_name ? `Issued by ${data.institution_name}` : null,
+    registeredOn && !Number.isNaN(registeredOn.getTime())
+      ? `Registered on ${registeredOn.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })}`
+      : null,
+  ].filter((check): check is string => Boolean(check));
+  const canNativeShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
+
+  const shareResult = () => {
+    navigator.share({ title: "DDVS verification result", url: permalink }).catch(() => {});
+  };
+
   const officialPdfUrl = data.stamped_pdf_url
     ? `${resolveApiBase()}/verification/${encodeURIComponent(data.public_document_id)}/pdf`
     : null;
@@ -204,7 +245,7 @@ export default function VerificationResultCard({
       {/* Top Banner Row */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-black/5">
         <div className="flex items-center gap-3 min-w-0">
-          {(data.institution_name || data.institution_logo_url) && (
+          {data.institution_logo_url && (
             <div className="shrink-0 p-1 bg-white rounded-xl shadow-sm border border-slate-100">
               <InstitutionLogo
                 logoUrl={data.institution_logo_url}
@@ -272,34 +313,32 @@ export default function VerificationResultCard({
             <h1 className={`text-xl sm:text-2xl font-black tracking-tight ${config.textClass}`}>
               {config.title}
             </h1>
-            <p className="mt-1 text-xs sm:text-sm text-slate-600 leading-relaxed font-normal">
+            <p className="mt-1.5 text-sm sm:text-base text-slate-700 leading-relaxed font-normal">
               {data.reason || config.description}
             </p>
+            {data.status === "ISSUER_ARCHIVED" && data.archive_reason ? (
+              <p className="mt-2 text-xs sm:text-sm text-amber-950 leading-relaxed">
+                Archive note: {data.archive_reason}
+              </p>
+            ) : null}
           </div>
         </div>
       </div>
 
-      {/* VERIFIED SPECIFIC: High-Trust Assurance Indicators */}
-      {isVerified && (
+      {/* VERIFIED SPECIFIC: only what was actually checked for this record */}
+      {isVerified && verifiedChecks.length > 0 && (
         <div className="mt-5 pt-4 border-t border-emerald-100/80">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div className="flex items-center gap-2 text-xs font-medium text-emerald-900 bg-emerald-50/80 px-3 py-2 rounded-lg border border-emerald-200/50">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>Ed25519 Cryptographic Signature Valid</span>
-            </div>
-            <div className="flex items-center gap-2 text-xs font-medium text-emerald-900 bg-emerald-50/80 px-3 py-2 rounded-lg border border-emerald-200/50">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>Official Stamped PDF Sealed</span>
-            </div>
-            <div className="flex items-center gap-2 text-xs font-medium text-emerald-900 bg-emerald-50/80 px-3 py-2 rounded-lg border border-emerald-200/50">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>Active in National / Issuer Registry</span>
-            </div>
-            <div className="flex items-center gap-2 text-xs font-medium text-emerald-900 bg-emerald-50/80 px-3 py-2 rounded-lg border border-emerald-200/50">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>Holder Identity Confirmed by Registrar</span>
-            </div>
-          </div>
+          <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2.5" aria-label="What was checked">
+            {verifiedChecks.map((check) => (
+              <li
+                key={check}
+                className="flex items-center gap-2 text-sm font-medium text-emerald-900 bg-emerald-50/80 px-3 py-2.5 rounded-lg border border-emerald-200/50"
+              >
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden="true" />
+                <span>{check}</span>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 
@@ -327,7 +366,7 @@ export default function VerificationResultCard({
             Security Alert: Altered Artifact
           </div>
           <p className="leading-relaxed">
-            The cryptographic checksum (SHA-256) of the submitted document does not match the tamper-proof signature stored in the DDVS registry. This strongly indicates that the document has been forged, edited, or manipulated after being signed.
+            The record or file being checked does not match the tamper-proof signature the issuer registered in DDVS. This strongly indicates that the document was forged, edited, or altered after it was signed.
           </p>
         </div>
       )}
@@ -354,6 +393,18 @@ export default function VerificationResultCard({
               </>
             )}
           </button>
+
+          {canNativeShare && isVerified && (
+            <button
+              type="button"
+              onClick={shareResult}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 hover:text-slate-900 active:scale-95"
+              title="Share this verification result"
+            >
+              <Share2 className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+              <span>Share</span>
+            </button>
+          )}
 
           {/* Show QR Modal button */}
           {onOpenQrModal && isVerified && (
@@ -396,13 +447,6 @@ export default function VerificationResultCard({
           )}
         </div>
 
-        {/* Verification again link */}
-        <Link
-          href="/verify"
-          className="text-xs font-medium text-slate-500 hover:text-brand-700 hover:underline transition-colors"
-        >
-          Verify another document →
-        </Link>
       </div>
 
       {/* Technical Audit Hash Accordion */}
