@@ -40,7 +40,7 @@ from app.services.admin_service import (
     revoke_institution_key as revoke_institution_key_service,
 )
 from app.services.audit import write_audit_log, verify_audit_chain as _verify_audit_chain_service
-from app.services.billing_service import admin_assign_plan, get_admin_finance_summary, list_admin_billing, record_manual_institution_payment
+from app.services.billing_service import admin_assign_plan, admin_update_plan, get_admin_finance_summary, list_admin_billing, record_manual_institution_payment
 from app.services.bulk_document_service import sanitize_csv_cell
 from app.services.support_service import (
     list_admin_support_messages,
@@ -1205,6 +1205,27 @@ def admin_billing_overview(
         data=list_admin_billing(db),
         request_id=getattr(request.state, "request_id", None),
     )
+
+
+class AdminUpdatePlanPayload(BaseModel):
+    monthly_price_rwf: int | None = Field(None, ge=1, le=100_000_000)
+    document_limit_monthly: int | None = Field(None, ge=1, le=1_000_000)
+    user_limit: int | None = Field(None, ge=1, le=100_000)
+    description: str | None = Field(None, max_length=500)
+    is_selectable: bool | None = None
+
+
+@router.patch("/billing/plans/{plan_slug}")
+def admin_edit_plan(
+    plan_slug: str,
+    payload: AdminUpdatePlanPayload,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    """Change a paid plan's price, limits or text. Takes effect immediately for everyone."""
+    data = admin_update_plan(db, plan_slug.strip().lower(), actor=actor, **payload.model_dump(exclude_unset=True))
+    return success_response(data=data, request_id=getattr(request.state, "request_id", None))
 
 
 @router.patch("/billing/institutions/{institution_id}/plan")

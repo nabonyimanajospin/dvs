@@ -210,3 +210,31 @@ def test_a_batch_over_the_monthly_plan_limit_is_refused_before_anything_is_issue
     with pytest.raises(HTTPException) as caught:
         billing_service.assert_batch_fits_plan(db, inst.id, 11)
     assert caught.value.status_code == 402 and "Nothing has been issued" in caught.value.detail
+
+
+# ── the super admin can edit a plan and it applies at once ──
+
+def test_super_admin_plan_edit_changes_what_everyone_sees_immediately(state):
+    from app.services.billing_service import admin_update_plan, list_admin_billing
+    db, inst, admin, staff = state
+    seed_subscription_plans(db)
+    admin_update_plan(db, "starter", monthly_price_rwf=18000, document_limit_monthly=200, actor=admin)
+    plans = {p["slug"]: p for p in list_admin_billing(db)["plans"]}
+    assert plans["starter"]["price_monthly_rwf"] == 18000 and plans["starter"]["document_limit_monthly"] == 200
+    assert plans["starter"]["features"][0]["label"].startswith("Up to 200 documents")
+    assert db.query(AuditLog).filter_by(action="billing.plan_edited").count() == 1
+
+
+def test_a_plan_edit_that_breaks_the_ladder_is_refused(state):
+    from app.services.billing_service import admin_update_plan
+    db, inst, admin, staff = state
+    seed_subscription_plans(db)
+    with pytest.raises(HTTPException) as caught:
+        admin_update_plan(db, "starter", document_limit_monthly=100, actor=admin)  # fewer than Free's 150
+    assert caught.value.status_code == 400 and "fewer documents" in caught.value.detail
+    with pytest.raises(HTTPException) as caught:
+        admin_update_plan(db, "growth", monthly_price_rwf=10000, actor=admin)  # cheaper than Starter
+    assert "cannot cost less" in caught.value.detail
+    with pytest.raises(HTTPException) as caught:
+        admin_update_plan(db, "free", document_limit_monthly=999, actor=admin)
+    assert caught.value.status_code == 404
