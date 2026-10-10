@@ -417,6 +417,92 @@ def export_institution_audit_logs(
     )
 
 
+@router.get("/reports/summary")
+def institution_report_summary(
+    request: Request,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
+):
+    """Issuance and verification numbers for this institution over a period (default: last 30 days)."""
+    from datetime import date as _date, timedelta as _timedelta
+    from sqlalchemy import func
+    from app.models.logs import VerificationLog
+
+    start, end = _day_bounds(date_from, date_to)
+    if start is None and end is None:
+        today = _date.today()
+        start = datetime.combine(today - _timedelta(days=29), datetime.min.time())
+        end = datetime.combine(today + _timedelta(days=1), datetime.min.time())
+    elif start is None:
+        start = end - _timedelta(days=30)
+    elif end is None:
+        end = datetime.combine(_date.today() + _timedelta(days=1), datetime.min.time())
+    if (end - start).days > 366:
+        raise HTTPException(status_code=400, detail="Choose a period of one year or less.")
+
+    documents = db.query(Document).filter(
+        Document.institution_id == actor.institution_id,
+        Document.deleted_at.is_(None),
+        Document.created_at >= start,
+        Document.created_at < end,
+    )
+    by_type = dict(
+        documents.with_entities(Document.document_type, func.count(Document.id)).group_by(Document.document_type).all()
+    )
+    by_status = {
+        (status.value if hasattr(status, "value") else str(status)): count
+        for status, count in documents.with_entities(Document.status, func.count(Document.id))
+        .group_by(Document.status)
+        .all()
+    }
+    issued_by_day = [
+        {"day": str(day), "count": count}
+        for day, count in documents.with_entities(func.date(Document.created_at), func.count(Document.id))
+        .group_by(func.date(Document.created_at))
+        .order_by(func.date(Document.created_at))
+        .all()
+    ]
+
+    institution_doc_ids = select(Document.public_document_id).where(Document.institution_id == actor.institution_id)
+    checks = db.query(VerificationLog).filter(
+        VerificationLog.public_document_id.in_(institution_doc_ids),
+        VerificationLog.checked_at >= start,
+        VerificationLog.checked_at < end,
+    )
+    by_outcome = dict(
+        checks.with_entities(VerificationLog.outcome, func.count(VerificationLog.id)).group_by(VerificationLog.outcome).all()
+    )
+    checks_by_day = [
+        {"day": str(day), "count": count}
+        for day, count in checks.with_entities(func.date(VerificationLog.checked_at), func.count(VerificationLog.id))
+        .group_by(func.date(VerificationLog.checked_at))
+        .order_by(func.date(VerificationLog.checked_at))
+        .all()
+    ]
+    warnings = {key: by_outcome.get(key, 0) for key in ("TAMPERED", "REVOKED", "KEY_REVOKED", "ISSUER_SUSPENDED")}
+
+    return success_response(
+        data={
+            "period": {"from": start.date().isoformat(), "to": (end - _timedelta(days=1)).date().isoformat()},
+            "issued": {
+                "total": sum(by_type.values()),
+                "by_type": by_type,
+                "by_status": by_status,
+                "by_day": issued_by_day,
+            },
+            "verifications": {
+                "total": sum(by_outcome.values()),
+                "by_outcome": by_outcome,
+                "by_day": checks_by_day,
+                "warnings": warnings,
+            },
+        },
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
 @router.get("/audit-logs")
 def list_institution_audit_logs(
     request: Request,
