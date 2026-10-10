@@ -302,3 +302,37 @@ export async function revokeDocument(publicDocumentId: string, reason: string): 
 export function getInstitutionAuditLogExportUrl(): string {
   return `${resolveApiBase()}/documents/audit-logs/export`;
 }
+
+
+export type DocumentHistory = {
+  document: {
+    public_document_id: string;
+    holder_name: string;
+    document_type: string;
+    department: string;
+    issue_year: number;
+    grade_class: string | null;
+    status: string;
+    created_at: string;
+    expires_at: string | null;
+    revoke_reason: string | null;
+    is_signed: boolean;
+    has_stamped_pdf: boolean;
+    student_number: string | null;
+  };
+  timeline: { at: string; label: string; by: string; note: string | null }[];
+  checks: { total: number; last_checked_at: string | null; by_outcome: Record<string, number> };
+};
+
+export async function getDocumentHistory(publicDocumentId: string): Promise<DocumentHistory> {
+  const res = await apiFetchWithAuth<ApiEnvelope<DocumentHistory>>(
+    `/documents/${encodeURIComponent(publicDocumentId)}/history`,
+  );
+  if (!res.success) throw new Error(res.error?.message || "Could not load this document");
+  return res.data;
+}
+
+/** The page that shows one document and its history. */
+export function documentPageHref(publicDocumentId: string): string {
+  return `/dashboard/documents/view?id=${encodeURIComponent(publicDocumentId)}`;
+}

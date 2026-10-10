@@ -11,6 +11,7 @@ import { getEffectiveRole } from "@/lib/services/auth";
 import {
   attachDocumentPdf,
   approveDocument,
+  documentPageHref,
   listDocumentPage,
   revokeDocument,
   type DocumentListItem,
@@ -195,7 +196,7 @@ export default function DocumentsPage() {
               <div key={item.id} className="rounded-lg border border-slate-200 bg-slate-50 p-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="break-all font-mono text-xs font-semibold text-slate-700">{item.public_document_id}</p>
+                    <Link href={documentPageHref(item.public_document_id)} className="break-all font-mono text-xs font-semibold text-brand-700 underline decoration-dotted underline-offset-2 hover:text-brand-900">{item.public_document_id}</Link>
                     <p className="mt-2 text-sm font-semibold text-slate-900">{item.holder_name}</p>
                     <p className="mt-1 text-xs text-slate-500">{item.document_type} | {item.issue_year}</p>
                   </div>
@@ -254,7 +255,7 @@ export default function DocumentsPage() {
                 {documents.map((item) => (
                   <Fragment key={item.id}>
                     <tr className="border-b border-slate-100 last:border-b-0">
-                      <td className="py-3 pr-4 font-mono text-xs text-slate-700">{item.public_document_id}</td>
+                      <td className="py-3 pr-4 font-mono text-xs"><Link href={documentPageHref(item.public_document_id)} className="text-brand-700 underline decoration-dotted underline-offset-2 hover:text-brand-900">{item.public_document_id}</Link></td>
                       <td className="py-3 pr-4 text-slate-800">
                         {item.student_id ? (
                           <Link
