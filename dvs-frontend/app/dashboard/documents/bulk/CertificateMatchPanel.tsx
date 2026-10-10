@@ -5,7 +5,6 @@ import Link from "next/link";
 import { unzipSync } from "fflate";
 import StatusBadge from "@/components/StatusBadge";
 import {
-  downloadStampedDocumentsZip,
   matchCertificates,
   registerMatchedCertificates,
   type BulkResult,
@@ -13,6 +12,7 @@ import {
   type CertificateStudent,
 } from "@/lib/services/documents";
 import { showToast } from "@/lib/toast";
+import BulkDownloadButtons from "@/components/dashboard/BulkDownloadButtons";
 import QrPositionPicker from "@/components/dashboard/QrPositionPicker";
 import { resolveApiBase } from "@/lib/api";
 import { listStudentPage, type StudentListItem } from "@/lib/services/students";
@@ -81,31 +81,6 @@ export default function CertificateMatchPanel({ role }: Props) {
   const [result, setResult] = useState<BulkResult | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [qrPosition, setQrPosition] = useState<string>("bottom_right");
-  const [downloadingZip, setDownloadingZip] = useState(false);
-
-  async function handleDownloadAllZip() {
-    if (!result) return;
-    const docIds = result.registered.map((r) => r.public_document_id).filter(Boolean);
-    if (!docIds.length) return;
-    setDownloadingZip(true);
-    try {
-      const blob = await downloadStampedDocumentsZip(docIds);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `stamped_certificates_${new Date().toISOString().slice(0, 10)}.zip`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      showToast("ZIP archive downloaded successfully!", "success");
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "Download failed.", "error");
-    } finally {
-      setDownloadingZip(false);
-    }
-  }
-
   const filesByName = useMemo(() => new Map(files.map((file) => [fileKey(file.name), file])), [files]);
   const pending = proposals.filter((item) => choices[item.filename]?.status === "pending");
   const kept = proposals.filter((item) => choices[item.filename]?.status === "kept");
@@ -634,16 +609,6 @@ export default function CertificateMatchPanel({ role }: Props) {
                   : "These records stay pending until an institution administrator approves them."}
               </p>
             </div>
-            {result.registered_count > 1 && (
-              <button
-                type="button"
-                className="btn btn-primary flex items-center gap-2 text-sm"
-                disabled={downloadingZip}
-                onClick={handleDownloadAllZip}
-              >
-                <span>📦</span> {downloadingZip ? "Packaging ZIP..." : `Download All Stamped PDFs (${result.registered_count} Files as .ZIP)`}
-              </button>
-            )}
           </div>
           <ul className="space-y-2 text-sm">
             {result.registered.map((item) => (
@@ -672,17 +637,13 @@ export default function CertificateMatchPanel({ role }: Props) {
               {result.failed.map((item) => <li key={`${item.row}-${item.error}`}>{item.error}</li>)}
             </ul>
           )}
+          {result.registered_count > 1 && (
+            <BulkDownloadButtons
+              count={result.registered_count}
+              documentIds={result.registered.map((item) => item.public_document_id).filter(Boolean) as string[]}
+            />
+          )}
           <div className="flex flex-wrap gap-3 pt-2">
-            {result.registered_count > 1 && (
-              <button
-                type="button"
-                className="btn btn-primary flex items-center gap-2"
-                disabled={downloadingZip}
-                onClick={handleDownloadAllZip}
-              >
-                <span>📦</span> Download All Stamped PDFs (.ZIP)
-              </button>
-            )}
             <button type="button" className="btn btn-outline" onClick={reset}>Register another batch</button>
           </div>
         </div>

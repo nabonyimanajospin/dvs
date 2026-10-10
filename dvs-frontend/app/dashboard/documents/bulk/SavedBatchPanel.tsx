@@ -5,7 +5,6 @@ import Link from "next/link";
 import { CardSkeleton } from "@/components/Skeleton";
 import { resolveApiBase } from "@/lib/api";
 import {
-  getBatchDownloadZipUrl,
   cancelBatch,
   createBatch,
   getBatch,
@@ -24,6 +23,7 @@ import {
   type MatchCounts,
 } from "@/lib/services/batches";
 import { showToast } from "@/lib/toast";
+import BulkDownloadButtons from "@/components/dashboard/BulkDownloadButtons";
 import QrPositionPicker from "@/components/dashboard/QrPositionPicker";
 
 const TYPES = ["CRT", "DEG", "TRN", "CRS", "LIC"];
@@ -615,19 +615,14 @@ export default function SavedBatchPanel({ initialBatchId = null }: { initialBatc
                 </div>
               </div>
 
+              {registrationResult.registered_count > 1 && (
+                <BulkDownloadButtons batchId={batch.id} count={registrationResult.registered_count} />
+              )}
+
               <div className="flex flex-wrap gap-3 pt-2">
                 <Link href="/dashboard/documents" className="btn btn-primary text-sm">
                   View in Document Registry →
                 </Link>
-                {registrationResult.registered_count > 1 && (
-                  <a
-                    href={getBatchDownloadZipUrl(batch.id)}
-                    download
-                    className="btn btn-outline text-sm border-brand-300 text-brand-700 hover:bg-brand-50 flex items-center gap-2"
-                  >
-                    <span>📦</span> Download All Stamped PDFs (.ZIP)
-                  </a>
-                )}
                 <button
                   type="button"
                   className="btn btn-outline text-sm"
