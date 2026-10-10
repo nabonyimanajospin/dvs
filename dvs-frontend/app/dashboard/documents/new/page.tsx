@@ -4,6 +4,7 @@ import { FormEvent, Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
+import { CardSkeleton } from "@/components/Skeleton";
 import SubmitButton from "@/components/form/SubmitButton";
 import TextField from "@/components/form/TextField";
 import { resolveApiBase, resolveBackendOrigin } from "@/lib/api";
@@ -15,11 +16,11 @@ import { getInstitutionSettings, type InstitutionSettings } from "@/lib/services
 import { showToast } from "@/lib/toast";
 
 const DOCUMENT_TYPES = [
-  { value: "DEG", label: "Degree" },
-  { value: "TRN", label: "Training" },
-  { value: "CRS", label: "Course" },
-  { value: "LIC", label: "License" },
-  { value: "CRT", label: "Certificate" },
+  { value: "DEG", label: "Degree (DEG) — Bachelor, Master, PhD" },
+  { value: "CRT", label: "Certificate (CRT) — Completion, Achievement, Diploma" },
+  { value: "TRN", label: "Academic Transcript (TRN) — Official Grade Record" },
+  { value: "CRS", label: "Course Certificate (CRS) — Short Course / Workshop" },
+  { value: "LIC", label: "Professional Licence (LIC) — Board Accreditation" },
 ];
 
 const EVIDENCE_TYPES = [
@@ -134,7 +135,7 @@ function RegisterDocumentWizardPage() {
   const [customDocumentId, setCustomDocumentId] = useState("");
   const [customIdAgreedAt, setCustomIdAgreedAt] = useState<string | null>(null);
 
-  const [planSlug, setPlanSlug] = useState<string | null>(null);
+  const planSlug = currentUser?.plan_slug ?? null;
 
   useEffect(() => {
     async function loadSettings() {
@@ -152,19 +153,6 @@ function RegisterDocumentWizardPage() {
       }
     }
     void loadSettings();
-  }, []);
-
-  useEffect(() => {
-    async function fetchBilling() {
-      try {
-        const { getInstitutionBilling } = await import("@/lib/services/billing");
-        const billing = await getInstitutionBilling();
-        setPlanSlug(billing.plan.slug);
-      } catch (err) {
-        console.error(err);
-      }
-    }
-    fetchBilling();
   }, []);
 
   // Server-side student search (debounced) — finds beyond the first page
@@ -502,9 +490,24 @@ function RegisterDocumentWizardPage() {
         {/* Progress Header */}
         {!registeredDoc && (
           <div className="mb-8">
-            <div className="flex items-center gap-3 mb-4">
+            <div className="flex items-center justify-between mb-4">
               <Link href="/dashboard" className="text-sm text-slate-400 hover:text-brand-700 transition-colors">← Dashboard</Link>
+              <Link href="/dashboard/documents" className="text-sm text-slate-400 hover:text-brand-700 transition-colors">All Documents →</Link>
             </div>
+
+            {/* Primary Registration Choice (One by One vs. Bulk) */}
+            <div className="flex rounded-xl bg-slate-100 p-1 text-sm font-medium border border-slate-200 shadow-inner max-w-md mx-auto mb-6">
+              <div className="flex-1 py-2 text-center rounded-lg bg-white text-brand-700 shadow-sm font-semibold flex items-center justify-center gap-2">
+                <span>📄</span> Register One by One
+              </div>
+              <Link
+                href="/dashboard/documents/bulk"
+                className="flex-1 py-2 text-center rounded-lg text-slate-600 hover:text-slate-900 transition-colors flex items-center justify-center gap-2"
+              >
+                <span>📦</span> Bulk Register
+              </Link>
+            </div>
+
             <PageHeader
               title="Upload and Secure Document"
               subtitle="Upload the certificate PDF first when you have it. If the file is not ready, create the record now and attach the PDF before approval."
@@ -685,11 +688,18 @@ function RegisterDocumentWizardPage() {
               
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-sm font-medium">Document Type *</label>
-                  <select className="input" value={docDetails.document_type} onChange={(e) => setDocDetails(p => ({...p, document_type: e.target.value}))} required>
-                    <option value="" disabled>Select type</option>
+                  <label className="mb-1 block text-sm font-medium text-slate-800">Document Type *</label>
+                  <select
+                    className="input cursor-pointer bg-white text-slate-900 font-medium"
+                    value={docDetails.document_type}
+                    onChange={(e) => setDocDetails(p => ({...p, document_type: e.target.value}))}
+                    required
+                  >
+                    <option value="" disabled className="text-slate-400">Select document type...</option>
                     {DOCUMENT_TYPES.map((item) => (
-                      <option key={item.value} value={item.value}>{item.label}</option>
+                      <option key={item.value} value={item.value} className="text-slate-900 bg-white py-1">
+                        {item.label}
+                      </option>
                     ))}
                   </select>
                 </div>
@@ -1055,7 +1065,9 @@ function RegisterDocumentWizardPage() {
 function RegisterDocumentWizardFallback() {
   return (
     <div className="container-page py-8">
-      <div className="animate-pulse text-slate-500">Loading registration form...</div>
+      <div role="status" aria-label="Loading registration form">
+        <CardSkeleton />
+      </div>
     </div>
   );
 }

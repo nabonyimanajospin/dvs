@@ -144,8 +144,8 @@ export default function DocumentsPage() {
           action={
             <div className="flex items-center gap-2">
               <Link href="/dashboard" className="btn btn-outline text-sm">← Dashboard</Link>
-              <Link href="/dashboard/documents/new" className="btn btn-primary">Upload &amp; Secure</Link>
-              <Link href="/dashboard/documents/bulk" className="btn btn-outline">Bulk Upload</Link>
+              <Link href="/dashboard/documents/new" className="btn btn-primary text-sm">Register One by One</Link>
+              <Link href="/dashboard/documents/bulk" className="btn btn-outline text-sm border-brand-300 text-brand-700 hover:bg-brand-50">Bulk Register</Link>
             </div>
           }
         />
