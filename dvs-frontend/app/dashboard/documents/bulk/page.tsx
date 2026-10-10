@@ -4,8 +4,9 @@ import { FormEvent, useState } from "react";
 import Link from "next/link";
 import { zipSync, unzipSync } from "fflate";
 import PageHeader from "@/components/PageHeader";
+import BulkDownloadButtons from "@/components/dashboard/BulkDownloadButtons";
 import StatusBadge from "@/components/StatusBadge";
-import { bulkRegisterDocuments, downloadStampedDocumentsZip, getBulkTemplateUrl, type BulkResult } from "@/lib/services/documents";
+import { bulkRegisterDocuments, getBulkTemplateUrl, type BulkResult } from "@/lib/services/documents";
 import CertificateMatchPanel from "./CertificateMatchPanel";
 import SavedBatchPanel, { ContinueBatches } from "./SavedBatchPanel";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
@@ -21,7 +22,6 @@ export default function BulkDocumentIssuancePage() {
   const [docSelectionSummary, setDocSelectionSummary] = useState<string | null>(null);
   const [termsAgreed, setTermsAgreed] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [downloadingZip, setDownloadingZip] = useState(false);
   const [previewResult, setPreviewResult] = useState<BulkResult | null>(null);
   const [finalResult, setFinalResult] = useState<BulkResult | null>(null);
   const [inspectingDoc, setInspectingDoc] = useState<{ filename: string; url: string; holderName: string } | null>(null);
@@ -95,29 +95,6 @@ export default function BulkDocumentIssuancePage() {
       URL.revokeObjectURL(inspectingDoc.url);
     }
     setInspectingDoc(null);
-  }
-
-  async function handleDownloadAllZip() {
-    if (!finalResult) return;
-    const docIds = finalResult.registered.map((r) => r.public_document_id).filter(Boolean);
-    if (!docIds.length) return;
-    setDownloadingZip(true);
-    try {
-      const blob = await downloadStampedDocumentsZip(docIds);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `stamped_documents_bulk_${new Date().toISOString().slice(0, 10)}.zip`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      showToast("ZIP archive downloaded successfully!", "success");
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "Download failed.", "error");
-    } finally {
-      setDownloadingZip(false);
-    }
   }
 
   if (accessDenied) {
@@ -510,6 +487,13 @@ export default function BulkDocumentIssuancePage() {
               </div>
             )}
 
+            {finalResult && activeResult.registered.length > 1 && (
+              <BulkDownloadButtons
+                count={activeResult.registered.length}
+                documentIds={activeResult.registered.map((item) => item.public_document_id).filter(Boolean) as string[]}
+              />
+            )}
+
             {/* Registered Items Table */}
             {activeResult.registered.length > 0 && (
               <div>
@@ -526,16 +510,6 @@ export default function BulkDocumentIssuancePage() {
                       className="input py-1 px-2.5 text-xs max-w-xs"
                     />
                   </div>
-                  {finalResult && activeResult.registered.length > 1 && (
-                    <button
-                      type="button"
-                      disabled={downloadingZip}
-                      onClick={handleDownloadAllZip}
-                      className="btn btn-primary btn-sm text-xs flex items-center gap-2"
-                    >
-                      <span>📦</span> {downloadingZip ? "Packaging ZIP..." : `Download All Stamped PDFs (${activeResult.registered.length} as .ZIP)`}
-                    </button>
-                  )}
                 </div>
                 <div className="overflow-x-auto rounded-lg border border-slate-200">
                   <table className="min-w-full text-left text-xs">
