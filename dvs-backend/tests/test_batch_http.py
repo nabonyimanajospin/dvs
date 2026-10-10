@@ -549,9 +549,83 @@ def test_batch_registration_endpoint():
         }
         res = client.post(f"/api/v1/batches/{batch.id}/register", json={"terms_agreed": True})
         assert res.status_code == 200
+        # The batch was saved with "do not email holders": registration must pass that on.
+        assert mock_reg.call_args.kwargs["notify_holders"] is False
         data = res.json()["data"]
         assert data["registered_count"] == 1
         db.refresh(batch)
         assert batch.status == "completed"
 
     db.close()
+
+
+def _blank_pdf() -> bytes:
+    import io as _io
+    import pypdf as _pypdf
+
+    writer = _pypdf.PdfWriter()
+    writer.add_blank_page(width=612, height=792)
+    out = _io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def _stamp_client():
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    db = sessionmaker(bind=engine)()
+    institution = Institution(
+        id=uuid4(), name="Stamp Institution", code="INST-STAMP", official_email="office@stamp.test",
+        status=InstitutionStatus.approved, terms_agreed_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        retired_public_keys=[],
+    )
+    user = User(
+        id=uuid4(), institution_id=institution.id, email="admin@stamp.test", password_hash="x",
+        role=UserRole.institution_admin, is_active=True, must_change_password=False,
+    )
+    db.add_all([institution, user])
+    db.commit()
+    app = FastAPI()
+    app.include_router(batch_routes.router, prefix="/api/v1/batches")
+    app.add_exception_handler(HTTPException, http_exception_handler)
+    app.dependency_overrides[get_current_user] = lambda: user
+    app.dependency_overrides[get_db] = lambda: db
+    return TestClient(app)
+
+
+def test_stamp_preview_returns_the_document_with_a_simulated_stamp():
+    import io as _io
+    import pypdf as _pypdf
+
+    client = _stamp_client()
+    with patch.object(batch_routes, "assert_batch_allowed"), \
+         patch.object(batch_routes, "require_batch", return_value=object()), \
+         patch.object(batch_routes, "read_batch_file", return_value=("cert.pdf", _blank_pdf())):
+        res = client.get(f"/api/v1/batches/{uuid4()}/files/{uuid4()}/stamp-preview", params={"position": "top_right"})
+    assert res.status_code == 200
+    assert res.headers["content-type"] == "application/pdf"
+    assert res.headers["cache-control"] == "no-store"
+    text = _pypdf.PdfReader(_io.BytesIO(res.content)).pages[0].extract_text()
+    assert "SIMULATION" in text and "DVS VERIFIED" not in text
+
+
+def test_stamp_preview_rejects_an_unknown_corner():
+    client = _stamp_client()
+    with patch.object(batch_routes, "assert_batch_allowed"):
+        res = client.get(f"/api/v1/batches/{uuid4()}/files/{uuid4()}/stamp-preview", params={"position": "middle"})
+    assert res.status_code == 400
+
+
+def test_stamp_preview_of_an_unreadable_file_is_a_clear_error():
+    client = _stamp_client()
+    with patch.object(batch_routes, "assert_batch_allowed"), \
+         patch.object(batch_routes, "require_batch", return_value=object()), \
+         patch.object(batch_routes, "read_batch_file", return_value=("bad.pdf", b"not a pdf")):
+        res = client.get(f"/api/v1/batches/{uuid4()}/files/{uuid4()}/stamp-preview")
+    assert res.status_code == 422
+
+
+def test_register_rejects_an_unknown_corner_instead_of_guessing():
+    client = _stamp_client()
+    res = client.post(f"/api/v1/batches/{uuid4()}/register", json={"terms_agreed": True, "qr_position": "middle"})
+    assert res.status_code == 422

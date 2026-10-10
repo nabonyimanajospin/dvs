@@ -130,6 +130,7 @@ ROUTES = [
     ("GET", "/batches/{batch}/download-zip", {}),
     ("POST", "/batches/{batch}/files", {"files": [("files", PDF)]}),
     ("GET", "/batches/{batch}/files/{file}", {}),
+    ("GET", "/batches/{batch}/files/{file}/stamp-preview", {}),
     ("GET", "/batches/{batch}/items", {}),
     ("PATCH", "/batches/{batch}/items/{item}", {"json": {"issue_year": 2000}}),
     ("POST", "/batches/{batch}/recipients", {"data": {"student_ids": ""}}),

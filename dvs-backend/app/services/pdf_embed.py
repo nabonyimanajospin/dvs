@@ -4,89 +4,56 @@ from pypdf import PdfReader, PdfWriter
 from reportlab.lib.units import cm
 from reportlab.pdfgen import canvas
 
+POSITIONS = ("bottom_right", "bottom_left", "top_left", "top_right")
 
-def embed_qr_in_pdf(pdf_bytes: bytes, qr_bytes: bytes, document_id: str, position: str = "bottom_right") -> bytes:
-    """
-    Embed the QR code stamp into one of four corners of the first page of the PDF.
-    Valid positions: "bottom_right" (default), "bottom_left", "top_left", "top_right".
-    Includes a white background, thin border, DVS label, and document ID.
-    Returns the modified PDF as bytes.
-    """
-    qr_size   = 3.2 * cm
-    padding   = 0.15 * cm
-    margin    = 0  # flush to corner
-    label_h   = 0.35 * cm
-    id_h      = 0.3 * cm
-    box_w     = qr_size + padding * 2
-    box_h     = qr_size + padding * 2 + label_h + id_h
+_QR_SIZE = 3.2 * cm
+_PADDING = 0.15 * cm
+_LABEL_H = 0.35 * cm
+_ID_H = 0.3 * cm
+_BOX_W = _QR_SIZE + _PADDING * 2
+_BOX_H = _QR_SIZE + _PADDING * 2 + _LABEL_H + _ID_H
+# Most office printers cannot print the last few millimetres of a sheet, so the stamp keeps
+# a small gap from the edge. A stamp flush with the edge could be cut off on paper.
+_PRINT_MARGIN = 0.5 * cm
 
+
+def stamp_box(page_width: float, page_height: float, position: str) -> tuple[float, float, float, float]:
+    """Where the stamp goes on a page: (x, y, width, height) in PDF points, origin bottom-left.
+
+    The real stamp and the preview both use this, so the preview is exactly where the stamp will be.
+    """
+    pos = (position or "bottom_right").strip().lower()
+    left = _PRINT_MARGIN
+    right = page_width - _BOX_W - _PRINT_MARGIN
+    bottom = _PRINT_MARGIN
+    top = page_height - _BOX_H - _PRINT_MARGIN
+    if pos == "bottom_left":
+        x, y = left, bottom
+    elif pos == "top_left":
+        x, y = left, top
+    elif pos == "top_right":
+        x, y = right, top
+    else:  # anything unknown falls back to bottom_right
+        x, y = right, bottom
+    return x, y, _BOX_W, _BOX_H
+
+
+def _merge_overlay(pdf_bytes: bytes, draw) -> bytes:
+    """Draw on a transparent sheet the size of page 1 and merge it onto the first page."""
     reader = PdfReader(io.BytesIO(pdf_bytes))
     writer = PdfWriter()
 
-    first_page  = reader.pages[0]
-    page_width  = float(first_page.mediabox.width)
+    first_page = reader.pages[0]
+    page_width = float(first_page.mediabox.width)
     page_height = float(first_page.mediabox.height)
 
     overlay_buffer = io.BytesIO()
     c = canvas.Canvas(overlay_buffer, pagesize=(page_width, page_height))
-
-    # Calculate box coordinates based on requested corner position
-    pos = (position or "bottom_right").strip().lower()
-    if pos == "bottom_left":
-        box_x = margin
-        box_y = margin
-    elif pos == "top_left":
-        box_x = margin
-        box_y = page_height - box_h - margin
-    elif pos == "top_right":
-        box_x = page_width - box_w - margin
-        box_y = page_height - box_h - margin
-    else:  # default to bottom_right
-        box_x = page_width - box_w - margin
-        box_y = margin
-
-    # White background
-    c.setFillColorRGB(1, 1, 1)
-    c.setStrokeColorRGB(0.7, 0.7, 0.7)
-    c.roundRect(box_x, box_y, box_w, box_h, 4, fill=1, stroke=1)
-
-    # "DVS Verified" label at top of box
-    c.setFillColorRGB(0.05, 0.43, 0.72)
-    c.setFont("Helvetica-Bold", 6)
-    c.drawCentredString(
-        box_x + box_w / 2,
-        box_y + box_h - label_h + 0.05 * cm,
-        "DVS VERIFIED"
-    )
-
-    # QR image
-    from reportlab.lib.utils import ImageReader
-    qr_x = box_x + padding
-    qr_y = box_y + id_h + padding
-    c.drawImage(ImageReader(io.BytesIO(qr_bytes)), qr_x, qr_y, width=qr_size, height=qr_size)
-
-    # Document ID at bottom of box
-    c.setFillColorRGB(0.4, 0.4, 0.4)
-    c.setFont("Helvetica", 4.5)
-    short_id = document_id if len(document_id) <= 28 else document_id[:28]
-    c.drawCentredString(box_x + box_w / 2, box_y + 0.06 * cm, short_id)
-
-    # Diagonal watermark across the full page
-    c.saveState()
-    c.setFillColorRGB(0.05, 0.43, 0.72)
-    c.setFont("Helvetica-Bold", 48)
-    c.setFillAlpha(0.04)
-    c.translate(page_width / 2, page_height / 2)
-    c.rotate(45)
-    c.drawCentredString(0, 0, "DVS VERIFIED")
-    c.restoreState()
-
+    draw(c, page_width, page_height)
     c.save()
     overlay_buffer.seek(0)
 
-    overlay_page = PdfReader(overlay_buffer).pages[0]
-    first_page.merge_page(overlay_page)
-
+    first_page.merge_page(PdfReader(overlay_buffer).pages[0])
     writer.add_page(first_page)
     for page in reader.pages[1:]:
         writer.add_page(page)
@@ -95,3 +62,101 @@ def embed_qr_in_pdf(pdf_bytes: bytes, qr_bytes: bytes, document_id: str, positio
     writer.write(output)
     output.seek(0)
     return output.read()
+
+
+def embed_qr_in_pdf(pdf_bytes: bytes, qr_bytes: bytes, document_id: str, position: str = "bottom_right") -> bytes:
+    """
+    Embed the QR code stamp into one of four corners of the first page of the PDF.
+    Valid positions: "bottom_right" (default), "bottom_left", "top_left", "top_right".
+    Includes a white background, thin border, DVS label, and document ID.
+    Returns the modified PDF as bytes.
+    """
+
+    def draw(c, page_width, page_height):
+        box_x, box_y, box_w, box_h = stamp_box(page_width, page_height, position)
+
+        # White background
+        c.setFillColorRGB(1, 1, 1)
+        c.setStrokeColorRGB(0.7, 0.7, 0.7)
+        c.roundRect(box_x, box_y, box_w, box_h, 4, fill=1, stroke=1)
+
+        # "DVS Verified" label at top of box
+        c.setFillColorRGB(0.05, 0.43, 0.72)
+        c.setFont("Helvetica-Bold", 6)
+        c.drawCentredString(box_x + box_w / 2, box_y + box_h - _LABEL_H + 0.05 * cm, "DVS VERIFIED")
+
+        # QR image
+        from reportlab.lib.utils import ImageReader
+
+        c.drawImage(
+            ImageReader(io.BytesIO(qr_bytes)),
+            box_x + _PADDING,
+            box_y + _ID_H + _PADDING,
+            width=_QR_SIZE,
+            height=_QR_SIZE,
+        )
+
+        # Document ID at bottom of box
+        c.setFillColorRGB(0.4, 0.4, 0.4)
+        c.setFont("Helvetica", 4.5)
+        short_id = document_id if len(document_id) <= 28 else document_id[:28]
+        c.drawCentredString(box_x + box_w / 2, box_y + 0.06 * cm, short_id)
+
+        # Diagonal watermark across the full page
+        c.saveState()
+        c.setFillColorRGB(0.05, 0.43, 0.72)
+        c.setFont("Helvetica-Bold", 48)
+        c.setFillAlpha(0.04)
+        c.translate(page_width / 2, page_height / 2)
+        c.rotate(45)
+        c.drawCentredString(0, 0, "DVS VERIFIED")
+        c.restoreState()
+
+    return _merge_overlay(pdf_bytes, draw)
+
+
+def render_stamp_preview(pdf_bytes: bytes, sample_qr_bytes: bytes, position: str = "bottom_right") -> bytes:
+    """The document with a SIMULATED stamp where the real one will go.
+
+    The preview is deliberately unlike the real stamp (dashed red border, "SIMULATION" across
+    it, no document ID, a QR that points nowhere) so nobody can mistake it for an issued document.
+    """
+
+    def draw(c, page_width, page_height):
+        box_x, box_y, box_w, box_h = stamp_box(page_width, page_height, position)
+
+        c.setFillColorRGB(1, 1, 1)
+        c.setStrokeColorRGB(0.8, 0.1, 0.1)
+        c.setDash(3, 2)
+        c.setLineWidth(1)
+        c.roundRect(box_x, box_y, box_w, box_h, 4, fill=1, stroke=1)
+        c.setDash()
+
+        from reportlab.lib.utils import ImageReader
+
+        c.saveState()
+        c.setFillAlpha(0.35)
+        c.drawImage(
+            ImageReader(io.BytesIO(sample_qr_bytes)),
+            box_x + _PADDING,
+            box_y + _ID_H + _PADDING,
+            width=_QR_SIZE,
+            height=_QR_SIZE,
+        )
+        c.restoreState()
+
+        c.setFillColorRGB(0.8, 0.1, 0.1)
+        c.setFont("Helvetica-Bold", 6)
+        c.drawCentredString(box_x + box_w / 2, box_y + box_h - _LABEL_H + 0.05 * cm, "STAMP PREVIEW")
+        c.setFont("Helvetica", 4.5)
+        c.drawCentredString(box_x + box_w / 2, box_y + 0.06 * cm, "not a real QR code")
+
+        c.saveState()
+        c.setFont("Helvetica-Bold", 15)
+        c.setFillAlpha(0.55)
+        c.translate(box_x + box_w / 2, box_y + box_h / 2)
+        c.rotate(35)
+        c.drawCentredString(0, 0, "SIMULATION")
+        c.restoreState()
+
+    return _merge_overlay(pdf_bytes, draw)

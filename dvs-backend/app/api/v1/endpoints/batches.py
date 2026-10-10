@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Literal
+
 import io
 import logging
 import re
@@ -41,6 +43,8 @@ from app.services.batch_service import (
     update_batch_item,
 )
 from app.services.batch_zip import inspect_loose_pdfs, inspect_zip
+from app.services.pdf_embed import POSITIONS, render_stamp_preview
+from app.services.qr import generate_qr_bytes
 
 router = APIRouter()
 
@@ -268,6 +272,32 @@ def preview_file_endpoint(
     )
 
 
+@router.get("/{batch_id}/files/{file_id}/stamp-preview")
+def stamp_preview_endpoint(
+    batch_id: UUID,
+    file_id: UUID,
+    position: str = "bottom_right",
+    db: Session = Depends(get_db),
+    actor: User = Depends(_READ),
+):
+    """The uploaded document with a clearly marked SIMULATION of the QR stamp in the chosen corner."""
+    _gate(db, actor)
+    chosen = position.strip().lower()
+    if chosen not in POSITIONS:
+        raise HTTPException(status_code=400, detail="Choose a corner: " + ", ".join(POSITIONS) + ".")
+    batch = require_batch(db, batch_id, actor.institution_id)
+    _filename, data = read_batch_file(db, batch, file_id)
+    try:
+        preview = render_stamp_preview(data, generate_qr_bytes("PREVIEW"), chosen)
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail="This file could not be previewed.") from exc
+    return Response(
+        content=preview,
+        media_type="application/pdf",
+        headers={"Content-Disposition": 'inline; filename="stamp-preview.pdf"', "Cache-Control": "no-store"},
+    )
+
+
 class ItemUpdateRequest(BaseModel):
     recipient_id: UUID | None = None
     document_type: str | None = None
@@ -280,7 +310,8 @@ class ItemUpdateRequest(BaseModel):
 
 class BatchRegisterRequest(BaseModel):
     terms_agreed: bool = True
-    qr_position: str = "bottom_right"
+    # An unknown corner is an error, not a silent switch to bottom_right.
+    qr_position: Literal["top_left", "top_right", "bottom_left", "bottom_right"] = "bottom_right"
 
 
 @router.patch("/{batch_id}/items/{item_id}")
