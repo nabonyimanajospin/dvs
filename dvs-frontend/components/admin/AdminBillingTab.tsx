@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import PageHeader from "@/components/PageHeader";
+import AssignPlanModal from "@/components/admin/AssignPlanModal";
+import PlanCatalogEditor from "@/components/admin/PlanCatalogEditor";
 import { TableSkeleton } from "@/components/Skeleton";
 import {
   confirmAdminPayment,
@@ -73,6 +75,7 @@ export default function AdminBillingTab() {
   }
 
   const [submitting, setSubmitting] = useState(false);
+  const [assignFor, setAssignFor] = useState<AdminPaymentInstitutionWithClaim | null>(null);
 
   async function loadData() {
     setLoading(true);
@@ -210,6 +213,8 @@ export default function AdminBillingTab() {
           </p>
         </div>
       </div>
+
+      <PlanCatalogEditor />
 
       {/* Awaiting Verification Queue Section */}
       {pendingClaims.length > 0 && (
@@ -399,6 +404,13 @@ export default function AdminBillingTab() {
                       >
                         Extend (+Days)
                       </button>
+                      <button
+                        className="btn btn-outline text-[11px] py-1 px-2 text-slate-600"
+                        disabled={submitting}
+                        onClick={() => setAssignFor(inst)}
+                      >
+                        Change plan
+                      </button>
                       <a
                         href={`/api/v1/admin/payments/institutions/${inst.id}/invoice`}
                         target="_blank"
@@ -415,6 +427,17 @@ export default function AdminBillingTab() {
           </div>
         )}
       </div>
+
+      {assignFor && (
+        <AssignPlanModal
+          institution={assignFor}
+          onClose={() => setAssignFor(null)}
+          onDone={() => {
+            setAssignFor(null);
+            void loadData();
+          }}
+        />
+      )}
 
       {/* Confirm Payment Modal */}
       {confirmModal && (

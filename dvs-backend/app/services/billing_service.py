@@ -915,6 +915,74 @@ def record_manual_institution_payment(
     return get_institution_billing(db, institution_id)
 
 
+def admin_update_plan(
+    db: Session,
+    plan_slug: str,
+    *,
+    monthly_price_rwf: int | None = None,
+    document_limit_monthly: int | None = None,
+    user_limit: int | None = None,
+    description: str | None = None,
+    is_selectable: bool | None = None,
+    actor: User,
+) -> dict:
+    """Let the super admin change a paid plan. The next page load, payment claim or document
+    issued uses the new values: nothing is cached and there is no restart."""
+    from app.services.audit import write_audit_log
+
+    plan = db.query(SubscriptionPlan).filter(SubscriptionPlan.slug == plan_slug).with_for_update().first()
+    if plan is None or plan.slug == "free":
+        raise HTTPException(status_code=404, detail="Plan not found")
+    before = {"monthly_price_rwf": (plan.price_annual_rwf or 0) // 10, "document_limit_monthly": plan.document_limit_monthly,
+              "user_limit": plan.user_limit, "is_selectable": plan.is_selectable}
+    if monthly_price_rwf is not None:
+        if monthly_price_rwf <= 0:
+            raise HTTPException(status_code=400, detail="The monthly price must be more than zero.")
+        plan.price_annual_rwf = monthly_price_rwf * 10  # the monthly price is a tenth of the stored yearly one
+    if document_limit_monthly is not None:
+        if document_limit_monthly < 1:
+            raise HTTPException(status_code=400, detail="The monthly document limit must be at least 1.")
+        plan.document_limit_monthly = document_limit_monthly
+        features = list(plan.features) if isinstance(plan.features, list) else []
+        if features and isinstance(features[0], dict) and "documents / month" in str(features[0].get("label", "")):
+            features[0] = {**features[0], "label": documents_feature(document_limit_monthly)}
+            plan.features = features
+    if user_limit is not None:
+        if user_limit < 1:
+            raise HTTPException(status_code=400, detail="The user limit must be at least 1.")
+        plan.user_limit = user_limit
+    if description is not None:
+        plan.description = description.strip()[:500]
+    if is_selectable is not None:
+        plan.is_selectable = is_selectable
+
+    # The ladder must make sense: a higher plan never costs less or allows fewer documents than the one below.
+    free = db.query(SubscriptionPlan).filter(SubscriptionPlan.slug == "free").first()
+    ladder = ([free] if free else []) + (
+        db.query(SubscriptionPlan)
+        .filter(SubscriptionPlan.slug.in_(["starter", "growth", "institutional"]), SubscriptionPlan.is_active.is_(True))
+        .order_by(SubscriptionPlan.sort_order.asc())
+        .all()
+    )
+    for lower, higher in zip(ladder, ladder[1:]):
+        if (higher.document_limit_monthly or 0) < (lower.document_limit_monthly or 0):
+            db.rollback()  # discard the rejected edit
+            raise HTTPException(status_code=400, detail=f"{higher.name} cannot allow fewer documents than {lower.name}.")
+        if (higher.price_annual_rwf or 0) < (lower.price_annual_rwf or 0):
+            db.rollback()  # discard the rejected edit
+            raise HTTPException(status_code=400, detail=f"{higher.name} cannot cost less than {lower.name}.")
+
+    write_audit_log(
+        db, action="billing.plan_edited", target_type="subscription_plan", target_id=plan.slug,
+        actor_user_id=actor.id, actor_role=actor.role.value,
+        metadata={"before": before, "after": {"monthly_price_rwf": (plan.price_annual_rwf or 0) // 10,
+                  "document_limit_monthly": plan.document_limit_monthly, "user_limit": plan.user_limit,
+                  "is_selectable": plan.is_selectable}},
+    )
+    db.commit()
+    return _plan_to_dict(plan, is_comped=False)
+
+
 def list_admin_billing(db: Session) -> dict:
     seed_subscription_plans(db)
     plans = (

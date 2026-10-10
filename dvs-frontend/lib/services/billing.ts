@@ -328,3 +328,16 @@ export async function confirmBillingPayment(sessionId: string): Promise<Institut
   if (!res.success) throw new Error(res.error?.message || "Payment confirmation failed");
   return res.data.billing;
 }
+
+export async function adminUpdatePlan(
+  planSlug: string,
+  payload: { monthly_price_rwf?: number; document_limit_monthly?: number; user_limit?: number; description?: string; is_selectable?: boolean },
+): Promise<BillingPlan> {
+  const res = await apiFetchWithAuth<ApiEnvelope<BillingPlan>>(`/admin/billing/plans/${encodeURIComponent(planSlug)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.success) throw new Error(res.error?.message || "Failed to update the plan");
+  return res.data;
+}
