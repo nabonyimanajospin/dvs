@@ -65,9 +65,11 @@ export function SessionUserProvider({ children }: { children: ReactNode }) {
       if (cached) {
         setUser(cached);
         setReady(true);
-        return;
       }
 
+      // The event means the session may have changed (for example it expired), so always
+      // confirm with the server. A confirmed "signed out" removes the user; a network
+      // problem keeps what is already on screen.
       void resolveCurrentUser({ force: true })
         .then((current) => {
           setUser(current);
@@ -75,8 +77,10 @@ export function SessionUserProvider({ children }: { children: ReactNode }) {
         })
         .catch((error: unknown) => {
           setReady(true);
-          setUser(null);
-          setSessionError(error instanceof Error ? error.message : "Connection unavailable.");
+          if (!getCachedUser()) {
+            setUser(null);
+            setSessionError(error instanceof Error ? error.message : "Connection unavailable.");
+          }
         });
     });
   }, []);
