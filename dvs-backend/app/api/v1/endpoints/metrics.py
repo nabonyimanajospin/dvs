@@ -13,16 +13,15 @@ Performance: aggregate DB counts are cached for CACHE_TTL_SECONDS to avoid
 running a full table-scan on every scrape.
 """
 import os
-import time
 import threading
-from typing import Optional
+import time
 
 import psutil
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.database import get_db, engine
+from app.core.database import engine, get_db
 from app.models.document import Document
 from app.models.logs import VerificationLog
 
@@ -54,7 +53,7 @@ def _get_cached_counts(db: Session) -> dict:
         return dict(_cached_counts)
 
 
-def _check_metrics_auth(request: Request) -> Optional[Response]:
+def _check_metrics_auth(request: Request) -> Response | None:
     """Return a 401 Response if the request does not present the correct token.
 
     Returns None when auth passes (token matches or METRICS_TOKEN is empty in

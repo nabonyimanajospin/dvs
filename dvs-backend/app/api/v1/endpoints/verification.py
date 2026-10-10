@@ -1,11 +1,21 @@
 import secrets
 from urllib.parse import quote
-from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response, File, UploadFile
+
+from fastapi import (
+    APIRouter,
+    Body,
+    Depends,
+    File,
+    HTTPException,
+    Request,
+    Response,
+    UploadFile,
+)
 from fastapi.responses import Response as _FastAPIResponse
 from sqlalchemy.orm import Session
 
-from app.core.cookies import PROOF_ACCESS_COOKIE, set_proof_access_cookies
 from app.core.config import settings
+from app.core.cookies import PROOF_ACCESS_COOKIE, set_proof_access_cookies
 from app.core.database import get_db
 from app.core.responses import success_response
 from app.models.document import Document
@@ -76,8 +86,8 @@ def public_stats(request: Request, db: Session = Depends(get_db)):
     if not _public_stats_limiter.allow_request(f"stats:{client_ip}"):
         raise HTTPException(status_code=429, detail="Rate limit exceeded")
     
-    from app.models.institution import Institution
     from app.models.enums import DocumentStatus
+    from app.models.institution import Institution
     from app.models.logs import VerificationLog
     from app.services.stats_cache import get_public_stats, set_public_stats
 
@@ -114,7 +124,10 @@ def public_institutions(request: Request, db: Session = Depends(get_db)):
         raise HTTPException(status_code=429, detail="Rate limit exceeded")
     
     from app.models.institution import Institution
-    from app.services.stats_cache import get_public_institutions, set_public_institutions
+    from app.services.stats_cache import (
+        get_public_institutions,
+        set_public_institutions,
+    )
 
     # Only return cached list if it has items (do not lock in an empty list)
     cached = get_public_institutions()
@@ -160,7 +173,9 @@ def get_dynamic_qr(
     db: Session = Depends(get_db),
 ):
     import re
+
     from fastapi import HTTPException
+
     from app.services.qr import generate_qr_bytes
     if not re.match(r"^[A-Za-z0-9\-_/]+$", public_document_id):
         raise HTTPException(status_code=400, detail="Invalid document ID")
@@ -514,7 +529,7 @@ def verify_file(
                 extracted_doc_id = candidate
                 break
     except Exception as e:
-        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+        import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
         extracted_doc_id = None
 
     if extracted_doc_id:

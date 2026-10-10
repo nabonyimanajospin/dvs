@@ -10,9 +10,9 @@ import hashlib
 import os
 import uuid
 
+from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
-from cryptography.hazmat.primitives import hashes
 
 from app.core.config import settings
 
@@ -50,7 +50,7 @@ class EnvelopeKMSProvider(KMSProvider):
 
     def _derive_kek(self, institution_id: str | uuid.UUID, salt: bytes) -> bytes:
         inst_str = str(institution_id).strip().lower()
-        context_info = f"dvs:kek:{inst_str}".encode("utf-8")
+        context_info = f"dvs:kek:{inst_str}".encode()
         kdf = PBKDF2HMAC(
             algorithm=hashes.SHA256(),
             length=32,  # 256-bit key for AES-256-GCM
@@ -103,6 +103,7 @@ class EnvelopeKMSProvider(KMSProvider):
     def _legacy_decrypt(self, payload: str) -> bytes:
         """Legacy AES/Fernet fallback for historical static-key encrypted payloads."""
         import base64
+
         from cryptography.fernet import Fernet
 
         legacy_secret = settings.SIGNING_KEY_PASSWORD.strip()
@@ -150,7 +151,7 @@ def get_kms_provider() -> KMSProvider:
                 raise ValueError(
                     "KMS_PROVIDER='aws' requires the 'boto3' package. "
                     "Run: pip install boto3>=1.34.0"
-                )
+                ) from None
         else:
             # "local" remains a compatibility alias for the envelope provider.
             _kms_instance = EnvelopeKMSProvider()

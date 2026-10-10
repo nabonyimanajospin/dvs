@@ -6,6 +6,7 @@ from urllib.parse import quote
 
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.models.document import Document
 from app.models.enums import DocumentStatus, InstitutionStatus
 from app.models.logs import VerificationLog
@@ -16,11 +17,12 @@ from app.services.evidence_metadata import (
 )
 from app.services.file_integrity import sha256_bytes
 from app.services.otp_service import issue_proof_access_token
-from app.services.signing import verify_signature_for_institution, snapshot_diverged_fields
+from app.services.signing import (
+    snapshot_diverged_fields,
+    verify_signature_for_institution,
+)
 from app.services.storage import stamped_storage_key, storage
 from app.services.verify_cache import invalidate_verify_cache
-
-from app.core.config import settings
 
 # Outcome constants — use these everywhere instead of raw strings
 OUTCOME_VERIFIED = "VERIFIED"
@@ -261,7 +263,7 @@ def _base_doc_data(row: Document, lock_details: bool = False) -> dict:
         try:
             snap = json.loads(row.credential_snapshot)
         except Exception as e:
-            import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+            import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
             pass
 
     return {
@@ -312,7 +314,7 @@ def _cached_result_still_authoritative(
             .first()
         )
     except Exception as e:
-        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+        import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
         # If we can't check, do not serve the cache — force the full path.
         invalidate_verify_cache(public_document_id)
         return False
@@ -333,7 +335,7 @@ def _cached_result_still_authoritative(
         "expired": OUTCOME_EXPIRED,
         "pending_approval": OUTCOME_NOT_FOUND,
     }
-    expected_cached_outcome = live_map.get(str(doc_status), None)
+    expected_cached_outcome = live_map.get(str(doc_status))
     if expected_cached_outcome and cached_status != expected_cached_outcome:
         invalidate_verify_cache(public_document_id)
         return False
@@ -647,8 +649,8 @@ def verify_document_and_log(
         # Q34: Use transactional outbox instead of fire-and-forget daemon thread.
         # The outbox entry is committed atomically with the verification log so the
         # alert cannot be silently lost if the process restarts mid-request.
-        from app.services.outbox_service import queue_transactional_email
         from app.core.config import settings as _cfg
+        from app.services.outbox_service import queue_transactional_email
         tamper_body = (
             "<p>A document with a broken digital signature was detected during public verification.</p>"
             f"<ul><li><strong>Document ID:</strong> {public_document_id}</li>"

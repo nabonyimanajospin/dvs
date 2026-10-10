@@ -2,7 +2,9 @@
 from sqlalchemy import JSON, create_engine
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
+
 from app.core.config import settings
+
 
 class Base(DeclarativeBase):
     pass
@@ -24,6 +26,7 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 import logging
 import time
+
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 

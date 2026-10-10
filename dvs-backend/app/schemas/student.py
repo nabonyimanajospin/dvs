@@ -1,7 +1,14 @@
 from datetime import date, datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 MIN_ACADEMIC_YEAR = 1900
 MAX_ENROLLMENT_YEARS_AHEAD = 1

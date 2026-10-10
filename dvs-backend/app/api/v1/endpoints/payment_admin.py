@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_roles, require_active_roles
+from app.api.deps import require_active_roles, require_roles
 from app.core.database import get_db
 from app.core.responses import success_response
 from app.models.enums import UserRole

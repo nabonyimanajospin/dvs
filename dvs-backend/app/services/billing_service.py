@@ -761,7 +761,11 @@ def create_institution_plan_checkout(
     Start plan purchase: Stripe Checkout when card payments are live,
     otherwise immediate waived activation (early access preview).
     """
-    from app.services.payment_service import card_payments_configured, create_card_checkout, payment_public_config
+    from app.services.payment_service import (
+        card_payments_configured,
+        create_card_checkout,
+        payment_public_config,
+    )
 
     plan = _validate_paid_plan_slug(db, plan_slug)
     inst = db.query(Institution).filter(Institution.id == institution_id).first()
@@ -1296,6 +1300,7 @@ def _reminder_key_for_days(days_left: int) -> str | None:
 def process_subscription_reminders_and_expiry(db: Session) -> int:
     """Reconcile exact expiry timestamps and queue one reminder per purchased period."""
     from hashlib import sha256
+
     from app.models.support import SubscriptionReminderLog
     from app.services.audit import write_audit_log
     from app.services.outbox_service import queue_transactional_email

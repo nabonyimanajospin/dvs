@@ -20,6 +20,7 @@ from app.core.config import settings
 from app.models.enums import UserRole
 from app.models.student import Student
 from app.models.user import User
+from app.services import upload_validation
 from app.services.document_service import create_document_record
 from app.services.email_service import (
     dispatch_email_async,
@@ -27,7 +28,6 @@ from app.services.email_service import (
     send_document_registered_student_notice,
 )
 from app.services.storage import storage
-from app.services import upload_validation
 
 REQUIRED_COLUMNS = {
     "holder_name",
@@ -572,7 +572,7 @@ def register_bulk_documents(
         try:
             db.commit()
         except Exception as e:
-            import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+            import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
             try:
                 db.rollback()
             except Exception as rollback_error:

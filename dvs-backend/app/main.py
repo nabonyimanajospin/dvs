@@ -1,5 +1,5 @@
-import os
 import json
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -28,6 +28,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app import models  # noqa: F401
 from app.api.v1.router import api_router
 from app.core.database import SessionLocal
 from app.core.exceptions import (
@@ -35,10 +36,9 @@ from app.core.exceptions import (
     unhandled_exception_handler,
     validation_exception_handler,
 )
-from app import models  # noqa: F401
+from app.middleware.csrf import validate_csrf
 from app.middleware.request_id import attach_request_id
 from app.middleware.security_headers import add_security_headers
-from app.middleware.csrf import validate_csrf
 from app.models.institution import Institution
 
 Path(settings.UPLOAD_DIR).mkdir(parents=True, exist_ok=True)
@@ -87,6 +87,7 @@ async def lifespan(app: FastAPI):
     # Tests start the app many times and do not need them.
     if not os.environ.get("PYTEST_CURRENT_TEST"):
         import threading
+
         from app.services.upload_validation import warm_pdf_sandbox
 
         threading.Thread(target=warm_pdf_sandbox, name="pdf-sandbox-warmup", daemon=True).start()
@@ -94,13 +95,19 @@ async def lifespan(app: FastAPI):
     # Run self-healing and subscription seeding tasks on startup
     db: Session = SessionLocal()
     try:
-        from app.services.admin_service import _ensure_admin_users_for_approved_institutions, heal_institution_admin_password_flags
+        from app.services.admin_service import (
+            _ensure_admin_users_for_approved_institutions,
+            heal_institution_admin_password_flags,
+        )
         from app.services.billing_service import (
-            seed_subscription_plans,
             ensure_institution_subscription,
             process_subscription_reminders_and_expiry,
+            seed_subscription_plans,
         )
-        from app.services.trial_service import seed_default_pricing_tiers, evaluate_all_institution_trials
+        from app.services.trial_service import (
+            evaluate_all_institution_trials,
+            seed_default_pricing_tiers,
+        )
 
         seed_subscription_plans(db)
         seed_default_pricing_tiers(db)
@@ -111,7 +118,9 @@ async def lifespan(app: FastAPI):
         db.commit()
         process_subscription_reminders_and_expiry(db)
         evaluate_all_institution_trials(db)
-        from app.services.template_generation_service import mark_interrupted_template_jobs
+        from app.services.template_generation_service import (
+            mark_interrupted_template_jobs,
+        )
 
         mark_interrupted_template_jobs(db)
         from app.services.batch_service import maintain_batches_on_startup
@@ -256,7 +265,7 @@ def detailed_health() -> dict:
             r.ping()
             checks["redis"] = "ok"
         except Exception as e:
-            import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+            import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
             checks["redis"] = "error"
     else:
         checks["redis"] = "not_configured"
@@ -275,7 +284,7 @@ def detailed_health() -> dict:
                 "overflow": pool.overflow(),
             }
     except Exception as e:
-        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+        import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
         pass
 
     payload = {

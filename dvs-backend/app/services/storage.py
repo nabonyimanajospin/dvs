@@ -118,7 +118,7 @@ class MinIOStorageBackend:
             self._client.stat_object(self._bucket, key)
             return True
         except Exception as e:
-            import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+            import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
             return False
 
     def delete(self, key: str) -> None:

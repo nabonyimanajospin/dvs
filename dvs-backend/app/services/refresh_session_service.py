@@ -42,7 +42,7 @@ def issue_refresh_token(db: Session, user_id: UUID, family_id: UUID | None = Non
     try:
         db.commit()
     except Exception as e:
-        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+        import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
         db.rollback()
         raise
     return create_refresh_token(str(user_id), jti=str(session_id), fingerprint=fingerprint)
@@ -57,7 +57,7 @@ def revoke_family(db: Session, family_id: UUID) -> None:
     try:
         db.commit()
     except Exception as e:
-        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+        import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
         db.rollback()
         raise
 
@@ -73,7 +73,7 @@ def revoke_user_sessions(db: Session, user_id: UUID, *, commit: bool = True) -> 
     try:
         db.commit()
     except Exception as e:
-        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+        import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
         db.rollback()
         raise
 
@@ -104,7 +104,7 @@ def rotate_refresh_token(db: Session, user_id: UUID, jti: str | None, fingerprin
     try:
         session_id = UUID(jti)
     except (ValueError, TypeError, AttributeError):
-        raise ValueError("refresh_invalid")
+        raise ValueError("refresh_invalid") from None
 
     # Serialize rotations of the same token until revocation and child insertion commit.
     row = _as_session(db.query(RefreshSession).filter(RefreshSession.id == session_id).with_for_update().first())

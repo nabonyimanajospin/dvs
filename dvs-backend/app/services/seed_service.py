@@ -3,6 +3,7 @@ import io
 import logging
 import secrets
 from datetime import datetime, timezone
+
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -14,7 +15,10 @@ from app.models.student import Student
 from app.models.user import User
 from app.services.evidence_metadata import metadata_canonical_hash
 from app.services.refresh_session_service import revoke_user_sessions
-from app.services.signing import ensure_institution_signing_keys, sign_document_for_institution
+from app.services.signing import (
+    ensure_institution_signing_keys,
+    sign_document_for_institution,
+)
 from app.services.stats_cache import invalidate_public_institutions
 from app.services.storage import storage
 
@@ -214,13 +218,14 @@ def seed_demo_data(db: Session) -> None:
                 if len(content) > 100:
                     file_empty_or_missing = False
         except Exception as e:
-            import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+            import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
             pass
 
         if not doc or file_empty_or_missing:
             from reportlab.pdfgen import canvas
-            from app.services.pdf_embed import embed_qr_in_pdf
+
             from app.services.document_service import generate_qr_bytes
+            from app.services.pdf_embed import embed_qr_in_pdf
 
             doc_metadata = {
                 "courses": [
@@ -295,7 +300,7 @@ def seed_demo_data(db: Session) -> None:
             try:
                 storage().save("stamped/RTB-DIP-2026-000001.pdf", stamped_bytes)
             except Exception as e:
-                import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+                import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
                 pass
 
         db.commit()

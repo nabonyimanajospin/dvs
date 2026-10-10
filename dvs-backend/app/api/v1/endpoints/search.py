@@ -1,17 +1,18 @@
+from uuid import UUID
+
 from fastapi import APIRouter, Depends, Request
-from sqlalchemy.orm import Session
+from pydantic import BaseModel
 from sqlalchemy import or_
+from sqlalchemy.orm import Session
 
 from app.api.deps import require_compliant_roles
-from app.services.search_text import LIKE_ESCAPE, like_contains
 from app.core.database import get_db
 from app.core.responses import success_response
+from app.models.document import Document
 from app.models.enums import UserRole
 from app.models.student import Student
-from app.models.document import Document
 from app.models.user import User
-from pydantic import BaseModel
-from uuid import UUID
+from app.services.search_text import LIKE_ESCAPE, like_contains
 
 router = APIRouter()
 

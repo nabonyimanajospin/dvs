@@ -7,9 +7,9 @@ Digital signature service using Ed25519.
 """
 import base64
 import json
-from pathlib import Path
-from datetime import datetime, timezone
 import logging
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -20,8 +20,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 )
 from cryptography.hazmat.primitives.serialization import (
     BestAvailableEncryption,
-    NoEncryption,
     Encoding,
+    NoEncryption,
     PrivateFormat,
     PublicFormat,
     load_pem_private_key,
@@ -29,8 +29,8 @@ from cryptography.hazmat.primitives.serialization import (
 )
 from sqlalchemy.orm import Session
 
-from app.models.institution import Institution
 from app.core.kms import get_kms_provider
+from app.models.institution import Institution
 
 KEYS_DIR = Path("./storage/keys")
 PRIVATE_KEY_PATH = KEYS_DIR / "dvs_private.pem"
@@ -260,6 +260,7 @@ def _canonical_document_payload(
 def _get_institution_key_password(institution: Institution) -> bytes:
     """Derive a unique per-institution encryption key using PBKDF2 with institution.id as salt."""
     import hashlib
+
     from app.core.config import settings
     master = settings.SIGNING_KEY_PASSWORD.encode()
     salt = str(institution.id).encode()
@@ -274,7 +275,7 @@ def _load_institution_private_key(institution: Institution) -> Ed25519PrivateKey
         pem_bytes = kms.decrypt_private_key(institution.id, raw_payload)
         return load_pem_private_key(pem_bytes, password=None)
     except Exception as e:
-        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+        import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
         # Fallback for PBKDF2 PKCS8 encrypted legacy keys
         try:
             return load_pem_private_key(
@@ -282,7 +283,7 @@ def _load_institution_private_key(institution: Institution) -> Ed25519PrivateKey
                 password=_get_institution_key_password(institution),
             )
         except Exception as e:
-            import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+            import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
             return load_pem_private_key(
                 raw_payload.encode(),
                 password=_get_key_password(),
@@ -295,7 +296,7 @@ def ensure_institution_signing_keys(db: Session, institution: Institution) -> No
             _load_institution_private_key(institution)
             return
         except Exception as e:
-            import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+            import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
             logger.warning(
                 "Institution %s (%s) has unusable signing private key; archiving public key and rotating fresh KMS key pair.",
                 institution.id,
@@ -424,7 +425,7 @@ def verify_signature_for_institution(
     try:
         signature = base64.b64decode(signature_b64)
     except Exception as e:
-        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+        import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
         return False
 
     for pem in keys_to_try:
@@ -433,7 +434,7 @@ def verify_signature_for_institution(
             public_key.verify(signature, payload)
             return True
         except Exception as e:
-            import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+            import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
             continue
             
     return False
@@ -530,7 +531,7 @@ def verify_signature(
         )
         return True
     except Exception as e:
-        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+        import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
         return False
 
 

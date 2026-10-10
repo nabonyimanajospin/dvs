@@ -101,7 +101,7 @@ def create_support_message(
             subject=subject,
         )
     except Exception as e:
-        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+        import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
 
     try:
         send_admin_support_alert(
@@ -113,7 +113,7 @@ def create_support_message(
             admin_email=settings.SUPER_ADMIN_EMAIL,
         )
     except Exception as e:
-        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+        import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
 
     return _message_to_dict(row, inst_name=inst.name, sender_email=sender.email, replies=[])
 
@@ -243,7 +243,7 @@ def reply_to_support_message(db: Session, message_id: UUID, *, actor: User, body
                 reply_body=body,
             )
     except Exception as e:
-        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+        import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
 
     return _admin_message_dict(db, row)
 

@@ -4,20 +4,28 @@ import json
 import logging
 import re
 from datetime import date, datetime, timezone
-from email_validator import EmailNotValidError, validate_email
 from urllib.parse import quote
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
+from email_validator import EmailNotValidError, validate_email
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Request,
+    Response,
+    UploadFile,
+)
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, EmailStr, ValidationError
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_compliant_roles
-from app.services.search_text import LIKE_ESCAPE, like_contains
-from app.core.cookies import PROOF_ACCESS_COOKIE
 from app.core.config import settings
+from app.core.cookies import PROOF_ACCESS_COOKIE
 from app.core.database import get_db
 from app.core.responses import success_response
 from app.models.document import Document
@@ -43,16 +51,17 @@ from app.services.certificate_batch_service import (
     rows_from_assignments,
 )
 from app.services.document_service import (
-    create_document_record,
-    dispute_document_record,
-    revoke_document_record,
-    reissue_document_record,
     approve_document_record,
     approve_documents_bulk,
     attach_source_pdf_to_pending_document,
+    create_document_record,
+    dispute_document_record,
+    reissue_document_record,
+    revoke_document_record,
 )
 from app.services.rate_limit import InMemoryRateLimiter
 from app.services.rate_limit_redis import RedisRateLimiter
+from app.services.search_text import LIKE_ESCAPE, like_contains
 from app.services.storage import stamped_asset_url
 
 router = APIRouter()
@@ -136,7 +145,10 @@ def get_institution_document_stats(
 
 def _day_bounds(date_from: str | None, date_to: str | None):
     """Turn two optional YYYY-MM-DD days into [start, end) datetimes. The end day is included."""
-    from datetime import date as _date, datetime as _datetime, time as _time, timedelta as _timedelta
+    from datetime import date as _date
+    from datetime import datetime as _datetime
+    from datetime import time as _time
+    from datetime import timedelta as _timedelta
 
     def parse(value: str | None, name: str):
         if not value or not value.strip():
@@ -144,7 +156,7 @@ def _day_bounds(date_from: str | None, date_to: str | None):
         try:
             return _date.fromisoformat(value.strip())
         except ValueError:
-            raise HTTPException(status_code=400, detail=f"{name} must be a date like 2026-10-31")
+            raise HTTPException(status_code=400, detail=f"{name} must be a date like 2026-10-31") from None
 
     start_day, end_day = parse(date_from, "date_from"), parse(date_to, "date_to")
     if start_day and end_day and end_day < start_day:
@@ -166,11 +178,16 @@ def list_institution_verification_logs(
     db: Session = Depends(get_db),
     actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
 ):
-    from app.models.logs import VerificationLog
     from sqlalchemy import func
+
+    from app.models.logs import VerificationLog
     safe_limit = max(1, min(limit, 200))
     safe_offset = max(0, offset)
-    from app.services.verification_service import OUTCOME_VERIFIED, OUTCOME_NOT_FOUND, OUTCOME_REVOKED
+    from app.services.verification_service import (
+        OUTCOME_NOT_FOUND,
+        OUTCOME_REVOKED,
+        OUTCOME_VERIFIED,
+    )
     institution_doc_ids = select(Document.public_document_id).where(Document.institution_id == actor.institution_id)
     base_query = db.query(VerificationLog).filter(VerificationLog.public_document_id.in_(institution_doc_ids))
 
@@ -239,8 +256,8 @@ def export_institution_documents_csv(
     actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
 ):
     """Export institution credential issuance records as a sanitized CSV report."""
-    from app.models.institution import Institution
     from app.models.enums import DocumentStatus
+    from app.models.institution import Institution
     inst = db.query(Institution).filter(Institution.id == actor.institution_id).first()
     inst_code = inst.code if inst else "institution"
 
@@ -369,8 +386,8 @@ def export_institution_audit_logs(
     db: Session = Depends(get_db),
     actor: User = Depends(require_compliant_roles(UserRole.institution_admin)),
 ):
-    from app.models.logs import AuditLog
     from app.models.institution import Institution
+    from app.models.logs import AuditLog
     from app.models.user import User as UserModel
     inst = db.query(Institution).filter(Institution.id == actor.institution_id).first()
     inst_code = inst.code if inst else "institution"
@@ -426,8 +443,11 @@ def institution_report_summary(
     actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
 ):
     """Issuance and verification numbers for this institution over a period (default: last 30 days)."""
-    from datetime import date as _date, timedelta as _timedelta
+    from datetime import date as _date
+    from datetime import timedelta as _timedelta
+
     from sqlalchemy import func
+
     from app.models.logs import VerificationLog
 
     start, end = _day_bounds(date_from, date_to)
@@ -586,7 +606,7 @@ def list_documents(
             student_uuid = UUID(student_id.strip())
             query = query.filter(Document.student_id == student_uuid)
         except ValueError:
-            raise HTTPException(status_code=400, detail="Invalid student_id UUID format")
+            raise HTTPException(status_code=400, detail="Invalid student_id UUID format") from None
 
     if cursor and cursor.strip():
         from uuid import UUID as _UUID
@@ -693,7 +713,7 @@ def create_document(
         try:
             parsed_expires_at = datetime.fromisoformat(expires_at.strip().replace("Z", "+00:00")).replace(tzinfo=None)
         except ValueError:
-            raise HTTPException(status_code=400, detail="Invalid expiry date format")
+            raise HTTPException(status_code=400, detail="Invalid expiry date format") from None
         if parsed_expires_at.date() < date(issue_year, 1, 1):
             raise HTTPException(status_code=400, detail="Expiry date cannot be before the issue year")
 
@@ -703,7 +723,7 @@ def create_document(
         try:
             parsed_student_id = _UUID(student_id.strip())
         except ValueError:
-            raise HTTPException(status_code=400, detail="Invalid student ID format")
+            raise HTTPException(status_code=400, detail="Invalid student ID format") from None
 
     parsed_metadata: dict = {}
     if document_metadata and document_metadata.strip():
@@ -712,7 +732,7 @@ def create_document(
             if not isinstance(parsed_metadata, dict):
                 raise ValueError
         except (ValueError, _json.JSONDecodeError):
-            raise HTTPException(status_code=400, detail="document_metadata must be a valid JSON object")
+            raise HTTPException(status_code=400, detail="document_metadata must be a valid JSON object") from None
 
     if qr_position and qr_position.strip():
         parsed_metadata["qr_position"] = qr_position.strip().lower()
@@ -1075,7 +1095,11 @@ def download_stamped_documents_zip(
     actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
 ):
     """The chosen documents as a ZIP. Anything that cannot be included is listed inside it."""
-    from app.services.bulk_download import build_zip, collect_stamped_pdfs, response_headers
+    from app.services.bulk_download import (
+        build_zip,
+        collect_stamped_pdfs,
+        response_headers,
+    )
 
     docs, wanted = _selected_documents(db, actor, body.public_document_ids)
     collected = collect_stamped_pdfs(db, docs, actor.institution_id, wanted_ids=wanted)
@@ -1093,7 +1117,11 @@ def download_print_pdf(
     actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
 ):
     """The chosen documents in ONE PDF, sorted by holder name, ready to print."""
-    from app.services.bulk_download import build_print_pdf, collect_stamped_pdfs, response_headers
+    from app.services.bulk_download import (
+        build_print_pdf,
+        collect_stamped_pdfs,
+        response_headers,
+    )
 
     docs, wanted = _selected_documents(db, actor, body.public_document_ids)
     collected = collect_stamped_pdfs(db, docs, actor.institution_id, wanted_ids=wanted)
@@ -1222,8 +1250,8 @@ def dispute_document(
     if not row:
         raise HTTPException(status_code=404, detail="Document not found")
 
-    from app.services.verification_service import document_requires_proof_unlock
     from app.services.otp_service import validate_proof_access_token
+    from app.services.verification_service import document_requires_proof_unlock
     proof_token = request.cookies.get(PROOF_ACCESS_COOKIE)
     if document_requires_proof_unlock(row) and not validate_proof_access_token(public_document_id, proof_token):
         raise HTTPException(
@@ -1239,6 +1267,7 @@ def dispute_document(
 
 
 from fastapi import BackgroundTasks
+
 
 @router.post("/{public_document_id:path}/approve", response_model=ApiResponse[DocumentOut])
 def approve_document(
@@ -1288,6 +1317,7 @@ def link_document_to_student(
     actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
 ):
     from uuid import UUID
+
     from app.models.student import Student
     from app.services.audit import write_audit_log
 
@@ -1311,7 +1341,7 @@ def link_document_to_student(
         try:
             student_uuid = UUID(body.student_id.strip())
         except ValueError:
-            raise HTTPException(status_code=400, detail="Invalid student ID format")
+            raise HTTPException(status_code=400, detail="Invalid student ID format") from None
         student = db.query(Student).filter_by(id=student_uuid, institution_id=actor.institution_id).first()
         if not student:
             raise HTTPException(status_code=404, detail="Student not found in your institution")

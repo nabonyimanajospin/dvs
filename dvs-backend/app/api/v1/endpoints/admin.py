@@ -11,44 +11,77 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_roles
-from app.services.search_text import LIKE_ESCAPE, like_contains
 from app.core.database import get_db
 from app.core.responses import success_response
 from app.models.document import Document
 from app.models.enums import DocumentStatus, InstitutionStatus, UserRole
 from app.models.institution import Institution as InstitutionModel
 from app.models.logs import AuditLog, VerificationLog
-from app.services.stats_cache import invalidate_admin_stats
 from app.models.student import Student
 from app.models.user import User
 from app.schemas.common import ApiResponse, StatusResponse
 from app.schemas.institution import InstitutionAdminOut, InstitutionUserOut
 from app.services.admin_service import (
     approve_institution as approve_institution_service,
-    create_institution_user as create_institution_user_service,
-    delete_institution as delete_institution_service,
-    list_approved_institutions as list_approved_institutions_service,
-    list_pending_institutions as list_pending_institutions_service,
-    list_suspended_institutions as list_suspended_institutions_service,
-    list_archived_institutions as list_archived_institutions_service,
-    reject_institution as reject_institution_service,
-    suspend_institution as suspend_institution_service,
-    reactivate_institution as reactivate_institution_service,
+)
+from app.services.admin_service import (
     archive_institution as archive_institution_service,
+)
+from app.services.admin_service import (
+    create_institution_user as create_institution_user_service,
+)
+from app.services.admin_service import (
+    delete_institution as delete_institution_service,
+)
+from app.services.admin_service import (
+    list_approved_institutions as list_approved_institutions_service,
+)
+from app.services.admin_service import (
+    list_archived_institutions as list_archived_institutions_service,
+)
+from app.services.admin_service import (
+    list_pending_institutions as list_pending_institutions_service,
+)
+from app.services.admin_service import (
+    list_suspended_institutions as list_suspended_institutions_service,
+)
+from app.services.admin_service import (
+    reactivate_institution as reactivate_institution_service,
+)
+from app.services.admin_service import (
+    reject_institution as reject_institution_service,
+)
+from app.services.admin_service import (
     restore_institution as restore_institution_service,
-    rotate_institution_key as rotate_institution_key_service,
+)
+from app.services.admin_service import (
     revoke_institution_key as revoke_institution_key_service,
 )
-from app.services.audit import write_audit_log, verify_audit_chain as _verify_audit_chain_service
-from app.services.billing_service import admin_assign_plan, admin_update_plan, get_admin_finance_summary, list_admin_billing, record_manual_institution_payment
+from app.services.admin_service import (
+    rotate_institution_key as rotate_institution_key_service,
+)
+from app.services.admin_service import (
+    suspend_institution as suspend_institution_service,
+)
+from app.services.audit import verify_audit_chain as _verify_audit_chain_service
+from app.services.audit import write_audit_log
+from app.services.billing_service import (
+    admin_assign_plan,
+    admin_update_plan,
+    get_admin_finance_summary,
+    list_admin_billing,
+    record_manual_institution_payment,
+)
 from app.services.bulk_document_service import sanitize_csv_cell
+from app.services.document_service import resolve_dispute_record
+from app.services.search_text import LIKE_ESCAPE, like_contains
+from app.services.stats_cache import invalidate_admin_stats
 from app.services.support_service import (
     list_admin_support_messages,
     mark_support_message_read,
     reply_to_support_message,
 )
-from app.services.document_service import resolve_dispute_record
-from app.services.verification_service import OUTCOME_VERIFIED, OUTCOME_NOT_FOUND
+from app.services.verification_service import OUTCOME_NOT_FOUND, OUTCOME_VERIFIED
 
 router = APIRouter()
 
@@ -549,7 +582,8 @@ def get_security_alerts(
     actor: User = Depends(require_roles(UserRole.super_admin)),
 ):
     """Today's security signals for the admin overview dashboard."""
-    from app.services.stats_cache import get_security_alerts as get_cached_alerts, set_security_alerts
+    from app.services.stats_cache import get_security_alerts as get_cached_alerts
+    from app.services.stats_cache import set_security_alerts
 
     cached = get_cached_alerts()
     if cached is not None:
@@ -992,7 +1026,9 @@ def request_more_info_institution(
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.super_admin)),
 ):
-    from app.services.admin_service import request_more_info_institution as request_info_service
+    from app.services.admin_service import (
+        request_more_info_institution as request_info_service,
+    )
     request_info_service(db=db, institution_id=institution_id, actor=actor, message=payload.message)
     return success_response(
         data={"status": "needs_info", "institution_id": str(institution_id)},
@@ -1344,8 +1380,9 @@ def admin_list_all_documents(
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.super_admin)),
 ):
-    from sqlalchemy import or_
     from uuid import UUID
+
+    from sqlalchemy import or_
 
     query = db.query(Document, InstitutionModel).join(
         InstitutionModel, Document.institution_id == InstitutionModel.id

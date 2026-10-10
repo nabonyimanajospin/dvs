@@ -108,7 +108,7 @@ def check_issuance_permitted(institution: Institution) -> None:
 
     if is_quota_exceeded or is_date_expired or is_billing_expired:
         if hasattr(institution, "billing_status") and getattr(institution, "billing_status", "trial") == "trial":
-            setattr(institution, "billing_status", "expired")
+            institution.billing_status = "expired"
         raise HTTPException(
             status_code=403,
             detail={
@@ -311,6 +311,7 @@ def evaluate_all_institution_trials(db: Session) -> dict:
         return {"status": "disabled"}
     from hashlib import sha256
     from html import escape
+
     from app.models.support import SubscriptionReminderLog
     from app.services.outbox_service import queue_transactional_email
 
@@ -378,7 +379,10 @@ def submit_payment_claim(
     if not momo_reference or not momo_reference.strip():
         raise HTTPException(status_code=400, detail="MoMo transaction reference is required")
 
-    from app.services.billing_service import _validate_paid_plan_slug, seed_subscription_plans
+    from app.services.billing_service import (
+        _validate_paid_plan_slug,
+        seed_subscription_plans,
+    )
     if selected_interval != "monthly":
         # Yearly billing is switched off for now: one clear rule (a monthly allowance) is easier to run.
         raise HTTPException(status_code=400, detail="Only monthly billing is available right now.")

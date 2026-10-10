@@ -1,13 +1,12 @@
 import csv
 import io
 import logging
-from uuid import UUID
 from datetime import datetime, timezone
-from reportlab.pdfgen import canvas
-from reportlab.pdfbase import pdfmetrics
-import pypdf
-from typing import Dict
+from uuid import UUID
 
+import pypdf
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfgen import canvas
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import SessionLocal
@@ -15,9 +14,9 @@ from app.models.document_template import DocumentTemplate
 from app.models.template_generation_job import TemplateGenerationJob
 from app.models.user import User
 from app.services.bulk_document_service import ALLOWED_DOCUMENT_TYPES
-from app.services.template_service import get_template
 from app.services.document_service import create_document_record
 from app.services.storage import storage
+from app.services.template_service import get_template
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +31,7 @@ def calculate_font_size(c: canvas.Canvas, text: str, font_name: str, max_width: 
     return min_size
 
 
-def generate_single_document(db: Session, actor: User, template: DocumentTemplate, row_data: Dict[str, str], pdf_content: bytes) -> tuple[str, bool, str]:
+def generate_single_document(db: Session, actor: User, template: DocumentTemplate, row_data: dict[str, str], pdf_content: bytes) -> tuple[str, bool, str]:
     try:
         pdf_reader = pypdf.PdfReader(io.BytesIO(pdf_content))
         page = pdf_reader.pages[0]

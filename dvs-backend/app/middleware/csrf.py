@@ -3,7 +3,6 @@ import hmac
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
-
 # Paths that must be exempt from CSRF — these are called before a session exists
 _CSRF_EXEMPT_PATHS = {
     "/api/v1/auth/login",

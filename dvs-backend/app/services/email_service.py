@@ -1,9 +1,9 @@
 import logging
 import smtplib
-from html import escape
 from concurrent.futures import ThreadPoolExecutor
-from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+from html import escape
 
 from app.core.config import settings
 
@@ -29,7 +29,8 @@ def _send_email(to: str, subject: str, body: str) -> None:
             f"[EMAIL - disabled] SMTP not configured; no mail will be sent. "
             f"To: {to} | Subject: {subject}"
         )
-        import sys, re
+        import re
+        import sys
         plain_text = re.sub(r"<[^>]+>", "", body).strip()
         print("\n============================================================", file=sys.stdout)
         print(f"MOCK EMAIL SENT TO: {to}", file=sys.stdout)

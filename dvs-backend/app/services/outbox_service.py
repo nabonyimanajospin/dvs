@@ -93,7 +93,7 @@ def process_pending_outbox_emails(db: Session, limit: int = 50) -> int:
     try:
         entries = query.with_for_update(skip_locked=True).all()
     except Exception as e:
-        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+        import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
         # SQLite / older DB — fall back to plain query (no locking)
         entries = query.all()
 
@@ -133,7 +133,7 @@ def process_pending_outbox_emails(db: Session, limit: int = 50) -> int:
         try:
             db.commit()
         except Exception as e:
-            import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+            import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
             db.rollback()
             logger.exception("Outbox: failed to commit status for entry id=%s", entry.id)
 

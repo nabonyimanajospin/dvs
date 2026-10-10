@@ -104,7 +104,7 @@ def validate_metadata(evidence_type: str, metadata: dict) -> dict:
                 raise HTTPException(
                     status_code=422,
                     detail=f"Metadata field '{key}' is not a valid date: '{value}'",
-                )
+                ) from None
             if key in {"event_date", "issue_date", "valid_from"} and parsed_date > date.today():
                 raise HTTPException(
                     status_code=422,

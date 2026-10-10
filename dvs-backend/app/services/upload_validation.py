@@ -142,7 +142,7 @@ def validate_pdf_content(content: bytes) -> None:
     try:
         pool = _get_pool()
     except Exception as e:
-        import logging; logging.getLogger(__name__).error("PDF sandbox unavailable: %s", e, exc_info=True)
+        import logging; logging.getLogger(__name__).exception("PDF sandbox unavailable: %s", e)
         # If multiprocessing is entirely unavailable (some constrained environments), run the
         # check inline. This is better than rejecting every PDF.
         _validate_inline(content)
@@ -155,14 +155,14 @@ def validate_pdf_content(content: bytes) -> None:
         raise HTTPException(
             status_code=400,
             detail="PDF validation timed out. The file may be maliciously crafted.",
-        )
+        ) from None
     except Exception as e:
-        import logging; logging.getLogger(__name__).error("PDF sandbox worker failed: %s", e, exc_info=True)
+        import logging; logging.getLogger(__name__).exception("PDF sandbox worker failed: %s", e)
         _discard_pool(pool)
         raise HTTPException(
             status_code=400,
             detail="Failed to safely parse PDF file. It may be corrupt or encrypted.",
-        )
+        ) from e
 
     if not result.get("ok"):
         error_msg = result.get("error", "Invalid PDF")
@@ -184,8 +184,8 @@ def _validate_inline(content: bytes) -> None:
     except HTTPException:
         raise
     except Exception as e:
-        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
-        raise HTTPException(status_code=400, detail="Failed to safely parse PDF file. It may be corrupt or encrypted.")
+        import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
+        raise HTTPException(status_code=400, detail="Failed to safely parse PDF file. It may be corrupt or encrypted.") from e
 
 
 def validate_logo_content(content: bytes) -> str:
