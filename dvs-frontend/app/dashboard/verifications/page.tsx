@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
@@ -8,6 +8,10 @@ import { CardSkeleton, TableSkeleton } from "@/components/Skeleton";
 import EmptyState from "@/components/EmptyState";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
 import { apiFetchWithAuth } from "@/lib/api";
+import { getEffectiveRole } from "@/lib/services/auth";
+import { useDebounce } from "use-debounce";
+import LogFilters from "@/components/dashboard/LogFilters";
+import { dateRangeProblem, EMPTY_LOG_FILTERS, hasActiveFilters, logFilterParams, type LogFilterValues } from "@/lib/log-filters";
 import { showToast } from "@/lib/toast";
 
 type VerificationItem = {
@@ -36,7 +40,26 @@ const OUTCOME_STYLE: Record<string, string> = {
   DISPUTED: "bg-orange-100 text-orange-800",
   EXPIRED: "bg-yellow-100 text-yellow-800",
   TAMPERED: "bg-red-200 text-red-900",
+  ISSUER_SUSPENDED: "bg-red-100 text-red-800",
+  ISSUER_ARCHIVED: "bg-amber-100 text-amber-800",
+  KEY_REVOKED: "bg-red-100 text-red-800",
+  STORAGE_UNAVAILABLE: "bg-amber-100 text-amber-800",
 };
+
+const OUTCOME_LABELS: Record<string, string> = {
+  VERIFIED: "Verified",
+  NOT_FOUND: "Not found",
+  REVOKED: "Revoked",
+  DISPUTED: "Disputed",
+  EXPIRED: "Expired",
+  TAMPERED: "Tampered",
+  ISSUER_SUSPENDED: "Issuer suspended",
+  ISSUER_ARCHIVED: "Issuer archived",
+  KEY_REVOKED: "Signing key revoked",
+  STORAGE_UNAVAILABLE: "Storage problem",
+};
+
+const OUTCOME_CHOICES = Object.entries(OUTCOME_LABELS).map(([value, label]) => ({ value, label }));
 
 export default function VerificationAnalyticsPage() {
   const router = useRouter();
@@ -44,35 +67,45 @@ export default function VerificationAnalyticsPage() {
   const [data, setData] = useState<VerificationPage | null>(null);
   const [loading, setLoading] = useState(true);
   const [offset, setOffset] = useState(0);
+  const [filters, setFilters] = useState<LogFilterValues>(EMPTY_LOG_FILTERS);
+  const [appliedFilters] = useDebounce(filters, 300);
+  const latestRequest = useRef(0);
+  const filtered = hasActiveFilters(appliedFilters);
 
-  async function load(newOffset = 0) {
+  async function load(newOffset = 0, active: LogFilterValues = appliedFilters) {
+    if (dateRangeProblem(active)) return; // the form already explains the problem
+    const requestId = ++latestRequest.current;
     setLoading(true);
-    if (currentUser.role === "auditor") {
+    if (getEffectiveRole(currentUser) === "auditor") {
       setLoading(false);
       return;
     }
     try {
-      const res = await apiFetchWithAuth<ApiEnvelope<VerificationPage>>(
-        `/documents/verifications?limit=${LIMIT}&offset=${newOffset}`
-      );
+      const params = logFilterParams(active);
+      params.set("limit", String(LIMIT));
+      params.set("offset", String(newOffset));
+      const res = await apiFetchWithAuth<ApiEnvelope<VerificationPage>>(`/documents/verifications?${params.toString()}`);
+      if (requestId !== latestRequest.current) return; // a newer search replaced this one
       if (res.success) {
         setData(res.data);
         setOffset(newOffset);
       }
     } catch (err) {
+      if (requestId !== latestRequest.current) return;
       showToast(err instanceof Error ? err.message : "Failed to load verification data.", "error");
     } finally {
-      setLoading(false);
+      if (requestId === latestRequest.current) setLoading(false);
     }
   }
 
   useEffect(() => {
-    if (currentUser.role === "auditor") {
+    if (getEffectiveRole(currentUser) === "auditor") {
       router.replace("/dashboard");
       return;
     }
-    void load(0);
-  }, [currentUser.role, router]);
+    void load(0, appliedFilters);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser, router, appliedFilters]);
 
   return (
     <div className="container-page">
@@ -115,24 +148,36 @@ export default function VerificationAnalyticsPage() {
         )}
 
         <div className="card">
-          {loading && <TableSkeleton rows={5} />}
+          <LogFilters
+            value={filters}
+            onChange={setFilters}
+            searchLabel="Search verifications by document ID"
+            searchPlaceholder="Search by document ID…"
+            outcomes={OUTCOME_CHOICES}
+          />
 
-          {!loading && data && data.items.length === 0 && (
+          {loading && !data && <div className="mt-4"><TableSkeleton rows={5} /></div>}
+
+          {data && data.items.length === 0 && !loading && (
             <EmptyState
-              title="No verifications yet"
-              message="Nobody has verified your institution's documents yet. This page will update automatically."
+              title={filtered ? "No verifications match these filters" : "No verifications yet"}
+              message={
+                filtered
+                  ? "Try a wider date range or clear the filters."
+                  : "Nobody has verified your documents yet. This page will update automatically."
+              }
             />
           )}
 
-          {!loading && data && data.items.length > 0 && (
-            <>
+          {data && data.items.length > 0 && (
+            <div className={`mt-4 transition-opacity ${loading ? "opacity-50" : ""}`} aria-busy={loading}>
               <div className="overflow-x-auto">
                 <table className="min-w-full text-left text-sm">
                   <thead className="border-b border-slate-200 text-slate-500">
                     <tr>
                       <th className="py-3 pr-4 font-medium">Document ID</th>
                       <th className="py-3 pr-4 font-medium">Outcome</th>
-                      <th className="py-3 pr-4 font-medium">IP Address</th>
+                      <th className="hidden py-3 pr-4 font-medium sm:table-cell">IP Address</th>
                       <th className="py-3 pr-4 font-medium">Time</th>
                     </tr>
                   </thead>
@@ -142,36 +187,36 @@ export default function VerificationAnalyticsPage() {
                         <td className="py-3 pr-4 font-mono text-xs text-slate-700">{v.document_id}</td>
                         <td className="py-3 pr-4">
                           <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${OUTCOME_STYLE[v.outcome] ?? "bg-slate-100 text-slate-700"}`}>
-                            {v.outcome}
+                            {OUTCOME_LABELS[v.outcome] ?? v.outcome}
                           </span>
                         </td>
-                        <td className="py-3 pr-4 text-slate-500">{v.ip ?? "—"}</td>
-                        <td className="py-3 pr-4 text-slate-500">{new Date(v.checked_at).toLocaleString()}</td>
+                        <td className="hidden py-3 pr-4 text-slate-500 sm:table-cell">{v.ip ?? "—"}</td>
+                        <td className="py-3 pr-4 text-slate-500">{new Date(v.checked_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
               <div className="mt-3 flex items-center justify-between text-sm text-slate-500">
-                <span>{data.total} total verification attempts</span>
+                <span>{filtered ? `${data.total} matching verification attempts` : `${data.total} total verification attempts`}</span>
                 <div className="flex gap-2">
                   <button
                     className="btn btn-outline text-xs"
                     disabled={offset === 0}
-                    onClick={() => void load(Math.max(0, offset - LIMIT))}
+                    onClick={() => void load(Math.max(0, offset - LIMIT), appliedFilters)}
                   >
                     ← Previous
                   </button>
                   <button
                     className="btn btn-outline text-xs"
                     disabled={offset + LIMIT >= data.total}
-                    onClick={() => void load(offset + LIMIT)}
+                    onClick={() => void load(offset + LIMIT, appliedFilters)}
                   >
                     Next →
                   </button>
                 </div>
               </div>
-            </>
+            </div>
           )}
         </div>
       </div>

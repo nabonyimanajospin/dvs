@@ -45,7 +45,10 @@ def _fetch_document(db: Session, public_document_id: str) -> Document:
     row = (
         db.query(Document)
         .options(joinedload(Document.institution))
-        .filter(Document.public_document_id == public_document_id)
+        .filter(
+            Document.public_document_id == public_document_id,
+            Document.deleted_at.is_(None),
+        )
         .first()
     )
     if not row:

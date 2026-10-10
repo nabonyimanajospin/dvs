@@ -34,6 +34,9 @@ def request_password_reset(db: Session, email: str) -> None:
     user = db.query(User).filter(User.email == normalized).first()
     if not user or not user.is_active:
         return
+    # Intentional: super_admin must not use email-link reset (highest privilege).
+    # Recovery is off-system / manual. Silent return preserves email non-enumeration
+    # (same generic API response as unknown emails). UI on /dvs-admin explains this.
     if user.role == UserRole.super_admin:
         return
 

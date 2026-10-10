@@ -10,6 +10,7 @@ import {
   hasPermission,
   type DashboardPermission,
 } from "@/lib/permissions";
+import { getEffectiveRole } from "@/lib/services/auth";
 
 type DashboardRoleGuardProps = {
   children: React.ReactNode;
@@ -26,12 +27,13 @@ export default function DashboardRoleGuard({
   const router = useRouter();
   const pathname = usePathname();
   const { user } = useDashboardAuth();
+  const role = getEffectiveRole(user);
 
   const required =
     permission ?? null;
   const allowed = required
-    ? hasPermission(user.role, required)
-    : canAccessDashboardPath(user.role, pathname);
+    ? hasPermission(role, required)
+    : canAccessDashboardPath(role, pathname);
 
   useEffect(() => {
     if (!allowed) {

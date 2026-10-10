@@ -97,6 +97,20 @@ class InstitutionOut(BaseModel):
     created_at: datetime
 
 
+class InstitutionAdminOut(InstitutionOut):
+    """Super-admin-only view: adds the original registration details.
+
+    Kept separate from InstitutionOut because that model is also returned by the
+    public POST /institutions/request, which must not echo applicant PII.
+    """
+
+    registration_number: str | None = None
+    phone_number: str | None = None
+    physical_address: str | None = None
+    applicant_name: str | None = None
+    applicant_role: str | None = None
+
+
 class InstitutionUserOut(BaseModel):
     status: str
     email: EmailStr

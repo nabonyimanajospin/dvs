@@ -27,20 +27,49 @@ function LoginPageContent() {
   const [formError, setFormError] = useState<string | null>(null);
   const [loggedInUser, setLoggedInUser] = useState<CurrentUser | null>(null);
   const [challenge, setChallenge] = useState<string | null>(null);
+  const [restoringSession, setRestoringSession] = useState(() => getCachedUser() === null);
 
   useEffect(() => {
+    let cancelled = false;
     router.prefetch("/dashboard");
     router.prefetch("/admin");
-    // Use cached user only — never block the login form on a network probe.
-    // If there is no cache the user simply sees the form immediately.
+
+    function routeSignedIn(user: CurrentUser) {
+      if (user.role === "super_admin") {
+        setLoggedInUser(user);
+        setRestoringSession(false);
+        return;
+      }
+      router.replace(nextPath ?? getDefaultRouteForRole(user.role));
+    }
+
     const cached = getCachedUser();
     if (cached) {
-      if (cached.role === "super_admin") {
-        setLoggedInUser(cached);
-      } else {
-        router.push(nextPath ?? getDefaultRouteForRole(cached.role));
-      }
+      routeSignedIn(cached);
+      return;
     }
+
+    // False "session_expired" redirects leave httpOnly cookies intact while the
+    // in-memory cache is empty — probe once so a still-valid staff session is
+    // sent back to the dashboard (e.g. Templates) instead of a stuck login form.
+    void import("@/lib/services/auth").then(({ resolveCurrentUser }) =>
+      resolveCurrentUser({ force: true })
+        .then((user) => {
+          if (cancelled) return;
+          if (user) {
+            routeSignedIn(user);
+            return;
+          }
+          setRestoringSession(false);
+        })
+        .catch(() => {
+          if (!cancelled) setRestoringSession(false);
+        }),
+    );
+
+    return () => {
+      cancelled = true;
+    };
   }, [router, nextPath]);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
@@ -113,6 +142,17 @@ function LoginPageContent() {
           >
             Sign out
           </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (restoringSession) {
+    return (
+      <div className="flex min-h-[calc(100vh-120px)] items-center justify-center px-4">
+        <div className="card w-full max-w-md">
+          <CardSkeleton />
+          <p className="mt-4 text-center text-sm text-slate-500">Checking your session…</p>
         </div>
       </div>
     );

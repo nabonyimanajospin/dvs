@@ -61,6 +61,7 @@ def _create_user(role: UserRole, inst_id: uuid.UUID | None = None, is_active: bo
         ("GET", "/api/v1/admin/billing"),
         ("GET", "/api/v1/admin/billing/finance"),
         ("GET", "/api/v1/admin/support/messages"),
+        ("POST", "/api/v1/admin/support/messages/00000000-0000-0000-0000-000000000000/reply"),
         ("GET", "/api/v1/admin/documents"),
         ("GET", "/api/v1/auth/me"),
         ("GET", "/api/v1/auth/mfa/status"),
@@ -79,6 +80,7 @@ def _create_user(role: UserRole, inst_id: uuid.UUID | None = None, is_active: bo
         ("GET", "/api/v1/institutions/settings"),
         ("GET", "/api/v1/institutions/support/messages"),
         ("POST", "/api/v1/institutions/support/messages"),
+        ("PATCH", "/api/v1/institutions/support/messages/00000000-0000-0000-0000-000000000000/replies/read"),
         ("GET", "/api/v1/students"),
         ("POST", "/api/v1/students"),
         ("POST", "/api/v1/students/bulk"),
@@ -104,7 +106,7 @@ def _create_user(role: UserRole, inst_id: uuid.UUID | None = None, is_active: bo
         ("GET", "/api/v1/students/00000000-0000-0000-0000-000000000000"),
         ("GET", "/api/v1/students/00000000-0000-0000-0000-000000000000/records"),
         ("GET", "/api/v1/search"),
-        ("GET", "/api/v1/templates/"),
+        ("GET", "/api/v1/templates"),
     ],
 )
 def test_unauthenticated_requests_fail_with_401(client, method, path):
@@ -112,6 +114,10 @@ def test_unauthenticated_requests_fail_with_401(client, method, path):
         response = client.get(path)
     elif method == "POST":
         response = client.post(path, json={})
+    elif method == "PATCH":
+        response = client.patch(path, json={})
+    else:
+        response = client.request(method, path)
     assert response.status_code in (401, 403)
 
 
@@ -141,7 +147,7 @@ def test_auditor_cannot_access_template_management(client):
 
     app.dependency_overrides[deps_module.get_current_user] = lambda: auditor
     try:
-        response = client.get("/api/v1/templates/")
+        response = client.get("/api/v1/templates")
         assert response.status_code == 403
     finally:
         app.dependency_overrides.clear()
@@ -255,9 +261,9 @@ def test_cross_tenant_document_access_blocked(client):
     app.dependency_overrides[deps_module.get_current_user] = lambda: user_a
 
     try:
-        # Tenant A admin attempts to revoke Tenant B document -> 403 Forbidden
+        # Tenant A admin attempts to revoke Tenant B document -> 404, same as a missing document
         resp_revoke = client.post("/api/v1/documents/INSTB-DEG-2026-9999/revoke", data={"reason": "Malicious"})
-        assert resp_revoke.status_code == 403
+        assert resp_revoke.status_code == 404
 
         # Tenant A admin attempts to reissue Tenant B document -> 404 (scoped lookup)
         mock_db.query().filter().first.return_value = None

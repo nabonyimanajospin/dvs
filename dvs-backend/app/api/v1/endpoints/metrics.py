@@ -44,7 +44,7 @@ def _get_cached_counts(db: Session) -> dict:
         if now < _cache_expires_at:
             return dict(_cached_counts)
         # Cache expired — recompute.
-        total_docs = db.query(Document).count()
+        total_docs = db.query(Document).filter(Document.deleted_at.is_(None)).count()
         total_verifications = db.query(VerificationLog).count()
         _cached_counts = {
             "total_docs": total_docs,

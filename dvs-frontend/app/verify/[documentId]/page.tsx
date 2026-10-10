@@ -11,8 +11,6 @@ import { rememberVerification } from "@/lib/recent-verifications";
 import { requestDocumentOtp, verifyDocument, verifyDocumentOtp, type VerifyData } from "@/lib/services/verification";
 import { errorToUserMessage, toUserFacingError } from "@/lib/user-facing-errors";
 
-import ConfidenceIndicators from "@/components/verify/ConfidenceIndicators";
-import HashTamperSeal from "@/components/verify/HashTamperSeal";
 import EvidenceSections, { Row, SectionLabel } from "@/components/verify/EvidenceSections";
 
 function VerifyDetailPageContent() {
@@ -195,7 +193,7 @@ function VerifyDetailPageContent() {
   if (!data) {
     return (
       <div className="container-page" role="status" aria-live="polite" aria-label="Checking document">
-        <div className="card mx-auto max-w-xl space-y-5">
+        <div className="mx-auto w-full max-w-2xl space-y-5 sm:rounded-lg sm:border sm:border-slate-200 sm:bg-white sm:p-6 sm:shadow-sm">
           {/* Skeleton header */}
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <div className="shimmer h-3 w-24 rounded" />
@@ -237,58 +235,20 @@ function VerifyDetailPageContent() {
     );
   }
 
-  const showDetails = !["NOT_FOUND", "TAMPERED", "ISSUER_SUSPENDED", "STORAGE_UNAVAILABLE", "RATE_LIMITED"].includes(data.status);
+  const showDetails = !["NOT_FOUND", "TAMPERED", "ISSUER_SUSPENDED", "KEY_REVOKED", "STORAGE_UNAVAILABLE", "RATE_LIMITED"].includes(data.status);
   const officialPdfUrl = data.stamped_pdf_url
     ? `${resolveApiBase()}/verification/${encodeURIComponent(data.public_document_id)}/pdf`
     : null;
 
   return (
     <div className="container-page">
-      <div className="card mx-auto max-w-xl p-5 sm:p-6 space-y-5 shadow-sm animate-fade-in">
-        {/* Top Header Bar: Back link + Document ID Pill + Print/Share */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 print:hidden">
-          <Link
-            href="/verify"
-            className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-brand-700 transition-colors"
-          >
-            ← Verify another
-          </Link>
-          <div className="flex items-center gap-2">
-            <span className="font-mono text-xs font-semibold px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-700">
-              {data.public_document_id}
-            </span>
-            {data.status === "VERIFIED" && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (navigator.share) {
-                      navigator.share({ title: "DDVS Verification Result", url: window.location.href }).catch(() => {});
-                    } else {
-                      navigator.clipboard.writeText(window.location.href).then(() => {
-                        import("@/lib/toast").then(m => m.showToast("Link copied to clipboard", "success"));
-                      });
-                    }
-                  }}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-brand-700 transition-colors px-2 py-1 rounded bg-white border border-slate-200 shadow-sm"
-                  title="Share or Copy Link"
-                >
-                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/></svg>
-                  Share
-                </button>
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-brand-700 transition-colors px-2 py-1 rounded bg-white border border-slate-200 shadow-sm"
-                  title="Print Record"
-                >
-                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect width="12" height="8" x="6" y="14"/></svg>
-                  Print
-                </button>
-              </>
-            )}
-          </div>
-        </div>
+      <div className="mx-auto w-full max-w-2xl space-y-5 animate-fade-in sm:rounded-lg sm:border sm:border-slate-200 sm:bg-white sm:p-6 sm:shadow-sm">
+        <Link
+          href="/verify"
+          className="inline-flex items-center gap-1 text-sm font-medium text-slate-500 transition-colors hover:text-brand-700 print:hidden"
+        >
+          ← Verify another
+        </Link>
 
         {/* Upgraded Verification Result Card */}
         <VerificationResultCard
@@ -409,8 +369,6 @@ function VerifyDetailPageContent() {
               </>
             ) : (
               <>
-                <ConfidenceIndicators data={data} />
-                <HashTamperSeal hash={data.file_sha256} />
                 <EvidenceSections data={data} />
 
                 {/* Record History */}
@@ -531,14 +489,9 @@ function VerifyDetailPageContent() {
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-          {data.status === "VERIFIED" && (
-            <Link href="/verify" className="btn btn-outline text-sm">
-              Verify Another Document
-            </Link>
-          )}
-          <Link href="/" className="btn btn-outline text-sm">
-            ← Back Home
+        <div className="flex justify-center pt-2 print:hidden">
+          <Link href="/verify" className="btn btn-outline text-sm">
+            Verify another document
           </Link>
         </div>
       </div>
@@ -558,7 +511,7 @@ function VerifyDetailPageContent() {
 function VerifyDetailFallback() {
   return (
     <div className="container-page">
-      <div className="card mx-auto max-w-xl space-y-5">
+      <div className="mx-auto w-full max-w-2xl space-y-5 sm:rounded-lg sm:border sm:border-slate-200 sm:bg-white sm:p-6 sm:shadow-sm">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div className="shimmer h-3 w-20 rounded" />
           <div className="shimmer h-5 w-32 rounded-md" />

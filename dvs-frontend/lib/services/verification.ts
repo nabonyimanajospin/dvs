@@ -18,8 +18,9 @@ export type AcademicRecordItem = {
 };
 
 export type VerifyData = {
-  status: "VERIFIED" | "NOT_FOUND" | "REVOKED" | "EXPIRED" | "DISPUTED" | "TAMPERED" | "RATE_LIMITED" | "STORAGE_UNAVAILABLE" | "ISSUER_SUSPENDED";
+  status: "VERIFIED" | "NOT_FOUND" | "REVOKED" | "EXPIRED" | "DISPUTED" | "TAMPERED" | "RATE_LIMITED" | "STORAGE_UNAVAILABLE" | "ISSUER_SUSPENDED" | "ISSUER_ARCHIVED" | "KEY_REVOKED";
   reason?: string;
+  archive_reason?: string | null;
   public_document_id: string;
   holder_name?: string;
   document_type?: string;

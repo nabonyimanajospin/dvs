@@ -20,7 +20,7 @@ from app.services.email_service import (
 )
 from app.services.signing import ensure_institution_signing_keys
 from app.services.billing_service import ensure_institution_subscription
-from app.services.stats_cache import invalidate_public_institutions
+from app.services.stats_cache import invalidate_admin_stats, invalidate_public_institutions
 
 logger = logging.getLogger(__name__)
 
@@ -128,6 +128,7 @@ def approve_institution(
                 role=UserRole.institution_admin,
                 is_active=True,
                 password_changed_at=chosen_at,
+                is_primary_admin=True,
             )
             db.add(admin_user)
         else:
@@ -136,6 +137,9 @@ def approve_institution(
             existing_user.is_active = True
             existing_user.password_hash = row.pending_password_hash
             existing_user.password_changed_at = chosen_at
+            existing_user.is_primary_admin = True
+            existing_user.deleted_at = None
+            existing_user.deleted_by = None
         row.pending_password_hash = None  # clear after use for security
 
     write_audit_log(
@@ -252,6 +256,31 @@ def extend_trial_days(
     return row
 
 
+def _invalidate_institution_verify_caches(db: Session, institution_id: UUID) -> None:
+    """Drop cached verify results for every document of this institution.
+
+    verify_document_and_log does not read the cache. Invalidation still runs so a
+    planted VERIFIED entry cannot outlive a suspend, archive, or key revocation.
+    """
+    from app.models.document import Document
+    from app.services.verify_cache import invalidate_verify_cache
+
+    try:
+        rows = (
+            db.query(Document.public_document_id)
+            .filter(Document.institution_id == institution_id)
+            .all()
+        )
+    except Exception:
+        return
+    if not isinstance(rows, list):
+        return
+    for row in rows:
+        public_id = row[0] if not isinstance(row, str) else row
+        if isinstance(public_id, str) and public_id:
+            invalidate_verify_cache(public_id)
+
+
 def suspend_institution(db: Session, institution_id: UUID, actor: User) -> Institution:
     row = db.query(Institution).filter(Institution.id == institution_id).first()
     if not row:
@@ -260,6 +289,7 @@ def suspend_institution(db: Session, institution_id: UUID, actor: User) -> Insti
         raise HTTPException(status_code=400, detail="Institution is already suspended")
 
     row.status = InstitutionStatus.suspended
+    _invalidate_institution_verify_caches(db, institution_id)
     write_audit_log(
         db,
         action="institution.suspend",
@@ -310,8 +340,16 @@ def archive_institution(db: Session, institution_id: UUID, actor: User, reason: 
         raise HTTPException(status_code=400, detail="Institution is already archived")
     if row.status not in (InstitutionStatus.suspended, InstitutionStatus.approved):
         raise HTTPException(status_code=400, detail="Only approved or suspended institutions can be archived")
+    cleaned_reason = (reason or "").strip()
+    if not cleaned_reason:
+        raise HTTPException(
+            status_code=400,
+            detail="An archive reason is required. Verifiers see it in plain words.",
+        )
 
     row.status = InstitutionStatus.archived
+    row.archive_reason = cleaned_reason
+    _invalidate_institution_verify_caches(db, institution_id)
     write_audit_log(
         db,
         action="institution.archive",
@@ -319,7 +357,39 @@ def archive_institution(db: Session, institution_id: UUID, actor: User, reason: 
         target_id=str(institution_id),
         actor_user_id=actor.id,
         actor_role=actor.role.value,
-        metadata={"reason": reason.strip() or "Decommissioned/Archived by super admin"},
+        metadata={"reason": cleaned_reason},
+    )
+    db.commit()
+    _bump_institution_directory_caches()
+    return row
+
+
+def restore_institution(db: Session, institution_id: UUID, actor: User, reason: str = "") -> Institution:
+    """Move an archived institution back to suspended (never straight to approved).
+
+    Suspended is the safe landing state: the institution stays locked out until a
+    super admin deliberately reactivates it, and the existing suspended-only
+    reactivate/delete flows then apply unchanged.
+    """
+    row = db.query(Institution).filter(Institution.id == institution_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Institution not found")
+    if row.status != InstitutionStatus.archived:
+        raise HTTPException(status_code=400, detail="Only archived institutions can be restored")
+
+    row.status = InstitutionStatus.suspended
+    write_audit_log(
+        db,
+        action="institution.restore",
+        target_type="institution",
+        target_id=str(institution_id),
+        actor_user_id=actor.id,
+        actor_role=actor.role.value,
+        metadata={
+            "from_status": "archived",
+            "to_status": "suspended",
+            "reason": reason.strip() or "Restored from archive by super admin",
+        },
     )
     db.commit()
     _bump_institution_directory_caches()
@@ -381,6 +451,9 @@ def create_institution_user(
         password_hash=hash_password(password),
         role=role,
         is_active=True,
+        must_change_password=role in {UserRole.registrar, UserRole.auditor},
+        password_changed_at=None,
+        is_primary_admin=False,
     )
     db.add(user)
     write_audit_log(
@@ -393,6 +466,7 @@ def create_institution_user(
         metadata={"institution_id": str(institution_id), "role": role.value},
     )
     db.commit()
+    invalidate_admin_stats()  # active-user count changed
 
     import threading
     def _send_welcome(**kwargs):
@@ -438,6 +512,7 @@ def _ensure_admin_users_for_approved_institutions(db: Session) -> None:
                 .filter(
                     User.institution_id == inst.id,
                     User.role == UserRole.institution_admin,
+                    User.deleted_at.is_(None),
                 )
                 .first()
             )
@@ -454,6 +529,9 @@ def _ensure_admin_users_for_approved_institutions(db: Session) -> None:
                     existing.institution_id = inst.id
                     existing.role = UserRole.institution_admin
                     existing.is_active = True
+                    existing.deleted_at = None
+                    existing.deleted_by = None
+                    existing.is_primary_admin = True
                     if inst.pending_password_hash:
                         existing.password_hash = inst.pending_password_hash
                         inst.pending_password_hash = None
@@ -484,6 +562,7 @@ def _ensure_admin_users_for_approved_institutions(db: Session) -> None:
                         role=UserRole.institution_admin,
                         is_active=True,
                         password_changed_at=datetime.now(timezone.utc).replace(tzinfo=None),
+                        is_primary_admin=True,
                     )
                     db.add(new_admin)
                     inst.pending_password_hash = None
@@ -492,6 +571,7 @@ def _ensure_admin_users_for_approved_institutions(db: Session) -> None:
 
         if updated_count > 0:
             db.commit()
+            invalidate_admin_stats()
             logger.info("Database self-healing: resolved %d missing institution admin user accounts", updated_count)
     except Exception as exc:
         logger.error("Error during database admin user self-healing: %s", exc)
@@ -551,6 +631,7 @@ def revoke_institution_key(db: Session, institution_id: UUID, actor: User, reaso
 
     from app.services.signing import revoke_institution_signing_key
     revoke_institution_signing_key(db, row, reason=reason)
+    _invalidate_institution_verify_caches(db, institution_id)
     write_audit_log(
         db,
         action="institution.revoke_key",

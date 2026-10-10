@@ -7,6 +7,7 @@ import PageHeader from "@/components/PageHeader";
 import { TableSkeleton } from "@/components/Skeleton";
 import StatusBadge from "@/components/StatusBadge";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
+import { getEffectiveRole } from "@/lib/services/auth";
 import {
   attachDocumentPdf,
   approveDocument,
@@ -124,9 +125,10 @@ export default function DocumentsPage() {
     }
   }
 
-  const canRevoke = currentUser?.role === "institution_admin" || currentUser?.role === "registrar";
-  const canApprove = currentUser?.role === "institution_admin";
-  const canAttachPdf = currentUser?.role === "institution_admin" || currentUser?.role === "registrar";
+  const effectiveRole = getEffectiveRole(currentUser);
+  const canRevoke = effectiveRole === "institution_admin" || effectiveRole === "registrar";
+  const canApprove = effectiveRole === "institution_admin";
+  const canAttachPdf = effectiveRole === "institution_admin" || effectiveRole === "registrar";
   const statusFor = (status: DocumentListItem["status"]) =>
     status === "active" ? "VERIFIED" :
     status === "revoked" ? "REVOKED" :
@@ -142,8 +144,8 @@ export default function DocumentsPage() {
           action={
             <div className="flex items-center gap-2">
               <Link href="/dashboard" className="btn btn-outline text-sm">← Dashboard</Link>
-              <Link href="/dashboard/documents/new" className="btn btn-primary">Upload &amp; Secure</Link>
-              <Link href="/dashboard/documents/bulk" className="btn btn-outline">Bulk Upload</Link>
+              <Link href="/dashboard/documents/new" className="btn btn-primary text-sm">Register One by One</Link>
+              <Link href="/dashboard/documents/bulk" className="btn btn-outline text-sm border-brand-300 text-brand-700 hover:bg-brand-50">Bulk Register</Link>
             </div>
           }
         />

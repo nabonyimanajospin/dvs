@@ -113,3 +113,14 @@ def test_seed_does_not_overwrite_manually_set_price():
         "seed_subscription_plans must not overwrite an operator-modified price"
     )
     db.close()
+
+
+def test_paid_plan_wording_matches_the_document_limit():
+    from app.services.billing_service import DEFAULT_PLANS, documents_feature
+
+    assert documents_feature(100) == "Up to 100 documents / month (1,200 / year)"
+    paid = [plan for plan in DEFAULT_PLANS if plan["slug"] in {"starter", "growth", "institutional"}]
+    assert len(paid) == 3
+    for plan in paid:
+        first_line = plan["features"][0]["label"]
+        assert first_line == documents_feature(plan["document_limit_monthly"]), plan["slug"]

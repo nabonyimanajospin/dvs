@@ -1,0 +1,389 @@
+from __future__ import annotations
+
+import io
+import logging
+import re
+from uuid import UUID
+import zipfile
+
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from app.api.deps import require_compliant_roles
+from app.core.database import get_db
+from app.core.responses import success_response
+from app.models.certificate_batch import BatchItem
+from app.models.document import Document
+from app.models.enums import UserRole
+from app.models.user import User
+from app.services.batch_limits import (
+    BATCH_FILE_UPLOADS_PER_HOUR,
+    BATCH_MAX_ZIP_BYTES,
+    BATCH_RECIPIENT_UPLOADS_PER_HOUR,
+    assert_batch_allowed,
+)
+from app.services.rate_limit import InMemoryRateLimiter
+from app.services.batch_service import (
+    analyze_batch_job,
+    batch_payload,
+    cancel_batch,
+    create_batch,
+    list_batches,
+    list_items,
+    read_batch_file,
+    register_batch,
+    require_batch,
+    save_files,
+    save_recipients,
+    update_batch,
+    update_batch_item,
+)
+from app.services.batch_zip import inspect_loose_pdfs, inspect_zip
+
+router = APIRouter()
+
+_WRITE = require_compliant_roles(UserRole.institution_admin, UserRole.registrar)
+_READ = require_compliant_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)
+_recipient_uploads = InMemoryRateLimiter(max_requests=BATCH_RECIPIENT_UPLOADS_PER_HOUR, window_seconds=3600)
+_file_uploads = InMemoryRateLimiter(max_requests=BATCH_FILE_UPLOADS_PER_HOUR, window_seconds=3600)
+
+
+def _gate(db: Session, actor: User) -> None:
+    if not actor.institution_id:
+        raise HTTPException(status_code=403, detail="User must belong to an institution")
+    assert_batch_allowed(db, actor.institution_id)
+
+
+def _limit_upload(limiter: InMemoryRateLimiter, institution_id, kind: str, cap: int) -> None:
+    if not limiter.allow_request(f"batch-{kind}:{institution_id}"):
+        raise HTTPException(status_code=429, detail=f"Too many {kind} uploads. The limit is {cap} per hour.")
+
+
+class BatchCreateRequest(BaseModel):
+    name: str
+    default_document_type: str
+    default_department: str = ""
+    default_issue_year: int | None = None
+    default_grade_class: str | None = None
+    default_evidence_type: str | None = None
+    notify_holders: bool = True
+
+
+class BatchUpdateRequest(BaseModel):
+    expected_version: int | None = None
+    name: str | None = None
+    default_document_type: str | None = None
+    default_department: str | None = None
+    default_issue_year: int | None = None
+    default_grade_class: str | None = None
+    default_evidence_type: str | None = None
+    notify_holders: bool | None = None
+
+
+def _request_id(request: Request) -> str | None:
+    return getattr(request.state, "request_id", None)
+
+
+@router.post("")
+def create_batch_endpoint(
+    body: BatchCreateRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(_WRITE),
+):
+    _gate(db, actor)
+    batch = create_batch(
+        db,
+        actor,
+        name=body.name,
+        default_document_type=body.default_document_type,
+        default_department=body.default_department,
+        default_issue_year=body.default_issue_year,
+        default_grade_class=body.default_grade_class,
+        default_evidence_type=body.default_evidence_type,
+        notify_holders=body.notify_holders,
+    )
+    return success_response(batch_payload(db, batch), request_id=_request_id(request))
+
+
+@router.get("")
+def list_batches_endpoint(
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(_READ),
+):
+    _gate(db, actor)
+    return success_response({"batches": list_batches(db, actor.institution_id)}, request_id=_request_id(request))
+
+
+@router.get("/{batch_id}")
+def get_batch_endpoint(
+    batch_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(_READ),
+):
+    _gate(db, actor)
+    batch = require_batch(db, batch_id, actor.institution_id)
+    return success_response(batch_payload(db, batch), request_id=_request_id(request))
+
+
+@router.patch("/{batch_id}")
+def update_batch_endpoint(
+    batch_id: UUID,
+    body: BatchUpdateRequest,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    actor: User = Depends(_WRITE),
+):
+    _gate(db, actor)
+    batch = require_batch(db, batch_id, actor.institution_id)
+    rerun = update_batch(db, batch, actor, body.model_dump(exclude_unset=True), body.expected_version)
+    if rerun:
+        background_tasks.add_task(analyze_batch_job, str(batch.id), str(actor.id))
+    db.refresh(batch)
+    return success_response(batch_payload(db, batch), request_id=_request_id(request))
+
+
+@router.post("/{batch_id}/cancel")
+def cancel_batch_endpoint(
+    batch_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(_WRITE),
+):
+    _gate(db, actor)
+    batch = require_batch(db, batch_id, actor.institution_id)
+    cancel_batch(db, batch, actor)
+    return success_response(batch_payload(db, batch), request_id=_request_id(request))
+
+
+@router.post("/{batch_id}/recipients")
+def upload_recipients_endpoint(
+    batch_id: UUID,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    file: UploadFile | None = File(None),
+    student_ids: str = Form(""),
+    expected_version: int | None = Form(None),
+    db: Session = Depends(get_db),
+    actor: User = Depends(_WRITE),
+):
+    _gate(db, actor)
+    _limit_upload(_recipient_uploads, actor.institution_id, "recipient", BATCH_RECIPIENT_UPLOADS_PER_HOUR)
+    batch = require_batch(db, batch_id, actor.institution_id)
+    raw = None
+    if file is not None:
+        raw = file.file.read(2 * 1024 * 1024 + 1)
+        if len(raw) > 2 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="The recipient file is larger than 2 MB.")
+    ids: list[UUID] = []
+    for part in (student_ids or "").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        try:
+            ids.append(UUID(part))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="A student id is not valid.") from exc
+    if raw is None and not ids:
+        raise HTTPException(status_code=400, detail="Upload a recipient file or choose students from the register.")
+    result = save_recipients(db, batch, actor, csv_bytes=raw, student_ids=ids, expected_version=expected_version)
+    if result["analysis_started"]:
+        background_tasks.add_task(analyze_batch_job, str(batch.id), str(actor.id))
+    return success_response(result, request_id=_request_id(request))
+
+
+@router.post("/{batch_id}/files")
+async def upload_files_endpoint(
+    batch_id: UUID,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    files: list[UploadFile] = File(...),
+    expected_version: int | None = Form(None),
+    db: Session = Depends(get_db),
+    actor: User = Depends(_WRITE),
+):
+    _gate(db, actor)
+    _limit_upload(_file_uploads, actor.institution_id, "file", BATCH_FILE_UPLOADS_PER_HOUR)
+    batch = require_batch(db, batch_id, actor.institution_id)
+    if not files:
+        raise HTTPException(status_code=400, detail="Choose at least one PDF or a ZIP.")
+    payloads: list[tuple[str, bytes]] = []
+    for upload in files:
+        data = await upload.read()
+        if len(data) > BATCH_MAX_ZIP_BYTES:
+            raise HTTPException(status_code=413, detail="The upload is larger than 200 MB.")
+        payloads.append((upload.filename or "certificate.pdf", data))
+    if len(payloads) == 1 and payloads[0][0].lower().endswith(".zip"):
+        report = inspect_zip(payloads[0][1])
+    elif any(name.lower().endswith(".zip") for name, _ in payloads):
+        raise HTTPException(status_code=400, detail="Upload either one ZIP or the PDF files, not both.")
+    else:
+        report = inspect_loose_pdfs(payloads)
+    result = save_files(db, batch, actor, report, expected_version=expected_version)
+    if result["analysis_started"]:
+        background_tasks.add_task(analyze_batch_job, str(batch.id), str(actor.id))
+    status = 202 if result["analysis_started"] else 200
+    return JSONResponse(status_code=status, content=success_response(result, request_id=_request_id(request)))
+
+
+@router.get("/{batch_id}/items")
+def list_items_endpoint(
+    batch_id: UUID,
+    request: Request,
+    limit: int = Query(20, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    status: str | None = Query(None),
+    q: str | None = Query(None),
+    db: Session = Depends(get_db),
+    actor: User = Depends(_READ),
+):
+    _gate(db, actor)
+    batch = require_batch(db, batch_id, actor.institution_id)
+    return success_response(
+        list_items(db, batch, limit, offset, status_filter=status, q=q),
+        request_id=_request_id(request),
+    )
+
+
+@router.get("/{batch_id}/files/{file_id}")
+def preview_file_endpoint(
+    batch_id: UUID,
+    file_id: UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(_READ),
+):
+    _gate(db, actor)
+    batch = require_batch(db, batch_id, actor.institution_id)
+    filename, data = read_batch_file(db, batch, file_id)
+    safe = filename.replace('"', "")
+    return Response(
+        content=data,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="{safe}"'},
+    )
+
+
+class ItemUpdateRequest(BaseModel):
+    recipient_id: UUID | None = None
+    document_type: str | None = None
+    match_status: str | None = None
+    department: str | None = None
+    grade_class: str | None = None
+    issue_year: int | None = None
+    evidence_type: str | None = None
+
+
+class BatchRegisterRequest(BaseModel):
+    terms_agreed: bool = True
+    qr_position: str = "bottom_right"
+
+
+@router.patch("/{batch_id}/items/{item_id}")
+def update_item_endpoint(
+    batch_id: UUID,
+    item_id: UUID,
+    body: ItemUpdateRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(_WRITE),
+):
+    _gate(db, actor)
+    batch = require_batch(db, batch_id, actor.institution_id)
+    result = update_batch_item(db, batch, item_id, actor, body.model_dump(exclude_unset=True))
+    return success_response(result, request_id=_request_id(request))
+
+
+@router.post("/{batch_id}/register")
+def register_batch_endpoint(
+    batch_id: UUID,
+    body: BatchRegisterRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(_WRITE),
+):
+    _gate(db, actor)
+    batch = require_batch(db, batch_id, actor.institution_id)
+    result = register_batch(
+        db,
+        batch,
+        actor,
+        terms_agreed=body.terms_agreed,
+        qr_position=body.qr_position,
+    )
+    return success_response(result, request_id=_request_id(request))
+
+
+@router.get("/{batch_id}/download-zip")
+def download_batch_stamped_zip(
+    batch_id: UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(_READ),
+):
+    _gate(db, actor)
+    batch = require_batch(db, batch_id, actor.institution_id)
+    items = (
+        db.query(BatchItem)
+        .filter(
+            BatchItem.batch_id == batch.id,
+            BatchItem.institution_id == batch.institution_id,
+            BatchItem.registered_document_id.isnot(None),
+        )
+        .all()
+    )
+    if not items:
+        raise HTTPException(
+            status_code=400,
+            detail="No registered documents found in this batch to download.",
+        )
+
+    doc_ids = [item.registered_document_id for item in items]
+    docs = (
+        db.query(Document)
+        .filter(
+            Document.id.in_(doc_ids),
+            Document.institution_id == actor.institution_id,
+            Document.deleted_at.is_(None),
+        )
+        .all()
+    )
+    if not docs:
+        raise HTTPException(
+            status_code=404,
+            detail="No document records found for this batch.",
+        )
+
+    from app.services.artifact_access import check_pdf_access
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for doc in docs:
+            try:
+                data = check_pdf_access(
+                    db,
+                    doc.public_document_id,
+                    staff_institution_id=actor.institution_id,
+                )
+                safe_name = f"{doc.public_document_id}_{re.sub(r'[^a-zA-Z0-9_-]', '_', doc.holder_name)}.pdf"
+                zf.writestr(safe_name, data)
+            except Exception as exc:
+                logging.getLogger(__name__).error(
+                    "Could not retrieve stamped PDF for %s: %s",
+                    doc.public_document_id,
+                    exc,
+                )
+
+    buf.seek(0)
+    safe_batch = re.sub(r"[^a-zA-Z0-9_-]", "_", batch.name or "batch")
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{safe_batch}_stamped_documents.zip"'
+        },
+    )
+

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import SubmitButton from "@/components/form/SubmitButton";
+import { CardSkeleton } from "@/components/Skeleton";
 import { useBilling } from "@/lib/billing-context";
 import { getPricingTiers, submitPaymentClaim, type PricingTier } from "@/lib/services/billing";
 import { showToast } from "@/lib/toast";
@@ -129,7 +130,7 @@ export default function PricingSelectionModal({ isOpen, onClose, defaultTier = "
         {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}{!tiers.length && <button type="button" onClick={() => setAttempt((value) => value + 1)} className="ml-3 underline">Retry</button>}</div>}
         {pending && <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Your payment notice is awaiting verification. Reference: <strong>{billing?.institution?.payment_claim_reference}</strong>. There is no need to submit it again.</div>}
 
-        {loading ? <p role="status" className="py-8 text-center text-sm text-slate-500">Loading plan options...</p> : tiers.length > 0 && (
+        {loading ? <div role="status" aria-label="Loading plan options"><CardSkeleton /></div> : tiers.length > 0 && (
           <fieldset disabled={submitting || pending} className="space-y-4 disabled:opacity-70">
             <legend className="sr-only">Plan and billing period</legend>
             <div className="flex justify-center gap-2">

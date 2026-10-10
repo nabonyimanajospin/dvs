@@ -28,7 +28,9 @@ services:
     env_file:
       - ./dvs-backend/.env
     environment:
-      DATABASE_URL: postgresql+psycopg://postgres:postgres@postgres:5432/dvs
+      DATABASE_URL: postgresql+psycopg://dvs_app:${DVS_APP_DB_PASSWORD}@postgres:5432/dvs
+      MIGRATION_DATABASE_URL: postgresql+psycopg://postgres:postgres@postgres:5432/dvs
+      DVS_APP_DB_PASSWORD: ${DVS_APP_DB_PASSWORD}
       VERIFY_BASE_URL: http://localhost:3000/verify
       API_PREFIX: /api/v1
     volumes:

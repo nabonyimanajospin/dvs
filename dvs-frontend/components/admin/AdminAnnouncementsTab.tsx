@@ -2,6 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import { TableSkeleton } from "@/components/Skeleton";
 import { listAnnouncements, publishAnnouncement, withdrawAnnouncement, type AnnouncementPage, type Announcement } from "@/lib/services/admin-operations";
 import { showToast } from "@/lib/toast";
 
@@ -61,7 +62,7 @@ export default function AdminAnnouncementsTab() {
     {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error} <button className="underline" onClick={() => void load()} disabled={loading}>Retry loading</button></div>}
     <div className="card space-y-4" aria-busy={loading}>
       <div className="flex items-center justify-between gap-3"><h3 className="font-semibold">Published notices</h3><button className="btn btn-outline text-xs" disabled={loading || busy} onClick={() => void load()}>Refresh</button></div>
-      {loading && <p role="status" className="text-sm text-slate-500">Loading announcements…</p>}
+      {loading && <div role="status" aria-label="Loading announcements"><TableSkeleton rows={3} /></div>}
       {!loading && page?.total === 0 && <p className="text-sm text-slate-500">No announcements published yet.</p>}
       {page?.items.map(item => {
         const state = item.withdrawn_at ? "Withdrawn" : item.expires_at && new Date(item.expires_at).getTime() <= Date.now() ? "Expired" : "Published";

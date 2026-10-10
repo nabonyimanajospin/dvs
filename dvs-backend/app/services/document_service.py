@@ -78,7 +78,7 @@ def list_documents_for_actor(db: Session, actor: User) -> list[Document]:
 
     return (
         db.query(Document)
-        .filter(Document.institution_id == actor.institution_id)
+        .filter(Document.institution_id == actor.institution_id, Document.deleted_at.is_(None))
         .order_by(Document.created_at.desc())
         .all()
     )
@@ -514,7 +514,7 @@ def approve_document_record(
     if is_super_admin and (not admin_reason or not 3 <= len(admin_reason.strip()) <= 500):
         raise HTTPException(status_code=400, detail="An approval reason of 3 to 500 characters is required")
 
-    filters = [Document.public_document_id == public_document_id]
+    filters = [Document.public_document_id == public_document_id, Document.deleted_at.is_(None)]
     if not is_super_admin:
         filters.append(Document.institution_id == actor.institution_id)
     row = db.query(Document).filter(*filters).with_for_update().first()
@@ -696,6 +696,7 @@ def attach_source_pdf_to_pending_document(
     row = db.query(Document).filter(
         Document.public_document_id == public_document_id,
         Document.institution_id == actor.institution_id,
+        Document.deleted_at.is_(None),
     ).first()
 
     if not row:
@@ -805,7 +806,8 @@ def approve_documents_bulk(
     if actor.role != UserRole.institution_admin:
         raise HTTPException(status_code=403, detail="Only institution admins can approve documents")
 
-    # Preserve order, drop blanks/duplicates
+    # Preserve order, drop blanks and duplicates. More than the cap is an error,
+    # not a silent cut, so a caller cannot think the extra ids were approved.
     seen: set[str] = set()
     ordered: list[str] = []
     for raw in public_document_ids:
@@ -814,11 +816,17 @@ def approve_documents_bulk(
             continue
         seen.add(pid)
         ordered.append(pid)
-        if len(ordered) >= MAX_BULK_APPROVE:
-            break
 
     if not ordered:
         raise HTTPException(status_code=400, detail="No document IDs provided")
+    if len(ordered) > MAX_BULK_APPROVE:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"At most {MAX_BULK_APPROVE} documents can be approved at once. "
+                f"This request has {len(ordered)}. Send them in groups of {MAX_BULK_APPROVE}."
+            ),
+        )
 
     approved: list[dict] = []
     failed: list[dict] = []
@@ -876,11 +884,15 @@ def approve_documents_bulk(
 
 def revoke_document_record(db: Session, actor: User, public_document_id: str, reason: str) -> Document:
     require_operational_institution(actor)
-    row = db.query(Document).filter(Document.public_document_id == public_document_id).with_for_update().first()
+    row = db.query(Document).filter(
+        Document.public_document_id == public_document_id,
+        Document.deleted_at.is_(None),
+    ).with_for_update().first()
     if not row:
         raise HTTPException(status_code=404, detail="Document not found")
     if actor.role != UserRole.super_admin and row.institution_id != actor.institution_id:
-        raise HTTPException(status_code=403, detail="Cannot revoke another institution document")
+        # Same answer as a missing document, so another institution cannot confirm it exists.
+        raise HTTPException(status_code=404, detail="Document not found")
     if row.status == DocumentStatus.revoked:
         raise HTTPException(status_code=400, detail="Document is already revoked")
     if not reason.strip():
@@ -937,7 +949,10 @@ def resolve_dispute_record(
     resolution_note: str = "",
 ) -> Document:
     from app.models.enums import DocumentStatus
-    row = db.query(Document).filter(Document.public_document_id == public_document_id).first()
+    row = db.query(Document).filter(
+        Document.public_document_id == public_document_id,
+        Document.deleted_at.is_(None),
+    ).first()
     if not row:
         raise HTTPException(status_code=404, detail="Document not found")
     if row.status != DocumentStatus.disputed:
@@ -999,7 +1014,10 @@ def dispute_document_record(
     contact_email: str | None = None,
     actor_role: str = "public",
 ) -> Document:
-    row = db.query(Document).filter(Document.public_document_id == public_document_id).first()
+    row = db.query(Document).filter(
+        Document.public_document_id == public_document_id,
+        Document.deleted_at.is_(None),
+    ).first()
     if not row:
         raise HTTPException(status_code=404, detail="Document not found")
     if row.status == DocumentStatus.disputed:
@@ -1071,6 +1089,7 @@ def reissue_document_record(
     orig = db.query(Document).filter(
         Document.public_document_id == original_public_document_id,
         Document.institution_id == actor.institution_id,
+        Document.deleted_at.is_(None),
     ).first()
     if not orig:
         raise HTTPException(status_code=404, detail="Original document not found in your institution")

@@ -19,7 +19,9 @@ def test_health_endpoint_includes_request_id_header():
 
     assert response.status_code == 200
     assert response.headers["x-request-id"] == "test-request-id"
-    assert response.json() == {"status": "ok", "app": "DVS API"}
+    from app.core.config import settings
+
+    assert response.json() == {"status": "ok", "app": settings.APP_NAME}
 
 
 def test_auth_me_without_token_uses_standard_error_envelope():

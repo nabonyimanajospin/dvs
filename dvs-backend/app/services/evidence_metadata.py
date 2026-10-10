@@ -55,7 +55,8 @@ METADATA_SCHEMA: dict[str, dict] = {
     },
 }
 
-GLOBAL_OPTIONAL_KEYS: set[str] = {"reissue_of", "reissue_reason", "supersedes", "correction_note", "qr_position"}
+GLOBAL_OPTIONAL_KEYS: set[str] = {"reissue_of", "reissue_reason", "supersedes", "correction_note", "qr_position", "created_via"}
+ALLOWED_CREATED_VIA: set[str] = {"bulk_template"}
 
 
 def validate_metadata(evidence_type: str, metadata: dict) -> dict:
@@ -125,6 +126,15 @@ def validate_metadata(evidence_type: str, metadata: dict) -> dict:
                 detail=f"Invalid qr_position '{metadata['qr_position']}'. Must be one of: {', '.join(sorted(allowed_positions))}",
             )
         metadata["qr_position"] = pos
+
+    if "created_via" in metadata:
+        via = str(metadata["created_via"]).strip()
+        if via not in ALLOWED_CREATED_VIA:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Invalid created_via '{metadata['created_via']}'. Must be one of: {', '.join(sorted(ALLOWED_CREATED_VIA))}",
+            )
+        metadata["created_via"] = via
 
     return metadata
 

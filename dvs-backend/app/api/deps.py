@@ -60,7 +60,7 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
     except (ValueError, TypeError, AttributeError) as exc:
         raise credentials_exception from exc
 
-    user = db.query(User).filter(User.id == user_id).first()
+    user = db.query(User).filter(User.id == user_id, User.deleted_at.is_(None)).first()
     if not user or not user.is_active:
         raise credentials_exception
 
@@ -75,12 +75,20 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
         if db.query(RevokedToken).filter(RevokedToken.jti == jti).first():
             raise credentials_exception
 
+    from app.services.user_access import bind_delegation_context
+
+    bind_delegation_context(db, user)
     return user
 
 
 def require_roles(*roles: UserRole):
-    def role_checker(user: User = Depends(get_current_user)) -> User:
-        if user.role not in roles:
+    def role_checker(
+        user: User = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> User:
+        from app.services.user_access import get_effective_role
+
+        if get_effective_role(db, user) not in roles:
             raise HTTPException(status_code=403, detail="Insufficient permissions")
         return user
 
@@ -123,8 +131,13 @@ def require_active_institution_user(
 
 
 def require_active_roles(*roles: UserRole):
-    def role_checker(user: User = Depends(require_active_institution_user)) -> User:
-        if user.role not in roles:
+    def role_checker(
+        user: User = Depends(require_active_institution_user),
+        db: Session = Depends(get_db),
+    ) -> User:
+        from app.services.user_access import get_effective_role
+
+        if get_effective_role(db, user) not in roles:
             raise HTTPException(status_code=403, detail="Insufficient permissions")
         return user
 
@@ -145,8 +158,13 @@ def require_password_changed_institution_user(
 
 
 def require_password_changed_roles(*roles: UserRole):
-    def role_checker(user: User = Depends(require_password_changed_institution_user)) -> User:
-        if user.role not in roles:
+    def role_checker(
+        user: User = Depends(require_password_changed_institution_user),
+        db: Session = Depends(get_db),
+    ) -> User:
+        from app.services.user_access import get_effective_role
+
+        if get_effective_role(db, user) not in roles:
             raise HTTPException(status_code=403, detail="Insufficient permissions")
         return user
 
@@ -175,8 +193,13 @@ def require_compliant_institution_user(
 
 
 def require_compliant_roles(*roles: UserRole):
-    def role_checker(user: User = Depends(require_compliant_institution_user)) -> User:
-        if user.role not in roles:
+    def role_checker(
+        user: User = Depends(require_compliant_institution_user),
+        db: Session = Depends(get_db),
+    ) -> User:
+        from app.services.user_access import get_effective_role
+
+        if get_effective_role(db, user) not in roles:
             raise HTTPException(status_code=403, detail="Insufficient permissions")
         return user
 

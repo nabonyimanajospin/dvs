@@ -442,6 +442,29 @@ def send_admin_support_alert(
     _send_email(admin_email, subject_line, html)
 
 
+def send_support_reply_notification(
+    to_email: str,
+    institution_name: str,
+    subject: str,
+    reply_body: str,
+) -> None:
+    from html import escape
+
+    safe_name = escape(institution_name or "your institution")
+    safe_subject = escape(subject or "")
+    safe_body = escape(reply_body or "").replace("\n", "<br>")
+    subject_line = "DDVS admin replied to your support message"
+    html = f"""
+    <p>Dear {safe_name} team,</p>
+    <p>The DDVS administration team replied to your message: <strong>{safe_subject}</strong>.</p>
+    <p>{safe_body}</p>
+    <p>Sign in to DDVS and open <strong>My messages</strong> to read it in the portal.</p>
+    <br>
+    <p>DDVS Team</p>
+    """
+    _send_email(to_email, subject_line, html)
+
+
 def send_subscription_reminder(
     institution_name: str,
     to_email: str,

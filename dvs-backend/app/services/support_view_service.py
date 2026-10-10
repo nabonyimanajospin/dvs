@@ -26,9 +26,13 @@ def build_support_view(db: Session, institution_id: UUID, *, actor: User, reason
     sub = (db.query(InstitutionSubscription).options(joinedload(InstitutionSubscription.plan))
            .filter(InstitutionSubscription.institution_id == institution_id).first())
     counts = db.query(Document.status, func.count(Document.id)).filter(
-        Document.institution_id == institution_id
+        Document.institution_id == institution_id,
+        Document.deleted_at.is_(None),
     ).group_by(Document.status).all()
-    documents = db.query(Document).filter(Document.institution_id == institution_id).order_by(
+    documents = db.query(Document).filter(
+        Document.institution_id == institution_id,
+        Document.deleted_at.is_(None),
+    ).order_by(
         Document.created_at.desc(), Document.id.desc()
     ).limit(10).all()
     blockers = []

@@ -21,6 +21,15 @@ def _feat(*labels: str) -> list[dict]:
     return [{"key": f"f{i}", "label": label, "included": True} for i, label in enumerate(labels)]
 
 
+def documents_feature(per_month: int) -> str:
+    """The document allowance in one wording for every plan, built from the limit itself."""
+    return f"Up to {per_month:,} documents / month ({per_month * 12:,} / year)"
+
+
+# Live catalog slugs that include template generation (see DEFAULT_PLANS features).
+# Legacy professional/enterprise rows are deactivated on seed and must not grant access.
+TEMPLATE_ENTITLED_PLAN_SLUGS = frozenset({"growth", "institutional"})
+
 # Catalog list prices. Effective charge is $0 while early access / charges off.
 DEFAULT_PLANS = [
     {
@@ -61,7 +70,7 @@ DEFAULT_PLANS = [
         "document_limit_monthly": 100,
         "user_limit": 10,
         "features": _feat(
-            "100 docs/mo · 1,200 docs/yr",
+            documents_feature(100),
             "Up to 10 team users",
             "Public QR verification",
             "Stamped PDF + digital signature",
@@ -89,7 +98,7 @@ DEFAULT_PLANS = [
         "document_limit_monthly": 500,
         "user_limit": 25,
         "features": _feat(
-            "Up to 6,000 documents / year",
+            documents_feature(500),
             "Up to 25 team users",
             "Bulk CSV + PDF registration",
             "Template-based document generation",
@@ -118,7 +127,7 @@ DEFAULT_PLANS = [
         "document_limit_monthly": 3000,
         "user_limit": 100,
         "features": _feat(
-            "Up to 36,000 documents / year",
+            documents_feature(3000),
             "Up to 100 team users",
             "Bulk CSV + PDF registration",
             "Template-based document generation",
@@ -240,6 +249,55 @@ def _sync_institution_entitlement(db: Session, sub: InstitutionSubscription, *, 
         ) else "trial"
 
 
+def align_subscription_to_confirmed_payment(db: Session, institution_id: UUID) -> bool:
+    """Make the subscription the plan that was paid for, in this same transaction.
+
+    A payment claim only records the chosen plan. Approval is what turns that
+    choice into the institution's current subscription. Until paid_status is
+    paid, the dashboard keeps the plan it already has.
+    """
+    sub = ensure_institution_subscription(db, institution_id)
+    inst = db.query(Institution).filter(Institution.id == institution_id).first()
+    if not inst or inst.paid_status != "paid":
+        return False
+    slug = (inst.selected_tier or "").strip().lower()
+    if not slug or slug == "free":
+        return False
+    plan = (
+        db.query(SubscriptionPlan)
+        .filter(SubscriptionPlan.slug == slug, SubscriptionPlan.is_active.is_(True))
+        .first()
+    )
+    if not plan:
+        return False
+    # Already the paid plan. Do not reopen an expired period on the next page load.
+    if sub.plan_id == plan.id and not sub.is_comped:
+        if sub.current_period_end is not None or sub.status != SubscriptionStatus.active:
+            return False
+        now = _naive_utc(inst.payment_confirmed_at or inst.last_payment_date or _now())
+        _, duration = plan_payment_terms(plan, inst.payment_claim_interval)
+        sub.current_period_start = now
+        sub.current_period_end = now + timedelta(days=duration)
+        inst.billing_status = "active_paid"
+        inst.selected_tier = plan.slug
+        db.flush()
+        return True
+
+    now = _naive_utc(inst.payment_confirmed_at or inst.last_payment_date or _now())
+    _, duration = plan_payment_terms(plan, inst.payment_claim_interval)
+    sub.plan = plan
+    sub.is_comped = False
+    sub.comp_reason = None
+    sub.comp_end_date = None
+    sub.status = SubscriptionStatus.active
+    sub.current_period_start = now
+    sub.current_period_end = now + timedelta(days=duration)
+    inst.billing_status = "active_paid"
+    inst.selected_tier = plan.slug
+    db.flush()
+    return True
+
+
 def _compute_period_end(start: datetime, plan: SubscriptionPlan, *, is_comped: bool) -> datetime | None:
     """
     Complimentary / charges-off: no expiry (null).
@@ -343,12 +401,19 @@ def _usage_counts(db: Session, institution_id: UUID) -> dict:
     month_start = _month_start()
     documents_this_month = (
         db.query(func.count(Document.id))
-        .filter(Document.institution_id == institution_id, Document.created_at >= month_start)
+        .filter(
+            Document.institution_id == institution_id,
+            Document.created_at >= month_start,
+            Document.deleted_at.is_(None),
+        )
         .scalar()
         or 0
     )
     documents_total = (
-        db.query(func.count(Document.id)).filter(Document.institution_id == institution_id).scalar() or 0
+        db.query(func.count(Document.id))
+        .filter(Document.institution_id == institution_id, Document.deleted_at.is_(None))
+        .scalar()
+        or 0
     )
     users_total = (
         db.query(func.count(User.id)).filter(User.institution_id == institution_id).scalar() or 0
@@ -365,6 +430,7 @@ def assert_can_issue_document(db: Session, institution_id: UUID) -> None:
     # Serialize issuance per institution, including the monthly usage check, until
     # the surrounding document transaction commits or rolls back.
     db.query(Institution).filter(Institution.id == institution_id).populate_existing().with_for_update().first()
+    align_subscription_to_confirmed_payment(db, institution_id)
     sub = ensure_institution_subscription(db, institution_id)
     evaluate_subscription_period(db, sub)
 
@@ -454,6 +520,7 @@ def _plan_to_dict(plan: SubscriptionPlan, *, is_comped: bool = True) -> dict:
 
 def get_institution_billing(db: Session, institution_id: UUID) -> dict:
     seed_subscription_plans(db)
+    align_subscription_to_confirmed_payment(db, institution_id)
     sub = ensure_institution_subscription(db, institution_id)
     evaluate_subscription_period(db, sub)
     db.commit()
@@ -492,23 +559,6 @@ def get_institution_billing(db: Session, institution_id: UUID) -> dict:
     payment_cfg = payment_public_config()
     
     inst = db.query(Institution).filter(Institution.id == institution_id).first()
-
-    # Reconcile legacy confirmations once, retaining a finite purchased period.
-    if inst and inst.billing_status == "active_paid" and plan.slug == "free" and inst.paid_status == "paid":
-        target_plan = db.query(SubscriptionPlan).filter(
-            SubscriptionPlan.slug == (inst.selected_tier or "").strip().lower(),
-            SubscriptionPlan.is_active.is_(True),
-        ).first()
-        if target_plan and target_plan.slug != "free":
-            sub.plan = target_plan
-            sub.is_comped = False
-            sub.comp_reason = None
-            sub.current_period_start = _naive_utc(inst.payment_confirmed_at or inst.last_payment_date or sub.started_at)
-            _, duration = plan_payment_terms(target_plan, inst.payment_claim_interval)
-            sub.current_period_end = sub.current_period_start + timedelta(days=duration)
-            evaluate_subscription_period(db, sub)
-            db.commit()
-            plan = sub.plan
 
     if inst and plan.slug == "free" and inst.billing_status == "trial" and not inst.trial_paused:
         quota = inst.trial_doc_quota if inst.trial_doc_quota is not None else 150
@@ -768,6 +818,7 @@ def confirm_institution_payment_claim(
         sub = ensure_institution_subscription(db, institution_id)
         note_line = f"[{_now().isoformat()}] {method} ref {reference}: {notes.strip()}"
         sub.notes = f"{sub.notes}\n{note_line}" if sub.notes else note_line
+    align_subscription_to_confirmed_payment(db, institution_id)
     db.commit()
     return inst
 
@@ -887,6 +938,9 @@ def list_admin_billing(db: Session) -> dict:
                 "effective_price_monthly_cents": effective,
                 "is_comped": sub.is_comped if sub else True,
                 "comp_reason": sub.comp_reason if sub else None,
+                "billing_status": inst.billing_status,
+                "paid_status": inst.paid_status,
+                "selected_tier": inst.selected_tier,
                 "subscription_status": sub.status.value if sub else "active",
                 "period_start": sub.current_period_start.isoformat() if sub and sub.current_period_start else None,
                 "period_end": sub.current_period_end.isoformat() if sub and sub.current_period_end else None,

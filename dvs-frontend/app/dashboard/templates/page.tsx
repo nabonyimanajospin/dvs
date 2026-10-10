@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import PageHeader from "@/components/PageHeader";
+import { CardSkeleton } from "@/components/Skeleton";
 import TemplateUpgradeNotice from "@/components/dashboard/templates/TemplateUpgradeNotice";
 import { ApiError, apiFetchWithAuth } from "@/lib/api";
 import { showToast } from "@/lib/toast";
@@ -24,7 +25,7 @@ export default function TemplatesPage() {
     setLoading(true);
     setLoadError(null);
     try {
-      const res = await apiFetchWithAuth<ApiEnvelope<Template[]>>("/templates/");
+      const res = await apiFetchWithAuth<ApiEnvelope<Template[]>>("/templates");
       setTemplates(res.data);
       setPlanDenied(false);
     } catch (error) {
@@ -45,7 +46,10 @@ export default function TemplatesPage() {
   if (loading) {
     return (
       <div className="container-page py-8">
-        <div className="animate-pulse text-slate-500">Loading templates...</div>
+        <div className="mt-6 space-y-4" role="status" aria-label="Loading templates">
+          <CardSkeleton />
+          <CardSkeleton />
+        </div>
       </div>
     );
   }

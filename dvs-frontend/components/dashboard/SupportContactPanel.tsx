@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useState } from "react";
+import Link from "next/link";
 import { sendSupportMessage } from "@/lib/services/support";
 import { showToast } from "@/lib/toast";
 
@@ -75,8 +76,11 @@ export default function SupportContactPanel() {
             {sent ? (
               <div className="mt-5 rounded-xl bg-emerald-50 border border-emerald-200 p-4 text-sm text-emerald-800">
                 <p className="font-semibold">Message delivered</p>
-                <p className="mt-1">Our team will review it and follow up on your institution email.</p>
-                <button type="button" className="btn btn-outline mt-4 w-full" onClick={() => setOpen(false)}>
+                <p className="mt-1">Our team will review it and follow up in the portal and on your institution email.</p>
+                <Link href="/dashboard/messages" className="btn btn-primary mt-4 w-full text-center">
+                  View my messages
+                </Link>
+                <button type="button" className="btn btn-outline mt-2 w-full" onClick={() => setOpen(false)}>
                   Close
                 </button>
               </div>

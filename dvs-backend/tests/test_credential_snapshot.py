@@ -12,7 +12,7 @@ Covers:
   8. Editing student records does NOT affect diverged_fields (student data is
      not part of the certified snapshot — it is contextual, not issuer-certified).
   9. A corrupt/invalid snapshot returns [] instead of raising.
- 10. snapshot_diverged_fields ignores metadata_hash differences (not on model row).
+ 10. snapshot_diverged_fields reports evidence metadata that no longer matches the signed metadata_hash.
  11. freeze_credential_snapshot round-trips through snapshot_diverged_fields cleanly
      when attached to a synthetic document row.
  12. approve_document_record (mocked) writes credential_snapshot and snapshot_version.
@@ -25,6 +25,8 @@ import hashlib
 import json
 from datetime import datetime, timezone
 from types import SimpleNamespace
+
+from app.services.evidence_metadata import metadata_canonical_hash
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
@@ -64,7 +66,7 @@ def _make_snap_kwargs(**overrides) -> dict:
         expires_at=None,
         stamped_file_sha256="abc123",
         file_sha256="original456",
-        metadata_hash="meta789",
+        metadata_hash=metadata_canonical_hash({}),  # matches a row with no metadata
         institution_code="AUCA",
     )
     base.update(overrides)
@@ -429,3 +431,22 @@ class TestR10V2SignatureVerification:
             snapshot_version=2,
         )
         assert tampered_valid is False
+
+
+# ---------------------------------------------------------------------------
+# Evidence metadata is covered through the signed metadata_hash
+# ---------------------------------------------------------------------------
+
+class TestMetadataDivergence:
+
+    def _row(self, signed_meta: dict, live_meta: dict) -> SimpleNamespace:
+        snap = freeze_credential_snapshot(**_make_snap_kwargs(metadata_hash=metadata_canonical_hash(signed_meta)))
+        return _make_document_row(snapshot_json=snap, document_metadata=live_meta)
+
+    def test_unchanged_metadata_is_not_reported(self):
+        meta = {"valid_until": "2027-01-01"}
+        assert snapshot_diverged_fields(self._row(meta, dict(meta))) == []
+
+    def test_changed_metadata_is_reported(self):
+        row = self._row({"valid_until": "2027-01-01"}, {"valid_until": "2099-01-01"})
+        assert snapshot_diverged_fields(row) == ["metadata_hash"]

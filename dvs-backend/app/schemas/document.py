@@ -129,3 +129,4 @@ class VerificationResponse(BaseModel):
     graduation_year: int | None = None
     academic_records: list[AcademicRecordVerifyItem] = []
     details_locked: bool | None = None
+    archive_reason: str | None = None

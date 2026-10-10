@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
+import { CardSkeleton } from "@/components/Skeleton";
 import TemplateUpgradeNotice from "@/components/dashboard/templates/TemplateUpgradeNotice";
 import { ApiError, apiFetchWithAuth } from "@/lib/api";
 import { showToast } from "@/lib/toast";
@@ -103,7 +104,11 @@ export default function TemplateEditorPage() {
   if (planDenied) return <TemplateUpgradeNotice />;
 
   if (loading) {
-    return <div className="container-page py-8">Loading template editor...</div>;
+    return (
+      <div className="container-page py-8" role="status" aria-label="Loading template editor">
+        <CardSkeleton />
+      </div>
+    );
   }
 
   if (!template) {

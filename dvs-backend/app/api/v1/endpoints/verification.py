@@ -92,7 +92,8 @@ def public_stats(request: Request, db: Session = Depends(get_db)):
         Institution.status == InstitutionStatus.approved
     ).count()
     documents = db.query(Document).filter(
-        Document.status == DocumentStatus.active
+        Document.status == DocumentStatus.active,
+        Document.deleted_at.is_(None),
     ).count()
     verifications = db.query(VerificationLog).count()
 
@@ -172,7 +173,10 @@ def get_dynamic_qr(
             headers={"Cache-Control": "public, max-age=300, s-maxage=600"},
         )
 
-    row = db.query(Document).filter(Document.public_document_id == public_document_id).first()
+    row = db.query(Document).filter(
+        Document.public_document_id == public_document_id,
+        Document.deleted_at.is_(None),
+    ).first()
     if not row:
         raise HTTPException(status_code=404, detail="Document not found")
     if row.status != DocumentStatus.active:
@@ -242,7 +246,10 @@ def request_document_otp(
     if not _otp_request_limiter.allow_request(f"{client_ip}:{public_document_id}"):
         raise HTTPException(status_code=429, detail="Too many OTP requests. Try again later.")
 
-    row = db.query(Document).filter(Document.public_document_id == public_document_id).first()
+    row = db.query(Document).filter(
+        Document.public_document_id == public_document_id,
+        Document.deleted_at.is_(None),
+    ).first()
     if not row or row.status not in {DocumentStatus.active, DocumentStatus.revoked}:
         raise HTTPException(status_code=404, detail="Document not found or not available for OTP verification.")
 
@@ -341,7 +348,10 @@ def verify_document_otp(
     if not _otp_verify_limiter.allow_request(f"{client_ip}:{public_document_id}"):
         raise HTTPException(status_code=429, detail="Too many verification attempts. Try again later.")
 
-    row = db.query(Document).filter(Document.public_document_id == public_document_id).first()
+    row = db.query(Document).filter(
+        Document.public_document_id == public_document_id,
+        Document.deleted_at.is_(None),
+    ).first()
     if not row:
         raise HTTPException(status_code=404, detail="Document not found")
 
@@ -454,7 +464,10 @@ def verify_file(
         )
 
     # Only the official stamped PDF hash may produce a VERIFIED outcome.
-    stamped_row = db.query(Document).filter(Document.stamped_file_sha256 == computed_hash).first()
+    stamped_row = db.query(Document).filter(
+        Document.stamped_file_sha256 == computed_hash,
+        Document.deleted_at.is_(None),
+    ).first()
     if stamped_row:
         result = verify_document_and_log(
             db=db,
@@ -468,7 +481,10 @@ def verify_file(
         )
 
     # Pre-stamp / unofficial copy: same bytes as registration upload but not the stamped credential.
-    original_row = db.query(Document).filter(Document.file_sha256 == computed_hash).first()
+    original_row = db.query(Document).filter(
+        Document.file_sha256 == computed_hash,
+        Document.deleted_at.is_(None),
+    ).first()
     if original_row:
         return _log_tampered(
             original_row.public_document_id,
@@ -492,7 +508,9 @@ def verify_file(
                 break
         full_text = " ".join(text_pieces)
         for candidate in extract_document_ids_from_text(full_text):
-            if db.query(Document.id).filter(Document.public_document_id == candidate).first():
+            if db.query(Document.id).filter(
+                Document.public_document_id == candidate, Document.deleted_at.is_(None)
+            ).first():
                 extracted_doc_id = candidate
                 break
     except Exception as e:

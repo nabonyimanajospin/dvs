@@ -71,32 +71,49 @@ def test_load_pdfs_from_zip_uses_basename():
 
 
 def test_parse_bulk_csv_requires_pdf_filename():
-    csv = "holder_name,document_type,department,issue_year\nJean,DEG,CS,2026\n"
+    csv = "holder_name,document_type,holder_email,qr_position,department,issue_year\nJean,DEG,jean@test.com,bottom_right,CS,2026\n"
     parsed, failed = parse_bulk_csv(csv, terms_agreed=True)
     assert parsed == []
     assert "pdf_filename" in failed[0]["error"]
 
 
+def test_parse_bulk_csv_requires_holder_email():
+    csv = "holder_name,document_type,qr_position,department,issue_year,pdf_filename\nJean,DEG,bottom_right,CS,2026,jean.pdf\n"
+    parsed, failed = parse_bulk_csv(csv, terms_agreed=True)
+    assert parsed == []
+    assert "holder_email" in failed[0]["error"]
+
+
+def test_parse_bulk_csv_requires_qr_position():
+    csv = "holder_name,document_type,holder_email,department,issue_year,pdf_filename\nJean,DEG,jean@test.com,CS,2026,jean.pdf\n"
+    parsed, failed = parse_bulk_csv(csv, terms_agreed=True)
+    assert parsed == []
+    assert "qr_position" in failed[0]["error"]
+
+
 def test_parse_bulk_csv_ok():
     csv = (
-        "holder_name,document_type,department,issue_year,pdf_filename\n"
-        "Jean Pierre,DEG,Computer Science,2026,jean.pdf\n"
+        "holder_name,document_type,holder_email,qr_position,department,issue_year,pdf_filename\n"
+        "Jean Pierre,Degree,jean@test.com,bottom_right,Computer Science,2026,jean.pdf\n"
     )
     parsed, failed = parse_bulk_csv(csv, terms_agreed=True)
     assert failed == []
     assert len(parsed) == 1
+    assert parsed[0]["document_type"] == "DEG"
     assert parsed[0]["pdf_key"] == "jean.pdf"
+    assert parsed[0]["holder_email"] == "jean@test.com"
+    assert parsed[0]["qr_position"] == "bottom_right"
 
 
 def test_parse_bulk_csv_rejects_header_only_file():
-    csv = "holder_name,document_type,department,issue_year,pdf_filename\n"
+    csv = "holder_name,document_type,holder_email,qr_position,department,issue_year,pdf_filename\n"
     parsed, failed = parse_bulk_csv(csv, terms_agreed=True)
     assert parsed == []
     assert failed == [{"row": 0, "error": "CSV file must contain at least one document row"}]
 
 
 def test_parse_bulk_csv_rejects_duplicate_normalized_headers():
-    csv = "holder_name,HOLDER_NAME,document_type,department,issue_year,pdf_filename\n"
+    csv = "holder_name,HOLDER_NAME,document_type,holder_email,qr_position,department,issue_year,pdf_filename\n"
     parsed, failed = parse_bulk_csv(csv, terms_agreed=True)
     assert parsed == []
     assert failed == [{"row": 0, "error": "CSV file contains duplicate column headers"}]
@@ -104,8 +121,8 @@ def test_parse_bulk_csv_rejects_duplicate_normalized_headers():
 
 def test_parse_bulk_csv_rejects_rows_with_more_values_than_headers():
     csv = (
-        "holder_name,document_type,department,issue_year,pdf_filename\n"
-        "Jean,DEG,Computer Science,2026,jean.pdf,unexpected\n"
+        "holder_name,document_type,holder_email,qr_position,department,issue_year,pdf_filename\n"
+        "Jean,DEG,jean@test.com,bottom_right,Computer Science,2026,jean.pdf,unexpected\n"
     )
     parsed, failed = parse_bulk_csv(csv, terms_agreed=True)
     assert parsed == []
@@ -137,8 +154,8 @@ def test_bulk_endpoint_registers_with_zip(client):
     )
 
     csv = (
-        b"holder_name,document_type,department,issue_year,pdf_filename\n"
-        b"Jean Pierre,DEG,Computer Science,2026,jean.pdf\n"
+        b"holder_name,document_type,holder_email,qr_position,department,issue_year,pdf_filename\n"
+        b"Jean Pierre,DEG,jean@test.com,bottom_right,Computer Science,2026,jean.pdf\n"
     )
     zbytes = _zip_bytes({"jean.pdf": _pdf_bytes()})
 
@@ -175,8 +192,8 @@ def test_bulk_endpoint_missing_pdf_in_zip(client):
     app.dependency_overrides[document_endpoints.get_db] = _db_gen
 
     csv = (
-        b"holder_name,document_type,department,issue_year,pdf_filename\n"
-        b"Jean Pierre,DEG,Computer Science,2026,missing.pdf\n"
+        b"holder_name,document_type,holder_email,qr_position,department,issue_year,pdf_filename\n"
+        b"Jean Pierre,DEG,jean@test.com,bottom_right,Computer Science,2026,missing.pdf\n"
     )
     zbytes = _zip_bytes({"other.pdf": _pdf_bytes()})
 
@@ -205,7 +222,7 @@ def test_bulk_endpoint_reports_header_only_csv_as_a_failed_import(client):
         files={
             "csv_file": (
                 "bulk.csv",
-                b"holder_name,document_type,department,issue_year,pdf_filename\n",
+                b"holder_name,document_type,holder_email,qr_position,department,issue_year,pdf_filename\n",
                 "text/csv",
             ),
             "pdf_zip": ("docs.zip", _zip_bytes({"doc.pdf": _pdf_bytes()}), "application/zip"),
@@ -266,7 +283,7 @@ def test_bulk_endpoint_rejects_oversized_zip_before_expansion(client, monkeypatc
         files={
             "csv_file": (
                 "bulk.csv",
-                b"holder_name,document_type,department,issue_year,pdf_filename\n",
+                b"holder_name,document_type,holder_email,qr_position,department,issue_year,pdf_filename\n",
                 "text/csv",
             ),
             "pdf_zip": ("docs.zip", _zip_bytes({"doc.pdf": _pdf_bytes()}), "application/zip"),
@@ -520,3 +537,29 @@ def test_bulk_template_includes_pdf_filename(client):
     response = client.get("/api/v1/documents/bulk/template")
     assert response.status_code == 200
     assert b"pdf_filename" in response.content
+
+
+def test_parse_bulk_csv_with_minimal_required_columns_only():
+    current_year = datetime.now(timezone.utc).year
+    csv_text = "holder_name,document_type,holder_email,qr_position,pdf_filename\nAlice Smith,DEG,alice@test.com,bottom_right,alice.pdf\n"
+    parsed, failed = parse_bulk_csv(csv_text, terms_agreed=True)
+    assert failed == []
+    assert len(parsed) == 1
+    assert parsed[0]["holder_name"] == "Alice Smith"
+    assert parsed[0]["document_type"] == "DEG"
+    assert parsed[0]["holder_email"] == "alice@test.com"
+    assert parsed[0]["qr_position"] == "bottom_right"
+    assert parsed[0]["department"] == "General"
+    assert parsed[0]["issue_year"] == current_year
+    assert parsed[0]["pdf_key"] == "alice.pdf"
+
+
+def test_parse_bulk_csv_with_qr_position():
+    csv_text = (
+        "holder_name,document_type,holder_email,pdf_filename,qr_position\n"
+        "Bob Jones,CRT,bob@test.com,bob.pdf,top_left\n"
+    )
+    parsed, failed = parse_bulk_csv(csv_text, terms_agreed=True)
+    assert failed == []
+    assert len(parsed) == 1
+    assert parsed[0]["qr_position"] == "top_left"

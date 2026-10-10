@@ -10,7 +10,6 @@ Generate values with:
 """
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-import warnings
 
 _KNOWN_BAD_SECRETS = {
     "change-me",
@@ -38,6 +37,8 @@ class Settings(BaseSettings):
     # -------------------------------------------------------------------------
     SECRET_KEY: str
     AUDIT_HMAC_KEY: str
+    # Comma-separated retired keys; verify_audit_chain() only — never used when writing rows.
+    AUDIT_HMAC_LEGACY_KEYS: str = ""
     SIGNING_KEY_PASSWORD: str
     SUPER_ADMIN_PASSWORD: str
 
@@ -93,6 +94,10 @@ class Settings(BaseSettings):
     # Database
     # -------------------------------------------------------------------------
     DATABASE_URL: str = "postgresql+psycopg://postgres:postgres@127.0.0.1:5432/dvs"
+    # Superuser URL for Alembic only. Runtime DATABASE_URL must be dvs_app.
+    MIGRATION_DATABASE_URL: str = ""
+    # Used only by scripts/provision_audit_app_role.py. Not a runtime secret.
+    DVS_APP_DB_PASSWORD: str = ""
     DB_POOL_SIZE: int = 10
     DB_MAX_OVERFLOW: int = 20
     DB_POOL_TIMEOUT: int = 30
@@ -231,6 +236,11 @@ def _enforce_production_requirements(s: Settings) -> None:
         raise RuntimeError("FATAL: AWS_KMS_KEY_ID is required when KMS_PROVIDER=aws")
     if s.KMS_MASTER_KEY and len(s.KMS_MASTER_KEY) < 32:
         raise RuntimeError("FATAL: KMS_MASTER_KEY must be at least 32 characters")
+    if bool(s.JWT_PRIVATE_KEY) != bool(s.JWT_PUBLIC_KEY):
+        # A half-configured pair would silently fall back to HS256 and ignore the keys.
+        raise RuntimeError(
+            "FATAL: set both JWT_PRIVATE_KEY and JWT_PUBLIC_KEY (RS256), or neither (HS256 with SECRET_KEY)"
+        )
     if not s.REDIS_URL:
         raise RuntimeError("FATAL: REDIS_URL is required for production")
     if not s.MINIO_ENDPOINT:
@@ -248,3 +258,4 @@ def _enforce_production_requirements(s: Settings) -> None:
 
 
 _enforce_production_requirements(settings)
+_warn_default_secrets = _enforce_production_requirements

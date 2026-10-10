@@ -83,6 +83,8 @@ class Institution(Base):
     email_domain_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     verification_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     more_info_request_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Plain-language note shown to verifiers while the institution is archived.
+    archive_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(

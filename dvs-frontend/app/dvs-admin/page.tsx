@@ -87,7 +87,15 @@ export default function AdminLoginPage() {
           ) : null}
           <SubmitButton label="Sign in" loadingLabel="Signing in..." isLoading={loading} className="w-full" />
         </form>}
-        <p className="mt-4 text-center text-sm"><Link href="/forgot-password" className="text-brand-700 underline">Forgot password?</Link></p>
+        <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-center text-xs text-slate-600">
+          <p className="font-semibold text-slate-700">Password recovery</p>
+          <p className="mt-1">
+            Platform administrator accounts cannot use email self-reset. If you are locked out, contact your designated DDVS operations contact for a manual recovery — do not use the institution forgot-password form.
+          </p>
+        </div>
+        <p className="mt-3 text-center text-sm text-slate-400">
+          <Link href="/login" className="underline hover:text-brand-700">Institution login</Link>
+        </p>
       </div>
     </div>
   );

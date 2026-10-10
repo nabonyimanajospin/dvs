@@ -1,15 +1,24 @@
 "use client";
 
-import { useMemo, useState } from "react";
 import PageHeader from "@/components/PageHeader";
+import { describeAuditChain, type AuditChainPayload } from "@/lib/audit-chain-ui";
 import type { AuditLogRecord } from "@/lib/services/admin";
 
+export type AuditInstitutionOption = { id: string; name: string; code: string };
+
 type AdminAuditTabProps = {
+  /** Server-filtered page of entries (filters are applied by the API, not in the browser). */
+  institutions: AuditInstitutionOption[];
+  actions: string[];
+  filterInstitutionId: string;
+  filterAction: string;
+  filtering: boolean;
+  onFilterChange: (next: { institution_id: string; action: string }) => void;
   auditLogs: AuditLogRecord[];
   auditTotal: number;
   auditOffset: number;
   auditLimit: number;
-  chainStatus: { status: string; checked: number; message: string } | null;
+  chainStatus: AuditChainPayload | null;
   verifyingChain: boolean;
   exportingAudit: boolean;
   onVerifyChain: () => void;
@@ -46,19 +55,13 @@ function relativeTime(iso: string): string {
   return new Date(iso).toLocaleString();
 }
 
-// Deduplicate action types from the current page for the filter dropdown
-function uniqueActions(logs: AuditLogRecord[]): string[] {
-  if (!Array.isArray(logs)) return [];
-  return Array.from(
-    new Set(
-      logs
-        .map((l) => l?.action)
-        .filter((a): a is string => typeof a === "string" && a.trim().length > 0)
-    )
-  ).sort();
-}
-
 export default function AdminAuditTab({
+  institutions,
+  actions,
+  filterInstitutionId,
+  filterAction,
+  filtering,
+  onFilterChange,
   auditLogs,
   auditTotal,
   auditOffset,
@@ -70,15 +73,13 @@ export default function AdminAuditTab({
   onExportAudit,
   onPageChange,
 }: AdminAuditTabProps) {
-  const [filterAction, setFilterAction] = useState("");
-  const actions = useMemo(() => uniqueActions(auditLogs), [auditLogs]);
+  const filtersActive = Boolean(filterInstitutionId || filterAction);
+  const filtered = auditLogs;
+  // Keep the selected action selectable even if the actions list has not loaded yet.
+  const actionOptions = filterAction && !actions.includes(filterAction) ? [filterAction, ...actions] : actions;
 
-  const filtered = useMemo(
-    () => (filterAction ? auditLogs.filter((l) => l.action === filterAction) : auditLogs),
-    [auditLogs, filterAction]
-  );
-
-  const isOk = chainStatus?.status ? String(chainStatus.status).toLowerCase() === "ok" : false;
+  const chainView = chainStatus ? describeAuditChain(chainStatus) : null;
+  const tone = chainView?.tone;
   const currentPage = Math.floor(auditOffset / auditLimit) + 1;
   const totalPages = Math.max(1, Math.ceil(auditTotal / auditLimit));
 
@@ -89,7 +90,7 @@ export default function AdminAuditTab({
         <div className="flex flex-wrap items-start justify-between gap-4">
           <PageHeader
             title="Audit Logs"
-            subtitle={`${auditTotal.toLocaleString()} total entries — every administrative and document action recorded by DDVS.`}
+            subtitle={`${auditTotal.toLocaleString()} ${filtersActive ? "matching" : "total"} entries — every administrative and document action recorded by DDVS.`}
           />
           <div className="flex shrink-0 flex-wrap gap-2">
             <button
@@ -138,44 +139,57 @@ export default function AdminAuditTab({
         </div>
 
         {/* Chain verification result — shown only after a check */}
-        {chainStatus && (
-          <div className={`mt-4 ${isOk ? "chain-ok" : "chain-fail"}`}>
+        {chainView && (
+          <div className={`mt-4 ${tone === "protected" ? "chain-ok" : tone === "legacy" ? "chain-legacy" : "chain-fail"}`}>
             <div className="flex items-start gap-3">
               <div
                 className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
-                  isOk ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-700"
+                  tone === "protected"
+                    ? "bg-emerald-100 text-emerald-700"
+                    : tone === "legacy"
+                    ? "bg-amber-100 text-amber-800"
+                    : "bg-red-100 text-red-700"
                 }`}
                 aria-hidden
               >
-                {isOk ? (
-                  <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-                    <path fillRule="evenodd" d="M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143z" clipRule="evenodd" />
-                  </svg>
-                ) : (
+                {tone === "broken" ? (
                   <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
                     <path fillRule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495zM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2z" clipRule="evenodd" />
                   </svg>
+                ) : (
+                  <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                    <path fillRule="evenodd" d="M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143z" clipRule="evenodd" />
+                  </svg>
                 )}
               </div>
-              <div className="flex-1 min-w-0">
+              <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <p className={`text-sm font-bold ${isOk ? "text-emerald-900" : "text-red-900"}`}>
-                    {isOk ? "Chain Integrity Verified" : "Chain Integrity Failure"}
+                  <p className={`text-sm font-bold ${
+                    tone === "protected" ? "text-emerald-900" : tone === "legacy" ? "text-amber-950" : "text-red-900"
+                  }`}>
+                    {chainView.title}
                   </p>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                      isOk ? "bg-emerald-200 text-emerald-800" : "bg-red-200 text-red-800"
-                    }`}
-                  >
-                    {chainStatus.status ? String(chainStatus.status).toUpperCase() : "UNKNOWN"}
+                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                    tone === "protected"
+                      ? "bg-emerald-200 text-emerald-800"
+                      : tone === "legacy"
+                      ? "bg-amber-200 text-amber-900"
+                      : "bg-red-200 text-red-800"
+                  }`}>
+                    {chainView.badge}
                   </span>
                 </div>
-                <p className={`mt-1 text-sm ${isOk ? "text-emerald-800" : "text-red-800"}`}>
-                  {chainStatus.message}
+                <p className={`mt-1 text-sm ${
+                  tone === "protected" ? "text-emerald-800" : tone === "legacy" ? "text-amber-900" : "text-red-800"
+                }`}>
+                  {chainView.detail}
                 </p>
-                <p className={`mt-1 font-mono text-xs ${isOk ? "text-emerald-700" : "text-red-700"}`}>
-                  {(chainStatus.checked ?? 0).toLocaleString()} entries verified · SHA-256 hash chaining
+                <p className={`mt-1 font-mono text-xs ${
+                  tone === "protected" ? "text-emerald-700" : tone === "legacy" ? "text-amber-800" : "text-red-700"
+                }`}>
+                  {chainView.countLine}
                 </p>
+                <p className="mt-2 text-xs text-slate-600">{chainView.tailNote}</p>
               </div>
             </div>
           </div>
@@ -185,8 +199,25 @@ export default function AdminAuditTab({
       {/* Logs table */}
       <div className="card">
         {/* Filter row */}
-        {actions.length > 1 && (
+        {(actionOptions.length > 0 || institutions.length > 0 || filtersActive) && (
           <div className="mb-4 flex flex-wrap items-center gap-3">
+            <label htmlFor="audit-filter-institution" className="text-xs font-medium text-slate-500 shrink-0">
+              Institution
+            </label>
+            <select
+              id="audit-filter-institution"
+              className="input max-w-xs py-1.5 text-xs"
+              value={filterInstitutionId}
+              disabled={filtering}
+              onChange={(e) => onFilterChange({ institution_id: e.target.value, action: filterAction })}
+            >
+              <option value="">All institutions</option>
+              {institutions.map((i) => (
+                <option key={i.id} value={i.id}>
+                  {i.name} ({i.code})
+                </option>
+              ))}
+            </select>
             <label htmlFor="audit-filter-action" className="text-xs font-medium text-slate-500 shrink-0">
               Filter by action
             </label>
@@ -194,19 +225,21 @@ export default function AdminAuditTab({
               id="audit-filter-action"
               className="input max-w-xs py-1.5 text-xs"
               value={filterAction}
-              onChange={(e) => setFilterAction(e.target.value)}
+              disabled={filtering}
+              onChange={(e) => onFilterChange({ institution_id: filterInstitutionId, action: e.target.value })}
             >
-              <option value="">All actions ({auditLogs.length})</option>
-              {actions.map((a) => (
+              <option value="">All actions</option>
+              {actionOptions.map((a) => (
                 <option key={a} value={a}>
                   {a}
                 </option>
               ))}
             </select>
-            {filterAction && (
+            {filtersActive && (
               <button
                 type="button"
-                onClick={() => setFilterAction("")}
+                onClick={() => onFilterChange({ institution_id: "", action: "" })}
+                disabled={filtering}
                 className="text-xs text-slate-400 underline hover:text-slate-600"
               >
                 Clear
@@ -222,10 +255,12 @@ export default function AdminAuditTab({
                 <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9z" />
               </svg>
             </div>
-            <p className="mt-3 text-sm font-medium text-slate-600">No audit entries yet</p>
+            <p className="mt-3 text-sm font-medium text-slate-600">
+              {filtersActive ? "No matching audit entries" : "No audit entries yet"}
+            </p>
             <p className="mt-1 text-xs text-slate-400">
-              {filterAction
-                ? `No entries with action "${filterAction}" on this page.`
+              {filtersActive
+                ? "No entries match the selected institution and action. Clear the filters to see everything."
                 : "Audit records will appear here as actions are taken on the platform."}
             </p>
           </div>
@@ -291,7 +326,7 @@ export default function AdminAuditTab({
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 text-sm text-slate-500">
               <span>
                 Page {currentPage} of {totalPages} ·{" "}
-                <span className="font-medium text-slate-700">{auditTotal.toLocaleString()} total entries</span>
+                <span className="font-medium text-slate-700">{auditTotal.toLocaleString()} {filtersActive ? "matching" : "total"} entries</span>
               </span>
               <div className="flex items-center gap-2">
                 <button

@@ -17,7 +17,7 @@ import { StatCardSkeleton, TableSkeleton } from "@/components/Skeleton";
 import StatusBadge from "@/components/StatusBadge";
 import OnboardingChecklist from "@/components/dashboard/OnboardingChecklist";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
-import { canRegisterDocuments } from "@/lib/services/auth";
+import { canRegisterDocuments, getEffectiveRole } from "@/lib/services/auth";
 import { listDocumentPage, type DocumentListItem } from "@/lib/services/documents";
 import { apiFetchWithAuth } from "@/lib/api";
 
@@ -69,9 +69,10 @@ export default function DashboardPage() {
     void loadDashboard();
   }, [currentUser.id, reloadKey]);
 
-  const isAuditor = currentUser?.role === "auditor";
-  const isAdmin = currentUser?.role === "institution_admin";
-  const canIssue = canRegisterDocuments(currentUser.role);
+  const effectiveRole = getEffectiveRole(currentUser);
+  const isAuditor = effectiveRole === "auditor";
+  const isAdmin = effectiveRole === "institution_admin";
+  const canIssue = canRegisterDocuments(effectiveRole);
 
   const quickLinks: QuickLink[] = [
     {

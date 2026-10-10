@@ -3,13 +3,16 @@ from app.models.announcement import Announcement
 from app.models.billing import BillingRecord, InstitutionSubscription, SubscriptionPlan
 from app.models.document import Document
 from app.models.document_template import DocumentTemplate
+from app.models.template_generation_job import TemplateGenerationJob
+from app.models.certificate_batch import BatchFile, BatchItem, BatchItemEvent, BatchRecipient, CertificateBatch
 from app.models.institution import Institution
 from app.models.logs import AuditLog, VerificationLog
 from app.models.outbox import EmailOutbox
 from app.models.refresh_session import RefreshSession, RevokedToken
 from app.models.student import Student
-from app.models.support import PasswordResetToken, SubscriptionReminderLog, SupportMessage
+from app.models.support import PasswordResetToken, SubscriptionReminderLog, SupportMessage, SupportReply
 from app.models.user import User
+from app.models.role_delegation import RoleDelegation
 
 __all__ = [
     "AcademicRecord",
@@ -17,13 +20,21 @@ __all__ = [
     "BillingRecord",
     "Document",
     "DocumentTemplate",
+    "TemplateGenerationJob",
+    "CertificateBatch",
+    "BatchRecipient",
+    "BatchFile",
+    "BatchItem",
+    "BatchItemEvent",
     "EmailOutbox",
     "Institution",
     "InstitutionSubscription",
     "RefreshSession",
     "PasswordResetToken",
+    "RoleDelegation",
     "SubscriptionReminderLog",
     "SupportMessage",
+    "SupportReply",
     "Student",
     "SubscriptionPlan",
     "User",

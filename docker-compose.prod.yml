@@ -82,7 +82,9 @@ services:
       retries: 5
       start_period: 30s
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/dvs
+      DATABASE_URL: postgresql+psycopg://dvs_app:${DVS_APP_DB_PASSWORD}@postgres:5432/dvs
+      MIGRATION_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/dvs
+      DVS_APP_DB_PASSWORD: ${DVS_APP_DB_PASSWORD}
       VERIFY_BASE_URL: ${VERIFY_BASE_URL}
       API_PREFIX: /api/v1
       SECRET_KEY: ${SECRET_KEY}

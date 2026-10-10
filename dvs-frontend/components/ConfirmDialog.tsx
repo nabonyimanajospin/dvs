@@ -11,6 +11,9 @@ type ConfirmDialogProps = {
   onCancel: () => void;
   danger?: boolean;
   busy?: boolean;
+  reasonLabel?: string;
+  reason?: string;
+  onReasonChange?: (value: string) => void;
 };
 
 export default function ConfirmDialog({
@@ -22,6 +25,9 @@ export default function ConfirmDialog({
   onCancel,
   danger = false,
   busy = false,
+  reasonLabel,
+  reason = "",
+  onReasonChange,
 }: ConfirmDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -50,6 +56,19 @@ export default function ConfirmDialog({
       >
         <h3 id={titleId} className="text-lg font-bold text-slate-900">{title}</h3>
         <p id={messageId} className="text-sm text-slate-600 leading-relaxed">{message}</p>
+        {onReasonChange ? (
+          <label className="block space-y-1 text-sm text-slate-700">
+            <span>{reasonLabel || "Reason"}</span>
+            <textarea
+              className="input w-full"
+              rows={3}
+              value={reason}
+              onChange={(event) => onReasonChange(event.target.value)}
+              required
+              disabled={busy}
+            />
+          </label>
+        ) : null}
         <div className="flex justify-end gap-3">
           <button className="btn btn-outline" type="button" onClick={onCancel} disabled={busy}>
             Cancel
@@ -58,7 +77,7 @@ export default function ConfirmDialog({
             className={`btn ${danger ? "bg-red-600 text-white hover:bg-red-700 border-red-600" : "btn-primary"}`}
             type="button"
             onClick={onConfirm}
-            disabled={busy}
+            disabled={busy || (onReasonChange ? reason.trim().length === 0 : false)}
           >
             {busy ? "Working…" : confirmLabel}
           </button>
