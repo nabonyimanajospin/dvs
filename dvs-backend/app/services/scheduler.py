@@ -113,6 +113,17 @@ def _job_subscription_maintenance() -> None:
         logger.exception("Subscription maintenance job failed")
 
 
+def _job_expire_batches() -> None:
+    """Expire saved certificate drafts and delete their unregistered files."""
+    try:
+        from app.services.batch_service import maintain_batches_on_startup
+
+        with _job_session() as db:
+            maintain_batches_on_startup(db)
+    except Exception:
+        logger.exception("Batch expiry job failed")
+
+
 def _job_expire_delegations() -> None:
     """Revoke past-due temporary admin delegations (hourly)."""
     try:
@@ -187,7 +198,16 @@ def start_scheduler() -> None:
         replace_existing=True,
     )
 
-    # 4. Role delegation expiry — every 1 hour
+    # 4. Saved batch drafts — every 1 hour
+    _scheduler.add_job(
+        _job_expire_batches,
+        trigger=IntervalTrigger(hours=1),
+        id="batch_expire",
+        name="Certificate Batch Expiry",
+        replace_existing=True,
+    )
+
+    # 5. Role delegation expiry — every 1 hour
     _scheduler.add_job(
         _job_expire_delegations,
         trigger=IntervalTrigger(hours=1),

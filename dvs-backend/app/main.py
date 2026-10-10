@@ -102,6 +102,12 @@ async def lifespan(app: FastAPI):
         db.commit()
         process_subscription_reminders_and_expiry(db)
         evaluate_all_institution_trials(db)
+        from app.services.template_generation_service import mark_interrupted_template_jobs
+
+        mark_interrupted_template_jobs(db)
+        from app.services.batch_service import maintain_batches_on_startup
+
+        maintain_batches_on_startup(db)
 
         # SECURITY (T02): _backfill_stamped_pdf_hashes has been intentionally removed
         # from this startup block. That function read the current bytes from object
