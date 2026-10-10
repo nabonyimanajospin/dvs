@@ -15,6 +15,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_compliant_roles
+from app.services.search_text import LIKE_ESCAPE, like_contains
 from app.core.cookies import PROOF_ACCESS_COOKIE
 from app.core.config import settings
 from app.core.database import get_db
@@ -132,11 +133,36 @@ def get_institution_document_stats(
     return success_response(data=data, request_id=getattr(request.state, "request_id", None))
 
 
+
+def _day_bounds(date_from: str | None, date_to: str | None):
+    """Turn two optional YYYY-MM-DD days into [start, end) datetimes. The end day is included."""
+    from datetime import date as _date, datetime as _datetime, time as _time, timedelta as _timedelta
+
+    def parse(value: str | None, name: str):
+        if not value or not value.strip():
+            return None
+        try:
+            return _date.fromisoformat(value.strip())
+        except ValueError:
+            raise HTTPException(status_code=400, detail=f"{name} must be a date like 2026-10-31")
+
+    start_day, end_day = parse(date_from, "date_from"), parse(date_to, "date_to")
+    if start_day and end_day and end_day < start_day:
+        raise HTTPException(status_code=400, detail="date_to cannot be before date_from")
+    start = _datetime.combine(start_day, _time.min) if start_day else None
+    end = _datetime.combine(end_day + _timedelta(days=1), _time.min) if end_day else None
+    return start, end
+
+
 @router.get("/verifications")
 def list_institution_verification_logs(
     request: Request,
     limit: int = 50,
     offset: int = 0,
+    outcome: str | None = None,
+    search: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
     db: Session = Depends(get_db),
     actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
 ):
@@ -147,6 +173,25 @@ def list_institution_verification_logs(
     from app.services.verification_service import OUTCOME_VERIFIED, OUTCOME_NOT_FOUND, OUTCOME_REVOKED
     institution_doc_ids = select(Document.public_document_id).where(Document.institution_id == actor.institution_id)
     base_query = db.query(VerificationLog).filter(VerificationLog.public_document_id.in_(institution_doc_ids))
+
+    # Optional filters narrow the list. The summary cards below always show the overall picture.
+    from app.services import verification_service as _vs
+    known_outcomes = {value for name, value in vars(_vs).items() if name.startswith("OUTCOME_")}
+    if outcome and outcome.strip():
+        if outcome.strip().upper() not in known_outcomes:
+            raise HTTPException(status_code=400, detail="Unknown outcome filter")
+        base_query = base_query.filter(VerificationLog.outcome == outcome.strip().upper())
+    if search and search.strip():
+        base_query = base_query.filter(
+            VerificationLog.public_document_id.ilike(like_contains(search), escape=LIKE_ESCAPE)
+        )
+    start, end = _day_bounds(date_from, date_to)
+    if start:
+        base_query = base_query.filter(VerificationLog.checked_at >= start)
+    if end:
+        base_query = base_query.filter(VerificationLog.checked_at < end)
+
+    matching = base_query.count()
     rows = base_query.order_by(VerificationLog.checked_at.desc()).offset(safe_offset).limit(safe_limit).all()
     
     # Single query to fetch outcome counts
@@ -164,7 +209,7 @@ def list_institution_verification_logs(
 
     return success_response(
         data={
-            "total": total,
+            "total": matching,  # rows matching the filters, used for paging
             "limit": safe_limit,
             "offset": safe_offset,
             "summary": {"total": total, "verified": verified, "not_found": not_found, "revoked": revoked},
@@ -215,7 +260,7 @@ def export_institution_documents_csv(
         query = query.filter(Document.document_type == document_type)
 
     if department:
-        query = query.filter(Document.department.ilike(f"%{department}%"))
+        query = query.filter(Document.department.ilike(like_contains(department), escape=LIKE_ESCAPE))
 
     if date_from:
         query = query.filter(Document.created_at >= datetime.combine(date_from, datetime.min.time()))
@@ -377,6 +422,9 @@ def list_institution_audit_logs(
     request: Request,
     limit: int = 50,
     offset: int = 0,
+    search: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
     db: Session = Depends(get_db),
     actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
 ):
@@ -392,6 +440,16 @@ def list_institution_audit_logs(
             AuditLog.actor_user_id.in_(institution_user_ids),
         )
     )
+    if search and search.strip():
+        pattern = like_contains(search)
+        base_query = base_query.filter(
+            or_(AuditLog.action.ilike(pattern, escape=LIKE_ESCAPE), AuditLog.target_id.ilike(pattern, escape=LIKE_ESCAPE))
+        )
+    start, end = _day_bounds(date_from, date_to)
+    if start:
+        base_query = base_query.filter(AuditLog.created_at >= start)
+    if end:
+        base_query = base_query.filter(AuditLog.created_at < end)
     total = base_query.count()
     rows = base_query.order_by(AuditLog.created_at.desc()).offset(safe_offset).limit(safe_limit).all()
     return success_response(
@@ -462,12 +520,12 @@ def list_documents(
             pass
 
     if search and search.strip():
-        term = f"%{search.strip()}%"
+        term = like_contains(search)
         query = query.filter(
-            Document.holder_name.ilike(term)
-            | Document.department.ilike(term)
-            | Document.document_type.ilike(term)
-            | Document.public_document_id.ilike(term)
+            Document.holder_name.ilike(term, escape=LIKE_ESCAPE)
+            | Document.department.ilike(term, escape=LIKE_ESCAPE)
+            | Document.document_type.ilike(term, escape=LIKE_ESCAPE)
+            | Document.public_document_id.ilike(term, escape=LIKE_ESCAPE)
         )
 
     if status and status.strip():
