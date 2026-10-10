@@ -44,6 +44,7 @@ from app.services.bulk_document_service import (
     register_bulk_documents,
 )
 from app.services.storage import storage
+from app.services.billing_service import assert_batch_fits_plan
 from app.services.trial_service import check_batch_fits
 from app.models.enums import UserRole
 
@@ -1086,6 +1087,7 @@ def register_batch(
 
     if actor.role == UserRole.institution_admin and actor.institution is not None:
         check_batch_fits(actor.institution, len(confirmed_items))
+        assert_batch_fits_plan(db, actor.institution_id, len(confirmed_items))
 
     file_ids = [item.file_id for item in confirmed_items]
     recipient_ids = [item.recipient_id for item in confirmed_items]

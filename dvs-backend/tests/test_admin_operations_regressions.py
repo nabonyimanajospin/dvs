@@ -168,3 +168,45 @@ def test_expired_subscription_does_not_reactivate_from_legacy_flags(state):
     second = get_institution_billing(db, inst.id)
     assert first["subscription"]["status"] == second["subscription"]["status"] == "past_due"
     assert inst.billing_status == "expired"
+
+
+# ── paid plans start when the admin confirms, then expire and stay capped on their own ──
+
+def test_confirming_an_annual_payment_starts_a_year_at_the_new_price(state):
+    from app.services.billing_service import seed_subscription_plans as seed
+    db, inst, admin, staff = state
+    seed(db)
+    inst.selected_tier, inst.payment_claim_interval = "growth", "annual"
+    confirm_institution_payment_claim(db, inst.id, "MOMO-ANNUAL-1", "momo_personal", actor=admin)
+    sub = db.query(InstitutionSubscription).filter_by(institution_id=inst.id).one()
+    assert (sub.current_period_end - sub.current_period_start).days == 365
+    assert sub.plan.slug == "growth" and sub.plan.document_limit_monthly == 350
+    assert db.query(BillingRecord).filter_by(institution_id=inst.id).one().amount_cents == 300000
+
+
+def test_a_paid_plan_expires_by_itself_even_while_the_charges_switch_is_off(state, monkeypatch):
+    from app.services.billing_service import process_subscription_reminders_and_expiry
+    db, inst, admin, staff = state
+    seed_subscription_plans(db)
+    monkeypatch.setattr(settings, "BILLING_CHARGES_ENABLED", False)
+    confirm_institution_payment_claim(db, inst.id, "MOMO-EXPIRE-1", "momo_personal", actor=admin)
+    sub = db.query(InstitutionSubscription).filter_by(institution_id=inst.id).one()
+    sub.current_period_end = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(minutes=1)
+    db.commit()
+    process_subscription_reminders_and_expiry(db)
+    db.refresh(sub)
+    db.refresh(inst)
+    assert sub.plan.slug == "free" and inst.billing_status == "expired"
+
+
+def test_a_batch_over_the_monthly_plan_limit_is_refused_before_anything_is_issued(state, monkeypatch):
+    from app.services import billing_service
+    db, inst, admin, staff = state
+    seed_subscription_plans(db)
+    monkeypatch.setattr(settings, "BILLING_CHARGES_ENABLED", False)
+    confirm_institution_payment_claim(db, inst.id, "MOMO-CAP-1", "momo_personal", actor=admin)  # Starter: 150 a month
+    monkeypatch.setattr(billing_service, "_usage_counts", lambda db, institution_id: {"documents_this_month": 140})
+    billing_service.assert_batch_fits_plan(db, inst.id, 10)
+    with pytest.raises(HTTPException) as caught:
+        billing_service.assert_batch_fits_plan(db, inst.id, 11)
+    assert caught.value.status_code == 402 and "Nothing has been issued" in caught.value.detail

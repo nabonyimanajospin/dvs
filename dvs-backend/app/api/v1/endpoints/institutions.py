@@ -72,21 +72,19 @@ class AgreeTermsPayload(BaseModel):
 @router.get("/pricing-tiers")
 def get_pricing_tiers(db: Session = Depends(get_db)):
     """Return active pricing tiers from database with both monthly and annual breakdowns."""
-    from app.core.billing_config import INITIAL_PRICING_TIERS
     from app.services.trial_service import seed_default_pricing_tiers
     tiers = seed_default_pricing_tiers(db)
     items = []
     for t in tiers:
-        match_cfg = next((c for c in INITIAL_PRICING_TIERS if c["tier_key"] == t.slug), {})
         items.append({
             "id": str(t.id),
             "tier_key": t.slug,
             "name": t.name,
             "description": t.description,
-            "price_rwf_monthly": match_cfg.get("price_rwf_monthly", int(t.price_annual_rwf / 12)),
+            "price_rwf_monthly": int(t.price_annual_rwf // 10),
             "price_rwf_annual": t.price_annual_rwf,
-            "doc_quota_monthly": match_cfg.get("doc_quota_monthly", int((t.document_limit_monthly or 1200) / 12)),
-            "doc_quota_annual": t.document_limit_monthly or 1200,
+            "doc_quota_monthly": t.document_limit_monthly or 0,
+            "doc_quota_annual": (t.document_limit_monthly or 0) * 12,
             "overage_per_doc_rwf": t.overage_per_doc_rwf,
         })
     return success_response(data={"items": items})

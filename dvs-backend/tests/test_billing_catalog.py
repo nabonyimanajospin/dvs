@@ -38,7 +38,7 @@ def test_seed_creates_four_rwf_plans():
         .all()
     )
     assert [p.slug for p in plans] == ["free", "starter", "growth", "institutional"]
-    assert [p.price_annual_rwf for p in plans] == [0, 150000, 500000, 2250000]
+    assert [p.price_annual_rwf for p in plans] == [0, 150000, 300000, 600000]
     assert all(p.currency == "RWF" for p in plans)
     assert all(isinstance(p.features, list) and len(p.features) >= 3 for p in plans)
     assert len(DEFAULT_PLANS) == 4
