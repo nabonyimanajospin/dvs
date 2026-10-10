@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
@@ -18,6 +18,8 @@ import {
 import { showToast } from "@/lib/toast";
 
 const BULK_APPROVE_MAX = 50;
+// One page is exactly what "approve selected" can handle, so the two always agree.
+const PAGE_SIZE = BULK_APPROVE_MAX;
 
 export default function PendingDocumentsPage() {
   const router = useRouter();
@@ -29,10 +31,24 @@ export default function PendingDocumentsPage() {
   const [bulkWorking, setBulkWorking] = useState(false);
   const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
   const [bulkResult, setBulkResult] = useState<BulkApproveResult | null>(null);
+  const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [total, setTotal] = useState(0);
+  const latestRequest = useRef(0);
 
   const canApprove = getEffectiveRole(currentUser) === "institution_admin";
 
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search.trim());
+      setOffset(0);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+
   async function loadPending() {
+    const requestId = ++latestRequest.current;
     setLoading(true);
     if (
       currentUser.role !== "institution_admin" &&
@@ -43,24 +59,32 @@ export default function PendingDocumentsPage() {
       return;
     }
     try {
-      const page = await listDocumentPage({ status: "pending_approval", limit: 100, offset: 0 });
-      const sorted = [...page.items].sort(
-        (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
-      );
-      setDocs(sorted);
+      const page = await listDocumentPage({
+        status: "pending_approval",
+        search: debouncedSearch || undefined,
+        limit: PAGE_SIZE,
+        offset,
+      });
+      if (requestId !== latestRequest.current) return; // a newer search replaced this one
+      if (page.items.length === 0 && offset > 0) {
+        setOffset(Math.max(0, offset - PAGE_SIZE)); // the last page was just emptied
+        return;
+      }
+      setDocs(page.items);
+      setTotal(page.total);
       setSelected(new Set());
-      setBulkResult(null);
     } catch (err) {
+      if (requestId !== latestRequest.current) return;
       showToast(err instanceof Error ? err.message : "Failed to load pending documents.", "error");
     } finally {
-      setLoading(false);
+      if (requestId === latestRequest.current) setLoading(false);
     }
   }
 
   useEffect(() => {
     void loadPending();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [debouncedSearch, offset]);
 
   const approvableDocs = useMemo(() => docs.filter((d) => d.has_source_file !== false), [docs]);
   const allIds = useMemo(() => approvableDocs.map((d) => d.public_document_id), [approvableDocs]);
@@ -128,7 +152,7 @@ export default function PendingDocumentsPage() {
     }
   }
 
-  const pendingCount = docs.length;
+  const pendingCount = total;
   const newestDoc = docs[0];
 
   return (
@@ -163,7 +187,9 @@ export default function PendingDocumentsPage() {
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
             <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400">Queue</p>
             <p className="mt-2 text-lg font-semibold text-slate-900">{pendingCount}</p>
-            <p className="text-xs text-slate-500">documents waiting to be reviewed</p>
+            <p className="text-xs text-slate-500">
+              {debouncedSearch ? "documents match your search" : "documents waiting to be reviewed"}
+            </p>
           </div>
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
             <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400">Newest</p>
@@ -190,6 +216,17 @@ export default function PendingDocumentsPage() {
             These documents are waiting for your Institution Admin to review and approve them.
           </div>
         )}
+
+        <div className="mt-4">
+          <input
+            type="search"
+            className="input"
+            placeholder="Search by holder name, document ID or department…"
+            aria-label="Search pending documents"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        </div>
 
         {canApprove && docs.length > 0 && (
           <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-3">
@@ -248,9 +285,11 @@ export default function PendingDocumentsPage() {
 
         {!loading && docs.length === 0 && (
           <EmptyState
-            title="No pending documents"
+            title={debouncedSearch ? "No pending documents match your search" : "No pending documents"}
             message={
-              canApprove
+              debouncedSearch
+                ? "Try a different name or document ID, or clear the search box."
+                : canApprove
                 ? "All submitted documents have been reviewed. Nothing is waiting for your approval."
                 : "You have no documents currently waiting for approval."
             }
@@ -320,6 +359,32 @@ export default function PendingDocumentsPage() {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {!loading && total > PAGE_SIZE && (
+          <div className="mt-4 flex items-center justify-between text-sm text-slate-600">
+            <span>
+              Showing {offset + 1}–{Math.min(offset + docs.length, total)} of {total}
+            </span>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                className="btn btn-outline"
+                disabled={offset === 0 || bulkWorking}
+                onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline"
+                disabled={offset + PAGE_SIZE >= total || bulkWorking}
+                onClick={() => setOffset(offset + PAGE_SIZE)}
+              >
+                Next
+              </button>
+            </div>
           </div>
         )}
       </div>
