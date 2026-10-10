@@ -4,6 +4,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Upload, FileSearch, Clock } from "lucide-react";
+import QrScanner from "@/components/verify/QrScanner";
 import { getRecentVerifications, rememberVerification } from "@/lib/recent-verifications";
 import { apiFetch } from "@/lib/api";
 import { errorToUserMessage } from "@/lib/user-facing-errors";
@@ -225,8 +226,15 @@ function VerifyIndexContent() {
           >
             <div className="rounded-xl border border-brand-100 bg-brand-50/70 px-4 py-3 text-xs leading-relaxed text-brand-900">
               <strong className="font-semibold">Have the paper certificate?</strong> Scan the QR
-              code with your phone camera — it opens DDVS with the Document ID ready. You can also
-              type the ID below.
+              code on it — it opens DDVS with the Document ID ready. You can also type the ID below.
+            </div>
+
+            <QrScanner onDetected={(id) => router.push(`/verify/${encodeURIComponent(id)}`)} />
+
+            <div className="flex items-center gap-3 text-xs text-slate-400" aria-hidden="true">
+              <span className="h-px flex-1 bg-slate-200" />
+              or type the ID
+              <span className="h-px flex-1 bg-slate-200" />
             </div>
 
             <div>
