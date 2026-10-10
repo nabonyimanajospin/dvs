@@ -409,7 +409,7 @@ def test_revoke_raises_400_when_reason_empty():
     assert exc.value.status_code == 400
 
 
-def test_revoke_raises_403_for_different_institution():
+def test_revoke_raises_404_for_different_institution():
     actor = _make_actor(role=UserRole.institution_admin)
     doc = _make_pending_doc(uuid4())  # different institution_id
     doc.status = DocumentStatus.active
@@ -423,7 +423,7 @@ def test_revoke_raises_403_for_different_institution():
 
     with pytest.raises(HTTPException) as exc:
         revoke_document_record(db, actor, doc.public_document_id, "reason")
-    assert exc.value.status_code == 403
+    assert exc.value.status_code == 404  # indistinguishable from a missing document
 
 
 def test_revoke_raises_400_if_already_revoked():

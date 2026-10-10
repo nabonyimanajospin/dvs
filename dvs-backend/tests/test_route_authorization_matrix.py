@@ -261,9 +261,9 @@ def test_cross_tenant_document_access_blocked(client):
     app.dependency_overrides[deps_module.get_current_user] = lambda: user_a
 
     try:
-        # Tenant A admin attempts to revoke Tenant B document -> 403 Forbidden
+        # Tenant A admin attempts to revoke Tenant B document -> 404, same as a missing document
         resp_revoke = client.post("/api/v1/documents/INSTB-DEG-2026-9999/revoke", data={"reason": "Malicious"})
-        assert resp_revoke.status_code == 403
+        assert resp_revoke.status_code == 404
 
         # Tenant A admin attempts to reissue Tenant B document -> 404 (scoped lookup)
         mock_db.query().filter().first.return_value = None
