@@ -1,5 +1,6 @@
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
+from app.models.billing import InstitutionSubscription
 from app.models.enums import UserRole
 from app.models.institution import Institution
 from app.models.user import User
@@ -23,6 +24,21 @@ def build_current_user_payload(db: Session, user: User) -> dict:
     must_change_password = user_must_change_password(user)
     effective = get_effective_role(db, user)
     delegation = get_active_delegation(db, user)
+    plan_slug = None
+    plan_name = None
+    if user.institution_id:
+        from app.services.billing_service import align_subscription_to_confirmed_payment
+
+        align_subscription_to_confirmed_payment(db, user.institution_id)
+        sub = (
+            db.query(InstitutionSubscription)
+            .options(joinedload(InstitutionSubscription.plan))
+            .filter(InstitutionSubscription.institution_id == user.institution_id)
+            .first()
+        )
+        if sub and sub.plan:
+            plan_slug = sub.plan.slug
+            plan_name = sub.plan.name
     return {
         "id": str(user.id),
         "email": user.email,
@@ -39,6 +55,8 @@ def build_current_user_payload(db: Session, user: User) -> dict:
             else None
         ),
         "institution_id": str(user.institution_id) if user.institution_id else None,
+        "plan_slug": plan_slug,
+        "plan_name": plan_name,
         "terms_agreed": terms_agreed,
         "must_change_password": must_change_password,
         "mfa_enabled": bool(getattr(user, "mfa_enabled", False)),

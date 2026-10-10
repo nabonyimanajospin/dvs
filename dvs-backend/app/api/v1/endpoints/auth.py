@@ -479,8 +479,10 @@ def change_password(
 
 @router.get("/me", response_model=ApiResponse[CurrentUserOut])
 def me(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    payload = build_current_user_payload(db, user)
+    db.commit()
     return success_response(
-        data=build_current_user_payload(db, user),
+        data=payload,
         request_id=getattr(request.state, "request_id", None),
     )
 

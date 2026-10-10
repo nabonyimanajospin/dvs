@@ -467,7 +467,10 @@ class TestAdminConfirmPaymentCrossSystemSync:
             f"get_institution_billing must return 'growth' after admin confirms, got '{billing['plan']['slug']}'"
         )
         assert billing["is_on_paid_plan"] is True, "is_on_paid_plan must be True after admin confirms"
-        assert billing["is_comped_paid"] is True, "is_comped_paid must be True for admin-granted plan"
+        # A confirmed payment (paid_status == "paid") is converted into a real paid
+        # subscription by align_subscription_to_confirmed_payment, so it is no longer
+        # "comped". Comped grants are a separate admin action with no payment.
+        assert billing["is_comped_paid"] is False, "a confirmed payment must not remain a comped grant"
         db.close()
 
     def test_heal_path_fixes_stale_subscription(self):

@@ -18,6 +18,8 @@ class LoginUserOut(BaseModel):
     is_primary_admin: bool = False
     delegation: dict | None = None
     institution_id: str | None = None
+    plan_slug: str | None = None
+    plan_name: str | None = None
     terms_agreed: bool = True
     must_change_password: bool = False
     mfa_enabled: bool = False
@@ -38,6 +40,8 @@ class CurrentUserOut(BaseModel):
     is_primary_admin: bool = False
     delegation: dict | None = None
     institution_id: str | None = None
+    plan_slug: str | None = None
+    plan_name: str | None = None
     terms_agreed: bool = True
     must_change_password: bool = False
     mfa_enabled: bool = False
