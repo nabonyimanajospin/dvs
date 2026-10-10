@@ -78,8 +78,6 @@ function PlanCard({
   const visibleFeatures = showAllFeatures ? included : included.slice(0, 4);
 
   const monthlyRwf = plan.price_monthly_rwf ?? 0;
-  const annualRwf = plan.price_annual_rwf ?? 0;
-  const overage = plan.overage_per_doc_rwf ?? 0;
 
   return (
     <div
@@ -113,15 +111,6 @@ function PlanCard({
               {monthlyRwf.toLocaleString()} RWF
             </p>
             <p className="mt-0.5 text-xs text-slate-500">per month</p>
-            {annualRwf > 0 && (
-              <p className="mt-1 text-xs font-semibold text-brand-700">
-                {annualRwf.toLocaleString()} RWF / year{" "}
-                {monthlyRwf > 0 && annualRwf < monthlyRwf * 12 && <span className="text-emerald-600">(save {Math.round((1 - annualRwf / (monthlyRwf * 12)) * 100)}%)</span>}
-              </p>
-            )}
-            {overage > 0 && (
-              <p className="mt-1 text-[10px] text-slate-400">{overage} RWF per extra doc</p>
-            )}
           </>
         )}
       </div>
@@ -348,7 +337,7 @@ function InstitutionBillingPageContent() {
           <div className="mb-4">
             <h2 className="text-lg font-bold text-slate-900">Available Plans</h2>
             <p className="text-sm text-slate-500">
-              All plans billed in RWF. Annual billing gives you 2 months free. Click &quot;Pay via
+              All plans are billed monthly in RWF. Click &quot;Pay via
               MoMo&quot; to report your payment — your account will be unlocked after admin confirms.
             </p>
           </div>

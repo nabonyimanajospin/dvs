@@ -6,6 +6,8 @@ Verifies pricing tiers, trial quotas, dual-condition expiry, 7-day grace period,
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
+import pytest
+from fastapi import HTTPException
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
@@ -202,7 +204,7 @@ def test_submit_payment_claim_and_superadmin_confirm():
         db,
         inst,
         selected_tier="growth",
-        selected_interval="annual",
+        selected_interval="monthly",
         momo_reference="TRX-99887766",
         note="Paid via MTN MoMo by Director",
     )
@@ -276,3 +278,13 @@ def test_issuance_blocked_on_trial_expiry():
     assert exc_info.value.status_code == 403
     assert exc_info.value.detail["code"] == "TRIAL_EXPIRED_ISSUANCE_BLOCKED"
 
+
+
+def test_yearly_billing_is_refused_while_only_monthly_is_offered(db):
+    inst = Institution(name="Monthly Only", code="MONO", official_email="m@monthly.test",
+                       status=InstitutionStatus.approved)
+    db.add(inst)
+    db.commit()
+    with pytest.raises(HTTPException) as caught:
+        submit_payment_claim(db, inst, selected_tier="growth", selected_interval="annual", momo_reference="TRX-1")
+    assert caught.value.status_code == 400 and "monthly" in caught.value.detail.lower()

@@ -50,7 +50,7 @@ export default function PricingSelectionModal({ isOpen, onClose, defaultTier = "
         const initial = items.find((tier) => tier.tier_key === defaultTier) ?? items[0];
         if (!initial) { setError("No plans are available. Contact support for assistance."); return; }
         setSelectedTier(initial.tier_key);
-        setSelectedInterval(initial.price_rwf_monthly == null ? "annual" : "monthly");
+        setSelectedInterval("monthly");
       })
       .catch((err: unknown) => {
         if (!controller.signal.aborted) setError(err instanceof Error ? err.message : "Unable to load plans.");
@@ -133,13 +133,6 @@ export default function PricingSelectionModal({ isOpen, onClose, defaultTier = "
         {loading ? <div role="status" aria-label="Loading plan options"><CardSkeleton /></div> : tiers.length > 0 && (
           <fieldset disabled={submitting || pending} className="space-y-4 disabled:opacity-70">
             <legend className="sr-only">Plan and billing period</legend>
-            <div className="flex justify-center gap-2">
-              {(["monthly", "annual"] as const).map((interval) => (
-                <button key={interval} type="button" aria-pressed={selectedInterval === interval} onClick={() => setSelectedInterval(interval)} className={`rounded-lg border px-4 py-2 text-sm font-semibold ${selectedInterval === interval ? "border-brand-600 bg-brand-600 text-white" : "border-slate-200 text-slate-600"}`}>
-                  {interval === "annual" ? "Annual" : "Monthly"}
-                </button>
-              ))}
-            </div>
             <div className="grid gap-3 sm:grid-cols-3">
               {tiers.map((tier) => {
                 const price = selectedInterval === "annual" ? tier.price_rwf_annual : tier.price_rwf_monthly;
@@ -151,7 +144,6 @@ export default function PricingSelectionModal({ isOpen, onClose, defaultTier = "
                     <span className="mt-4 block text-lg font-bold text-slate-900">{price === undefined ? "Unavailable" : `${price.toLocaleString()} RWF`}</span>
                     <span className="block text-xs text-slate-500">per {selectedInterval === "annual" ? "year" : "month"}</span>
                     {quota !== undefined && <span className="mt-3 block text-xs text-slate-600">{quota.toLocaleString()} documents / {selectedInterval === "annual" ? "year" : "month"}</span>}
-                    <span className="mt-1 block text-xs text-slate-500">{tier.overage_per_doc_rwf.toLocaleString()} RWF per extra document</span>
                   </label>
                 );
               })}

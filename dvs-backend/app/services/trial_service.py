@@ -379,8 +379,9 @@ def submit_payment_claim(
         raise HTTPException(status_code=400, detail="MoMo transaction reference is required")
 
     from app.services.billing_service import _validate_paid_plan_slug, seed_subscription_plans
-    if selected_interval not in {"monthly", "annual"}:
-        raise HTTPException(status_code=400, detail="Choose monthly or annual billing")
+    if selected_interval != "monthly":
+        # Yearly billing is switched off for now: one clear rule (a monthly allowance) is easier to run.
+        raise HTTPException(status_code=400, detail="Only monthly billing is available right now.")
     if len(momo_reference.strip()) > 100:
         raise HTTPException(status_code=400, detail="Payment reference is too long")
     seed_subscription_plans(db)
