@@ -1,11 +1,20 @@
 from __future__ import annotations
 
-from typing import Literal
-
 import re
+from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+)
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -23,7 +32,6 @@ from app.services.batch_limits import (
     BATCH_RECIPIENT_UPLOADS_PER_HOUR,
     assert_batch_allowed,
 )
-from app.services.rate_limit import InMemoryRateLimiter
 from app.services.batch_service import (
     analyze_batch_job,
     batch_payload,
@@ -49,6 +57,7 @@ from app.services.bulk_download import (
 )
 from app.services.pdf_embed import POSITIONS, render_stamp_preview
 from app.services.qr import generate_qr_bytes
+from app.services.rate_limit import InMemoryRateLimiter
 
 router = APIRouter()
 

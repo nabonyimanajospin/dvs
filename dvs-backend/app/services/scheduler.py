@@ -65,7 +65,7 @@ def _job_session():
         yield db
         db.commit()
     except Exception as e:
-        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+        import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
         db.rollback()
         raise
     finally:
@@ -85,7 +85,7 @@ def _job_flush_outbox() -> None:
             if count:
                 logger.info("Outbox worker: dispatched %d email(s)", count)
     except Exception as e:
-        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+        import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
         logger.exception("Outbox worker job failed — will retry on next tick")
 
 
@@ -97,19 +97,21 @@ def _job_evaluate_trials() -> None:
             evaluate_all_institution_trials(db)
             logger.debug("Trial evaluator job completed")
     except Exception as e:
-        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+        import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
         logger.exception("Trial evaluator job failed")
 
 
 def _job_subscription_maintenance() -> None:
     """Send billing reminders and process subscription renewals (every 6 hours)."""
     try:
-        from app.services.billing_service import process_subscription_reminders_and_expiry
+        from app.services.billing_service import (
+            process_subscription_reminders_and_expiry,
+        )
         with _job_session() as db:
             process_subscription_reminders_and_expiry(db)
             logger.debug("Subscription maintenance job completed")
     except Exception as e:
-        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+        import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
         logger.exception("Subscription maintenance job failed")
 
 
@@ -136,7 +138,7 @@ def _job_expire_delegations() -> None:
             else:
                 logger.debug("Delegation expiry job: nothing due")
     except Exception as e:
-        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+        import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
         logger.exception("Delegation expiry job failed")
 
 

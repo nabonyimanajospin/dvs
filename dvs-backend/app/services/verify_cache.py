@@ -26,7 +26,7 @@ def _redis_client():
         from app.services.otp_service import _redis_client as _otp_redis_client
         return _otp_redis_client()
     except Exception as e:
-        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+        import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
         return None
 
 

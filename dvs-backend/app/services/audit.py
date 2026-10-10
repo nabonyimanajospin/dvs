@@ -29,9 +29,10 @@ import hashlib
 import json
 import threading
 from collections import Counter
+from collections.abc import Sequence
 from datetime import datetime, timezone
 from enum import IntEnum
-from typing import Any, Protocol, Sequence
+from typing import Any, Protocol
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -373,7 +374,7 @@ def write_audit_log(
             if bind and bind.dialect.name == "postgresql":
                 is_postgres = True
         except Exception as e:
-            import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+            import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
             pass
 
     if is_postgres:

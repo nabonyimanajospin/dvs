@@ -13,6 +13,7 @@ from fastapi import HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
 from app.models.student import Student
+from app.services import upload_validation
 from app.services.bulk_document_service import (
     ALLOWED_DOCUMENT_TYPES,
     MAX_BULK_ROWS,
@@ -26,7 +27,6 @@ from app.services.certificate_match import (
     extract_pdf_texts,
     sha256_hex,
 )
-from app.services import upload_validation
 
 
 def load_people(

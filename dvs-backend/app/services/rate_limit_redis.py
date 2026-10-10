@@ -1,5 +1,5 @@
-import time
 import threading
+import time
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
@@ -33,7 +33,7 @@ class RedisRateLimiter:
                 )
                 self._client.ping()
             except Exception as e:
-                import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+                import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
                 self._client = None
 
     def allow_request(self, key: str) -> bool:
@@ -63,7 +63,7 @@ class RedisRateLimiter:
             pipe.execute()
             return True
         except Exception as e:
-            import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+            import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
             return self._fallback.allow_request(key)
 
     def _record_block(self, key: str) -> None:

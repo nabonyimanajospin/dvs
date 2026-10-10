@@ -1,9 +1,9 @@
-import secrets
-import hmac
 import hashlib
-import time
+import hmac
+import secrets
 import threading
-from datetime import datetime, timezone, timedelta
+import time
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 try:
@@ -71,7 +71,7 @@ def store_otp_code(public_document_id: str, code: str) -> None:
         _otp_store[cache_key] = (code, expires_at)
 
 
-def get_otp_code(public_document_id: str) -> Optional[str]:
+def get_otp_code(public_document_id: str) -> str | None:
     client = _redis_client()
     cache_key = _cache_key(public_document_id)
     if client is not None:
@@ -170,5 +170,5 @@ def validate_proof_access_token(public_document_id: str, token: str | None) -> b
             
         return True
     except Exception as e:
-        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+        import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
         return False

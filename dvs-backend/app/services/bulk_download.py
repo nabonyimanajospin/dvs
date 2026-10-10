@@ -12,8 +12,8 @@ import logging
 import re
 import unicodedata
 import zipfile
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Iterable
 
 from fastapi import HTTPException
 from pypdf import PdfReader, PdfWriter
@@ -60,7 +60,9 @@ def collect_stamped_pdfs(
     wanted_ids: list[str] | None = None,
 ) -> Collected:
     """Read every document's stamped PDF. Anything unreadable is listed in `missing`, not dropped quietly."""
-    from app.services.artifact_access import check_pdf_access  # imported late: it pulls in storage
+    from app.services.artifact_access import (
+        check_pdf_access,  # imported late: it pulls in storage
+    )
 
     result = Collected()
     found_ids: set[str] = set()

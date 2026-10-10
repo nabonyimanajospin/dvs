@@ -2,9 +2,9 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.security import hash_password
+from app.models.enums import InstitutionStatus
 from app.models.institution import Institution
 from app.models.user import User
-from app.models.enums import InstitutionStatus
 from app.schemas.institution import InstitutionCreate, InstitutionSettingsUpdate
 from app.services.audit import write_audit_log
 from app.services.email_service import send_institution_registration_received
@@ -159,6 +159,7 @@ def upload_institution_logo(db: Session, actor: User, content: bytes) -> Institu
 
     ext = validate_logo_content(content)
     from pathlib import Path
+
     from app.core.config import settings
 
     logo_dir = Path(settings.LOGO_DIR)

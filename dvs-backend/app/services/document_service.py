@@ -17,21 +17,24 @@ from app.services.audit import write_audit_log
 from app.services.document_id import generate_public_document_id
 from app.services.email_service import (
     send_document_disputed_institution_notice,
-    send_document_revoked_holder_notice,
-    send_document_registered_student_notice,
     send_document_pending_approval_admin_notice,
+    send_document_registered_student_notice,
+    send_document_revoked_holder_notice,
 )
 from app.services.evidence_metadata import metadata_canonical_hash, validate_metadata
 from app.services.file_integrity import sha256_bytes
+from app.services.image_pdf import ensure_pdf_bytes, stored_pdf_name
+from app.services.institution_guards import require_operational_institution
 from app.services.pdf_embed import embed_qr_in_pdf
 from app.services.qr import generate_qr_bytes
-from app.services.signing import freeze_credential_snapshot, sign_document_for_institution
+from app.services.signing import (
+    freeze_credential_snapshot,
+    sign_document_for_institution,
+)
+from app.services.stats_cache import invalidate_institution_stats
 from app.services.storage import storage
 from app.services.text_sanitizer import normalize_for_matching, sanitize_text
-from app.services.institution_guards import require_operational_institution
-from app.services.image_pdf import ensure_pdf_bytes, stored_pdf_name
 from app.services.upload_validation import read_upload_bytes, validate_pdf_content
-from app.services.stats_cache import invalidate_institution_stats
 from app.services.verify_cache import invalidate_verify_cache
 
 CUSTOM_DOCUMENT_ID_PATTERN = re.compile(r"^[A-Za-z0-9\-_/]+$")
@@ -114,7 +117,7 @@ def _stamp_pdf_or_raise(
         try:
             storage_backend.delete(stamped_object_key)
         except Exception as e:
-            import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+            import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
             logger.error("Unable to remove failed stamped PDF artifact (%s)", type(exc).__name__)
         logger.exception("Stamped PDF generation failed for %s", public_id)
         raise HTTPException(
@@ -174,7 +177,10 @@ def create_document_record(
         raise HTTPException(status_code=403, detail="Institution is not approved")
 
     from app.services.billing_service import assert_can_issue_document
-    from app.services.trial_service import check_issuance_permitted, atomic_increment_document_count
+    from app.services.trial_service import (
+        atomic_increment_document_count,
+        check_issuance_permitted,
+    )
 
     assert_can_issue_document(db, actor.institution_id)
     if actor.institution:
@@ -434,14 +440,14 @@ def create_document_record(
             db.commit()
             db.refresh(row)
         except Exception as e:
-            import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+            import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
             db.rollback()
             for key in (object_key, f"stamped/{stamped_pdf_key}" if stamped_pdf_key else None):
                 if key:
                     try:
                         storage_backend.delete(key)
                     except Exception as e:
-                        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+                        import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
                         pass
             raise
         invalidate_institution_stats(str(actor.institution_id) if actor.institution_id else None)
@@ -498,6 +504,7 @@ def create_document_record(
 
 
 from fastapi import BackgroundTasks
+
 
 def approve_document_record(
     db: Session,
@@ -663,13 +670,13 @@ def approve_document_record(
         try:
             db.commit()
         except Exception as e:
-            import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+            import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
             db.rollback()
             if stamped_pdf_key:
                 try:
                     storage_backend.delete(f"stamped/{stamped_pdf_key}")
                 except Exception as e:
-                    import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+                    import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
                     pass
             raise
         _invalidate_document_read_caches(
@@ -749,13 +756,13 @@ def attach_source_pdf_to_pending_document(
             db.commit()
             db.refresh(row)
         except Exception as e:
-            import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+            import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
             db.rollback()
             if object_key:
                 try:
                     storage().delete(object_key)
                 except Exception as e:
-                    import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+                    import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
                     pass
             raise
         _invalidate_document_read_caches(

@@ -1,12 +1,11 @@
+from datetime import date
 from uuid import UUID
 
+from email_validator import EmailNotValidError, validate_email
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from sqlalchemy.orm import Session
-from datetime import date
-from email_validator import EmailNotValidError, validate_email
 
 from app.api.deps import require_compliant_roles
-from app.services.search_text import LIKE_ESCAPE, like_contains
 from app.core.database import get_db
 from app.core.responses import success_response
 from app.models.academic_record import AcademicRecord
@@ -22,9 +21,9 @@ from app.schemas.student import (
     StudentOut,
     StudentWorkspaceOut,
 )
-
 from app.services.audit import write_audit_log
 from app.services.institution_guards import require_institution_feature
+from app.services.search_text import LIKE_ESCAPE, like_contains
 from app.services.text_sanitizer import sanitize_text
 
 router = APIRouter()
@@ -260,6 +259,7 @@ def update_student(
 def download_student_bulk_template():
     import csv as _csv
     import io as _io
+
     from fastapi.responses import StreamingResponse as _SR
     output = _io.StringIO()
     writer = _csv.writer(output)
@@ -686,7 +686,7 @@ def bulk_save_academic_records(
         db.commit()
     except Exception as exc:
         db.rollback()
-        raise HTTPException(status_code=400, detail=f"Failed to save academic records: {exc}")
+        raise HTTPException(status_code=400, detail=f"Failed to save academic records: {exc}") from exc
 
     # Reload records sorted
     records = (

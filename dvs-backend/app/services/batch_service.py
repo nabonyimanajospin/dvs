@@ -16,9 +16,15 @@ from fastapi import HTTPException
 from sqlalchemy import func, inspect, or_
 from sqlalchemy.orm import Session
 
-from app.models.certificate_batch import BatchFile, BatchItem, BatchItemEvent, BatchRecipient, CertificateBatch
-from app.services.search_text import LIKE_ESCAPE, like_contains
+from app.models.certificate_batch import (
+    BatchFile,
+    BatchItem,
+    BatchItemEvent,
+    BatchRecipient,
+    CertificateBatch,
+)
 from app.models.document import Document
+from app.models.enums import UserRole
 from app.models.student import Student
 from app.models.user import User
 from app.services.audit import write_audit_log
@@ -28,7 +34,12 @@ from app.services.batch_limits import (
     BATCH_MAX_RECIPIENTS,
     assert_batch_allowed,
 )
-from app.services.batch_matching import MatchDecision, RecipientView, match_certificate, name_tokens
+from app.services.batch_matching import (
+    MatchDecision,
+    RecipientView,
+    match_certificate,
+    name_tokens,
+)
 from app.services.batch_recipients import (
     ExistingStudent,
     LineProblem,
@@ -38,15 +49,15 @@ from app.services.batch_recipients import (
 )
 from app.services.batch_text import extract_pdf_batch
 from app.services.batch_zip import ZipReport
+from app.services.billing_service import assert_batch_fits_plan
 from app.services.bulk_document_service import (
     ALLOWED_DOCUMENT_TYPES,
     bulk_result,
     register_bulk_documents,
 )
+from app.services.search_text import LIKE_ESCAPE, like_contains
 from app.services.storage import storage
-from app.services.billing_service import assert_batch_fits_plan
 from app.services.trial_service import check_batch_fits
-from app.models.enums import UserRole
 
 logger = logging.getLogger(__name__)
 

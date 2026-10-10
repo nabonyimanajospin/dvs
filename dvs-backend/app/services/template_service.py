@@ -1,6 +1,8 @@
 import uuid
-from sqlalchemy.orm import Session
+
 from fastapi import HTTPException, UploadFile
+from sqlalchemy.orm import Session
+
 from app.models.document_template import DocumentTemplate
 from app.schemas.template import TemplateUpdate
 from app.services.storage import storage

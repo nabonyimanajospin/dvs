@@ -6,34 +6,38 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_active_roles, require_compliant_roles
-from app.core.responses import success_response
-from app.core.database import get_db
 from app.core.config import settings
+from app.core.database import get_db
+from app.core.responses import success_response
 from app.models.enums import UserRole
-from app.models.user import User
 from app.models.institution import Institution
+from app.models.user import User
 from app.schemas.common import ApiResponse
-from app.schemas.institution import InstitutionCreate, InstitutionOut, InstitutionSettingsUpdate
+from app.schemas.institution import (
+    InstitutionCreate,
+    InstitutionOut,
+    InstitutionSettingsUpdate,
+)
 from app.services.audit import write_audit_log
-from app.services.stats_cache import invalidate_admin_stats
-from app.services.user_profile import build_current_user_payload
+from app.services.billing_service import (
+    create_institution_plan_checkout,
+    get_institution_billing,
+)
 from app.services.institution_service import (
     create_institution_request,
     update_institution_settings,
     upload_institution_logo,
 )
-from app.services.billing_service import (
-    create_institution_plan_checkout,
-    get_institution_billing,
-)
+from app.services.rate_limit import InMemoryRateLimiter
+from app.services.rate_limit_redis import RedisRateLimiter
+from app.services.stats_cache import invalidate_admin_stats
 from app.services.support_service import (
     create_support_message,
     list_institution_support_messages,
     mark_support_replies_read,
 )
 from app.services.upload_validation import MAX_LOGO_BYTES, read_upload_bytes
-from app.services.rate_limit import InMemoryRateLimiter
-from app.services.rate_limit_redis import RedisRateLimiter
+from app.services.user_profile import build_current_user_payload
 
 router = APIRouter()
 
@@ -380,9 +384,11 @@ def reset_institution_user_password(
     db: Session = Depends(get_db),
     actor: User = Depends(require_compliant_roles(UserRole.institution_admin)),
 ):
-    from app.models.user import User as UserModel
+    import secrets
+    import string
+
     from app.core.security import hash_password
-    import secrets, string
+    from app.models.user import User as UserModel
     target = db.query(UserModel).filter(
         UserModel.id == user_id,
         UserModel.institution_id == actor.institution_id,
@@ -408,8 +414,9 @@ def reset_institution_user_password(
     db.commit()
     # Send the temp password directly to the user's email — never return it in the response
     import threading
-    from app.services.email_service import send_new_user_welcome
+
     from app.models.institution import Institution as _Institution
+    from app.services.email_service import send_new_user_welcome
     inst = db.query(_Institution).filter(_Institution.id == actor.institution_id).first()
     def _send_reset_email(**kwargs):
         try:
@@ -487,8 +494,9 @@ def get_institution_settings(
     db: Session = Depends(get_db),
     actor: User = Depends(require_compliant_roles(UserRole.institution_admin)),
 ):
-    from app.models.institution import Institution
     from fastapi import HTTPException
+
+    from app.models.institution import Institution
     inst = db.query(Institution).filter(Institution.id == actor.institution_id).first()
     if not inst:
         raise HTTPException(status_code=404, detail="Institution not found")

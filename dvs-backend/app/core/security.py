@@ -64,8 +64,8 @@ def decode_session_token(token: str, expected_type: str) -> dict[str, Any]:
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    import time
     import logging
+    import time
 
     logger = logging.getLogger(__name__)
     start = time.monotonic()

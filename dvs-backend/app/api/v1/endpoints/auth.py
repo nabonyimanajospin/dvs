@@ -1,9 +1,10 @@
+import logging
+import time
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
-import time
-import logging
 from fastapi.responses import JSONResponse
 from jose import JWTError
 from pydantic import BaseModel, Field
@@ -19,16 +20,20 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
-import httpx
 from app.models.enums import InstitutionStatus
 from app.models.institution import Institution
 from app.models.user import User
-from app.schemas.auth import CurrentUserOut, GoogleLoginRequest, LoginRequest, TokenResponse
+from app.schemas.auth import (
+    CurrentUserOut,
+    GoogleLoginRequest,
+    LoginRequest,
+    TokenResponse,
+)
 from app.schemas.common import ApiResponse
 from app.services.audit import write_audit_log
-from app.services.user_profile import build_current_user_payload
 from app.services.login_limiter import LoginRateLimiter
 from app.services.login_limiter_redis import RedisLoginRateLimiter
+from app.services.user_profile import build_current_user_payload
 
 router = APIRouter()
 
@@ -249,7 +254,7 @@ async def _verify_google_token(id_token: str) -> dict:
             raise HTTPException(
                 status_code=503,
                 detail="Unable to verify credentials with Google authentication service at this time.",
-            )
+            ) from exc
     if resp.status_code != 200:
         logger.warning("Google token verification failed: status=%d body=%s", resp.status_code, resp.text)
         raise HTTPException(status_code=401, detail="Invalid or expired Google token.")
@@ -372,7 +377,7 @@ def refresh_token(payload: RefreshRequest, request: Request, db: Session = Depen
             raise credentials_exception
 
     except (JWTError, ValueError, TypeError, AttributeError):
-        raise credentials_exception
+        raise credentials_exception from None
 
     user = db.query(User).filter(User.id == user_id).first()
     if not user or not user.is_active or getattr(user, "deleted_at", None) is not None:
@@ -389,7 +394,7 @@ def refresh_token(payload: RefreshRequest, request: Request, db: Session = Depen
     try:
         new_refresh = rotate_refresh_token(db, user.id, data.get("jti"), fingerprint=get_device_fingerprint(request))
     except ValueError:
-        raise credentials_exception
+        raise credentials_exception from None
 
     access_token = create_access_token(str(user.id))
     content = success_response(
@@ -455,7 +460,10 @@ def change_password(
     if payload.current_password == payload.new_password:
         raise HTTPException(status_code=400, detail="New password must be different from current password")
 
-    from app.services.refresh_session_service import revoke_user_sessions, issue_refresh_token
+    from app.services.refresh_session_service import (
+        issue_refresh_token,
+        revoke_user_sessions,
+    )
 
     user.password_hash = hash_password(payload.new_password)
     user.password_changed_at = datetime.now(timezone.utc)
@@ -550,8 +558,8 @@ def verify_mfa_login(
 ):
     from app.services.mfa_service import (
         decode_mfa_challenge_token,
-        verify_totp_code,
         verify_recovery_code,
+        verify_totp_code,
     )
     from app.services.refresh_session_service import issue_refresh_token
 
@@ -560,8 +568,8 @@ def verify_mfa_login(
         user_id_str = token_data.get("sub")
         user_id = UUID(user_id_str)
     except Exception as e:
-        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
-        raise HTTPException(status_code=401, detail="Invalid or expired MFA challenge token")
+        import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
+        raise HTTPException(status_code=401, detail="Invalid or expired MFA challenge token") from e
 
     user = db.query(User).filter(User.id == user_id).first()
     if not user or not user.is_active or getattr(user, "deleted_at", None) is not None:

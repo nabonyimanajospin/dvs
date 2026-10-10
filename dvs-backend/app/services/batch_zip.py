@@ -15,13 +15,18 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
-from app.services.image_pdf import IMAGE_SUFFIXES, image_to_pdf, is_supported_image, pdf_name_for
 from app.services.batch_limits import (
     BATCH_MAX_COMPRESSION_RATIO,
     BATCH_MAX_FILES,
     BATCH_MAX_PDF_BYTES,
     BATCH_MAX_UNCOMPRESSED_BYTES,
     BATCH_MAX_ZIP_BYTES,
+)
+from app.services.image_pdf import (
+    IMAGE_SUFFIXES,
+    image_to_pdf,
+    is_supported_image,
+    pdf_name_for,
 )
 
 _ARCHIVE_SUFFIXES = (".zip", ".tar", ".gz", ".tgz", ".7z", ".rar")

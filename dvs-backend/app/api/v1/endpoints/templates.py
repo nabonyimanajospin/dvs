@@ -1,25 +1,40 @@
 import csv
 import io
-from typing import List
-from uuid import UUID
 import uuid
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, BackgroundTasks
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    UploadFile,
+)
 from sqlalchemy.orm import Session, joinedload
 
+from app.api.deps import require_compliant_roles
 from app.core.config import settings
 from app.core.database import get_db
-from app.models.enums import SubscriptionStatus, UserRole
-from app.models.user import User
-from app.api.deps import require_compliant_roles
 from app.core.responses import success_response
-from app.schemas.common import ApiResponse
-from app.schemas.template import TemplateUpdate, TemplateResponse
-from app.services.template_service import create_template, get_templates, get_template, update_template_fields
-from app.services.template_generation_service import process_template_bulk_job
 from app.models.billing import InstitutionSubscription
+from app.models.enums import SubscriptionStatus, UserRole
 from app.models.template_generation_job import TemplateGenerationJob
-from app.services.billing_service import TEMPLATE_ENTITLED_PLAN_SLUGS, evaluate_subscription_period
+from app.models.user import User
+from app.schemas.common import ApiResponse
+from app.schemas.template import TemplateResponse, TemplateUpdate
+from app.services.billing_service import (
+    TEMPLATE_ENTITLED_PLAN_SLUGS,
+    evaluate_subscription_period,
+)
+from app.services.template_generation_service import process_template_bulk_job
+from app.services.template_service import (
+    create_template,
+    get_template,
+    get_templates,
+    update_template_fields,
+)
 
 router = APIRouter()
 
@@ -102,7 +117,7 @@ def upload_template(
     return success_response(data=res)
 
 
-@router.get("", response_model=ApiResponse[List[TemplateResponse]])
+@router.get("", response_model=ApiResponse[list[TemplateResponse]])
 def list_templates(
     user: User = Depends(require_template_entitlement),
     db: Session = Depends(get_db)

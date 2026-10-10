@@ -1,6 +1,6 @@
 
-from uuid import UUID
 from datetime import datetime, timezone
+from uuid import UUID
 
 from fastapi import Depends, HTTPException, Request, status
 from jose import JWTError

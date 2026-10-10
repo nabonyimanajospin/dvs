@@ -59,7 +59,7 @@ jobs:
 
     - name: Check backend imports and runtime errors
       working-directory: ./dvs-backend
-      run: ruff check app --select F,E9 --no-cache
+      run: ruff check app --no-cache
         
     - name: Run database migrations
       working-directory: ./dvs-backend

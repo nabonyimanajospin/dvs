@@ -16,8 +16,8 @@ from app.models.enums import UserRole
 from app.models.institution import Institution
 from app.models.user import User
 from app.services.audit import write_audit_log
-from app.services.stats_cache import invalidate_admin_stats
 from app.services.email_service import send_new_user_welcome
+from app.services.stats_cache import invalidate_admin_stats
 
 logger = logging.getLogger(__name__)
 

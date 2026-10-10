@@ -121,15 +121,15 @@ def _assert_staff_owns_document(row: Document, institution_id) -> None:
 
 def _read_pdf_bytes(row: Document) -> bytes:
     """Read PDF bytes from storage and verify integrity. Returns bytes on success."""
-    from app.services.storage import storage, stamped_storage_key
+    from app.services.storage import stamped_storage_key, storage
     expected_hash = getattr(row, "stamped_file_sha256", None)
     if not expected_hash:
         raise HTTPException(status_code=409, detail="Official PDF has no registered integrity hash. Contact the issuing institution.")
     try:
         pdf_bytes = storage().read(stamped_storage_key(row.stamped_pdf_key))
     except Exception as e:
-        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
-        raise HTTPException(status_code=503, detail="Document storage is temporarily unavailable.")
+        import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
+        raise HTTPException(status_code=503, detail="Document storage is temporarily unavailable.") from e
 
     if hashlib.sha256(pdf_bytes).hexdigest() != expected_hash:
         # 409 Conflict: bytes are present but contents don't match what was certified.

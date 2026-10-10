@@ -17,10 +17,14 @@ from app.models.document import Document
 from app.models.enums import DocumentStatus
 from app.models.student import Student
 from app.schemas.common import ApiResponse
-from app.services.otp_service import generate_otp_code, store_otp_code, validate_otp_code
+from app.services.document_service import dispute_document_record
+from app.services.otp_service import (
+    generate_otp_code,
+    store_otp_code,
+    validate_otp_code,
+)
 from app.services.rate_limit import InMemoryRateLimiter
 from app.services.rate_limit_redis import RedisRateLimiter
-from app.services.document_service import dispute_document_record
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -342,6 +346,7 @@ def get_student_verification_history(
 ):
     """Retrieve verification check events for any credentials owned by this student/holder."""
     from sqlalchemy import select
+
     from app.models.logs import VerificationLog
 
     safe_limit = max(1, min(limit, 100))
@@ -392,10 +397,12 @@ def logout_student(
     request: Request,
     db: Session = Depends(get_db),
 ):
+    from datetime import datetime, timezone
+
+    from jose import JWTError
+
     from app.api.deps import extract_bearer_or_cookie
     from app.core.security import decode_session_token
-    from jose import JWTError
-    from datetime import datetime, timezone
     from app.models.refresh_session import RevokedToken
     
     token = extract_bearer_or_cookie(request, "student_access_token")

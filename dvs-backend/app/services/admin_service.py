@@ -1,6 +1,6 @@
+import logging
 from datetime import datetime, timezone
 from uuid import UUID
-import logging
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
@@ -11,16 +11,19 @@ from app.models.enums import InstitutionStatus, UserRole
 from app.models.institution import Institution
 from app.models.user import User
 from app.services.audit import write_audit_log
+from app.services.billing_service import ensure_institution_subscription
 from app.services.email_service import (
     send_institution_approved,
+    send_institution_reactivated,
     send_institution_rejected,
     send_institution_suspended,
-    send_institution_reactivated,
     send_new_user_welcome,
 )
 from app.services.signing import ensure_institution_signing_keys
-from app.services.billing_service import ensure_institution_subscription
-from app.services.stats_cache import invalidate_admin_stats, invalidate_public_institutions
+from app.services.stats_cache import (
+    invalidate_admin_stats,
+    invalidate_public_institutions,
+)
 
 logger = logging.getLogger(__name__)
 

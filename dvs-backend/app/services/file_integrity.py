@@ -11,7 +11,7 @@ import hashlib
 import hmac
 import os
 from pathlib import Path
-from typing import BinaryIO, Union
+from typing import BinaryIO
 
 _DEFAULT_CHUNK_SIZE = 64 * 1024  # 64 KB chunks for streaming I/O
 
@@ -23,7 +23,7 @@ def sha256_bytes(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest().lower()
 
 
-def sha256_file(filepath: Union[str, Path], chunk_size: int = _DEFAULT_CHUNK_SIZE) -> str:
+def sha256_file(filepath: str | Path, chunk_size: int = _DEFAULT_CHUNK_SIZE) -> str:
     """Compute hex-encoded SHA-256 digest of a file using buffered streaming.
 
     Prevents memory exhaustion on large documents and stamped PDFs.
@@ -52,7 +52,7 @@ def sha256_stream(stream: BinaryIO, chunk_size: int = _DEFAULT_CHUNK_SIZE) -> st
 
 
 def verify_file_hash(
-    target: Union[bytes, str, Path],
+    target: bytes | str | Path,
     expected_hash: str,
     chunk_size: int = _DEFAULT_CHUNK_SIZE,
 ) -> bool:
@@ -78,7 +78,7 @@ def verify_file_hash(
 
 
 def compute_file_digest_and_size(
-    target: Union[bytes, str, Path],
+    target: bytes | str | Path,
 ) -> tuple[str, int]:
     """Compute both SHA-256 digest and total byte size for audit snapshotting."""
     if isinstance(target, (bytes, bytearray)):

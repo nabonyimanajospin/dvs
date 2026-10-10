@@ -24,7 +24,6 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
 
-
 from app.core.config import settings
 
 # ---------------------------------------------------------------------------
@@ -145,7 +144,7 @@ def confirm_totp_enrollment(user_id: str, encrypted_secret: str, code: str) -> b
         raw_secret = _decrypt_totp_secret(encrypted_secret, user_id)
         return _verify_totp(raw_secret, code)
     except Exception as e:
-        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+        import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
         return False
 
 
@@ -155,7 +154,7 @@ def verify_totp_code(user_id: str, encrypted_secret: str, code: str) -> bool:
         raw_secret = _decrypt_totp_secret(encrypted_secret, user_id)
         return _verify_totp(raw_secret, code)
     except Exception as e:
-        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+        import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
         return False
 
 

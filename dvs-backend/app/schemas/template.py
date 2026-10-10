@@ -1,5 +1,4 @@
 from datetime import datetime
-from typing import List
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -22,7 +21,7 @@ class TemplateCreate(BaseModel):
 
 
 class TemplateUpdate(BaseModel):
-    fields: List[TemplateField]
+    fields: list[TemplateField]
 
 
 class TemplateResponse(BaseModel):
@@ -30,7 +29,7 @@ class TemplateResponse(BaseModel):
     institution_id: UUID
     name: str
     template_file_url: str
-    fields: List[TemplateField]
+    fields: list[TemplateField]
     created_at: datetime
     updated_at: datetime
 

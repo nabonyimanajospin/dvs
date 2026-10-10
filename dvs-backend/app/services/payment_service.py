@@ -85,7 +85,11 @@ def create_card_checkout(
     actor: User,
 ) -> dict:
     """Create a Stripe Checkout session and pending billing record."""
-    from app.services.billing_service import _compute_period_end, _now, plan_payment_terms
+    from app.services.billing_service import (
+        _compute_period_end,
+        _now,
+        plan_payment_terms,
+    )
 
     amount, _ = plan_payment_terms(plan)
     if amount <= 0:
@@ -203,7 +207,7 @@ def fulfill_checkout_by_session_id(
     try:
         session = stripe.checkout.Session.retrieve(session_id)
     except Exception as e:
-        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+        import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
         logger.exception("Failed to retrieve Stripe session %s", session_id)
         if raise_on_stripe_error:
             raise  # Let webhook handler return non-2xx so Stripe retries

@@ -1,8 +1,8 @@
+import re
 from datetime import datetime
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
-import re
 
 
 class InstitutionCreate(BaseModel):
