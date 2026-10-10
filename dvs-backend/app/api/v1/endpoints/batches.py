@@ -2,11 +2,8 @@ from __future__ import annotations
 
 from typing import Literal
 
-import io
-import logging
 import re
 from uuid import UUID
-import zipfile
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
@@ -43,6 +40,13 @@ from app.services.batch_service import (
     update_batch_item,
 )
 from app.services.batch_zip import inspect_loose_pdfs, inspect_zip
+from app.services.bulk_download import (
+    MAX_DOCUMENTS,
+    build_print_pdf,
+    build_zip,
+    collect_stamped_pdfs,
+    response_headers,
+)
 from app.services.pdf_embed import POSITIONS, render_stamp_preview
 from app.services.qr import generate_qr_bytes
 
@@ -349,14 +353,7 @@ def register_batch_endpoint(
     return success_response(result, request_id=_request_id(request))
 
 
-@router.get("/{batch_id}/download-zip")
-def download_batch_stamped_zip(
-    batch_id: UUID,
-    db: Session = Depends(get_db),
-    actor: User = Depends(_READ),
-):
-    _gate(db, actor)
-    batch = require_batch(db, batch_id, actor.institution_id)
+def _batch_documents(db: Session, batch, actor: User) -> list[Document]:
     items = (
         db.query(BatchItem)
         .filter(
@@ -367,54 +364,56 @@ def download_batch_stamped_zip(
         .all()
     )
     if not items:
-        raise HTTPException(
-            status_code=400,
-            detail="No registered documents found in this batch to download.",
-        )
-
-    doc_ids = [item.registered_document_id for item in items]
+        raise HTTPException(status_code=400, detail="No registered documents found in this batch to download.")
     docs = (
         db.query(Document)
         .filter(
-            Document.id.in_(doc_ids),
+            Document.id.in_([item.registered_document_id for item in items]),
             Document.institution_id == actor.institution_id,
             Document.deleted_at.is_(None),
         )
         .all()
     )
     if not docs:
-        raise HTTPException(
-            status_code=404,
-            detail="No document records found for this batch.",
-        )
+        raise HTTPException(status_code=404, detail="No document records found for this batch.")
+    if len(docs) > MAX_DOCUMENTS:
+        raise HTTPException(status_code=413, detail=f"Download at most {MAX_DOCUMENTS} documents at a time.")
+    return docs
 
-    from app.services.artifact_access import check_pdf_access
 
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        for doc in docs:
-            try:
-                data = check_pdf_access(
-                    db,
-                    doc.public_document_id,
-                    staff_institution_id=actor.institution_id,
-                )
-                safe_name = f"{doc.public_document_id}_{re.sub(r'[^a-zA-Z0-9_-]', '_', doc.holder_name)}.pdf"
-                zf.writestr(safe_name, data)
-            except Exception as exc:
-                logging.getLogger(__name__).error(
-                    "Could not retrieve stamped PDF for %s: %s",
-                    doc.public_document_id,
-                    exc,
-                )
+def _safe_batch_name(batch) -> str:
+    return re.sub(r"[^a-zA-Z0-9_-]", "_", batch.name or "batch")
 
-    buf.seek(0)
-    safe_batch = re.sub(r"[^a-zA-Z0-9_-]", "_", batch.name or "batch")
+
+@router.get("/{batch_id}/download-zip")
+def download_batch_stamped_zip(
+    batch_id: UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(_READ),
+):
+    """Every issued document of the batch as a ZIP. Anything that cannot be included is listed inside it."""
+    _gate(db, actor)
+    batch = require_batch(db, batch_id, actor.institution_id)
+    collected = collect_stamped_pdfs(db, _batch_documents(db, batch, actor), actor.institution_id)
     return Response(
-        content=buf.getvalue(),
+        content=build_zip(collected),
         media_type="application/zip",
-        headers={
-            "Content-Disposition": f'attachment; filename="{safe_batch}_stamped_documents.zip"'
-        },
+        headers=response_headers(collected, f"{_safe_batch_name(batch)}_stamped_documents.zip"),
     )
 
+
+@router.get("/{batch_id}/download-print")
+def download_batch_print_pdf(
+    batch_id: UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(_READ),
+):
+    """Every issued document of the batch in ONE PDF, sorted by holder name, ready to print."""
+    _gate(db, actor)
+    batch = require_batch(db, batch_id, actor.institution_id)
+    collected = collect_stamped_pdfs(db, _batch_documents(db, batch, actor), actor.institution_id)
+    return Response(
+        content=build_print_pdf(collected),
+        media_type="application/pdf",
+        headers=response_headers(collected, f"{_safe_batch_name(batch)}_to_print.pdf"),
+    )
