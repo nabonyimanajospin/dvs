@@ -18,6 +18,15 @@ export function getVerificationVerdict(status: string): {
       return { headline: "Invalid — not found on DDVS", tone: "invalid", banner: "NOT VALID" };
     case "ISSUER_SUSPENDED":
       return { headline: "Invalid — issuing institution is suspended", tone: "invalid", banner: "NOT VALID" };
+    case "KEY_REVOKED":
+      return { headline: "Invalid — the issuer's signing key has been revoked", tone: "invalid", banner: "NOT VALID" };
+    case "ISSUER_ARCHIVED":
+      return {
+        headline:
+          "Authentic as issued. The issuer is archived and no longer on the platform, so this credential can't be confirmed as current.",
+        tone: "caution",
+        banner: "CHECK STATUS",
+      };
     case "EXPIRED":
       return { headline: "Check status — validity period has ended", tone: "caution", banner: "CHECK STATUS" };
     case "DISPUTED":
