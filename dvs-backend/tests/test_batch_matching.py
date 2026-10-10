@@ -226,7 +226,7 @@ def test_create_document_record_required_fields_and_plan_catalog():
     free = next(plan for plan in DEFAULT_PLANS if plan["slug"] == "free")
     starter = next(plan for plan in DEFAULT_PLANS if plan["slug"] == "starter")
     assert free["document_limit_monthly"] == 150
-    assert starter["document_limit_monthly"] == 100
+    assert starter["document_limit_monthly"] == 150
     assert DEFAULT_TRIAL_DOC_QUOTA == 150
     assert BATCH_ENTITLED_PLAN_SLUGS == frozenset({"free", "starter", "growth", "institutional"})
     assert plan_allows_batches("free") and plan_allows_batches("starter")

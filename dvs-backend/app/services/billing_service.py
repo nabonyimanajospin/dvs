@@ -65,12 +65,12 @@ DEFAULT_PLANS = [
         "description": "Ideal for small institutes or specialized departments.",
         "price_monthly_cents": 0,  # Legacy field
         "price_annual_rwf": 150000,
-        "overage_per_doc_rwf": 80,
+        "overage_per_doc_rwf": 0,
         "currency": "RWF",
-        "document_limit_monthly": 100,
+        "document_limit_monthly": 150,
         "user_limit": 10,
         "features": _feat(
-            documents_feature(100),
+            documents_feature(150),
             "Up to 10 team users",
             "Public QR verification",
             "Stamped PDF + digital signature",
@@ -92,13 +92,13 @@ DEFAULT_PLANS = [
         "name": "Growth",
         "description": "Designed for mid-sized colleges and technical institutes.",
         "price_monthly_cents": 0,  # Legacy field
-        "price_annual_rwf": 500000,
-        "overage_per_doc_rwf": 65,
+        "price_annual_rwf": 300000,
+        "overage_per_doc_rwf": 0,
         "currency": "RWF",
-        "document_limit_monthly": 500,
+        "document_limit_monthly": 350,
         "user_limit": 25,
         "features": _feat(
-            documents_feature(500),
+            documents_feature(350),
             "Up to 25 team users",
             "Bulk CSV + PDF registration",
             "Template-based document generation",
@@ -121,13 +121,13 @@ DEFAULT_PLANS = [
         "name": "Institutional",
         "description": "Full national-scale university or TVET capacity.",
         "price_monthly_cents": 0,  # Legacy field
-        "price_annual_rwf": 2250000,
-        "overage_per_doc_rwf": 55,
+        "price_annual_rwf": 600000,
+        "overage_per_doc_rwf": 0,
         "currency": "RWF",
-        "document_limit_monthly": 3000,
+        "document_limit_monthly": 700,
         "user_limit": 100,
         "features": _feat(
-            documents_feature(3000),
+            documents_feature(700),
             "Up to 100 team users",
             "Bulk CSV + PDF registration",
             "Template-based document generation",
@@ -203,6 +203,12 @@ def get_plan_by_slug(db: Session, slug: str) -> SubscriptionPlan:
         raise HTTPException(status_code=500, detail="Default subscription plan not configured. Run seed_subscription_plans() at startup.")
     return row
 
+
+
+def is_paid_plan_in_force(sub: InstitutionSubscription) -> bool:
+    """A plan someone actually paid for (not a free grant). It always expires and is always capped,
+    whether or not the global "charges" switch is on; that switch only controls card checkout."""
+    return bool(sub.plan and sub.plan.slug != "free" and not sub.is_comped)
 
 
 def _now() -> datetime:
@@ -355,7 +361,7 @@ def evaluate_subscription_period(db: Session, sub: InstitutionSubscription) -> I
         _sync_institution_entitlement(db, sub)
         return sub
 
-    if sub.is_comped or not settings.BILLING_CHARGES_ENABLED:
+    if sub.is_comped or (not settings.BILLING_CHARGES_ENABLED and not is_paid_plan_in_force(sub)):
         if sub.current_period_end is not None and sub.is_comped:
             sub.current_period_end = None
         if sub.status == SubscriptionStatus.past_due and sub.is_comped:
@@ -434,10 +440,7 @@ def assert_can_issue_document(db: Session, institution_id: UUID) -> None:
     sub = ensure_institution_subscription(db, institution_id)
     evaluate_subscription_period(db, sub)
 
-    if not settings.BILLING_CHARGES_ENABLED:
-        return
-
-    if sub.is_comped:
+    if sub.is_comped or not (settings.BILLING_CHARGES_ENABLED or is_paid_plan_in_force(sub)):
         return
 
     if sub.status != SubscriptionStatus.active:
@@ -458,6 +461,28 @@ def assert_can_issue_document(db: Session, institution_id: UUID) -> None:
             detail=(
                 f"Monthly document limit reached ({doc_limit}). "
                 "Upgrade your plan or wait until next month."
+            ),
+        )
+
+
+def assert_batch_fits_plan(db: Session, institution_id: UUID, count: int) -> None:
+    """Refuse a whole batch up front when it would cross this month's plan limit (nothing is issued)."""
+    assert_can_issue_document(db, institution_id)
+    sub = ensure_institution_subscription(db, institution_id)
+    if sub.is_comped or not (settings.BILLING_CHARGES_ENABLED or is_paid_plan_in_force(sub)) or sub.plan is None:
+        return
+    limit = sub.plan.document_limit_monthly
+    if limit is None:
+        return
+    used = _usage_counts(db, institution_id)["documents_this_month"]
+    remaining = max(limit - used, 0)
+    if count > remaining:
+        raise HTTPException(
+            status_code=402,
+            detail=(
+                f"This batch has {count} documents but your {sub.plan.name} plan has {remaining} left this month "
+                f"({used} of {limit} used). Remove some documents or upgrade your plan, then try again. "
+                "Nothing has been issued."
             ),
         )
 
@@ -1187,6 +1212,8 @@ def get_admin_finance_summary(db: Session) -> dict:
 
 
 def _reminder_key_for_days(days_left: int) -> str | None:
+    if days_left == 14:
+        return "d14"
     if days_left == 5:
         return "d5"
     if days_left == 2:
@@ -1213,7 +1240,7 @@ def process_subscription_reminders_and_expiry(db: Session) -> int:
         if not sub.plan or sub.plan.slug == "free":
             continue
         end = sub.comp_end_date if sub.is_comped else sub.current_period_end
-        if end is None or (not sub.is_comped and not settings.BILLING_CHARGES_ENABLED):
+        if end is None:
             continue
         end = _naive_utc(end)
         inst = db.query(Institution).filter(Institution.id == sub.institution_id).first()

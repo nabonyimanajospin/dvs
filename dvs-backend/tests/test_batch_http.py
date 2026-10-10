@@ -446,6 +446,8 @@ def test_batch_registration_endpoint():
     Base.metadata.create_all(engine)
     Session = sessionmaker(bind=engine)
     db = Session()
+    from app.services.billing_service import seed_subscription_plans
+    seed_subscription_plans(db)
     institution = Institution(
         id=uuid4(),
         name="Test Institution",
