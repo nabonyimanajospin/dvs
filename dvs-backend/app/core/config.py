@@ -236,6 +236,11 @@ def _enforce_production_requirements(s: Settings) -> None:
         raise RuntimeError("FATAL: AWS_KMS_KEY_ID is required when KMS_PROVIDER=aws")
     if s.KMS_MASTER_KEY and len(s.KMS_MASTER_KEY) < 32:
         raise RuntimeError("FATAL: KMS_MASTER_KEY must be at least 32 characters")
+    if bool(s.JWT_PRIVATE_KEY) != bool(s.JWT_PUBLIC_KEY):
+        # A half-configured pair would silently fall back to HS256 and ignore the keys.
+        raise RuntimeError(
+            "FATAL: set both JWT_PRIVATE_KEY and JWT_PUBLIC_KEY (RS256), or neither (HS256 with SECRET_KEY)"
+        )
     if not s.REDIS_URL:
         raise RuntimeError("FATAL: REDIS_URL is required for production")
     if not s.MINIO_ENDPOINT:
@@ -253,3 +258,4 @@ def _enforce_production_requirements(s: Settings) -> None:
 
 
 _enforce_production_requirements(settings)
+_warn_default_secrets = _enforce_production_requirements
