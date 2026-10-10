@@ -137,6 +137,7 @@ ROUTES = [
     ("POST", "/batches/{batch}/register", {"json": {}}),
     ("POST", "/documents/{doc}/approve", {}),
     ("GET", "/documents/{doc}/download", {}),
+    ("GET", "/documents/{doc}/history", {}),
     ("POST", "/documents/{doc}/reissue", {"data": {"reason": "typo"}}),
     ("POST", "/documents/{doc}/revoke", {"data": {"reason": "test"}}),
     ("POST", "/documents/{doc}/source-file", {"files": {"source_file": PDF}}),

@@ -993,6 +993,31 @@ def approve_documents_bulk_endpoint(
     return success_response(data=data, request_id=getattr(request.state, "request_id", None))
 
 
+@router.get("/{public_document_id:path}/history")
+def document_history(
+    public_document_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
+):
+    """One document's details, what happened to it, and how often it was checked."""
+    if not re.match(r"^[A-Za-z0-9\-_/]+$", public_document_id):
+        raise HTTPException(status_code=400, detail="Invalid document ID")
+    row = db.query(Document).filter(
+        Document.public_document_id == public_document_id,
+        Document.institution_id == actor.institution_id,
+        Document.deleted_at.is_(None),
+    ).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Document not found")
+    from app.services.document_history import build_document_history
+
+    return success_response(
+        data=build_document_history(db, row),
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
 @router.get("/{public_document_id:path}/download")
 def download_stamped_pdf(
     public_document_id: str,
