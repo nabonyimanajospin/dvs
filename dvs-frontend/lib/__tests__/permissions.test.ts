@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   canAccessDashboardPath,
+  DASHBOARD_NAV_ITEMS,
   getDashboardNavItems,
   hasPermission,
   isDashboardNavActive,
@@ -64,5 +65,25 @@ describe("Permissions and Navigation Unit Tests", () => {
     expect(registrarItems.some((item) => item.href === "/dashboard/messages")).toBe(false);
     expect(registrarItems.some((item) => item.href === "/dashboard/templates")).toBe(true);
     expect(getDashboardNavItems("auditor").some((item) => item.href === "/dashboard/templates")).toBe(false);
+  });
+});
+
+
+describe("the Register documents entry", () => {
+  it("covers both the one-by-one and the bulk page, and only one entry is highlighted", () => {
+    const register = DASHBOARD_NAV_ITEMS.find((item) => item.label === "Register documents")!;
+    expect(register.href).toBe("/dashboard/documents/new");
+    for (const path of ["/dashboard/documents/new", "/dashboard/documents/bulk"]) {
+      const active = DASHBOARD_NAV_ITEMS.filter((item) =>
+        isDashboardNavActive(path, item.href, item.alsoActiveFor),
+      );
+      expect(active.map((item) => item.label)).toEqual(["Register documents"]);
+    }
+  });
+
+  it("replaces the two old upload entries", () => {
+    const labels = DASHBOARD_NAV_ITEMS.map((item) => item.label);
+    expect(labels).not.toContain("Upload & Secure");
+    expect(labels).not.toContain("Bulk Upload");
   });
 });

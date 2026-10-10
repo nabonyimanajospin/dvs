@@ -14,18 +14,25 @@ export type DashboardNavItem = {
   href: string;
   label: string;
   roles: UserRole[];
+  /** Other pages this entry covers, so it stays highlighted there (for example the bulk screen). */
+  alsoActiveFor?: string[];
 };
 
 /** Sidebar and mobile nav — only links the role may use. */
 export const DASHBOARD_NAV_ITEMS: DashboardNavItem[] = [
   { href: "/dashboard", label: "Overview", roles: ["institution_admin", "registrar", "auditor"] },
   { href: "/dashboard/documents", label: "All Credentials", roles: ["institution_admin", "registrar", "auditor"] },
-  { href: "/dashboard/documents/new", label: "Upload & Secure", roles: ["institution_admin", "registrar"] },
-  { href: "/dashboard/documents/bulk", label: "Bulk Upload", roles: ["institution_admin", "registrar"] },
+  {
+    href: "/dashboard/documents/new",
+    label: "Register documents",
+    roles: ["institution_admin", "registrar"],
+    alsoActiveFor: ["/dashboard/documents/bulk"], // both pages have the One by One / Bulk switch
+  },
   { href: "/dashboard/documents/pending", label: "Pending Approvals", roles: ["institution_admin"] },
   { href: "/dashboard/templates", label: "Templates", roles: ["institution_admin", "registrar"] },
   { href: "/dashboard/students", label: "Holders", roles: ["institution_admin", "registrar"] },
   { href: "/dashboard/verifications", label: "Verifications", roles: ["institution_admin", "registrar"] },
+  { href: "/dashboard/reports", label: "Reports", roles: ["institution_admin", "registrar", "auditor"] },
   { href: "/dashboard/audit-logs", label: "Audit Logs", roles: ["institution_admin", "registrar", "auditor"] },
   { href: "/dashboard/users", label: "Team Users", roles: ["institution_admin"] },
   { href: "/dashboard/settings", label: "Settings & Logo", roles: ["institution_admin"] },
@@ -63,6 +70,7 @@ export const DASHBOARD_ROUTE_RULES: { prefix: string; permission: DashboardPermi
   { prefix: "/dashboard/templates", permission: "manage_templates" },
   { prefix: "/dashboard/verifications", permission: "view_verifications" },
   { prefix: "/dashboard/audit-logs", permission: "view_audit_logs" },
+  { prefix: "/dashboard/reports", permission: "view_audit_logs" },
   { prefix: "/dashboard/documents/new", permission: "register_documents" },
   { prefix: "/dashboard/documents/bulk", permission: "register_documents" },
   { prefix: "/dashboard/documents/pending", permission: "approve_documents" },
@@ -75,9 +83,14 @@ export function hasPermission(role: UserRole, permission: DashboardPermission): 
   return ROLE_PERMISSIONS[role]?.has(permission) ?? false;
 }
 
-export function isDashboardNavActive(pathname: string, href: string): boolean {
+function pathIsOrIsUnder(pathname: string, prefix: string): boolean {
+  return pathname === prefix || pathname.startsWith(`${prefix}/`);
+}
+
+export function isDashboardNavActive(pathname: string, href: string, alsoActiveFor: string[] = []): boolean {
   if (href === "/dashboard") return pathname === "/dashboard";
   if (pathname === href) return true;
+  if (alsoActiveFor.some((prefix) => pathIsOrIsUnder(pathname, prefix))) return true;
   if (!pathname.startsWith(`${href}/`)) return false;
 
   // Prevent parent links (like /dashboard/documents) from staying highlighted
@@ -86,7 +99,7 @@ export function isDashboardNavActive(pathname: string, href: string): boolean {
     (other) =>
       other.href !== href &&
       other.href.startsWith(`${href}/`) &&
-      (pathname === other.href || pathname.startsWith(`${other.href}/`))
+      (pathIsOrIsUnder(pathname, other.href) || (other.alsoActiveFor ?? []).some((prefix) => pathIsOrIsUnder(pathname, prefix)))
   );
 
   return !hasMoreSpecificMatch;
