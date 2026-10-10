@@ -158,7 +158,10 @@ def get_student_workspace(
     from app.models.document import Document
     from app.services.storage import stamped_asset_url
     
-    docs = db.query(Document).filter(Document.student_id == student.id).order_by(Document.created_at.desc()).all()
+    docs = db.query(Document).filter(
+        Document.student_id == student.id,
+        Document.deleted_at.is_(None),
+    ).order_by(Document.created_at.desc()).all()
     
     issued_documents = []
     for d in docs:

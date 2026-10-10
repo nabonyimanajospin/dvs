@@ -66,6 +66,7 @@ def global_search(
         db.query(Document)
         .filter(
             Document.institution_id == actor.institution_id,
+            Document.deleted_at.is_(None),
             or_(
                 Document.public_document_id.ilike(term),
                 Document.holder_name.ilike(term),

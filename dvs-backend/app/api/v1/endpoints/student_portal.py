@@ -77,7 +77,10 @@ def request_student_login_otp(
 
     # Check if email is registered in student table or document table
     student_exists = db.query(Student).filter(Student.email == email).first() is not None
-    doc_exists = db.query(Document).filter(Document.holder_email == email).first() is not None
+    doc_exists = db.query(Document).filter(
+        Document.holder_email == email,
+        Document.deleted_at.is_(None),
+    ).first() is not None
 
     if student_exists or doc_exists:
         otp_code = generate_otp_code()
@@ -127,7 +130,10 @@ def verify_student_login_otp(
     students = db.query(Student).filter(Student.email == email).all()
 
     if not students:
-        doc = db.query(Document).filter(Document.holder_email == email).first()
+        doc = db.query(Document).filter(
+            Document.holder_email == email,
+            Document.deleted_at.is_(None),
+        ).first()
         if not doc:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -222,6 +228,7 @@ def get_student_documents(
                 Student.email == email,
             ),
             Document.status != DocumentStatus.pending_approval,
+            Document.deleted_at.is_(None),
         )
         .order_by(Document.created_at.desc())
     )
@@ -266,7 +273,10 @@ def get_student_pdf(
     if not re.match(r"^[A-Za-z0-9\-_/]+$", public_document_id):
         raise HTTPException(status_code=400, detail="Invalid document ID")
 
-    doc = db.query(Document).filter(Document.public_document_id == public_document_id).first()
+    doc = db.query(Document).filter(
+        Document.public_document_id == public_document_id,
+        Document.deleted_at.is_(None),
+    ).first()
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
 
@@ -298,7 +308,10 @@ def dispute_student_document(
     if not re.match(r"^[A-Za-z0-9\-_/]+$", public_document_id):
         raise HTTPException(status_code=400, detail="Invalid document ID")
 
-    doc = db.query(Document).filter(Document.public_document_id == public_document_id).first()
+    doc = db.query(Document).filter(
+        Document.public_document_id == public_document_id,
+        Document.deleted_at.is_(None),
+    ).first()
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
 

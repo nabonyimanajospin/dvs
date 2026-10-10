@@ -287,6 +287,7 @@ def get_stats(
             func.sum(case((Document.status == DocumentStatus.disputed, 1), else_=0)),
             func.sum(case((Document.status == DocumentStatus.pending_approval, 1), else_=0)),
         )
+        .filter(Document.deleted_at.is_(None))
         .one()
     )
     ver_row = (
@@ -359,6 +360,7 @@ def get_multi_institution_analytics(
             func.sum(case((Document.status == DocumentStatus.revoked, 1), else_=0)).label("revoked_docs"),
             func.sum(case((Document.status == DocumentStatus.disputed, 1), else_=0)).label("disputed_docs"),
         )
+        .filter(Document.deleted_at.is_(None))
         .group_by(Document.institution_id)
         .all()
     )
@@ -414,7 +416,7 @@ def get_multi_institution_analytics(
             func.date(Document.created_at).label("issue_date"),
             func.count(Document.id).label("count")
         )
-        .filter(Document.created_at >= thirty_days_ago)
+        .filter(Document.created_at >= thirty_days_ago, Document.deleted_at.is_(None))
         .group_by(func.date(Document.created_at))
         .order_by(func.date(Document.created_at).asc())
         .all()
@@ -574,7 +576,10 @@ def get_security_alerts(
         .filter(VerificationLog.outcome == "NOT_FOUND", VerificationLog.checked_at >= day_start)
         .count()
     )
-    disputed_open = db.query(Document).filter(Document.status == DocumentStatus.disputed).count()
+    disputed_open = db.query(Document).filter(
+        Document.status == DocumentStatus.disputed,
+        Document.deleted_at.is_(None),
+    ).count()
     chain = _verify_audit_chain_service(db)
 
     data = {
@@ -605,9 +610,12 @@ def list_disputes(
     base = (
         db.query(Document, InstitutionModel.name.label("institution_name"))
         .outerjoin(InstitutionModel, Document.institution_id == InstitutionModel.id)
-        .filter(Document.status == DocumentStatus.disputed)
+        .filter(Document.status == DocumentStatus.disputed, Document.deleted_at.is_(None))
     )
-    total = db.query(Document).filter(Document.status == DocumentStatus.disputed).count()
+    total = db.query(Document).filter(
+        Document.status == DocumentStatus.disputed,
+        Document.deleted_at.is_(None),
+    ).count()
     rows = base.order_by(Document.last_modified_at.desc()).offset(safe_offset).limit(safe_limit).all()
     return success_response(
         data={
@@ -877,10 +885,10 @@ def get_institution_detail(
     if not inst:
         raise HTTPException(status_code=404, detail="Institution not found")
     users = db.query(User).filter(User.institution_id == institution_id).all()
-    doc_count = db.query(Document).filter(Document.institution_id == institution_id).count()
-    active_docs = db.query(Document).filter(Document.institution_id == institution_id, Document.status == DocumentStatus.active).count()
-    revoked_docs = db.query(Document).filter(Document.institution_id == institution_id, Document.status == DocumentStatus.revoked).count()
-    disputed_docs = db.query(Document).filter(Document.institution_id == institution_id, Document.status == DocumentStatus.disputed).count()
+    doc_count = db.query(Document).filter(Document.institution_id == institution_id, Document.deleted_at.is_(None)).count()
+    active_docs = db.query(Document).filter(Document.institution_id == institution_id, Document.status == DocumentStatus.active, Document.deleted_at.is_(None)).count()
+    revoked_docs = db.query(Document).filter(Document.institution_id == institution_id, Document.status == DocumentStatus.revoked, Document.deleted_at.is_(None)).count()
+    disputed_docs = db.query(Document).filter(Document.institution_id == institution_id, Document.status == DocumentStatus.disputed, Document.deleted_at.is_(None)).count()
     student_count = db.query(Student).filter(Student.institution_id == institution_id).count()
     return success_response(
         data={
@@ -1319,7 +1327,7 @@ def admin_list_all_documents(
 
     query = db.query(Document, InstitutionModel).join(
         InstitutionModel, Document.institution_id == InstitutionModel.id
-    )
+    ).filter(Document.deleted_at.is_(None))
 
     if institution_id:
         try:
