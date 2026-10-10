@@ -128,6 +128,7 @@ ROUTES = [
     ("PATCH", "/batches/{batch}", {"json": {"name": "hijack"}}),
     ("POST", "/batches/{batch}/cancel", {}),
     ("GET", "/batches/{batch}/download-zip", {}),
+    ("GET", "/batches/{batch}/download-print", {}),
     ("POST", "/batches/{batch}/files", {"files": [("files", PDF)]}),
     ("GET", "/batches/{batch}/files/{file}", {}),
     ("GET", "/batches/{batch}/files/{file}/stamp-preview", {}),

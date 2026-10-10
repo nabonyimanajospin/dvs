@@ -1048,21 +1048,16 @@ class BulkDownloadStampedZipRequest(BaseModel):
     public_document_ids: list[str]
 
 
-@router.post("/bulk/download-stamped-zip")
-def download_stamped_documents_zip(
-    body: BulkDownloadStampedZipRequest,
-    db: Session = Depends(get_db),
-    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
-):
-    if not body.public_document_ids:
+def _selected_documents(db: Session, actor: User, public_ids: list[str]) -> tuple[list[Document], list[str]]:
+    if not public_ids:
         raise HTTPException(status_code=400, detail="No document IDs provided.")
-    if len(body.public_document_ids) > 200:
+    wanted = list(dict.fromkeys(public_ids))  # same order, no repeats
+    if len(wanted) > 200:
         raise HTTPException(status_code=413, detail="Exceeds maximum limit of 200 documents.")
-
     docs = (
         db.query(Document)
         .filter(
-            Document.public_document_id.in_(body.public_document_ids),
+            Document.public_document_id.in_(wanted),
             Document.institution_id == actor.institution_id,
             Document.deleted_at.is_(None),
         )
@@ -1070,38 +1065,43 @@ def download_stamped_documents_zip(
     )
     if not docs:
         raise HTTPException(status_code=404, detail="No document records found.")
+    return docs, wanted
 
-    from app.services.artifact_access import check_pdf_access
-    import io
-    import zipfile
 
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        for doc in docs:
-            try:
-                data = check_pdf_access(
-                    db,
-                    doc.public_document_id,
-                    staff_institution_id=actor.institution_id,
-                )
-                safe_name = f"{doc.public_document_id}_{re.sub(r'[^a-zA-Z0-9_-]', '_', doc.holder_name)}.pdf"
-                zf.writestr(safe_name, data)
-            except Exception as exc:
-                logger.error(
-                    "Could not fetch stamped PDF for %s: %s",
-                    doc.public_document_id,
-                    exc,
-                )
+@router.post("/bulk/download-stamped-zip")
+def download_stamped_documents_zip(
+    body: BulkDownloadStampedZipRequest,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
+):
+    """The chosen documents as a ZIP. Anything that cannot be included is listed inside it."""
+    from app.services.bulk_download import build_zip, collect_stamped_pdfs, response_headers
 
-    buf.seek(0)
+    docs, wanted = _selected_documents(db, actor, body.public_document_ids)
+    collected = collect_stamped_pdfs(db, docs, actor.institution_id, wanted_ids=wanted)
     return Response(
-        content=buf.getvalue(),
+        content=build_zip(collected),
         media_type="application/zip",
-        headers={
-            "Content-Disposition": f'attachment; filename="stamped_documents_{datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")}.zip"'
-        },
+        headers=response_headers(collected, f"stamped_documents_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.zip"),
     )
 
+
+@router.post("/bulk/download-print-pdf")
+def download_print_pdf(
+    body: BulkDownloadStampedZipRequest,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
+):
+    """The chosen documents in ONE PDF, sorted by holder name, ready to print."""
+    from app.services.bulk_download import build_print_pdf, collect_stamped_pdfs, response_headers
+
+    docs, wanted = _selected_documents(db, actor, body.public_document_ids)
+    collected = collect_stamped_pdfs(db, docs, actor.institution_id, wanted_ids=wanted)
+    return Response(
+        content=build_print_pdf(collected),
+        media_type="application/pdf",
+        headers=response_headers(collected, f"to_print_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.pdf"),
+    )
 
 
 @router.post("/{public_document_id:path}/source-file", response_model=ApiResponse[DocumentOut])

@@ -1,0 +1,131 @@
+"""Downloading many issued documents at once, as a ZIP or as one PDF to print.
+
+Two promises: a document that cannot be included is always reported (never silently left out,
+because nobody should print a pile of certificates and find one missing later), and the server
+never holds an unreasonable amount of data in memory for one request.
+"""
+
+from __future__ import annotations
+
+import io
+import logging
+import re
+import unicodedata
+import zipfile
+from dataclasses import dataclass, field
+from typing import Iterable
+
+from fastapi import HTTPException
+from pypdf import PdfReader, PdfWriter
+from sqlalchemy.orm import Session
+
+from app.models.document import Document
+
+logger = logging.getLogger(__name__)
+
+MAX_DOCUMENTS = 200
+MAX_TOTAL_BYTES = 300 * 1024 * 1024
+NOTES_FILE = "NOT-INCLUDED.txt"
+
+
+@dataclass
+class StampedFile:
+    public_document_id: str
+    holder_name: str
+    data: bytes
+
+    @property
+    def file_name(self) -> str:
+        return f"{self.public_document_id}_{safe_name_part(self.holder_name)}.pdf"
+
+
+@dataclass
+class Collected:
+    files: list[StampedFile] = field(default_factory=list)
+    missing: list[str] = field(default_factory=list)  # "ID: reason"
+
+
+def safe_name_part(name: str | None) -> str:
+    """A holder's name for a file name: accents become plain letters (José -> Jose), the rest is tidied."""
+    plain = "".join(ch for ch in unicodedata.normalize("NFKD", name or "") if not unicodedata.combining(ch))
+    tidy = re.sub(r"[^A-Za-z0-9]+", "_", plain).strip("_")
+    return tidy[:60] or "document"
+
+
+def collect_stamped_pdfs(
+    db: Session,
+    documents: Iterable[Document],
+    institution_id,
+    *,
+    wanted_ids: list[str] | None = None,
+) -> Collected:
+    """Read every document's stamped PDF. Anything unreadable is listed in `missing`, not dropped quietly."""
+    from app.services.artifact_access import check_pdf_access  # imported late: it pulls in storage
+
+    result = Collected()
+    found_ids: set[str] = set()
+    total = 0
+    for document in documents:
+        found_ids.add(document.public_document_id)
+        try:
+            data = check_pdf_access(db, document.public_document_id, staff_institution_id=institution_id)
+        except HTTPException as exc:
+            result.missing.append(f"{document.public_document_id}: {exc.detail}")
+            continue
+        except Exception as exc:  # storage trouble: report it, keep going
+            logger.error("Could not read the stamped PDF for %s: %s", document.public_document_id, exc)
+            result.missing.append(f"{document.public_document_id}: the file could not be read")
+            continue
+        total += len(data)
+        if total > MAX_TOTAL_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail="These documents are too large to download together. Download them in smaller groups.",
+            )
+        result.files.append(StampedFile(document.public_document_id, document.holder_name, data))
+
+    for wanted in wanted_ids or []:
+        if wanted not in found_ids:
+            result.missing.append(f"{wanted}: no such document in your institution")
+
+    result.files.sort(key=lambda item: (safe_name_part(item.holder_name).lower(), item.public_document_id))
+    return result
+
+
+def build_zip(collected: Collected) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for item in collected.files:
+            archive.writestr(item.file_name, item.data)
+        if collected.missing:
+            note = (
+                "These documents are NOT in this download. Do not assume the set is complete.\r\n\r\n"
+                + "\r\n".join(collected.missing)
+                + "\r\n"
+            )
+            archive.writestr(NOTES_FILE, note)
+    return buffer.getvalue()
+
+
+def build_print_pdf(collected: Collected) -> bytes:
+    """Every document one after the other in a single PDF (sorted by holder name), ready to print."""
+    if not collected.files:
+        raise HTTPException(status_code=404, detail="There are no documents to print.")
+    writer = PdfWriter()
+    for item in collected.files:
+        writer.append(PdfReader(io.BytesIO(item.data)))
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def response_headers(collected: Collected, filename: str) -> dict[str, str]:
+    headers = {
+        "Content-Disposition": f'attachment; filename="{filename}"',
+        "Cache-Control": "no-store",
+        "Access-Control-Expose-Headers": "X-Missing-Count, X-Included-Count",
+        "X-Included-Count": str(len(collected.files)),
+    }
+    if collected.missing:
+        headers["X-Missing-Count"] = str(len(collected.missing))
+    return headers
