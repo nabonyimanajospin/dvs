@@ -235,7 +235,12 @@ export default function SavedBatchPanel({ initialBatchId = null }: { initialBatc
     }
     let cancelled = false;
     let url = "";
-    fetch(`${resolveApiBase()}/batches/${batch.id}/files/${item.file_id}`, { credentials: "include", cache: "no-store" })
+    // The Review step shows where the stamp will go; earlier steps show the plain document.
+    const source =
+      step === "review"
+        ? `${resolveApiBase()}/batches/${batch.id}/files/${item.file_id}/stamp-preview?position=${encodeURIComponent(qrPosition)}`
+        : `${resolveApiBase()}/batches/${batch.id}/files/${item.file_id}`;
+    fetch(source, { credentials: "include", cache: "no-store" })
       .then(async (res) => {
         if (!res.ok) throw new Error("The document could not be opened.");
         url = URL.createObjectURL(await res.blob());
@@ -248,7 +253,7 @@ export default function SavedBatchPanel({ initialBatchId = null }: { initialBatc
       cancelled = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [batch, items, selected]);
+  }, [batch, items, selected, step, qrPosition]);
 
   async function handleCreate(event: FormEvent) {
     event.preventDefault();
@@ -295,7 +300,7 @@ export default function SavedBatchPanel({ initialBatchId = null }: { initialBatc
     const files = Array.from(list);
     const zipCount = files.filter((file) => file.name.toLowerCase().endsWith(".zip")).length;
     if (zipCount && files.length > 1) {
-      showToast("Choose one ZIP, or choose the PDF files.", "error");
+      showToast("Choose one ZIP, or choose the individual files.", "error");
       return;
     }
     setBusy(true);
@@ -428,10 +433,10 @@ export default function SavedBatchPanel({ initialBatchId = null }: { initialBatc
 
       {step === "certificates" && (
         <div className="card space-y-3">
-          <p className="text-sm text-slate-600">Up to 500 PDFs, or one ZIP of up to 200 MB.</p>
+          <p className="text-sm text-slate-600">Add PDFs or pictures (JPG, PNG): select many files at once, up to 500, or one ZIP of up to 200 MB. Pictures are turned into PDFs automatically.</p>
           <label className="block text-sm text-slate-700">
             Documents
-            <input className="input mt-1" type="file" accept=".pdf,.zip,application/pdf,application/zip" multiple disabled={busy || closed} onChange={(event) => { const list = event.target.files; event.target.value = ""; handleFiles(list); }} />
+            <input className="input mt-1" type="file" accept=".pdf,.jpg,.jpeg,.png,.zip,application/pdf,image/jpeg,image/png,application/zip" multiple disabled={busy || closed} onChange={(event) => { const list = event.target.files; event.target.value = ""; handleFiles(list); }} />
           </label>
           {batch.upload_notices.length > 0 && (
             <ul className="space-y-1 text-sm text-slate-700">
@@ -449,7 +454,15 @@ export default function SavedBatchPanel({ initialBatchId = null }: { initialBatc
           <p className="text-sm text-slate-600">
             {counts.certificates} documents · {batch.recipient_count} people · {counts.matched} matched · {counts.need_confirming} need confirming · {counts.need_person} need a person · {counts.left_out} left out
           </p>
-          {step === "review" && <p className="text-sm text-slate-600">Look through the document beside the person. Changing a person is the next step.</p>}
+          {step === "review" && (
+            <>
+              <p className="text-sm text-slate-600">
+                Check each document and who it will be issued to. The stamp position below applies to every
+                document in this batch.
+              </p>
+              <QrPositionPicker value={qrPosition} onChange={setQrPosition} />
+            </>
+          )}
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
             <div className="flex flex-wrap gap-2">
               {([
@@ -496,7 +509,18 @@ export default function SavedBatchPanel({ initialBatchId = null }: { initialBatc
               </div>
               <div className="min-w-0 flex-1 space-y-3">
                 {previewUrl ? (
-                  <iframe title={item?.filename || "Document"} src={previewUrl} className="h-[420px] w-full rounded border border-slate-200" />
+                  <>
+                    <iframe title={item?.filename || "Document"} src={previewUrl} className="h-[420px] w-full rounded border border-slate-200" />
+                    <a href={previewUrl} target="_blank" rel="noreferrer" className="inline-block text-sm font-medium text-brand-700 underline">
+                      Open the document in a new tab
+                    </a>
+                    {step === "review" && (
+                      <p className="text-xs text-slate-500">
+                        The red dashed box is a simulation of the QR stamp. The real, scannable stamp with the
+                        document&apos;s own ID is added only when you register the batch.
+                      </p>
+                    )}
+                  </>
                 ) : (
                   <div className="flex h-40 items-center justify-center rounded border border-slate-200 text-sm text-slate-500">No document selected</div>
                 )}
