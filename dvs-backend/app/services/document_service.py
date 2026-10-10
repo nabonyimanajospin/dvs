@@ -1,6 +1,5 @@
 import logging
 import re
-from pathlib import Path
 from datetime import datetime, timezone
 from urllib.parse import quote
 
@@ -30,6 +29,7 @@ from app.services.signing import freeze_credential_snapshot, sign_document_for_i
 from app.services.storage import storage
 from app.services.text_sanitizer import normalize_for_matching, sanitize_text
 from app.services.institution_guards import require_operational_institution
+from app.services.image_pdf import ensure_pdf_bytes, stored_pdf_name
 from app.services.upload_validation import read_upload_bytes, validate_pdf_content
 from app.services.stats_cache import invalidate_institution_stats
 from app.services.verify_cache import invalidate_verify_cache
@@ -223,8 +223,9 @@ def create_document_record(
             Document.status.in_([DocumentStatus.active, DocumentStatus.pending_approval]),
         ).first()
 
-    if not existing:
-        # Strict fallback: if no explicit identity is given, we enforce exact 
+    if not existing and not student_id and not holder_email:
+        # Two different people can share a name, so a name must never block someone who has a
+        # student or email of their own. Strict fallback: if no explicit identity is given, we enforce exact 
         # (normalized) string matching on active/pending documents to prevent duplicate issuance.
         existing = db.query(Document).filter(
             Document.institution_id == actor.institution_id,
@@ -281,7 +282,7 @@ def create_document_record(
     content = None
 
     if source_file:
-        content = read_upload_bytes(source_file)
+        content = ensure_pdf_bytes(read_upload_bytes(source_file))  # a JPG or PNG becomes a PDF
         validate_pdf_content(content)
         file_hash = sha256_bytes(content)
 
@@ -297,7 +298,7 @@ def create_document_record(
                 detail=f"This exact PDF file has already been registered. Document ID: {existing_pdf.public_document_id}"
             )
 
-        source_filename = Path(source_file.filename or "document.pdf").name
+        source_filename = stored_pdf_name(source_file.filename)
         object_key = f"{safe_file_id}_original_{source_filename}"
         if storage_artifacts is not None:
             storage_artifacts.append(object_key)
@@ -706,7 +707,7 @@ def attach_source_pdf_to_pending_document(
     if row.stamped_pdf_key:
         raise HTTPException(status_code=400, detail="This document already has a stamped PDF")
 
-    content = read_upload_bytes(source_file)
+    content = ensure_pdf_bytes(read_upload_bytes(source_file))  # a JPG or PNG becomes a PDF
     validate_pdf_content(content)
     file_hash = sha256_bytes(content)
 
@@ -722,7 +723,7 @@ def attach_source_pdf_to_pending_document(
         )
 
     safe_file_id = _safe_storage_id(public_document_id)
-    source_filename = Path(source_file.filename or "document.pdf").name
+    source_filename = stored_pdf_name(source_file.filename)
     object_key = f"{safe_file_id}_original_{source_filename}"
     storage().save(object_key, content)
 
