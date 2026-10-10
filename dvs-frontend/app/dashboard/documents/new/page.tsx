@@ -11,6 +11,7 @@ import { resolveApiBase, resolveBackendOrigin } from "@/lib/api";
 import { canRegisterDocuments } from "@/lib/services/auth";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
 import { registerDocument } from "@/lib/services/documents";
+import QrPositionPicker from "@/components/dashboard/QrPositionPicker";
 import { listStudentPage, getStudent, registerStudent, type StudentListItem } from "@/lib/services/students";
 import { getInstitutionSettings, type InstitutionSettings } from "@/lib/services/institutions";
 import { showToast } from "@/lib/toast";
@@ -856,131 +857,7 @@ function RegisterDocumentWizardPage() {
                 )}
               </div>
 
-              {/* QR Code & Stamp Placement */}
-              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <label className="block text-sm font-semibold text-slate-800">
-                      QR Code & Verification Stamp Placement
-                    </label>
-                    <p className="text-xs text-slate-500">
-                      Choose where the official DDVS verification stamp will appear on the document.
-                    </p>
-                  </div>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-700">
-                    {qrPosition === "bottom_right" && "Bottom Right ↘"}
-                    {qrPosition === "bottom_left" && "Bottom Left ↙"}
-                    {qrPosition === "top_left" && "Top Left ↖"}
-                    {qrPosition === "top_right" && "Top Right ↗"}
-                  </span>
-                </div>
-
-                {/* Visual Document Layout Preview */}
-                <div className="relative mx-auto w-full max-w-sm rounded-lg border-2 border-dashed border-slate-300 bg-slate-50 p-3 aspect-[4/3] flex flex-col justify-between overflow-hidden select-none">
-                  {/* Mock Certificate Background */}
-                  <div className="absolute inset-2 pointer-events-none rounded border border-amber-200/80 bg-white/80 shadow-inner flex flex-col items-center justify-center p-3 text-center">
-                    <div className="h-2 w-16 bg-amber-300/60 rounded mb-1.5" />
-                    <div className="h-2.5 w-28 bg-slate-200 rounded mb-1.5" />
-                    <div className="h-1.5 w-20 bg-slate-100 rounded mb-3" />
-                    <div className="w-full border-t border-slate-100 my-1" />
-                    <div className="flex gap-4 opacity-50 mt-auto">
-                      <div className="h-1 w-12 border-b border-slate-300" />
-                      <div className="h-1 w-12 border-b border-slate-300" />
-                    </div>
-                  </div>
-
-                  {/* Top corners */}
-                  <div className="relative z-10 flex justify-between">
-                    <button
-                      type="button"
-                      onClick={() => setQrPosition("top_left")}
-                      className={`flex items-center justify-center p-1.5 rounded-lg text-xs font-medium transition-all ${
-                        qrPosition === "top_left"
-                          ? "bg-brand-600 text-white shadow-md ring-2 ring-brand-400/50"
-                          : "bg-white/95 text-slate-600 border border-slate-200 hover:border-brand-400"
-                      }`}
-                    >
-                      {qrPosition === "top_left" ? (
-                        <span className="px-1 text-[10px] font-bold">✓ STAMP HERE</span>
-                      ) : (
-                        <span>↖ Top Left</span>
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setQrPosition("top_right")}
-                      className={`flex items-center justify-center p-1.5 rounded-lg text-xs font-medium transition-all ${
-                        qrPosition === "top_right"
-                          ? "bg-brand-600 text-white shadow-md ring-2 ring-brand-400/50"
-                          : "bg-white/95 text-slate-600 border border-slate-200 hover:border-brand-400"
-                      }`}
-                    >
-                      {qrPosition === "top_right" ? (
-                        <span className="px-1 text-[10px] font-bold">✓ STAMP HERE</span>
-                      ) : (
-                        <span>Top Right ↗</span>
-                      )}
-                    </button>
-                  </div>
-
-                  {/* Bottom corners */}
-                  <div className="relative z-10 flex justify-between mt-auto">
-                    <button
-                      type="button"
-                      onClick={() => setQrPosition("bottom_left")}
-                      className={`flex items-center justify-center p-1.5 rounded-lg text-xs font-medium transition-all ${
-                        qrPosition === "bottom_left"
-                          ? "bg-brand-600 text-white shadow-md ring-2 ring-brand-400/50"
-                          : "bg-white/95 text-slate-600 border border-slate-200 hover:border-brand-400"
-                      }`}
-                    >
-                      {qrPosition === "bottom_left" ? (
-                        <span className="px-1 text-[10px] font-bold">✓ STAMP HERE</span>
-                      ) : (
-                        <span>↙ Bottom Left</span>
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setQrPosition("bottom_right")}
-                      className={`flex items-center justify-center p-1.5 rounded-lg text-xs font-medium transition-all ${
-                        qrPosition === "bottom_right"
-                          ? "bg-brand-600 text-white shadow-md ring-2 ring-brand-400/50"
-                          : "bg-white/95 text-slate-600 border border-slate-200 hover:border-brand-400"
-                      }`}
-                    >
-                      {qrPosition === "bottom_right" ? (
-                        <span className="px-1 text-[10px] font-bold">✓ STAMP HERE</span>
-                      ) : (
-                        <span>Bottom Right ↘</span>
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Quick Selection Buttons */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
-                  {[
-                    { id: "bottom_right", label: "Bottom Right", hint: "Standard" },
-                    { id: "bottom_left", label: "Bottom Left", hint: "Alternate" },
-                    { id: "top_right", label: "Top Right", hint: "Header" },
-                    { id: "top_left", label: "Top Left", hint: "Header" },
-                  ].map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => setQrPosition(p.id)}
-                      className={`py-1.5 px-2 rounded-lg text-xs font-medium border text-center transition-all ${
-                        qrPosition === p.id
-                          ? "border-brand-600 bg-brand-50 text-brand-800 font-semibold ring-1 ring-brand-500"
-                          : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                      }`}
-                    >
-                      {p.label} <span className="opacity-50 text-[10px]">({p.hint})</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
+              <QrPositionPicker value={qrPosition} onChange={setQrPosition} />
 
               <div className="mt-6 flex gap-3">
                 <button type="button" onClick={() => setStep(2)} className="btn btn-outline flex-1" disabled={loading}>
