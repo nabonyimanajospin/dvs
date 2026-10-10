@@ -120,16 +120,11 @@ export default function OnboardingTierSelector({ onSuccess }: Props) {
                     <div className="text-xl font-extrabold text-slate-900">
                       {monthlyPrice.toLocaleString()} RWF <span className="text-xs font-normal text-slate-500">/ month</span>
                     </div>
-                    <div className="text-xs text-slate-500 font-medium">
-                      ({tier.price_rwf_annual.toLocaleString()} RWF / year)
-                    </div>
                   </div>
                 </div>
 
                 <div className="mt-4 border-t border-slate-100 pt-3 text-[11px] text-slate-600 space-y-1 bg-slate-50/60 p-2 rounded-lg">
-                  <div>Quota: <strong>{monthlyQuota.toLocaleString()} docs/mo</strong> ({tier.doc_quota_annual.toLocaleString()}/yr)</div>
-                  <div>Overage: <strong>{tier.overage_per_doc_rwf} RWF / extra doc</strong></div>
-                  <div className="text-[10px] text-slate-400 italic mt-1">Overage is only charged after exhausting free quota.</div>
+                  <div>Quota: <strong>{monthlyQuota.toLocaleString()} documents / month</strong></div>
                 </div>
               </div>
             );
