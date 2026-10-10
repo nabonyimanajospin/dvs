@@ -1,21 +1,50 @@
 #!/usr/bin/env python
-"""Tamper detection drill on a scratch copy of audit_logs (superuser only)."""
+"""Current-era tamper drill on an isolated scratch table (superuser only).
+
+Does not read or write production audit_logs. Builds ~20 rows through the
+real write_audit_log() with the runtime AUDIT_HMAC_KEY and empty legacy keys.
+"""
 from __future__ import annotations
 
 import json
 import os
 import sys
+import uuid
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from sqlalchemy import create_engine, text
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy import DateTime, Integer, String, Text, Uuid, create_engine, text
+from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
 from app.core.config import settings
-from app.models.logs import AuditLog
-from app.services.audit import verify_audit_chain
+from app.core.database import Base
+from app.services import audit as audit_mod
+from app.services.audit import (
+    _compute_chain_hash,
+    _iso_utc,
+    _verify_chain_sequence,
+    write_audit_log,
+)
 
 SCRATCH = "audit_logs_tamper_scratch"
+SEED = "audit_logs_tamper_seed"
+SEQ = "audit_logs_tamper_scratch_id_seq"
+N_ROWS = 20
+
+
+class ScratchAuditLog(Base):
+    __tablename__ = SCRATCH
+    __table_args__ = {"extend_existing": True}
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    actor_role: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    action: Mapped[str] = mapped_column(String(120), nullable=False)
+    target_type: Mapped[str] = mapped_column(String(80), nullable=False)
+    target_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    metadata_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at = mapped_column(DateTime, nullable=False)
+    chain_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
 def _migration_url() -> str:
@@ -25,98 +54,254 @@ def _migration_url() -> str:
     return url
 
 
-def _reset_scratch(admin_engine) -> None:
-    with admin_engine.connect() as conn:
-        conn.execute(text(f"DROP TABLE IF EXISTS {SCRATCH}"))
-        conn.execute(text(f"CREATE TABLE {SCRATCH} (LIKE audit_logs INCLUDING ALL)"))
-        conn.execute(text(f"INSERT INTO {SCRATCH} SELECT * FROM audit_logs ORDER BY id"))
-        conn.commit()
+def _setup_scratch(conn) -> None:
+    conn.execute(text(f"DROP TABLE IF EXISTS {SEED}"))
+    conn.execute(text(f"DROP TABLE IF EXISTS {SCRATCH}"))
+    conn.execute(text(f"DROP SEQUENCE IF EXISTS {SEQ}"))
+    conn.execute(text(f"CREATE SEQUENCE {SEQ}"))
+    conn.execute(
+        text(
+            f"CREATE TABLE {SCRATCH} (LIKE audit_logs INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING INDEXES)"
+        )
+    )
+    conn.execute(text(f"ALTER TABLE {SCRATCH} ALTER COLUMN id DROP DEFAULT"))
+    conn.execute(text(f"ALTER TABLE {SCRATCH} ALTER COLUMN id SET DEFAULT nextval('{SEQ}')"))
+    conn.execute(text(f"ALTER SEQUENCE {SEQ} OWNED BY {SCRATCH}.id"))
 
 
-def _run_case(
-    admin_engine,
-    name: str,
-    mutate_fn,
-) -> None:
-    _reset_scratch(admin_engine)
-    mutate_fn(admin_engine)
-    SessionLocal = sessionmaker(bind=admin_engine)
-    session = SessionLocal()
-    rows = session.execute(text(f"SELECT * FROM {SCRATCH} ORDER BY id ASC")).mappings().all()
-    entries = [AuditLog(**dict(r)) for r in rows]
-    from app.services.audit import _verify_chain_sequence
+def _seed_current_era(engine) -> None:
+    SessionLocal = sessionmaker(bind=engine)
+    db: Session = SessionLocal()
+    try:
+        actor = uuid.uuid4()
+        for i in range(N_ROWS):
+            write_audit_log(
+                db,
+                action=f"drill.step.{i + 1:02d}",
+                target_type="tamper_drill",
+                target_id=f"scratch-{i + 1:02d}",
+                actor_user_id=actor,
+                actor_role="super_admin",
+                metadata={"n": i + 1, "source": "current_era_scratch"},
+            )
+        db.commit()
+    finally:
+        db.close()
+    with engine.begin() as conn:
+        conn.execute(text(f"DROP TABLE IF EXISTS {SEED}"))
+        conn.execute(text(f"CREATE TABLE {SEED} AS TABLE {SCRATCH}"))
 
-    result = _verify_chain_sequence(entries)
-    session.close()
+
+def _restore(engine) -> None:
+    with engine.begin() as conn:
+        conn.execute(text(f"TRUNCATE {SCRATCH}"))
+        conn.execute(text(f"INSERT INTO {SCRATCH} SELECT * FROM {SEED}"))
+
+
+def _verify(engine) -> dict:
+    SessionLocal = sessionmaker(bind=engine)
+    db = SessionLocal()
+    try:
+        entries = db.query(ScratchAuditLog).order_by(ScratchAuditLog.id.asc()).all()
+        return _verify_chain_sequence(entries)
+    finally:
+        db.close()
+
+
+def _print_case(name: str, result: dict) -> None:
     print(f"\n=== {name} ===")
     print(json.dumps(result, indent=2, default=str))
 
 
+def _ids(engine) -> list[int]:
+    with engine.connect() as conn:
+        return [row[0] for row in conn.execute(text(f"SELECT id FROM {SCRATCH} ORDER BY id"))]
+
+
+def _row(engine, row_id: int) -> dict:
+    with engine.connect() as conn:
+        mapping = conn.execute(
+            text(f"SELECT * FROM {SCRATCH} WHERE id = :id"),
+            {"id": row_id},
+        ).mappings().one()
+        return dict(mapping)
+
+
+def _prev_hash(engine, row_id: int) -> str | None:
+    with engine.connect() as conn:
+        return conn.execute(
+            text(f"SELECT chain_hash FROM {SCRATCH} WHERE id < :id ORDER BY id DESC LIMIT 1"),
+            {"id": row_id},
+        ).scalar()
+
+
+def _iso_for_row(row: dict) -> str:
+    ts = row["created_at"]
+    return _iso_utc(ts)
+
+
 def main() -> None:
-    admin_url = _migration_url()
-    admin_engine = create_engine(admin_url, isolation_level="AUTOCOMMIT")
-    with admin_engine.connect() as conn:
-        baseline = conn.execute(text("SELECT count(*) FROM audit_logs")).scalar()
-        pick = conn.execute(
-            text(
-                "SELECT id FROM audit_logs ORDER BY id OFFSET 50 LIMIT 1"
-            )
-        ).scalar()
-        swap = conn.execute(
-            text(
-                "SELECT id FROM audit_logs ORDER BY id OFFSET 51 LIMIT 1"
-            )
-        ).scalar()
-        delete_id = conn.execute(
-            text(
-                "SELECT id FROM audit_logs ORDER BY id OFFSET 60 LIMIT 1"
-            )
-        ).scalar()
-    print(f"Baseline audit_logs rows: {baseline}")
-    print(f"Tamper targets: modify id={pick}, swap ids={pick}/{swap}, delete id={delete_id}")
+    settings.AUDIT_HMAC_LEGACY_KEYS = ""
+    if (settings.AUDIT_HMAC_LEGACY_KEYS or "").strip():
+        raise SystemExit("AUDIT_HMAC_LEGACY_KEYS must be empty for this drill.")
 
-    def noop(_engine):
-        return None
+    audit_mod.AuditLog = ScratchAuditLog
+    admin_engine = create_engine(_migration_url())
 
-    def modify(engine):
-        with engine.begin() as conn:
+    with admin_engine.begin() as conn:
+        _setup_scratch(conn)
+
+    try:
+        _seed_current_era(admin_engine)
+        ids = _ids(admin_engine)
+        print(f"Scratch table: {SCRATCH} (production audit_logs untouched)")
+        print(f"AUDIT_HMAC_KEY length={len(settings.AUDIT_HMAC_KEY)} legacy_keys={settings.AUDIT_HMAC_LEGACY_KEYS!r}")
+        print(f"Fresh current-era rows via write_audit_log: {len(ids)} ids={ids}")
+        mid = ids[9]
+        mid_next = ids[10]
+        last = ids[-1]
+        print(f"Attack targets: mid={mid}, mid_next={mid_next}, last={last}")
+
+        _print_case(
+            "BASELINE (20 current-HMAC rows, empty AUDIT_HMAC_LEGACY_KEYS)",
+            _verify(admin_engine),
+        )
+
+        _restore(admin_engine)
+        with admin_engine.begin() as conn:
             conn.execute(
                 text(f"UPDATE {SCRATCH} SET action = action || '_TAMPERED' WHERE id = :id"),
-                {"id": pick},
+                {"id": mid},
             )
+        _print_case(
+            f"MODIFY without recomputing (id={mid} action suffix, hash left as written)",
+            _verify(admin_engine),
+        )
 
-    def delete_row(engine):
-        with engine.begin() as conn:
-            conn.execute(text(f"DELETE FROM {SCRATCH} WHERE id = :id"), {"id": delete_id})
-
-    def swap_hashes(engine):
-        with engine.begin() as conn:
-            ha = conn.execute(
-                text(f"SELECT chain_hash FROM {SCRATCH} WHERE id = :id"),
-                {"id": pick},
-            ).scalar()
-            hb = conn.execute(
-                text(f"SELECT chain_hash FROM {SCRATCH} WHERE id = :id"),
-                {"id": swap},
-            ).scalar()
+        _restore(admin_engine)
+        row = _row(admin_engine, mid)
+        prev = _prev_hash(admin_engine, mid)
+        new_action = row["action"] + "_UNKEYED"
+        unkeyed = _compute_chain_hash(
+            prev_hash=prev,
+            action=new_action,
+            target_type=row["target_type"],
+            target_id=row["target_id"],
+            actor_user_id=str(row["actor_user_id"]) if row["actor_user_id"] else None,
+            actor_role=row["actor_role"],
+            created_at_iso=_iso_for_row(row),
+            metadata_json=row["metadata_json"] or "{}",
+            use_hmac=False,
+        )
+        with admin_engine.begin() as conn:
             conn.execute(
-                text(f"UPDATE {SCRATCH} SET chain_hash = :h WHERE id = :id"),
-                {"h": hb, "id": pick},
+                text(f"UPDATE {SCRATCH} SET action = :a, chain_hash = :h WHERE id = :id"),
+                {"a": new_action, "h": unkeyed, "id": mid},
+            )
+        _print_case(
+            f"MODIFY + recompute unkeyed NUL (id={mid}; expect era_downgrade)",
+            _verify(admin_engine),
+        )
+
+        _restore(admin_engine)
+        row = _row(admin_engine, mid)
+        prev = _prev_hash(admin_engine, mid)
+        new_action = row["action"] + "_WRONGKEY"
+        wrong = _compute_chain_hash(
+            prev_hash=prev,
+            action=new_action,
+            target_type=row["target_type"],
+            target_id=row["target_id"],
+            actor_user_id=str(row["actor_user_id"]) if row["actor_user_id"] else None,
+            actor_role=row["actor_role"],
+            created_at_iso=_iso_for_row(row),
+            metadata_json=row["metadata_json"] or "{}",
+            use_hmac=True,
+            hmac_key=b"wrong-hmac-key-not-the-runtime-key!!",
+        )
+        with admin_engine.begin() as conn:
+            conn.execute(
+                text(f"UPDATE {SCRATCH} SET action = :a, chain_hash = :h WHERE id = :id"),
+                {"a": new_action, "h": wrong, "id": mid},
+            )
+        _print_case(
+            f"MODIFY + recompute with a wrong HMAC key (id={mid})",
+            _verify(admin_engine),
+        )
+
+        _restore(admin_engine)
+        with admin_engine.begin() as conn:
+            conn.execute(text(f"DELETE FROM {SCRATCH} WHERE id = :id"), {"id": mid})
+        _print_case(
+            f"DELETE middle row (removed id={mid}; successor was id={mid_next})",
+            _verify(admin_engine),
+        )
+
+        _restore(admin_engine)
+        a, b = mid, mid_next
+        ra, rb = _row(admin_engine, a), _row(admin_engine, b)
+        cols = (
+            "action",
+            "target_type",
+            "target_id",
+            "actor_user_id",
+            "actor_role",
+            "metadata_json",
+            "created_at",
+            "chain_hash",
+        )
+        with admin_engine.begin() as conn:
+            conn.execute(
+                text(
+                    f"""
+                    UPDATE {SCRATCH} SET
+                      action=:action, target_type=:target_type, target_id=:target_id,
+                      actor_user_id=:actor_user_id, actor_role=:actor_role,
+                      metadata_json=:metadata_json, created_at=:created_at,
+                      chain_hash=:chain_hash
+                    WHERE id = :id
+                    """
+                ),
+                {**{c: rb[c] for c in cols}, "id": a},
             )
             conn.execute(
-                text(f"UPDATE {SCRATCH} SET chain_hash = :h WHERE id = :id"),
-                {"h": ha, "id": swap},
+                text(
+                    f"""
+                    UPDATE {SCRATCH} SET
+                      action=:action, target_type=:target_type, target_id=:target_id,
+                      actor_user_id=:actor_user_id, actor_role=:actor_role,
+                      metadata_json=:metadata_json, created_at=:created_at,
+                      chain_hash=:chain_hash
+                    WHERE id = :id
+                    """
+                ),
+                {**{c: ra[c] for c in cols}, "id": b},
             )
+        _print_case(
+            f"SWAP two current-era rows (ids {a} and {b}, ids kept)",
+            _verify(admin_engine),
+        )
 
-    _run_case(admin_engine, "BASELINE (scratch copy, unmodified)", noop)
-    _run_case(admin_engine, "MODIFY (action tampered, hash unchanged)", modify)
-    _run_case(admin_engine, "DELETE (middle row removed)", delete_row)
-    _run_case(admin_engine, "SWAP (chain_hash exchanged between two rows)", swap_hashes)
-
-    with admin_engine.connect() as conn:
-        conn.execute(text(f"DROP TABLE IF EXISTS {SCRATCH}"))
-        conn.commit()
-    print("\nScratch table dropped.")
+        _restore(admin_engine)
+        with admin_engine.begin() as conn:
+            conn.execute(text(f"DELETE FROM {SCRATCH} WHERE id = :id"), {"id": last})
+        remaining = _ids(admin_engine)
+        result = _verify(admin_engine)
+        _print_case(
+            f"DELETE last row (removed id={last}; remaining={remaining})",
+            result,
+        )
+        print(
+            "\nLAST-ROW DELETION (plain): the verifier does "
+            + ("CATCH" if not result.get("integrity_ok") else "NOT catch")
+            + " tail truncation. Remaining rows still form a valid current-HMAC chain, "
+            "so integrity_ok/protected_ok/ok stay true. External head-hash anchoring is required."
+        )
+    finally:
+        with admin_engine.begin() as conn:
+            conn.execute(text(f"DROP TABLE IF EXISTS {SEED}"))
+            conn.execute(text(f"DROP TABLE IF EXISTS {SCRATCH}"))
+        print("\nScratch tables dropped. Production audit_logs unchanged.")
 
 
 if __name__ == "__main__":
