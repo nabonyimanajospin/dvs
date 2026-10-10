@@ -17,6 +17,7 @@ from sqlalchemy import func, inspect, or_
 from sqlalchemy.orm import Session
 
 from app.models.certificate_batch import BatchFile, BatchItem, BatchItemEvent, BatchRecipient, CertificateBatch
+from app.services.search_text import LIKE_ESCAPE, like_contains
 from app.models.document import Document
 from app.models.student import Student
 from app.models.user import User
@@ -833,15 +834,15 @@ def list_items(
         query = query.filter(BatchItem.match_status.in_(_LEFT_OUT))
     term = (q or "").strip()
     if term:
-        like = f"%{term}%"
+        like = like_contains(term)
         query = query.outerjoin(BatchFile, BatchFile.id == BatchItem.file_id).outerjoin(
             BatchRecipient, BatchRecipient.id == BatchItem.recipient_id
         )
         query = query.filter(
             or_(
-                BatchFile.original_filename.ilike(like),
-                BatchRecipient.full_name.ilike(like),
-                BatchItem.reason.ilike(like),
+                BatchFile.original_filename.ilike(like, escape=LIKE_ESCAPE),
+                BatchRecipient.full_name.ilike(like, escape=LIKE_ESCAPE),
+                BatchItem.reason.ilike(like, escape=LIKE_ESCAPE),
             )
         )
     total = query.count()

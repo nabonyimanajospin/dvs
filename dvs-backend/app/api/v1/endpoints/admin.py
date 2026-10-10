@@ -11,6 +11,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_roles
+from app.services.search_text import LIKE_ESCAPE, like_contains
 from app.core.database import get_db
 from app.core.responses import success_response
 from app.models.document import Document
@@ -102,7 +103,7 @@ def export_audit_logs(
     if target_type:
         query = query.filter(AuditLog.target_type == target_type)
     if target_id:
-        query = query.filter(AuditLog.target_id.ilike(f"%{target_id}%"))
+        query = query.filter(AuditLog.target_id.ilike(like_contains(target_id), escape=LIKE_ESCAPE))
     if institution_id:
         inst_user_ids = select(User.id).where(User.institution_id == institution_id)
         inst_doc_ids = select(Document.public_document_id).where(Document.institution_id == institution_id)
@@ -198,7 +199,7 @@ def list_audit_logs(
     if target_type:
         query = query.filter(AuditLog.target_type == target_type)
     if target_id:
-        query = query.filter(AuditLog.target_id.ilike(f"%{target_id}%"))
+        query = query.filter(AuditLog.target_id.ilike(like_contains(target_id), escape=LIKE_ESCAPE))
     if institution_id:
         inst_user_ids = select(User.id).where(User.institution_id == institution_id)
         inst_doc_ids = select(Document.public_document_id).where(Document.institution_id == institution_id)
@@ -479,7 +480,7 @@ def list_platform_users(
         query = query.filter(User.is_active == is_active)
 
     if search:
-        query = query.filter(User.email.ilike(f"%{search.strip().lower()}%"))
+        query = query.filter(User.email.ilike(like_contains(search.strip().lower()), escape=LIKE_ESCAPE))
 
     total = query.count()
     rows = query.order_by(User.id.desc()).offset(safe_offset).limit(safe_limit).all()
@@ -1347,13 +1348,13 @@ def admin_list_all_documents(
         query = query.filter(Document.document_type == document_type.strip().upper())
 
     if search and search.strip():
-        term = f"%{search.strip()}%"
+        term = like_contains(search)
         query = query.filter(
             or_(
-                Document.public_document_id.ilike(term),
-                Document.holder_name.ilike(term),
-                Document.department.ilike(term),
-                InstitutionModel.name.ilike(term),
+                Document.public_document_id.ilike(term, escape=LIKE_ESCAPE),
+                Document.holder_name.ilike(term, escape=LIKE_ESCAPE),
+                Document.department.ilike(term, escape=LIKE_ESCAPE),
+                InstitutionModel.name.ilike(term, escape=LIKE_ESCAPE),
             )
         )
 
