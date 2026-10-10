@@ -2,6 +2,7 @@
 
 import { use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { CardSkeleton } from "@/components/Skeleton";
 import { apiFetch } from "@/lib/api";
 import {
   verifyDocument,
@@ -160,8 +161,8 @@ export default function DisputePage({
   if (!data) {
     return (
       <div className="container-page">
-        <div className="card mx-auto max-w-md text-center">
-          <p className="text-slate-400 text-sm animate-pulse">Loading document status...</p>
+        <div className="mx-auto max-w-md" role="status" aria-label="Loading document status">
+          <CardSkeleton />
         </div>
       </div>
     );

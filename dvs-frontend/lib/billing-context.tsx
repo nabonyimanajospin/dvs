@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { getInstitutionBilling, type InstitutionBilling } from "@/lib/services/billing";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
+import { getEffectiveRole } from "@/lib/services/auth";
 
 type BillingContextValue = {
   billing: InstitutionBilling | null;
@@ -15,7 +16,7 @@ const BillingContext = createContext<BillingContextValue | null>(null);
 
 export function BillingProvider({ children }: { children: ReactNode }) {
   const { user } = useDashboardAuth();
-  const enabled = user.role === "institution_admin" && user.terms_agreed && !user.must_change_password;
+  const enabled = getEffectiveRole(user) === "institution_admin" && user.terms_agreed && !user.must_change_password;
   const owner = enabled ? `${user.id}:${user.institution_id}` : null;
   const [snapshot, setSnapshot] = useState<{ owner: string; billing: InstitutionBilling } | null>(null);
   const [loading, setLoading] = useState(enabled);

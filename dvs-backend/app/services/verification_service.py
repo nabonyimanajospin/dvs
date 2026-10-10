@@ -31,6 +31,12 @@ OUTCOME_EXPIRED = "EXPIRED"
 OUTCOME_TAMPERED = "TAMPERED"
 OUTCOME_STORAGE_UNAVAILABLE = "STORAGE_UNAVAILABLE"
 OUTCOME_ISSUER_SUSPENDED = "ISSUER_SUSPENDED"
+OUTCOME_ISSUER_ARCHIVED = "ISSUER_ARCHIVED"
+OUTCOME_KEY_REVOKED = "KEY_REVOKED"
+ARCHIVED_VERIFIER_SENTENCE = (
+    "Authentic as issued. The issuer is archived and no longer on the platform, "
+    "so this credential can't be confirmed as current."
+)
 FILE_HASH_CHECK_TTL = timedelta(hours=getattr(settings, "FILE_HASH_CHECK_TTL_HOURS", 24))
 DUPLICATE_VERIFICATION_WINDOW = timedelta(seconds=15)
 
@@ -302,7 +308,7 @@ def _cached_result_still_authoritative(
         # Fetch only the two status fields we need — avoids a full ORM load.
         row = (
             db.query(Document.status, Document.institution_id)
-            .filter(Document.public_document_id == public_document_id)
+            .filter(Document.public_document_id == public_document_id, Document.deleted_at.is_(None))
             .first()
         )
     except Exception as e:
@@ -332,19 +338,118 @@ def _cached_result_still_authoritative(
         invalidate_verify_cache(public_document_id)
         return False
 
-    # Also check institution suspension.
+    # A cached VERIFIED result must not outlive suspension, archive, or key revocation.
     if inst_id:
         from app.models.institution import Institution
-        inst_status = (
-            db.query(Institution.status)
+        inst_row = (
+            db.query(Institution.status, Institution.signing_key_state)
             .filter(Institution.id == inst_id)
-            .scalar()
+            .first()
         )
-        if str(inst_status) == str(InstitutionStatus.suspended):
+        inst_status = inst_row[0] if inst_row else None
+        key_state = inst_row[1] if inst_row else None
+        if str(key_state) == "revoked" or str(inst_status) in (
+            str(InstitutionStatus.suspended),
+            str(InstitutionStatus.archived),
+        ):
+            invalidate_verify_cache(public_document_id)
+            return False
+        if cached_status == OUTCOME_VERIFIED and str(inst_status) != str(InstitutionStatus.approved):
             invalidate_verify_cache(public_document_id)
             return False
 
     return True
+
+
+def _snapshot_belongs_to(row: Document, snapshot_json: str) -> bool:
+    """The signed snapshot must name this very document, or it was transplanted."""
+    try:
+        return json.loads(snapshot_json).get("public_document_id") == row.public_document_id
+    except (ValueError, TypeError, AttributeError):
+        return False
+
+
+def _issued_authenticity(row: Document, checked_at: datetime) -> dict | None:
+    """Signature and file-hash checks for an issued document.
+
+    Returns a terminal TAMPERED or STORAGE_UNAVAILABLE result, or None when
+    the record still matches what was signed.
+    """
+    try:
+        file_hash_valid = _stored_file_hash_is_valid(row, checked_at)
+    except RuntimeError:
+        return {
+            "status": OUTCOME_STORAGE_UNAVAILABLE,
+            "reason": (
+                "The registry could not read the stored credential file right now. "
+                "This is a temporary system issue — try again shortly. "
+                "It does not mean the document was tampered with."
+            ),
+            "public_document_id": row.public_document_id,
+        }
+
+    if file_hash_valid is False:
+        return {
+            "status": OUTCOME_TAMPERED,
+            "reason": "The PDF file for this document does not match its registered hash. The file may have been replaced. Do not trust this document.",
+            "public_document_id": row.public_document_id,
+        }
+    if not row.signature:
+        return {
+            "status": OUTCOME_TAMPERED,
+            "reason": (
+                "This document record is missing a digital signature and cannot be "
+                "cryptographically verified. Do not trust this document."
+            ),
+            "public_document_id": row.public_document_id,
+        }
+
+    meta_hash = metadata_canonical_hash(row.document_metadata or {})
+    official_hash = _official_file_hash(row)
+    snap_ver = getattr(row, "snapshot_version", None)
+    snap_json = getattr(row, "credential_snapshot", None)
+    is_v2 = snap_ver is not None and snap_ver >= 2 and snap_json
+    sig_valid = verify_signature_for_institution(
+        institution=row.institution,
+        public_document_id=row.public_document_id,
+        holder_name=row.holder_name,
+        document_type=row.document_type,
+        department=row.department,
+        issue_year=row.issue_year,
+        signature_b64=row.signature,
+        file_sha256=official_hash,
+        metadata_hash=meta_hash,
+        credential_snapshot=snap_json,
+        snapshot_version=snap_ver,
+    )
+    if (
+        not sig_valid
+        and not is_v2
+        and getattr(row, "stamped_file_sha256", None)
+        and getattr(row, "file_sha256", None)
+        and row.file_sha256 != row.stamped_file_sha256
+    ):
+        sig_valid = verify_signature_for_institution(
+            institution=row.institution,
+            public_document_id=row.public_document_id,
+            holder_name=row.holder_name,
+            document_type=row.document_type,
+            department=row.department,
+            issue_year=row.issue_year,
+            signature_b64=row.signature,
+            file_sha256=row.file_sha256,
+            metadata_hash=meta_hash,
+        )
+    if sig_valid and is_v2 and not _snapshot_belongs_to(row, snap_json):
+        # A valid signature over someone else's snapshot (copied onto this record) proves nothing.
+        sig_valid = False
+    if not sig_valid:
+        return {
+            "status": OUTCOME_TAMPERED,
+            "reason": "This document record has been tampered with. The digital signature does not match. Do not trust this document.",
+            "public_document_id": row.public_document_id,
+        }
+    return None
 
 
 def verify_document_and_log(
@@ -366,7 +471,10 @@ def verify_document_and_log(
             joinedload(Document.institution),
             joinedload(Document.student),
         )
-        .filter(Document.public_document_id == public_document_id)
+        .filter(
+            Document.public_document_id == public_document_id,
+            Document.deleted_at.is_(None),
+        )
         .first()
     )
 
@@ -387,23 +495,9 @@ def verify_document_and_log(
             "public_document_id": public_document_id,
         }
 
-    # Suspended issuers: fail closed for public trust.
-    if not row.institution or getattr(row.institution, "status", None) != InstitutionStatus.approved:
-        db.add(VerificationLog(
-            public_document_id=public_document_id,
-            outcome=OUTCOME_ISSUER_SUSPENDED,
-            requester_ip=requester_ip,
-            user_agent=user_agent,
-        ))
-        db.commit()
-        return {
-            "status": OUTCOME_ISSUER_SUSPENDED,
-            "reason": (
-                "The issuing institution is not currently approved. "
-                "This credential cannot be relied upon until the institution is reinstated."
-            ),
-            "public_document_id": public_document_id,
-        }
+    # Issuer status is applied only after authenticity and document-level status.
+    # A pending record was never issued, so it stays not-found even if the issuer
+    # is later archived or suspended.
 
     # Draft / pending approval status check
     if row.status == DocumentStatus.pending_approval:
@@ -441,7 +535,11 @@ def verify_document_and_log(
         else "Enter the 6-digit Verification PIN to view the full proof details."
     )
 
-    if row.expires_at and checked_at > row.expires_at.replace(tzinfo=timezone.utc):
+    authenticity_failure = _issued_authenticity(row, checked_at)
+    if authenticity_failure is not None:
+        outcome = authenticity_failure["status"]
+        result = authenticity_failure
+    elif row.expires_at and checked_at > row.expires_at.replace(tzinfo=timezone.utc):
         if row.status == DocumentStatus.active:
             row.status = DocumentStatus.expired
         outcome = OUTCOME_EXPIRED
@@ -451,117 +549,6 @@ def verify_document_and_log(
             **_base_doc_data(row, lock_details),
             "expires_at": row.expires_at.isoformat(),
         }
-    elif row.status == DocumentStatus.active:
-        sig_valid = True
-        try:
-            file_hash_valid = _stored_file_hash_is_valid(row, checked_at)
-        except RuntimeError:
-            outcome = OUTCOME_STORAGE_UNAVAILABLE
-            result = {
-                "status": OUTCOME_STORAGE_UNAVAILABLE,
-                "reason": (
-                    "The registry could not read the stored credential file right now. "
-                    "This is a temporary system issue — try again shortly. "
-                    "It does not mean the document was tampered with."
-                ),
-                "public_document_id": row.public_document_id,
-            }
-            file_hash_valid = "unavailable"
-
-        if file_hash_valid == "unavailable":
-            pass
-        elif file_hash_valid is False:
-            outcome = OUTCOME_TAMPERED
-            result = {
-                "status": OUTCOME_TAMPERED,
-                "reason": "The PDF file for this document does not match its registered hash. The file may have been replaced. Do not trust this document.",
-                "public_document_id": row.public_document_id,
-            }
-        elif not row.signature:
-            outcome = OUTCOME_TAMPERED
-            result = {
-                "status": OUTCOME_TAMPERED,
-                "reason": (
-                    "This document record is missing a digital signature and cannot be "
-                    "cryptographically verified. Do not trust this document."
-                ),
-                "public_document_id": row.public_document_id,
-            }
-        elif row.signature:
-            meta_hash = metadata_canonical_hash(row.document_metadata or {})
-            official_hash = _official_file_hash(row)
-            snap_ver = getattr(row, "snapshot_version", None)
-            snap_json = getattr(row, "credential_snapshot", None)
-            is_v2 = snap_ver is not None and snap_ver >= 2 and snap_json
-
-            # R10 — CRITICAL: v2 documents MUST be verified against the immutable
-            # credential_snapshot, not the legacy canonical payload.  Pass both
-            # credential_snapshot and snapshot_version so signing.py can choose the
-            # correct verification path.  For v2 documents, we do NOT fall back to
-            # the legacy payload if snapshot verification fails — a mismatch means
-            # the snapshot was tampered and the result must be TAMPERED.
-            sig_valid = verify_signature_for_institution(
-                institution=row.institution,
-                public_document_id=row.public_document_id,
-                holder_name=row.holder_name,
-                document_type=row.document_type,
-                department=row.department,
-                issue_year=row.issue_year,
-                signature_b64=row.signature,
-                file_sha256=official_hash,
-                metadata_hash=meta_hash,
-                credential_snapshot=snap_json,
-                snapshot_version=snap_ver,
-            )
-            if (
-                not sig_valid
-                and not is_v2  # v2 docs: no legacy fallback
-                and getattr(row, "stamped_file_sha256", None)
-                and getattr(row, "file_sha256", None)
-                and row.file_sha256 != row.stamped_file_sha256
-            ):
-                # Legacy (v1) fallback: try original upload hash when the
-                # stamped hash does not match the signature.
-                sig_valid = verify_signature_for_institution(
-                    institution=row.institution,
-                    public_document_id=row.public_document_id,
-                    holder_name=row.holder_name,
-                    document_type=row.document_type,
-                    department=row.department,
-                    issue_year=row.issue_year,
-                    signature_b64=row.signature,
-                    file_sha256=row.file_sha256,
-                    metadata_hash=meta_hash,
-                )
-            if not sig_valid:
-                outcome = OUTCOME_TAMPERED
-                result = {
-                    "status": OUTCOME_TAMPERED,
-                    "reason": "This document record has been tampered with. The digital signature does not match. Do not trust this document.",
-                    "public_document_id": row.public_document_id,
-                }
-            else:
-                outcome = OUTCOME_VERIFIED
-                # Detect fields that changed since the snapshot was frozen at
-                # approval time (T03).  An empty list means nothing diverged,
-                # or the document was approved before this feature existed.
-                # The signature is still valid regardless — diverged fields are
-                # contextual information, not proof of tampering.
-                diverged = snapshot_diverged_fields(row)
-                key_state = getattr(row.institution, "signing_key_state", "active") if row.institution else "active"
-                result = {
-                    "status": OUTCOME_VERIFIED,
-                    "reason": otp_unlock_instruction if lock_details else None,
-                    **_base_doc_data(row, lock_details),
-                    "expires_at": row.expires_at.isoformat() if row.expires_at else None,
-                    "signature_verified": True,
-                    "signing_key_state": key_state,
-                    "snapshot_diverged_fields": diverged,
-                }
-                if key_state == "revoked":
-                    result["key_warning"] = "Warning: The issuing institution's signing key has been revoked due to policy or security action."
-                elif key_state == "retired":
-                    result["key_warning"] = "Notice: The document was signed with a key that has since been rotated and retired."
     elif row.status == DocumentStatus.revoked:
         outcome = OUTCOME_REVOKED
         result = {
@@ -581,6 +568,62 @@ def verify_document_and_log(
             ),
             **_base_doc_data(row, lock_details),
         }
+    elif row.status == DocumentStatus.active:
+        key_state = getattr(row.institution, "signing_key_state", "active") if row.institution else "active"
+        inst_status = getattr(row.institution, "status", None) if row.institution else None
+        if key_state == "revoked":
+            outcome = OUTCOME_KEY_REVOKED
+            result = {
+                "status": OUTCOME_KEY_REVOKED,
+                "reason": (
+                    "The issuer's signing key has been revoked. "
+                    "This credential cannot be confirmed."
+                ),
+                "public_document_id": row.public_document_id,
+                "signing_key_state": "revoked",
+            }
+        elif inst_status != InstitutionStatus.approved and inst_status != InstitutionStatus.archived:
+            outcome = OUTCOME_ISSUER_SUSPENDED
+            result = {
+                "status": OUTCOME_ISSUER_SUSPENDED,
+                "reason": (
+                    "The issuing institution is not currently approved. "
+                    "This credential cannot be relied upon until the institution is reinstated."
+                ),
+                "public_document_id": row.public_document_id,
+            }
+        elif inst_status == InstitutionStatus.archived:
+            note = (getattr(row.institution, "archive_reason", None) or "").strip()
+            outcome = OUTCOME_ISSUER_ARCHIVED
+            result = {
+                "status": OUTCOME_ISSUER_ARCHIVED,
+                "reason": ARCHIVED_VERIFIER_SENTENCE,
+                "archive_reason": note or None,
+                **_base_doc_data(row, lock_details),
+                "expires_at": row.expires_at.isoformat() if row.expires_at else None,
+                "signature_verified": True,
+                "signing_key_state": key_state,
+            }
+            if key_state == "retired":
+                result["key_warning"] = (
+                    "Notice: The document was signed with a key that has since been rotated and retired."
+                )
+        else:
+            outcome = OUTCOME_VERIFIED
+            diverged = snapshot_diverged_fields(row)
+            result = {
+                "status": OUTCOME_VERIFIED,
+                "reason": otp_unlock_instruction if lock_details else None,
+                **_base_doc_data(row, lock_details),
+                "expires_at": row.expires_at.isoformat() if row.expires_at else None,
+                "signature_verified": True,
+                "signing_key_state": key_state,
+                "snapshot_diverged_fields": diverged,
+            }
+            if key_state == "retired":
+                result["key_warning"] = (
+                    "Notice: The document was signed with a key that has since been rotated and retired."
+                )
     else:
         outcome = OUTCOME_EXPIRED
         result = {

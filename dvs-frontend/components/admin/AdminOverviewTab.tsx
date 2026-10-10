@@ -1,6 +1,7 @@
 "use client";
 
 import PageHeader from "@/components/PageHeader";
+import { describeAuditChain, type AuditChainPayload } from "@/lib/audit-chain-ui";
 import type { SecurityAlerts } from "@/lib/services/admin";
 
 export type AdminStats = {
@@ -89,22 +90,25 @@ function ChainVerificationPanel({
   verifyingChain,
   onVerifyChain,
 }: {
-  chainStatus: { status: string; checked: number; message: string } | null;
+  chainStatus: AuditChainPayload | null;
   verifyingChain: boolean;
   onVerifyChain: () => void;
 }) {
-  const isOk = chainStatus?.status === "ok";
-  const panelClass = chainStatus ? (isOk ? "chain-ok" : "chain-fail") : "chain-idle";
+  const chainView = chainStatus ? describeAuditChain(chainStatus) : null;
+  const tone = chainView?.tone;
+  const panelClass = !chainView ? "chain-idle" : tone === "protected" ? "chain-ok" : tone === "legacy" ? "chain-legacy" : "chain-fail";
 
   return (
     <div className={`${panelClass} flex flex-wrap items-start justify-between gap-4`}>
       <div className="flex items-start gap-3">
         {/* Trust icon */}
         <div className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
-          chainStatus
-            ? isOk
-              ? "bg-emerald-100 text-emerald-700"
-              : "bg-red-100 text-red-700"
+          tone === "protected"
+            ? "bg-emerald-100 text-emerald-700"
+            : tone === "legacy"
+            ? "bg-amber-100 text-amber-800"
+            : tone === "broken"
+            ? "bg-red-100 text-red-700"
             : "bg-slate-100 text-slate-500"
         }`} aria-hidden>
           {verifyingChain ? (
@@ -113,16 +117,14 @@ function ChainVerificationPanel({
               <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
               <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
             </svg>
-          ) : chainStatus ? (
-            isOk ? (
-              // Shield check
-              <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden>
-                <path fillRule="evenodd" d="M10 1a9 9 0 00-7.071 14.547l2.122-2.122A6.5 6.5 0 1116.5 10H19A9 9 0 0010 1zM7.293 11.707a1 1 0 011.414-1.414L10 11.586l3.293-3.293a1 1 0 011.414 1.414l-4 4a1 1 0 01-1.414 0l-2-2z" clipRule="evenodd" />
-              </svg>
-            ) : (
-              // Warning
+          ) : chainView ? (
+            tone === "broken" ? (
               <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden>
                 <path fillRule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495zM10 5a.75.75 0 01.75.75v3.5a.75.75 0 01-1.5 0v-3.5A.75.75 0 0110 5zm0 9a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd" />
+              </svg>
+            ) : (
+              <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden>
+                <path fillRule="evenodd" d="M16.704 4.153a.75.75 0 01.143 1.052l-8 10.5a.75.75 0 01-1.127.075l-4.5-4.5a.75.75 0 011.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 011.05-.143z" clipRule="evenodd" />
               </svg>
             )
           ) : (
@@ -134,20 +136,24 @@ function ChainVerificationPanel({
         </div>
 
         <div>
-          <p className={`text-sm font-semibold ${chainStatus ? (isOk ? "text-emerald-900" : "text-red-900") : "text-slate-700"}`}>
-            Audit Log Chain Integrity
+          <p className={`text-sm font-semibold ${
+            tone === "protected" ? "text-emerald-900" : tone === "legacy" ? "text-amber-950" : tone === "broken" ? "text-red-900" : "text-slate-700"
+          }`}>
+            Audit log chain
           </p>
-          {chainStatus ? (
+          {chainView ? (
             <>
-              <p className={`mt-0.5 text-sm ${isOk ? "text-emerald-800" : "text-red-800"}`}>
-                {chainStatus.message}
+              <p className={`mt-0.5 text-sm ${
+                tone === "protected" ? "text-emerald-800" : tone === "legacy" ? "text-amber-900" : "text-red-800"
+              }`}>
+                {chainView.detail}
               </p>
-              <p className={`mt-1 font-mono text-xs ${isOk ? "text-emerald-700" : "text-red-700"}`}>
-                {(chainStatus.checked ?? 0).toLocaleString()} entries verified ·{" "}
-                <span className={`font-bold ${isOk ? "" : "underline"}`}>
-                  {chainStatus.status === "ok" ? "INTEGRITY OK" : "TAMPER DETECTED"}
-                </span>
+              <p className={`mt-1 font-mono text-xs ${
+                tone === "protected" ? "text-emerald-700" : tone === "legacy" ? "text-amber-800" : "text-red-700"
+              }`}>
+                {chainView.countLine} · {chainView.badge}
               </p>
+              <p className="mt-2 text-xs text-slate-600">{chainView.tailNote}</p>
             </>
           ) : (
             <p className="mt-0.5 text-sm text-slate-500">

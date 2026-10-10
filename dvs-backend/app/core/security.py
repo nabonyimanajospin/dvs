@@ -3,6 +3,7 @@ from typing import Any
 from uuid import uuid4
 
 from jose import JWTError, jwt
+from jose.exceptions import JWKError
 from passlib.context import CryptContext
 
 from app.core.config import settings
@@ -15,7 +16,10 @@ ALGORITHM = "HS256"
 
 def _get_signing_key_and_alg() -> tuple[str, str, str]:
     """Return (encode_key, decode_key, algorithm).
-    Uses RS256 when JWT_PRIVATE_KEY is set, otherwise falls back to HS256 with SECRET_KEY.
+
+    Exactly one algorithm is in force at a time. RS256 when both JWT_PRIVATE_KEY and
+    JWT_PUBLIC_KEY are set, otherwise HS256 with SECRET_KEY. Production refuses to
+    start with only one of the two RS256 keys (see config._enforce_production_requirements).
     """
     if settings.JWT_PRIVATE_KEY and settings.JWT_PUBLIC_KEY:
         return settings.JWT_PRIVATE_KEY, settings.JWT_PUBLIC_KEY, "RS256"
@@ -28,31 +32,25 @@ def decode_session_token(token: str, expected_type: str) -> dict[str, Any]:
     R02: python-jose can raise TypeError or OverflowError for null, list, infinite
     or oversized numeric exp/iat values instead of JWTError. We normalise all such
     failures to JWTError so invalid credentials always return 401, never 500.
+
+    Only the configured algorithm is accepted. Accepting a list would let an attacker
+    pick the algorithm, and an HS256 fallback would let SECRET_KEY mint sessions even
+    after RS256 is enabled. Switching modes therefore ends existing sessions once.
     """
     import math
 
-    encode_key, decode_key, default_alg = _get_signing_key_and_alg()
-    allowed_algs = ["RS256", "HS256"]
+    _, decode_key, algorithm = _get_signing_key_and_alg()
 
     try:
         payload = jwt.decode(
-            token, decode_key, algorithms=allowed_algs,
+            token, decode_key, algorithms=[algorithm],
             options={"require_exp": True, "require_iat": True, "require_sub": True},
         )
-    except JWTError:
-        # Fallback check with SECRET_KEY in case token was signed with HS256 legacy key
-        if decode_key != settings.SECRET_KEY:
-            try:
-                payload = jwt.decode(
-                    token, settings.SECRET_KEY, algorithms=["HS256"],
-                    options={"require_exp": True, "require_iat": True, "require_sub": True},
-                )
-            except JWTError:
-                raise
-        else:
-            raise
     except (TypeError, OverflowError, ValueError) as exc:
         raise JWTError("Invalid token encoding") from exc
+    except JWKError as exc:
+        # Token algorithm does not fit the configured key: treat as an invalid credential.
+        raise JWTError("Invalid token") from exc
 
     if payload.get("type") != expected_type or not isinstance(payload.get("sub"), str) or not payload["sub"]:
         raise JWTError("Invalid session claims")

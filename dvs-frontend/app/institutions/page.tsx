@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import InstitutionLogo from "@/components/InstitutionLogo";
+import { CardSkeleton } from "@/components/Skeleton";
 import { apiFetch } from "@/lib/api";
 
 type Institution = {
@@ -77,9 +78,9 @@ export default function InstitutionsDirectoryPage() {
         </div>
 
         {loading && (
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-2" role="status" aria-label="Loading institutions">
             {[...Array(4)].map((_, i) => (
-              <div key={i} className="h-24 rounded-2xl bg-slate-100 animate-pulse" />
+              <CardSkeleton key={i} />
             ))}
           </div>
         )}

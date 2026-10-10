@@ -1,20 +1,31 @@
 import uuid
 from sqlalchemy.orm import Session
 from fastapi import HTTPException, UploadFile
-from pathlib import Path
-
 from app.models.document_template import DocumentTemplate
 from app.schemas.template import TemplateUpdate
 from app.services.storage import storage
+from app.services.upload_validation import validate_pdf_content
+
+MAX_TEMPLATE_BYTES = 20 * 1024 * 1024
+
+
+def template_extension_from_content(content: bytes) -> str:
+    """Accept a template only when the bytes are a PNG, JPEG, or PDF."""
+    if content.startswith(b"%PDF"):
+        validate_pdf_content(content)
+        return ".pdf"
+    if content.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if content.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    raise HTTPException(status_code=400, detail="Template file must be a PNG, JPEG, or PDF.")
 
 
 def create_template(db: Session, institution_id: uuid.UUID, name: str, source_file: UploadFile) -> DocumentTemplate:
-    # Validate and save file
-    ext = Path(source_file.filename).suffix.lower()
-    if ext not in [".png", ".jpg", ".jpeg", ".pdf"]:
-        raise HTTPException(status_code=400, detail="Only PNG, JPG, or PDF files are allowed for templates.")
-
-    content = source_file.file.read()
+    content = source_file.file.read(MAX_TEMPLATE_BYTES + 1)
+    if len(content) > MAX_TEMPLATE_BYTES:
+        raise HTTPException(status_code=413, detail="Template file is too large. Maximum allowed size is 20 MB.")
+    ext = template_extension_from_content(content)
     storage_backend = storage()
     object_key = f"templates/{institution_id}/{uuid.uuid4()}{ext}"
     storage_backend.save(object_key, content)

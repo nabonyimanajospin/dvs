@@ -44,6 +44,8 @@ describe("Permissions and Navigation Unit Tests", () => {
     expect(canAccessDashboardPath("institution_admin", "/dashboard/templates/new")).toBe(true);
     expect(canAccessDashboardPath("registrar", "/dashboard/templates/123/generate")).toBe(true);
     expect(canAccessDashboardPath("auditor", "/dashboard/templates/new")).toBe(false);
+    expect(canAccessDashboardPath("registrar", "/dashboard/messages")).toBe(true);
+    expect(canAccessDashboardPath("auditor", "/dashboard/messages")).toBe(true);
   });
 
   it("isDashboardNavActive highlights correct path without matching overly broad prefixes", () => {
@@ -59,6 +61,7 @@ describe("Permissions and Navigation Unit Tests", () => {
 
     expect(adminItems.some((item) => item.href === "/dashboard/users")).toBe(true);
     expect(registrarItems.some((item) => item.href === "/dashboard/users")).toBe(false);
+    expect(registrarItems.some((item) => item.href === "/dashboard/messages")).toBe(false);
     expect(registrarItems.some((item) => item.href === "/dashboard/templates")).toBe(true);
     expect(getDashboardNavItems("auditor").some((item) => item.href === "/dashboard/templates")).toBe(false);
   });

@@ -25,10 +25,26 @@ export type CurrentUser = {
   id: string;
   email: string;
   role: UserRole;
+  /** Authz role for the current session (includes active admin delegation). */
+  effective_role?: UserRole;
+  is_primary_admin?: boolean;
+  delegation?: {
+    id: string;
+    expires_at: string;
+    grantor_user_id: string;
+  } | null;
   institution_id: string | null;
+  plan_slug?: string | null;
+  plan_name?: string | null;
   terms_agreed: boolean;
   must_change_password: boolean;
+  mfa_enabled?: boolean;
 };
+
+/** Role used for dashboard nav and permission gates (delegation-aware). */
+export function getEffectiveRole(user: Pick<CurrentUser, "role" | "effective_role">): UserRole {
+  return user.effective_role ?? user.role;
+}
 
 let userCache: { user: CurrentUser | null; timestamp: number } | null = null;
 let activeUserPromise: Promise<CurrentUser | null> | null = null;

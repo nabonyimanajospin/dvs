@@ -113,6 +113,33 @@ def _job_subscription_maintenance() -> None:
         logger.exception("Subscription maintenance job failed")
 
 
+def _job_expire_batches() -> None:
+    """Expire saved certificate drafts and delete their unregistered files."""
+    try:
+        from app.services.batch_service import maintain_batches_on_startup
+
+        with _job_session() as db:
+            maintain_batches_on_startup(db)
+    except Exception:
+        logger.exception("Batch expiry job failed")
+
+
+def _job_expire_delegations() -> None:
+    """Revoke past-due temporary admin delegations (hourly)."""
+    try:
+        from app.services.delegation_service import expire_due_delegations
+        with _job_session() as db:
+            count = expire_due_delegations(db)
+            if count:
+                db.commit()
+                logger.info("Expired %d role delegation(s)", count)
+            else:
+                logger.debug("Delegation expiry job: nothing due")
+    except Exception as e:
+        import logging; logging.getLogger(__name__).error("Unhandled exception: %s", e, exc_info=True)
+        logger.exception("Delegation expiry job failed")
+
+
 # ---------------------------------------------------------------------------
 # Lifecycle
 # ---------------------------------------------------------------------------
@@ -168,6 +195,24 @@ def start_scheduler() -> None:
         trigger=IntervalTrigger(hours=6),
         id="subscription_maintenance",
         name="Subscription Maintenance",
+        replace_existing=True,
+    )
+
+    # 4. Saved batch drafts — every 1 hour
+    _scheduler.add_job(
+        _job_expire_batches,
+        trigger=IntervalTrigger(hours=1),
+        id="batch_expire",
+        name="Certificate Batch Expiry",
+        replace_existing=True,
+    )
+
+    # 5. Role delegation expiry — every 1 hour
+    _scheduler.add_job(
+        _job_expire_delegations,
+        trigger=IntervalTrigger(hours=1),
+        id="delegation_expire",
+        name="Role Delegation Expiry",
         replace_existing=True,
     )
 

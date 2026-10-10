@@ -188,6 +188,9 @@ def test_link_student_succeeds_on_pending_approval_document():
         def __init__(self, target):
             self.target = target
 
+        def filter(self, *args, **kwargs):
+            return self
+
         def filter_by(self, **kwargs):
             return self
 
@@ -280,6 +283,9 @@ def test_link_student_cross_tenant_rejected():
     class FakeQuery:
         def __init__(self, target):
             self.target = target
+
+        def filter(self, *args, **kwargs):
+            return self
 
         def filter_by(self, **kwargs):
             # If query filters by institution_id, only return if matches

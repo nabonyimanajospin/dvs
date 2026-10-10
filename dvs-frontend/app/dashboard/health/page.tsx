@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { resolveApiBase } from "@/lib/api";
+import { CardSkeleton } from "@/components/Skeleton";
 
 type HealthDetails = {
   status: "ok" | "degraded" | "error";
@@ -73,6 +74,15 @@ export default function SystemHealthPage() {
         <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
           <p className="font-semibold">Unable to connect to system health service</p>
           <p className="mt-1 text-xs">{error}</p>
+        </div>
+      )}
+
+      {loading && !data && (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4" role="status" aria-label="Loading system health">
+          <CardSkeleton />
+          <CardSkeleton />
+          <CardSkeleton />
+          <CardSkeleton />
         </div>
       )}
 

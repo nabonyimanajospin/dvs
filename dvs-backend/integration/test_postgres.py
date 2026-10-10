@@ -35,7 +35,7 @@ def _protected_routes():
     prefixes = {}
     for node in ast.walk(ast.parse((directory / "router.py").read_text())):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "include_router":
-            prefixes[node.args[0].value.id] = next(ast.literal_eval(k.value) for k in node.keywords if k.arg == "prefix")
+            prefixes[node.args[0].value.id] = next((ast.literal_eval(k.value) for k in node.keywords if k.arg == "prefix"), "")
     for file in (directory / "endpoints").glob("*.py"):
         for function in ast.parse(file.read_text(encoding="utf-8-sig")).body:
             if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):

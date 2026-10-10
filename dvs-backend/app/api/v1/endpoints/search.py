@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import or_
 
 from app.api.deps import require_compliant_roles
+from app.services.search_text import LIKE_ESCAPE, like_contains
 from app.core.database import get_db
 from app.core.responses import success_response
 from app.models.enums import UserRole
@@ -46,16 +47,16 @@ def global_search(
             request_id=getattr(request.state, "request_id", None),
         )
 
-    term = f"%{query}%"
+    term = like_contains(query)
 
     students = (
         db.query(Student)
         .filter(
             Student.institution_id == actor.institution_id,
             or_(
-                Student.full_name.ilike(term),
-                Student.student_number.ilike(term),
-                Student.email.ilike(term),
+                Student.full_name.ilike(term, escape=LIKE_ESCAPE),
+                Student.student_number.ilike(term, escape=LIKE_ESCAPE),
+                Student.email.ilike(term, escape=LIKE_ESCAPE),
             )
         )
         .limit(5)
@@ -66,9 +67,10 @@ def global_search(
         db.query(Document)
         .filter(
             Document.institution_id == actor.institution_id,
+            Document.deleted_at.is_(None),
             or_(
-                Document.public_document_id.ilike(term),
-                Document.holder_name.ilike(term),
+                Document.public_document_id.ilike(term, escape=LIKE_ESCAPE),
+                Document.holder_name.ilike(term, escape=LIKE_ESCAPE),
             )
         )
         .limit(5)

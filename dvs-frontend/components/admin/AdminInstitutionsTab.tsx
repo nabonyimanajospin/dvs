@@ -6,9 +6,9 @@ import PageHeader from "@/components/PageHeader";
 import StatusBadge from "@/components/StatusBadge";
 import type { InstitutionRecord } from "@/lib/services/admin";
 
-export type InstitutionTabVariant = "pending" | "approved" | "suspended";
+export type InstitutionTabVariant = "pending" | "approved" | "suspended" | "archived";
 
-type InlineActionType = "suspend" | "reactivate" | "delete" | "reject" | "request_info";
+type InlineActionType = "suspend" | "archive" | "reactivate" | "delete" | "reject" | "request_info" | "restore";
 
 type AdminInstitutionsTabProps = {
   variant: InstitutionTabVariant;
@@ -31,17 +31,27 @@ const COPY: Record<InstitutionTabVariant, { title: string; subtitle: string; emp
   },
   approved: {
     title: "Approved Institutions",
-    subtitle: "Institutions currently trusted to issue verified documents on DDVS.",
+    subtitle:
+      "Trusted to issue documents. Suspend means under investigation: public verification fails. Archive means closed in good standing: credentials stay authentic as issued and cannot be confirmed as current.",
     emptyTitle: "No institutions yet",
     emptyDesc: "Once you approve an institution, it will appear here.",
     emptyIcon: "building",
   },
   suspended: {
     title: "Suspended Institutions",
-    subtitle: "Suspended institutions — reactivate or permanently delete them.",
+    subtitle:
+      "Under investigation. Public verification fails until you reactivate. This is not an archive (closed in good standing).",
     emptyTitle: "No suspended institutions",
     emptyDesc: "All institutions are in good standing.",
     emptyIcon: "check",
+  },
+  archived: {
+    title: "Archived Institutions",
+    subtitle:
+      "Closed in good standing. Verifiers see credentials as authentic as issued, not as current. Revoke the signing key if the institution was fraudulent — a revoked key overrides the archived result. Restore returns the institution to Suspended.",
+    emptyTitle: "No archived institutions",
+    emptyDesc: "Institutions you archive will appear here.",
+    emptyIcon: "building",
   },
 };
 
@@ -245,6 +255,19 @@ export default function AdminInstitutionsTab({
                           >
                             Suspend
                           </button>
+                          <button
+                            className="btn-danger-outline text-xs py-1.5 px-3"
+                            type="button"
+                            onClick={() =>
+                              onSelectAction({
+                                type: "archive",
+                                institutionId: item.id,
+                                institutionName: item.name,
+                              })
+                            }
+                          >
+                            Archive
+                          </button>
                         </>
                       )}
 
@@ -276,7 +299,36 @@ export default function AdminInstitutionsTab({
                           >
                             Delete
                           </button>
+                          <button
+                            className="btn-danger-outline text-xs py-1.5 px-3"
+                            type="button"
+                            onClick={() =>
+                              onSelectAction({
+                                type: "archive",
+                                institutionId: item.id,
+                                institutionName: item.name,
+                              })
+                            }
+                          >
+                            Archive
+                          </button>
                         </>
+                      )}
+
+                      {variant === "archived" && (
+                        <button
+                          className="btn btn-primary text-xs py-1.5 px-3"
+                          type="button"
+                          onClick={() =>
+                            onSelectAction({
+                              type: "restore",
+                              institutionId: item.id,
+                              institutionName: item.name,
+                            })
+                          }
+                        >
+                          Restore
+                        </button>
                       )}
                     </div>
                   </td>

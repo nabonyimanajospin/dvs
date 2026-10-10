@@ -13,7 +13,7 @@ export type InstitutionRecord = {
   name: string;
   code: string;
   official_email: string;
-  status: "pending" | "approved" | "suspended" | "needs_info";
+  status: "pending" | "approved" | "suspended" | "needs_info" | "archived";
   registration_number?: string | null;
   phone_number?: string | null;
   physical_address?: string | null;
@@ -65,6 +65,12 @@ export async function listSuspendedInstitutions(): Promise<InstitutionRecord[]> 
   return res.data;
 }
 
+export async function listArchivedInstitutions(): Promise<InstitutionRecord[]> {
+  const res = await apiFetchWithAuth<ApiEnvelope<InstitutionRecord[]>>("/admin/institutions/archived");
+  if (!res.success) throw new Error(res.error?.message || "Failed to load archived institutions");
+  return res.data;
+}
+
 export type VerificationChecklistPayload = {
   reg_num_verified?: boolean;
   phone_independently_verified?: boolean;
@@ -97,9 +103,23 @@ export async function rejectInstitution(institutionId: string, reason: string = 
   if (!res.success) throw new Error(res.error?.message || "Failed to reject institution");
 }
 
+export async function archiveInstitution(institutionId: string, reason: string): Promise<void> {
+  const res = await apiFetchWithAuth<ApiEnvelope<{ status: string }>>(`/admin/institutions/${institutionId}/archive`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ reason: reason.trim() }),
+  });
+  if (!res.success) throw new Error(res.error?.message || "Failed to archive institution");
+}
+
 export async function suspendInstitution(institutionId: string): Promise<void> {
   const res = await apiFetchWithAuth<ApiEnvelope<{ status: string }>>(`/admin/institutions/${institutionId}/suspend`, { method: "POST" });
   if (!res.success) throw new Error(res.error?.message || "Failed to suspend institution");
+}
+
+export async function restoreInstitution(institutionId: string): Promise<void> {
+  const res = await apiFetchWithAuth<ApiEnvelope<{ status: string }>>(`/admin/institutions/${institutionId}/restore`, { method: "POST" });
+  if (!res.success) throw new Error(res.error?.message || "Failed to restore institution");
 }
 
 export async function reactivateInstitution(institutionId: string): Promise<void> {
@@ -129,9 +149,37 @@ export type AuditLogPage = {
   items: AuditLogRecord[];
 };
 
-export async function listAuditLogs(limit = 50, offset = 0): Promise<AuditLogPage> {
-  const res = await apiFetchWithAuth<ApiEnvelope<AuditLogPage>>(`/admin/audit-logs?limit=${limit}&offset=${offset}`);
+export type AuditLogFilters = {
+  institution_id?: string;
+  action?: string;
+};
+
+/** Query-string fragment ("a=1&b=2", no leading "?") shared by the audit list and CSV export. */
+export function auditFilterQuery(filters: AuditLogFilters = {}): string {
+  const params = new URLSearchParams();
+  if (filters.institution_id) params.set("institution_id", filters.institution_id);
+  if (filters.action) params.set("action", filters.action);
+  return params.toString();
+}
+
+export async function listAuditLogs(limit = 50, offset = 0, filters: AuditLogFilters = {}): Promise<AuditLogPage> {
+  const extra = auditFilterQuery(filters);
+  const res = await apiFetchWithAuth<ApiEnvelope<AuditLogPage>>(
+    `/admin/audit-logs?limit=${limit}&offset=${offset}${extra ? `&${extra}` : ""}`,
+  );
   if (!res.success) throw new Error(res.error?.message || "Failed to load audit logs");
+  return res.data;
+}
+
+export async function listAuditActions(): Promise<string[]> {
+  const res = await apiFetchWithAuth<ApiEnvelope<string[]>>("/admin/audit-logs/actions");
+  if (!res.success) throw new Error(res.error?.message || "Failed to load audit actions");
+  return res.data;
+}
+
+export async function listAllInstitutions(): Promise<InstitutionRecord[]> {
+  const res = await apiFetchWithAuth<ApiEnvelope<InstitutionRecord[]>>("/admin/institutions/all");
+  if (!res.success) throw new Error(res.error?.message || "Failed to load institutions");
   return res.data;
 }
 
@@ -142,7 +190,7 @@ export type SecurityAlerts = {
   tampered_verifications_today: number;
   not_found_verifications_today: number;
   open_disputes: number;
-  audit_chain: { status: string; checked: number; message: string; broken_at_id?: number };
+  audit_chain: import("@/lib/audit-chain-ui").AuditChainPayload;
 };
 
 export async function fetchSecurityAlerts(): Promise<SecurityAlerts> {

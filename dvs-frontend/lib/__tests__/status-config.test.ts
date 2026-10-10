@@ -10,6 +10,8 @@ describe("Verification Status Configuration Tests", () => {
     "EXPIRED",
     "DISPUTED",
     "ISSUER_SUSPENDED",
+    "ISSUER_ARCHIVED",
+    "KEY_REVOKED",
     "RATE_LIMITED",
     "STORAGE_UNAVAILABLE",
   ] as const;
@@ -32,5 +34,10 @@ describe("Verification Status Configuration Tests", () => {
   it("verifies tone assignments for VERIFIED and TAMPERED states", () => {
     expect(STATUS_CONFIG.VERIFIED.tone).toBe("success");
     expect(STATUS_CONFIG.TAMPERED.tone).toBe("danger");
+    expect(STATUS_CONFIG.ISSUER_ARCHIVED.tone).toBe("warning");
+    expect(STATUS_CONFIG.KEY_REVOKED.tone).toBe("danger");
+    expect(STATUS_CONFIG.ISSUER_ARCHIVED.description).toBe(
+      "Authentic as issued. The issuer is archived and no longer on the platform, so this credential can't be confirmed as current.",
+    );
   });
 });

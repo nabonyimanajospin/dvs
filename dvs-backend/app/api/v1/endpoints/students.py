@@ -6,6 +6,7 @@ from datetime import date
 from email_validator import EmailNotValidError, validate_email
 
 from app.api.deps import require_compliant_roles
+from app.services.search_text import LIKE_ESCAPE, like_contains
 from app.core.database import get_db
 from app.core.responses import success_response
 from app.models.academic_record import AcademicRecord
@@ -55,13 +56,13 @@ def list_students(
     safe_offset = max(0, offset)
     query = db.query(Student).filter(Student.institution_id == actor.institution_id)
     if search and search.strip():
-        term = f"%{search.strip()}%"
+        term = like_contains(search)
         query = query.filter(
-            Student.full_name.ilike(term)
-            | Student.student_number.ilike(term)
-            | Student.email.ilike(term)
-            | Student.department.ilike(term)
-            | Student.program.ilike(term)
+            Student.full_name.ilike(term, escape=LIKE_ESCAPE)
+            | Student.student_number.ilike(term, escape=LIKE_ESCAPE)
+            | Student.email.ilike(term, escape=LIKE_ESCAPE)
+            | Student.department.ilike(term, escape=LIKE_ESCAPE)
+            | Student.program.ilike(term, escape=LIKE_ESCAPE)
         )
     total = query.count()
     students = query.order_by(Student.full_name).offset(safe_offset).limit(safe_limit).all()
@@ -158,7 +159,10 @@ def get_student_workspace(
     from app.models.document import Document
     from app.services.storage import stamped_asset_url
     
-    docs = db.query(Document).filter(Document.student_id == student.id).order_by(Document.created_at.desc()).all()
+    docs = db.query(Document).filter(
+        Document.student_id == student.id,
+        Document.deleted_at.is_(None),
+    ).order_by(Document.created_at.desc()).all()
     
     issued_documents = []
     for d in docs:

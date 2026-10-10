@@ -66,14 +66,21 @@ import {
   deleteInstitution,
   fetchSecurityAlerts,
   listApprovedInstitutions,
+  listArchivedInstitutions,
+  auditFilterQuery,
+  listAllInstitutions,
+  listAuditActions,
   listAuditLogs,
   listPendingInstitutions,
   listSuspendedInstitutions,
+  archiveInstitution,
   reactivateInstitution,
+  restoreInstitution,
   rejectInstitution,
   requestMoreInfoInstitution,
   suspendInstitution,
   verifyAuditChain,
+  type AuditLogFilters,
   type AuditLogRecord,
   type InstitutionRecord,
   type SecurityAlerts,
@@ -82,12 +89,30 @@ import type { UserRole } from "@/lib/services/auth";
 import { showToast } from "@/lib/toast";
 
 type Stats = AdminStats;
-type Tab = "overview" | "pending" | "approved" | "suspended" | "disputes" | "support" | "announcements" | "audit" | "manage_users" | "users" | "billing" | "documents" | "security";
+type Tab = "overview" | "pending" | "approved" | "suspended" | "archived" | "disputes" | "support" | "announcements" | "audit" | "manage_users" | "users" | "billing" | "documents" | "security";
 
-const VALID_TABS: Tab[] = ["overview", "pending", "approved", "suspended", "disputes", "support", "announcements", "audit", "manage_users", "users", "billing", "documents", "security"];
+const VALID_TABS: Tab[] = ["overview", "pending", "approved", "suspended", "archived", "disputes", "support", "announcements", "audit", "manage_users", "users", "billing", "documents", "security"];
+
+/** Data that each tab shows. Only these are fetched, and only when the tab is opened. */
+type Section = "stats" | "pending" | "approved" | "suspended" | "audit";
+const TAB_SECTIONS: Partial<Record<Tab, Section[]>> = {
+  overview: ["stats"],
+  pending: ["pending"],
+  approved: ["approved"],
+  suspended: ["suspended"],
+  audit: ["audit"],
+  users: ["approved"], // the "create user" form picks from approved institutions
+};
+const SECTION_LABELS: Record<Section, string> = {
+  stats: "overview",
+  pending: "pending institutions",
+  approved: "approved institutions",
+  suspended: "suspended institutions",
+  audit: "audit logs",
+};
 
 type InlineAction = {
-  type: "suspend" | "reactivate" | "delete" | "reject" | "request_info";
+  type: "suspend" | "archive" | "reactivate" | "delete" | "reject" | "request_info" | "restore";
   institutionId: string;
   institutionName: string;
 } | null;
@@ -100,6 +125,10 @@ function AdminPageContent() {
   const [pendingInstitutions, setPendingInstitutions] = useState<InstitutionRecord[]>([]);
   const [approvedInstitutions, setApprovedInstitutions] = useState<InstitutionRecord[]>([]);
   const [suspendedInstitutions, setSuspendedInstitutions] = useState<InstitutionRecord[]>([]);
+  // Archived is rarely opened — fetched on first visit to the tab, not on every admin load.
+  const [archivedInstitutions, setArchivedInstitutions] = useState<InstitutionRecord[]>([]);
+  const [archivedLoading, setArchivedLoading] = useState(false);
+  const [archivedLoaded, setArchivedLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [actionBusy, setActionBusy] = useState(false);
@@ -109,9 +138,16 @@ function AdminPageContent() {
   const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
   const [auditTotal, setAuditTotal] = useState(0);
   const [auditOffset, setAuditOffset] = useState(0);
+  // Audit filters are applied by the API (institution_id / action), never in the browser.
+  const [auditFilters, setAuditFilters] = useState<{ institution_id: string; action: string }>({ institution_id: "", action: "" });
+  const [auditFiltering, setAuditFiltering] = useState(false);
+  const [auditActions, setAuditActions] = useState<string[]>([]);
+  const [auditInstitutions, setAuditInstitutions] = useState<{ id: string; name: string; code: string }[]>([]);
+  const [auditMetaLoaded, setAuditMetaLoaded] = useState(false);
   const AUDIT_LIMIT = 50;
   const [inlineAction, setInlineAction] = useState<InlineAction>(null);
-  const [chainStatus, setChainStatus] = useState<{ status: string; checked: number; message: string } | null>(null);
+  const [archiveReason, setArchiveReason] = useState("");
+  const [chainStatus, setChainStatus] = useState<SecurityAlerts["audit_chain"] | null>(null);
   const [securityAlerts, setSecurityAlerts] = useState<SecurityAlerts | null>(null);
   const [verifyingChain, setVerifyingChain] = useState(false);
   const [exportingAudit, setExportingAudit] = useState(false);
@@ -132,48 +168,74 @@ function AdminPageContent() {
   const [newUserPassword, setNewUserPassword] = useState("");
   const [newUserRole, setNewUserRole] = useState<Exclude<UserRole, "super_admin">>("institution_admin");
 
-  async function loadAdminData(nextAuditOffset = auditOffset) {
-    setLoading(true);
+  // Sections already on screen, and sections currently being fetched.
+  const loadedRef = useRef(new Set<Section>());
+  const inFlightRef = useRef(new Set<Section>());
+
+  /**
+   * Fetch the open tab's data plus anything already loaded (so an action refreshes what is visible).
+   * `only` limits the fetch to specific sections. Nothing else is requested.
+   */
+  async function loadAdminData(nextAuditOffset = auditOffset, only?: Section[]) {
+    const tabNeeds = TAB_SECTIONS[activeTab] ?? [];
+    const wanted = new Set<Section>(only ?? [...tabNeeds, ...loadedRef.current]);
+    if (wanted.size === 0) {
+      setLoading(false); // this tab needs no shared data: show it straight away
+      return;
+    }
+    const todo = [...wanted].filter((section) => !inFlightRef.current.has(section));
+    if (todo.length === 0) return;
+
+    // Only blank the view when the open tab has nothing to show yet.
+    const blocksView = todo.some((section) => tabNeeds.includes(section) && !loadedRef.current.has(section));
+    todo.forEach((section) => inFlightRef.current.add(section));
+    if (blocksView) setLoading(true);
     setLoadError("");
-    try {
-      const [pendingRes, approvedRes, suspendedRes, statsRes, logsRes, alertsRes] =
-        await Promise.allSettled([
-          listPendingInstitutions(),
-          listApprovedInstitutions(),
-          listSuspendedInstitutions(),
+
+    const run: Record<Section, () => Promise<void>> = {
+      stats: async () => {
+        const [statsRes, alertsRes] = await Promise.allSettled([
           apiFetchWithAuth<ApiEnvelope<Stats>>("/admin/stats"),
-          listAuditLogs(AUDIT_LIMIT, nextAuditOffset),
           fetchSecurityAlerts(),
         ]);
-
-      if (pendingRes.status === "fulfilled") setPendingInstitutions(pendingRes.value);
-      if (approvedRes.status === "fulfilled") {
-        setApprovedInstitutions(approvedRes.value);
-        if (!selectedInstitutionId && approvedRes.value.length > 0)
-          setSelectedInstitutionId(approvedRes.value[0].id);
-      }
-      if (suspendedRes.status === "fulfilled") setSuspendedInstitutions(suspendedRes.value);
-      if (statsRes.status === "fulfilled" && statsRes.value.success) setStats(statsRes.value.data);
-      if (logsRes.status === "fulfilled") {
-        setAuditLogs(logsRes.value.items);
-        setAuditTotal(logsRes.value.total);
+        if (statsRes.status === "fulfilled" && statsRes.value.success) setStats(statsRes.value.data);
+        if (alertsRes.status === "fulfilled") {
+          setSecurityAlerts(alertsRes.value);
+          setChainStatus(alertsRes.value.audit_chain);
+        }
+        if (statsRes.status === "rejected" || alertsRes.status === "rejected") {
+          throw new Error("overview data incomplete");
+        }
+      },
+      pending: async () => setPendingInstitutions(await listPendingInstitutions()),
+      approved: async () => {
+        const list = await listApprovedInstitutions();
+        setApprovedInstitutions(list);
+        setSelectedInstitutionId((current) => current || list[0]?.id || "");
+      },
+      suspended: async () => setSuspendedInstitutions(await listSuspendedInstitutions()),
+      audit: async () => {
+        const page = await listAuditLogs(AUDIT_LIMIT, nextAuditOffset, auditFilters);
+        setAuditLogs(page.items);
+        setAuditTotal(page.total);
         setAuditOffset(nextAuditOffset);
-      }
-      if (alertsRes.status === "fulfilled") {
-        setSecurityAlerts(alertsRes.value);
-        setChainStatus(alertsRes.value.audit_chain);
-      }
+      },
+    };
 
-      const sections = ["pending institutions", "approved institutions", "suspended institutions", "overview", "audit logs", "security alerts"];
-      const failed = [pendingRes, approvedRes, suspendedRes, statsRes, logsRes, alertsRes]
-        .flatMap((result, index) => result.status === "rejected" ? [sections[index]] : []);
+    try {
+      const results = await Promise.allSettled(todo.map((section) => run[section]()));
+      const failed: string[] = [];
+      results.forEach((result, index) => {
+        const section = todo[index];
+        if (result.status === "fulfilled") loadedRef.current.add(section);
+        else failed.push(SECTION_LABELS[section]);
+      });
       if (failed.length) {
         setLoadError(`Could not refresh ${failed.join(", ")}. Some information may be missing or out of date.`);
       }
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "Failed to load admin data.", "error");
     } finally {
-      setLoading(false);
+      todo.forEach((section) => inFlightRef.current.delete(section));
+      if (blocksView) setLoading(false);
     }
   }
 
@@ -186,14 +248,72 @@ function AdminPageContent() {
   }, [currentUser]);
 
   useEffect(() => {
+    const missing = (TAB_SECTIONS[activeTab] ?? []).filter((section) => !loadedRef.current.has(section));
+    if (hasFetchedRef.current && missing.length > 0) void loadAdminData(auditOffset, missing);
     if (activeTab === "manage_users" && allUsers.length === 0) {
       void loadAllUsers();
     }
     if (activeTab === "disputes") {
       void loadDisputes();
     }
+    if (activeTab === "archived" && !archivedLoaded && !archivedLoading) {
+      void loadArchivedInstitutions();
+    }
+    if (activeTab === "audit" && !auditMetaLoaded) {
+      void loadAuditFilterOptions();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab]);
+
+  // Options for the audit filters: every action ever logged + every institution (any status).
+  async function loadAuditFilterOptions() {
+    setAuditMetaLoaded(true);
+    const [actionsRes, institutionsRes] = await Promise.allSettled([listAuditActions(), listAllInstitutions()]);
+    if (actionsRes.status === "fulfilled") setAuditActions(actionsRes.value);
+    if (institutionsRes.status === "fulfilled") {
+      setAuditInstitutions(
+        institutionsRes.value
+          .map(({ id, name, code }) => ({ id, name, code }))
+          .sort((a, b) => a.name.localeCompare(b.name)),
+      );
+    }
+    if (actionsRes.status === "rejected" || institutionsRes.status === "rejected") {
+      setAuditMetaLoaded(false); // allow a retry the next time the tab is opened
+      showToast("Could not load the audit filter options.", "error");
+    }
+  }
+
+  // Fetch just the audit page for the given filters (no need to reload the rest of the console).
+  async function loadAuditPage(offset: number, filters: AuditLogFilters) {
+    setAuditFiltering(true);
+    try {
+      const page = await listAuditLogs(AUDIT_LIMIT, offset, filters);
+      setAuditLogs(page.items);
+      setAuditTotal(page.total);
+      setAuditOffset(offset);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to load audit logs.", "error");
+    } finally {
+      setAuditFiltering(false);
+    }
+  }
+
+  function handleAuditFilterChange(next: { institution_id: string; action: string }) {
+    setAuditFilters(next);
+    void loadAuditPage(0, next);
+  }
+
+  async function loadArchivedInstitutions() {
+    setArchivedLoading(true);
+    try {
+      setArchivedInstitutions(await listArchivedInstitutions());
+      setArchivedLoaded(true);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to load archived institutions.", "error");
+    } finally {
+      setArchivedLoading(false);
+    }
+  }
 
   async function handleVerifyChain() {
     setVerifyingChain(true);
@@ -215,7 +335,9 @@ function AdminPageContent() {
     setExportingAudit(true);
     try {
       const { resolveApiBase } = await import("@/lib/api");
-      const res = await fetch(`${resolveApiBase()}/admin/audit-logs/export`, { credentials: "include", cache: "no-store" });
+      // The CSV follows the same institution / action filter as the table on screen.
+      const query = auditFilterQuery(auditFilters);
+      const res = await fetch(`${resolveApiBase()}/admin/audit-logs/export${query ? `?${query}` : ""}`, { credentials: "include", cache: "no-store" });
       if (!res.ok) throw new Error("Export failed");
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
@@ -360,12 +482,26 @@ function AdminPageContent() {
       if (inlineAction.type === "suspend") {
         await suspendInstitution(inlineAction.institutionId);
         showToast("Institution suspended.", "success");
+      } else if (inlineAction.type === "archive") {
+        const reason = archiveReason.trim();
+        if (!reason) {
+          showToast("An archive reason is required.", "error");
+          return;
+        }
+        await archiveInstitution(inlineAction.institutionId, reason);
+        showToast("Institution archived.", "success");
+        setArchiveReason("");
+        await loadArchivedInstitutions();
       } else if (inlineAction.type === "reject") {
         await rejectInstitution(inlineAction.institutionId);
         showToast("Institution rejected and removed.", "success");
       } else if (inlineAction.type === "reactivate") {
         await reactivateInstitution(inlineAction.institutionId);
         showToast("Institution reactivated.", "success");
+      } else if (inlineAction.type === "restore") {
+        await restoreInstitution(inlineAction.institutionId);
+        showToast("Institution restored to Suspended.", "success");
+        await loadArchivedInstitutions();
       } else if (inlineAction.type === "delete") {
         await deleteInstitution(inlineAction.institutionId);
         showToast("Institution deleted permanently.", "success");
@@ -472,6 +608,21 @@ function AdminPageContent() {
               </AdminTabErrorBoundary>
             )}
 
+            {activeTab === "archived" && (
+              <AdminTabErrorBoundary tabName="Archived Institutions" onRetry={() => void loadArchivedInstitutions()}>
+                {archivedLoading && !archivedLoaded ? (
+                  <CardSkeleton />
+                ) : (
+                  <AdminInstitutionsTab
+                    variant="archived"
+                    institutions={archivedInstitutions}
+                    onApprove={() => {}}
+                    onSelectAction={setInlineAction}
+                  />
+                )}
+              </AdminTabErrorBoundary>
+            )}
+
             {activeTab === "documents" && (
               <AdminTabErrorBoundary tabName="Documents">
                 <AdminDocumentsTab />
@@ -487,6 +638,12 @@ function AdminPageContent() {
             {activeTab === "audit" && (
               <AdminTabErrorBoundary tabName="Audit Logs" onRetry={() => void loadAdminData()}>
                 <AdminAuditTab
+                  institutions={auditInstitutions}
+                  actions={auditActions}
+                  filterInstitutionId={auditFilters.institution_id}
+                  filterAction={auditFilters.action}
+                  filtering={auditFiltering}
+                  onFilterChange={handleAuditFilterChange}
                   auditLogs={auditLogs}
                   auditTotal={auditTotal}
                   auditOffset={auditOffset}
@@ -496,7 +653,7 @@ function AdminPageContent() {
                   exportingAudit={exportingAudit}
                   onVerifyChain={() => void handleVerifyChain()}
                   onExportAudit={() => void handleExportAudit()}
-                  onPageChange={(offset) => void loadAdminData(offset)}
+                  onPageChange={(offset) => void loadAuditPage(offset, auditFilters)}
                 />
               </AdminTabErrorBoundary>
             )}
@@ -570,28 +727,39 @@ function AdminPageContent() {
         busy={actionBusy}
         title={
           inlineAction?.type === "suspend" ? "Suspend Institution" :
+          inlineAction?.type === "archive" ? "Archive Institution" :
           inlineAction?.type === "reject" ? "Reject Institution" :
           inlineAction?.type === "reactivate" ? "Reactivate Institution" :
+          inlineAction?.type === "restore" ? "Restore Institution" :
           "Delete Institution"
         }
         message={
           inlineAction?.type === "suspend"
-            ? `Suspend "${inlineAction.institutionName}"? Their users will lose access immediately.`
+            ? `Suspend "${inlineAction.institutionName}"? This means under investigation: their users lose access and public verification fails. It is not an archive (closed in good standing).`
+            : inlineAction?.type === "archive"
+            ? `Archive "${inlineAction.institutionName}"? This means closed in good standing, not under investigation. Graduates' credentials stay authentic as issued. Verifiers will see that the issuer is no longer on the platform, so those credentials cannot be confirmed as current. The reason you enter is shown to them.`
             : inlineAction?.type === "reject"
             ? `Reject "${inlineAction.institutionName}"? This will permanently remove their application and notify them by email.`
             : inlineAction?.type === "reactivate"
             ? `Reactivate "${inlineAction.institutionName}"? They will regain full access.`
+            : inlineAction?.type === "restore"
+            ? `Restore "${inlineAction?.institutionName}" from the archive? It returns to Suspended and stays locked out until you reactivate it.`
             : `Permanently delete "${inlineAction?.institutionName}"? This cannot be undone.`
         }
         confirmLabel={
           inlineAction?.type === "suspend" ? "Suspend" :
+          inlineAction?.type === "archive" ? "Archive" :
           inlineAction?.type === "reject" ? "Reject" :
           inlineAction?.type === "reactivate" ? "Reactivate" :
+          inlineAction?.type === "restore" ? "Restore" :
           "Delete Permanently"
         }
-        danger={inlineAction?.type === "delete" || inlineAction?.type === "suspend" || inlineAction?.type === "reject"}
+        danger={inlineAction?.type === "delete" || inlineAction?.type === "suspend" || inlineAction?.type === "reject" || inlineAction?.type === "archive"}
+        reasonLabel="Archive reason (shown to verifiers)"
+        reason={archiveReason}
+        onReasonChange={inlineAction?.type === "archive" ? setArchiveReason : undefined}
         onConfirm={() => void handleConfirmAction()}
-        onCancel={() => setInlineAction(null)}
+        onCancel={() => { setInlineAction(null); setArchiveReason(""); }}
       />
 
     {/* Verification Checklist Modal */}

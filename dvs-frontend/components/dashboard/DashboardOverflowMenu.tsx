@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { useDashboardAuth } from "@/lib/dashboard-auth";
+import { getEffectiveRole } from "@/lib/services/auth";
 
 const OVERFLOW_LINKS = [
   { href: "/dashboard/billing", label: "Plan & Billing", roles: ["institution_admin"] as const },
@@ -27,7 +28,7 @@ export default function DashboardOverflowMenu({ compact = false }: { compact?: b
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
-  const links = OVERFLOW_LINKS.filter((l) => (l.roles as readonly string[]).includes(user.role));
+  const links = OVERFLOW_LINKS.filter((l) => (l.roles as readonly string[]).includes(getEffectiveRole(user)));
 
   useEffect(() => {
     if (links.length === 0) return;

@@ -33,7 +33,7 @@ export default function NewTemplatePage() {
       formData.append("name", name);
       formData.append("file", file);
 
-      const res = await apiFetchWithAuth<{ success: boolean; data: { id: string } }>("/templates/", {
+      const res = await apiFetchWithAuth<{ success: boolean; data: { id: string } }>("/templates", {
         method: "POST",
         body: formData,
       });

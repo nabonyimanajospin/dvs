@@ -7,15 +7,17 @@ import { useEffect, useMemo } from "react";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
 import { useInstitutionSettings } from "@/lib/hooks/useInstitutionSettings";
 import { getDashboardNavItems, isDashboardNavActive } from "@/lib/permissions";
+import { getEffectiveRole } from "@/lib/services/auth";
 
 export default function DashboardMobileNav() {
   const pathname = usePathname();
   const router = useRouter();
   const { user } = useDashboardAuth();
   const { holderLabelPlural } = useInstitutionSettings();
+  const effectiveRole = getEffectiveRole(user);
   const items = useMemo(
-    () => getDashboardNavItems(user.role, holderLabelPlural),
-    [user.role, holderLabelPlural],
+    () => getDashboardNavItems(effectiveRole, holderLabelPlural),
+    [effectiveRole, holderLabelPlural],
   );
 
   useEffect(() => {

@@ -152,8 +152,14 @@ def snapshot_diverged_fields(document: Any) -> list[str]:
         "file_sha256": document.file_sha256 or None,
         "institution_code": institution_code.strip().upper(),
         "academic_records": [],
-        # metadata_hash is not on the model row — skip for live comparison
     }
+    # Evidence metadata is signed through its hash; recompute it from the live row.
+    from app.services.evidence_metadata import metadata_canonical_hash
+
+    try:
+        live["metadata_hash"] = metadata_canonical_hash(getattr(document, "document_metadata", None) or {})
+    except Exception:  # unhashable live metadata: report nothing rather than guess
+        pass
 
     student = getattr(document, "student", None)
     if student and getattr(student, "academic_records", None):

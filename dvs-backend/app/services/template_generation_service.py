@@ -8,10 +8,13 @@ from reportlab.pdfbase import pdfmetrics
 import pypdf
 from typing import Dict
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
+from app.core.database import SessionLocal
 from app.models.document_template import DocumentTemplate
+from app.models.template_generation_job import TemplateGenerationJob
 from app.models.user import User
+from app.services.bulk_document_service import ALLOWED_DOCUMENT_TYPES
 from app.services.template_service import get_template
 from app.services.document_service import create_document_record
 from app.services.storage import storage
@@ -103,7 +106,13 @@ def generate_single_document(db: Session, actor: User, template: DocumentTemplat
         mock_file = MockUploadFile(final_pdf_content)
 
         holder_name = row_data.get("holder_name") or row_data.get("student_name", "Unknown")
-        document_type = row_data.get("document_type", template.name)
+        raw_type = row_data.get("document_type")
+        if raw_type is None or not str(raw_type).strip():
+            raise ValueError("document_type is required")
+        document_type = str(raw_type).strip().upper()
+        if document_type not in ALLOWED_DOCUMENT_TYPES:
+            allowed = ", ".join(sorted(ALLOWED_DOCUMENT_TYPES))
+            raise ValueError(f"document_type must be one of: {allowed}")
         department = row_data.get("department", "General")
         
         try:
@@ -115,7 +124,7 @@ def generate_single_document(db: Session, actor: User, template: DocumentTemplat
             db=db,
             actor=actor,
             holder_name=holder_name,
-            document_type=document_type[:10], # Truncate to ensure it fits or assume mapped
+            document_type=document_type,
             department=department,
             issue_year=issue_year,
             grade_class=row_data.get("grade_class"),
@@ -133,40 +142,94 @@ def generate_single_document(db: Session, actor: User, template: DocumentTemplat
         return "", False, "Document could not be generated."
 
 
-def process_template_bulk_job(db: Session, actor: User, template_id: UUID, csv_content: str, result_tracker: dict, qr_position: str = "bottom_right"):
+def _finish_job(db: Session, job: TemplateGenerationJob, status: str, error: str | None = None) -> None:
+    job.status = status
+    job.error = error
+    job.finished_at = datetime.now(timezone.utc)
+    db.commit()
+
+
+def mark_interrupted_template_jobs(db: Session) -> int:
+    """A restart cannot finish a PDF that was mid-write. Record that the batch stopped."""
+    now = datetime.now(timezone.utc)
+    rows = (
+        db.query(TemplateGenerationJob)
+        .filter(TemplateGenerationJob.status == "processing")
+        .all()
+    )
+    for job in rows:
+        job.status = "interrupted"
+        job.error = (
+            "Generation stopped before the batch finished. "
+            "Documents already created are saved. Run the remaining rows again."
+        )
+        job.finished_at = now
+    if rows:
+        db.commit()
+    return len(rows)
+
+
+def process_template_bulk_job(actor_id: UUID, template_id: UUID, csv_content: str, job_id: UUID, qr_position: str = "bottom_right"):
+    """Run generation on a fresh session and record progress on the job row."""
+    db = SessionLocal()
     try:
+        job = db.query(TemplateGenerationJob).filter(TemplateGenerationJob.id == job_id).first()
+        if not job or job.status != "processing":
+            return
+
+        actor = (
+            db.query(User)
+            .options(joinedload(User.institution))
+            .filter(User.id == actor_id)
+            .first()
+        )
+        if not actor or not actor.institution_id or actor.institution_id != job.institution_id:
+            _finish_job(db, job, "failed", "Bulk generation failed. Check the CSV and template, then try again.")
+            return
+
         template = get_template(db, actor.institution_id, template_id)
         storage_backend = storage()
         pdf_content = storage_backend.read(template.template_file_url)
-        
+
         reader = csv.DictReader(io.StringIO(csv_content))
         headers = [header.strip() if header else "" for header in (reader.fieldnames or [])]
         reader.fieldnames = headers
-        
+
         required_fields = [f["name"] for f in template.fields]
         for req in required_fields:
             if req not in headers:
-                result_tracker["status"] = "failed"
-                result_tracker["error"] = f"Missing CSV column '{req}'"
+                _finish_job(db, job, "failed", f"Missing CSV column '{req}'")
                 return
 
         success_count = 0
         failure_count = 0
-        
+
         for row in reader:
+            if job.status != "processing":
+                break
             if "qr_position" not in row:
                 row["qr_position"] = qr_position
             _public_document_id, success, _error = generate_single_document(db, actor, template, row, pdf_content)
+            job = db.query(TemplateGenerationJob).filter(TemplateGenerationJob.id == job_id).first()
+            if not job or job.status != "processing":
+                return
             if success:
                 success_count += 1
             else:
                 failure_count += 1
-                
-        result_tracker["status"] = "completed"
-        result_tracker["success"] = success_count
-        result_tracker["failed"] = failure_count
+            job.success_count = success_count
+            job.failed_count = failure_count
+            db.commit()
+
+        job = db.query(TemplateGenerationJob).filter(TemplateGenerationJob.id == job_id).first()
+        if job and job.status == "processing":
+            _finish_job(db, job, "completed")
 
     except Exception as e:
         logger.error("Bulk generation job failed (%s)", type(e).__name__)
-        result_tracker["status"] = "failed"
-        result_tracker["error"] = "Bulk generation failed. Check the CSV and template, then try again."
+        db.rollback()
+        job = db.query(TemplateGenerationJob).filter(TemplateGenerationJob.id == job_id).first()
+        if job and job.status == "processing":
+            _finish_job(db, job, "failed", "Bulk generation failed. Check the CSV and template, then try again.")
+    finally:
+        db.close()

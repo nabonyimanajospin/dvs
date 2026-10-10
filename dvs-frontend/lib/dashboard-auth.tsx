@@ -7,22 +7,14 @@ import {
   useEffect,
   useMemo,
   useRef,
-  useState,
   type ReactNode,
 } from "react";
 import { usePathname, useRouter } from "next/navigation";
 
 import { CardSkeleton } from "@/components/Skeleton";
 import SessionRecovery from "@/components/auth/SessionRecovery";
-import { subscribeToAuthState } from "@/lib/auth";
-import {
-  clearAuthCache,
-  getCachedUser,
-  getDefaultRouteForRole,
-  refreshCurrentUser,
-  resolveCurrentUser,
-  type CurrentUser,
-} from "@/lib/services/auth";
+import { getDefaultRouteForRole, type CurrentUser } from "@/lib/services/auth";
+import { useSessionUser } from "@/lib/session-user";
 
 const INSTITUTION_ROLES = new Set<CurrentUser["role"]>([
   "institution_admin",
@@ -85,101 +77,25 @@ function DashboardAuthShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const pathnameRef = useRef(pathname);
   pathnameRef.current = pathname;
-
-  const [user, setUser] = useState<CurrentUser | null>(() => getCachedUser());
-  const [bootstrapping, setBootstrapping] = useState(() => getCachedUser() === null);
-  const [sessionError, setSessionError] = useState("");
+  const { user, ready, sessionError, refreshUser: refreshSession } = useSessionUser();
 
   useEffect(() => {
-    let cancelled = false;
-
-    async function bootstrap() {
-      const seeded = getCachedUser();
-      if (seeded) {
-        setUser(seeded);
-        setBootstrapping(false);
-        // Validate in background without blocking the UI
-        resolveCurrentUser()
-          .then((current) => {
-            if (cancelled) return;
-            if (!current) {
-              const next = encodeURIComponent(pathnameRef.current);
-              router.replace(`/login?next=${next}`);
-              return;
-            }
-            setUser(current);
-          })
-          .catch(() => {
-            // Ignore network errors on background probe; cookie will be validated by the backend on next API call
-          });
-        return;
-      }
-
-      const current = await resolveCurrentUser();
-      if (cancelled) return;
-
-      if (!current) {
-        setBootstrapping(false);
-        const next = encodeURIComponent(pathnameRef.current);
-        router.replace(`/login?next=${next}`);
-        return;
-      }
-
-      setUser(current);
-      setBootstrapping(false);
+    if (!ready || sessionError) return;
+    if (!user) {
+      router.replace(`/login?next=${encodeURIComponent(pathnameRef.current)}`);
+      return;
     }
-
-    void bootstrap().catch((error) => {
-      if (!cancelled) { setSessionError(error instanceof Error ? error.message : "Connection unavailable."); setBootstrapping(false); }
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [router]);
-
-  useEffect(() => {
-    if (!user || bootstrapping) return;
     applyGateRedirects(user, pathname, router);
-  }, [user, pathname, router, bootstrapping]);
-
-  useEffect(() => {
-    if (bootstrapping) return;
-
-    return subscribeToAuthState(() => {
-      const cached = getCachedUser();
-      if (cached) {
-        setUser(cached);
-        setBootstrapping(false);
-        return;
-      }
-      clearAuthCache();
-      setUser(null);
-      setBootstrapping(true);
-
-      void (async () => {
-        const current = await resolveCurrentUser({ force: true });
-        if (!current) {
-          router.replace(`/login?next=${encodeURIComponent(pathnameRef.current)}`);
-          return;
-        }
-        setUser(current);
-        setBootstrapping(false);
-      })().catch((error) => { setSessionError(error instanceof Error ? error.message : "Connection unavailable."); setBootstrapping(false); });
-    });
-  }, [bootstrapping, router]);
+  }, [user, ready, sessionError, pathname, router]);
 
   const refreshUser = useCallback(async (): Promise<CurrentUser | null> => {
-    const current = await refreshCurrentUser();
+    const current = await refreshSession();
     if (!current) {
-      const next = encodeURIComponent(pathnameRef.current);
-      router.replace(`/login?next=${next}`);
+      router.replace(`/login?next=${encodeURIComponent(pathnameRef.current)}`);
       return null;
     }
-    setUser(current);
-    setBootstrapping(false);
     return current;
-  }, [router]);
+  }, [refreshSession, router]);
 
   const value = useMemo(
     () => (user ? { user, refreshUser } : null),
@@ -188,7 +104,7 @@ function DashboardAuthShell({ children }: { children: ReactNode }) {
 
   if (sessionError) return <SessionRecovery message={sessionError} />;
 
-  if (bootstrapping || !value || !INSTITUTION_ROLES.has(value.user.role)) {
+  if (!ready || !value || !INSTITUTION_ROLES.has(value.user.role)) {
     return (
       <div className="container-page py-10">
         <div className="mx-auto max-w-2xl space-y-4">

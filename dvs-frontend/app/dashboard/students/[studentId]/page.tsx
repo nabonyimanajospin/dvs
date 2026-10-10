@@ -14,6 +14,7 @@ import {
   type AcademicRecordCreate,
 } from "@/lib/services/students";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
+import { getEffectiveRole } from "@/lib/services/auth";
 import { CardSkeleton } from "@/components/Skeleton";
 import { showToast } from "@/lib/toast";
 import GradeSpreadsheet from "@/components/GradeSpreadsheet";
@@ -90,7 +91,7 @@ export default function StudentDetailPage({ params }: { params: Promise<{ studen
 
   useEffect(() => { void load(); }, [studentId]);
 
-  const canWrite = currentUser.role === "institution_admin" || currentUser.role === "registrar";
+  const canWrite = ["institution_admin", "registrar"].includes(getEffectiveRole(currentUser));
 
   async function handleSave(e: FormEvent) {
     e.preventDefault();

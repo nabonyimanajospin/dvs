@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import logging
+import uuid
 import zipfile
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -31,11 +32,41 @@ from app.services import upload_validation
 REQUIRED_COLUMNS = {
     "holder_name",
     "document_type",
+    "holder_email",
+    "pdf_filename",
+    "qr_position",
+}
+OPTIONAL_COLUMNS = {
     "department",
     "issue_year",
-    "pdf_filename",
+    "grade_class",
+    "custom_id",
+    "evidence_type",
+    "student_number",
 }
 ALLOWED_DOCUMENT_TYPES = {"DEG", "TRN", "CRS", "LIC", "CRT"}
+DOCUMENT_TYPE_ALIASES = {
+    "DEG": "DEG",
+    "DEGREE": "DEG",
+    "BACHELOR": "DEG",
+    "MASTER": "DEG",
+    "DOCTORATE": "DEG",
+    "PHD": "DEG",
+    "TRN": "TRN",
+    "TRANSCRIPT": "TRN",
+    "ACADEMIC TRANSCRIPT": "TRN",
+    "CRS": "CRS",
+    "COURSE": "CRS",
+    "COURSE CERTIFICATE": "CRS",
+    "LIC": "LIC",
+    "LICENCE": "LIC",
+    "LICENSE": "LIC",
+    "CRT": "CRT",
+    "CERTIFICATE": "CRT",
+    "DIPLOMA": "CRT",
+    "DIP": "CRT",
+}
+ALLOWED_QR_POSITIONS = {"top_left", "top_right", "bottom_left", "bottom_right"}
 MAX_BULK_ROWS = 200
 MAX_BULK_CSV_BYTES = 2 * 1024 * 1024  # 2 MB
 MAX_ZIP_BYTES = 100 * 1024 * 1024  # 100 MB
@@ -134,7 +165,8 @@ def _safe_zip_member_name(name: str) -> str | None:
     if any(part == ".." for part in parts):
         return None
     basename = Path(normalized).name
-    if not basename.lower().endswith(".pdf"):
+    ext = Path(basename).suffix.lower()
+    if ext not in {".pdf", ".jpg", ".jpeg", ".png", ".webp"}:
         return None
     return basename
 
@@ -172,17 +204,35 @@ def load_pdfs_from_zip(zip_bytes: bytes) -> dict[str, bytes]:
             if key in pdfs:
                 raise HTTPException(
                     status_code=400,
-                    detail=f"Duplicate PDF filename in ZIP: {basename}",
+                    detail=f"Duplicate document filename in ZIP: {basename}",
                 )
             data = zf.read(info)
+            ext = Path(basename).suffix.lower()
+            if ext in {".jpg", ".jpeg", ".png", ".webp"}:
+                try:
+                    from PIL import Image
+                    img = Image.open(io.BytesIO(data))
+                    if img.mode in ("RGBA", "P"):
+                        img = img.convert("RGB")
+                    buf = io.BytesIO()
+                    img.save(buf, format="PDF", resolution=150.0)
+                    data = buf.getvalue()
+                except Exception as exc:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Image '{basename}' could not be processed into PDF: {exc}",
+                    ) from exc
             try:
                 upload_validation.validate_pdf_content(data)
             except HTTPException as exc:
                 raise HTTPException(
                     status_code=400,
-                    detail=f"ZIP entry '{basename}' is not a valid PDF: {exc.detail}",
+                    detail=f"ZIP entry '{basename}' is not a valid document: {exc.detail}",
                 ) from exc
             pdfs[key] = data
+            stem_pdf_key = f"{Path(basename).stem.casefold()}.pdf"
+            if stem_pdf_key not in pdfs:
+                pdfs[stem_pdf_key] = data
 
     if not pdfs:
         raise HTTPException(
@@ -235,15 +285,17 @@ def parse_bulk_csv(csv_text: str, terms_agreed: bool) -> tuple[list[dict], list[
             if key is not None
         }
         holder_name = row.get("holder_name", "")
-        document_type = row.get("document_type", "").upper()
-        department = row.get("department", "")
-        issue_year_text = row.get("issue_year", "")
+        raw_doc_type = row.get("document_type", "").strip().upper()
+        document_type = DOCUMENT_TYPE_ALIASES.get(raw_doc_type, raw_doc_type)
+        department = (row.get("department") or "").strip() or "General"
+        issue_year_text = (row.get("issue_year") or "").strip()
         grade_class = row.get("grade_class") or None
         custom_id = row.get("custom_id") or None
         evidence_type_csv = row.get("evidence_type", "").strip() or None
         holder_email_csv = row.get("holder_email", "").strip() or None
         pdf_filename = row.get("pdf_filename", "").strip()
         student_number = row.get("student_number", "").strip() or None
+        qr_position = (row.get("qr_position") or "").strip().lower().replace(" ", "_")
 
         if not holder_name:
             failed.append({"row": row_number, "error": "holder_name is required"})
@@ -253,41 +305,60 @@ def parse_bulk_csv(csv_text: str, terms_agreed: bool) -> tuple[list[dict], list[
             continue
         if document_type not in ALLOWED_DOCUMENT_TYPES:
             allowed = ", ".join(sorted(ALLOWED_DOCUMENT_TYPES))
-            failed.append({"row": row_number, "error": f"document_type must be one of: {allowed}"})
-            continue
-        if not department:
-            failed.append({"row": row_number, "error": "department is required"})
-            continue
-        if not issue_year_text.isdigit():
-            failed.append({"row": row_number, "error": f"issue_year must be a number, got '{issue_year_text}'"})
+            failed.append({"row": row_number, "error": f"document_type must be one of: {allowed} (e.g. Degree, Certificate, Transcript)"})
             continue
 
-        issue_year = int(issue_year_text)
-        if issue_year < 1900:
-            failed.append({"row": row_number, "error": "issue_year cannot be before 1900"})
+        if not issue_year_text:
+            issue_year = current_year
+        elif not issue_year_text.isdigit():
+            failed.append({"row": row_number, "error": f"issue_year must be a number, got '{issue_year_text}'"})
             continue
-        if issue_year > current_year:
+        else:
+            issue_year = int(issue_year_text)
+            if issue_year < 1900:
+                failed.append({"row": row_number, "error": "issue_year cannot be before 1900"})
+                continue
+            if issue_year > current_year:
+                failed.append({
+                    "row": row_number,
+                    "error": f"Issue year cannot be in the future. Current year is {current_year}",
+                })
+                continue
+
+        if not qr_position:
             failed.append({
                 "row": row_number,
-                "error": f"Issue year cannot be in the future. Current year is {current_year}",
+                "error": "qr_position is required (bottom_right, bottom_left, top_left, top_right)",
             })
             continue
+        if qr_position not in ALLOWED_QR_POSITIONS:
+            allowed_qr = ", ".join(sorted(ALLOWED_QR_POSITIONS))
+            failed.append({"row": row_number, "error": f"qr_position must be one of: {allowed_qr}"})
+            continue
+
         if grade_class and len(grade_class) > 80:
             failed.append({"row": row_number, "error": "grade_class cannot be longer than 80 characters"})
             continue
         if not pdf_filename:
             failed.append({"row": row_number, "error": "pdf_filename is required"})
             continue
-        if not pdf_filename.lower().endswith(".pdf"):
-            failed.append({"row": row_number, "error": "pdf_filename must end with .pdf"})
+        valid_exts = (".pdf", ".jpg", ".jpeg", ".png", ".webp")
+        if not pdf_filename.lower().endswith(valid_exts):
+            failed.append({"row": row_number, "error": "pdf_filename must end with .pdf, .jpg, or .png"})
             continue
         pdf_key = Path(pdf_filename.replace("\\", "/")).name.casefold()
         if pdf_key in seen_pdfs:
             failed.append({"row": row_number, "error": f"Duplicate pdf_filename in this CSV: {pdf_filename}"})
             continue
 
+        if not holder_email_csv:
+            failed.append({"row": row_number, "error": "holder_email is required"})
+            continue
         try:
             holder_email_csv = _normalize_optional_email(holder_email_csv)
+            if not holder_email_csv:
+                failed.append({"row": row_number, "error": "holder_email is required"})
+                continue
         except ValueError:
             failed.append({"row": row_number, "error": "holder_email is invalid"})
             continue
@@ -329,6 +400,7 @@ def parse_bulk_csv(csv_text: str, terms_agreed: bool) -> tuple[list[dict], list[
                 "evidence_type": evidence_type_csv,
                 "holder_email": holder_email_csv,
                 "student_number": student_number,
+                "qr_position": qr_position,
                 "pdf_filename": Path(pdf_filename.replace("\\", "/")).name,
                 "pdf_key": pdf_key,
             }
@@ -411,6 +483,9 @@ def register_bulk_documents(
                     student_id = student.id
 
                 source = upload_from_bytes(parsed["pdf_filename"], pdf_bytes)
+                doc_meta = {}
+                if parsed.get("qr_position"):
+                    doc_meta["qr_position"] = parsed["qr_position"]
                 doc = create_document_record(
                     db=db,
                     actor=actor,
@@ -432,11 +507,13 @@ def register_bulk_documents(
                         or getattr(actor.institution, "default_evidence_type", "full_transcript")
                         or "full_transcript"
                     ),
+                    document_metadata=doc_meta or None,
                     holder_email=parsed.get("holder_email"),
                     student_id=student_id,
                     storage_artifacts=row_storage_artifacts,
                 )
                 registered_item = {
+                    "id": str(getattr(doc, "id", None) or uuid.uuid4()),
                     "row": parsed["row"],
                     "holder_name": doc.holder_name,
                     "document_type": doc.document_type,

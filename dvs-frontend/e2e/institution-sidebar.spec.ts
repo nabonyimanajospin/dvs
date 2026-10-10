@@ -27,6 +27,8 @@ test("institution sidebar collapses to an accessible rail and can stay pinned op
     return route.fulfill({ status: 503, json: { success: false } });
   });
 
+  // Below 1280px wide the menu starts as a collapsed rail.
+  await page.setViewportSize({ width: 1100, height: 800 });
   await page.goto("/dashboard");
 
   const sidebar = page.locator("aside").filter({ has: page.getByRole("navigation", { name: "Dashboard sections" }) });
@@ -48,6 +50,47 @@ test("institution sidebar collapses to an accessible rail and can stay pinned op
   await expect(sidebar.getByRole("button", { name: "Unpin expanded navigation" })).toHaveAttribute("aria-expanded", "true");
   await page.locator("body").click({ position: { x: 500, y: 100 } });
   await expect(sidebar).toHaveCSS("width", "240px");
+});
+
+test("a new visitor on a wide screen sees the labelled menu, and the choice is remembered", async ({ page, isMobile }) => {
+  test.skip(isMobile, "Desktop sidebar is replaced by the mobile dashboard navigation.");
+
+  await page.context().addCookies([
+    { name: "access_token", value: "test.access.token", url: "http://localhost:3000" },
+  ]);
+  await page.route("**/api/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/auth/me")) {
+      return route.fulfill({
+        json: {
+          success: true,
+          data: {
+            id: "test-institution-admin",
+            email: "admin@example.test",
+            role: "institution_admin",
+            institution_id: "test-institution",
+            terms_agreed: true,
+            must_change_password: false,
+          },
+        },
+      });
+    }
+    return route.fulfill({ status: 503, json: { success: false } });
+  });
+
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto("/dashboard");
+  const sidebar = page.locator("aside").filter({ has: page.getByRole("navigation", { name: "Dashboard sections" }) });
+
+  // First visit on a wide screen: expanded without hovering.
+  await expect(sidebar).toHaveCSS("width", "240px");
+
+  // Unpin it; the choice survives a reload even on this wide screen.
+  await sidebar.getByRole("button", { name: "Unpin expanded navigation" }).click();
+  await page.locator("body").click({ position: { x: 700, y: 300 } }); // leave the menu: no hover, no focus
+  await expect(sidebar).toHaveCSS("width", "72px");
+  await page.reload();
+  await expect(sidebar).toHaveCSS("width", "72px");
 });
 
 test("a mounted institution dashboard returns to sign-in after session expiry", async ({ page, isMobile }) => {
@@ -150,7 +193,7 @@ test("registrars can generate a template batch through the authenticated API flo
         },
       });
     }
-    if (path.endsWith("/templates/") && request.method() === "GET") {
+    if (/\/templates\/?$/.test(path) && request.method() === "GET") {
       return route.fulfill({
         json: { success: true, data: [{ id: "template-1", name: "Degree Certificate", created_at: "2026-01-01", fields: [] }] },
       });
@@ -190,6 +233,7 @@ test("registrars see plan guidance without requesting administrator-only billing
     { name: "access_token", value: "test.registrar.token", url: "http://localhost:3000" },
   ]);
   let billingRequests = 0;
+  let studentPortalRequests = 0;
   await page.route("**/api/v1/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/auth/me")) {
@@ -207,9 +251,10 @@ test("registrars see plan guidance without requesting administrator-only billing
         },
       });
     }
+    if (path.includes("/student-portal/")) studentPortalRequests += 1;
     if (path.endsWith("/institutions/billing")) billingRequests += 1;
-    if (path.endsWith("/templates/")) {
-      return route.fulfill({ status: 403, json: { detail: "Template generation is only available on Professional or Enterprise tiers." } });
+    if (/\/templates\/?$/.test(path)) {
+      return route.fulfill({ status: 403, json: { detail: "Template generation is only available on the Growth and Institutional plans." } });
     }
     return route.fulfill({ status: 503, json: { success: false } });
   });
@@ -219,6 +264,52 @@ test("registrars see plan guidance without requesting administrator-only billing
   await expect(page.getByRole("heading", { name: "Plan access required" })).toBeVisible();
   await expect(page.getByText("Ask your institution administrator to review the subscription.")).toBeVisible();
   expect(billingRequests).toBe(0);
+  expect(studentPortalRequests).toBe(0);
+  await expect(page).toHaveURL(/\/dashboard\/templates/);
+});
+
+test("institution templates page stays signed in when templates load successfully", async ({ page, isMobile }) => {
+  test.skip(isMobile, "This verifies the desktop institution dashboard template screen.");
+
+  await page.context().addCookies([
+    { name: "access_token", value: "test.admin.token", url: "http://localhost:3000" },
+  ]);
+  let studentPortalRequests = 0;
+  await page.route("**/api/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/auth/me")) {
+      return route.fulfill({
+        json: {
+          success: true,
+          data: {
+            id: "test-institution-admin",
+            email: "admin@example.test",
+            role: "institution_admin",
+            institution_id: "test-institution",
+            terms_agreed: true,
+            must_change_password: false,
+          },
+        },
+      });
+    }
+    if (path.includes("/student-portal/")) {
+      studentPortalRequests += 1;
+      return route.fulfill({ status: 401, json: { detail: "Could not validate student credentials" } });
+    }
+    if (/\/templates\/?$/.test(path)) {
+      return route.fulfill({
+        json: { success: true, data: [{ id: "template-1", name: "Degree Certificate", created_at: "2026-01-01" }] },
+      });
+    }
+    return route.fulfill({ status: 503, json: { success: false } });
+  });
+
+  await page.goto("/dashboard/templates");
+
+  await expect(page.getByRole("heading", { name: "Document Templates" })).toBeVisible();
+  await expect(page.getByText("Degree Certificate")).toBeVisible();
+  await expect(page).toHaveURL(/\/dashboard\/templates/);
+  expect(studentPortalRequests).toBe(0);
 });
 
 test("bulk document flow requires its PDF archive and explains saved partial results", async ({ page, isMobile }) => {
@@ -276,6 +367,8 @@ test("bulk document flow requires its PDF archive and explains saved partial res
   });
 
   await page.goto("/dashboard/documents/bulk");
+  // The page opens on "Match certificates"; this test covers the spreadsheet import.
+  await page.getByRole("button", { name: /Spreadsheet import/ }).click();
   const files = page.locator('input[type="file"]');
   await expect(files.nth(1)).toHaveAttribute("required", "");
   await files.nth(0).setInputFiles({
@@ -289,7 +382,7 @@ test("bulk document flow requires its PDF archive and explains saved partial res
     buffer: Buffer.from("mock zip archive"),
   });
 
-  await page.getByRole("button", { name: "Preview Import" }).click();
+  await page.getByRole("button", { name: /Preview Batch/ }).click();
   await expect(page.getByText("Preview only: no records have been saved.")).toBeVisible();
   await page.getByText("I confirm that these document records are authorized for issuance.").click();
   await page.getByRole("button", { name: "Confirm & Register" }).click();

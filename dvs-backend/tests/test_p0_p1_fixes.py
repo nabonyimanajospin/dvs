@@ -203,14 +203,19 @@ def test_security_alerts_endpoint(client):
 
     app.dependency_overrides[admin_endpoints.get_db] = _db_gen
 
-    with patch.object(admin_endpoints, "_verify_audit_chain_service", return_value={"status": "ok", "checked": 10, "message": "ok"}):
+    with patch.object(
+        admin_endpoints,
+        "_verify_audit_chain_service",
+        return_value={"integrity_ok": True, "protected_ok": True, "ok": True, "entries_checked": 10, "message": "ok"},
+    ):
         response = client.get("/api/v1/admin/security-alerts")
 
     app.dependency_overrides.clear()
     assert response.status_code == 200
     body = response.json()
     assert body["success"] is True
-    assert body["data"]["audit_chain"]["status"] == "ok"
+    assert body["data"]["audit_chain"]["ok"] is True
+    assert body["data"]["audit_chain"]["entries_checked"] == 10
     assert body["data"]["failed_logins_today"] == 0
 
 

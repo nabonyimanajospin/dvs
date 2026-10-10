@@ -1,17 +1,21 @@
 import csv
 import io
+import json
+import logging
 import re
 from datetime import date, datetime, timezone
 from email_validator import EmailNotValidError, validate_email
 from urllib.parse import quote
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, ValidationError
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_compliant_roles
+from app.services.search_text import LIKE_ESCAPE, like_contains
 from app.core.cookies import PROOF_ACCESS_COOKIE
 from app.core.config import settings
 from app.core.database import get_db
@@ -26,10 +30,17 @@ from app.services.bulk_document_service import (
     MAX_BULK_CSV_BYTES,
     MAX_BULK_ROWS,
     MAX_ZIP_BYTES,
+    bulk_result,
     load_pdfs_from_zip,
     parse_bulk_csv,
     register_bulk_documents,
     sanitize_csv_cell,
+)
+from app.services.certificate_batch_service import (
+    collect_certificate_pdfs,
+    load_people,
+    propose_matches,
+    rows_from_assignments,
 )
 from app.services.document_service import (
     create_document_record,
@@ -45,6 +56,7 @@ from app.services.rate_limit_redis import RedisRateLimiter
 from app.services.storage import stamped_asset_url
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 _dispute_limiter = (
     RedisRateLimiter(max_requests=3, window_seconds=3600)
     if settings.REDIS_URL
@@ -106,7 +118,7 @@ def get_institution_document_stats(
             func.sum(case((Document.status == DocumentStatus.pending_approval, 1), else_=0)),
             func.sum(case((Document.status == DocumentStatus.expired, 1), else_=0)),
         )
-        .filter(Document.institution_id == actor.institution_id)
+        .filter(Document.institution_id == actor.institution_id, Document.deleted_at.is_(None))
         .one()
     )
     data = {
@@ -121,11 +133,36 @@ def get_institution_document_stats(
     return success_response(data=data, request_id=getattr(request.state, "request_id", None))
 
 
+
+def _day_bounds(date_from: str | None, date_to: str | None):
+    """Turn two optional YYYY-MM-DD days into [start, end) datetimes. The end day is included."""
+    from datetime import date as _date, datetime as _datetime, time as _time, timedelta as _timedelta
+
+    def parse(value: str | None, name: str):
+        if not value or not value.strip():
+            return None
+        try:
+            return _date.fromisoformat(value.strip())
+        except ValueError:
+            raise HTTPException(status_code=400, detail=f"{name} must be a date like 2026-10-31")
+
+    start_day, end_day = parse(date_from, "date_from"), parse(date_to, "date_to")
+    if start_day and end_day and end_day < start_day:
+        raise HTTPException(status_code=400, detail="date_to cannot be before date_from")
+    start = _datetime.combine(start_day, _time.min) if start_day else None
+    end = _datetime.combine(end_day + _timedelta(days=1), _time.min) if end_day else None
+    return start, end
+
+
 @router.get("/verifications")
 def list_institution_verification_logs(
     request: Request,
     limit: int = 50,
     offset: int = 0,
+    outcome: str | None = None,
+    search: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
     db: Session = Depends(get_db),
     actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
 ):
@@ -136,6 +173,25 @@ def list_institution_verification_logs(
     from app.services.verification_service import OUTCOME_VERIFIED, OUTCOME_NOT_FOUND, OUTCOME_REVOKED
     institution_doc_ids = select(Document.public_document_id).where(Document.institution_id == actor.institution_id)
     base_query = db.query(VerificationLog).filter(VerificationLog.public_document_id.in_(institution_doc_ids))
+
+    # Optional filters narrow the list. The summary cards below always show the overall picture.
+    from app.services import verification_service as _vs
+    known_outcomes = {value for name, value in vars(_vs).items() if name.startswith("OUTCOME_")}
+    if outcome and outcome.strip():
+        if outcome.strip().upper() not in known_outcomes:
+            raise HTTPException(status_code=400, detail="Unknown outcome filter")
+        base_query = base_query.filter(VerificationLog.outcome == outcome.strip().upper())
+    if search and search.strip():
+        base_query = base_query.filter(
+            VerificationLog.public_document_id.ilike(like_contains(search), escape=LIKE_ESCAPE)
+        )
+    start, end = _day_bounds(date_from, date_to)
+    if start:
+        base_query = base_query.filter(VerificationLog.checked_at >= start)
+    if end:
+        base_query = base_query.filter(VerificationLog.checked_at < end)
+
+    matching = base_query.count()
     rows = base_query.order_by(VerificationLog.checked_at.desc()).offset(safe_offset).limit(safe_limit).all()
     
     # Single query to fetch outcome counts
@@ -153,7 +209,7 @@ def list_institution_verification_logs(
 
     return success_response(
         data={
-            "total": total,
+            "total": matching,  # rows matching the filters, used for paging
             "limit": safe_limit,
             "offset": safe_offset,
             "summary": {"total": total, "verified": verified, "not_found": not_found, "revoked": revoked},
@@ -188,7 +244,10 @@ def export_institution_documents_csv(
     inst = db.query(Institution).filter(Institution.id == actor.institution_id).first()
     inst_code = inst.code if inst else "institution"
 
-    query = db.query(Document).filter(Document.institution_id == actor.institution_id)
+    query = db.query(Document).filter(
+        Document.institution_id == actor.institution_id,
+        Document.deleted_at.is_(None),
+    )
 
     if status:
         try:
@@ -201,7 +260,7 @@ def export_institution_documents_csv(
         query = query.filter(Document.document_type == document_type)
 
     if department:
-        query = query.filter(Document.department.ilike(f"%{department}%"))
+        query = query.filter(Document.department.ilike(like_contains(department), escape=LIKE_ESCAPE))
 
     if date_from:
         query = query.filter(Document.created_at >= datetime.combine(date_from, datetime.min.time()))
@@ -363,6 +422,9 @@ def list_institution_audit_logs(
     request: Request,
     limit: int = 50,
     offset: int = 0,
+    search: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
     db: Session = Depends(get_db),
     actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
 ):
@@ -378,6 +440,16 @@ def list_institution_audit_logs(
             AuditLog.actor_user_id.in_(institution_user_ids),
         )
     )
+    if search and search.strip():
+        pattern = like_contains(search)
+        base_query = base_query.filter(
+            or_(AuditLog.action.ilike(pattern, escape=LIKE_ESCAPE), AuditLog.target_id.ilike(pattern, escape=LIKE_ESCAPE))
+        )
+    start, end = _day_bounds(date_from, date_to)
+    if start:
+        base_query = base_query.filter(AuditLog.created_at >= start)
+    if end:
+        base_query = base_query.filter(AuditLog.created_at < end)
     total = base_query.count()
     rows = base_query.order_by(AuditLog.created_at.desc()).offset(safe_offset).limit(safe_limit).all()
     return success_response(
@@ -417,7 +489,10 @@ def list_documents(
 ):
     safe_limit = max(1, min(limit, 200))
     safe_offset = max(0, offset)
-    query = db.query(Document).filter(Document.institution_id == actor.institution_id)
+    query = db.query(Document).filter(
+        Document.institution_id == actor.institution_id,
+        Document.deleted_at.is_(None),
+    )
 
     if student_id and student_id.strip():
         from uuid import UUID
@@ -431,7 +506,11 @@ def list_documents(
         from uuid import UUID as _UUID
         try:
             cursor_uuid = _UUID(cursor.strip())
-            cursor_doc = db.query(Document).filter(Document.id == cursor_uuid).first()
+            cursor_doc = db.query(Document).filter(
+                Document.id == cursor_uuid,
+                Document.institution_id == actor.institution_id,
+                Document.deleted_at.is_(None),
+            ).first()
             if cursor_doc:
                 query = query.filter(
                     (Document.created_at < cursor_doc.created_at) |
@@ -441,12 +520,12 @@ def list_documents(
             pass
 
     if search and search.strip():
-        term = f"%{search.strip()}%"
+        term = like_contains(search)
         query = query.filter(
-            Document.holder_name.ilike(term)
-            | Document.department.ilike(term)
-            | Document.document_type.ilike(term)
-            | Document.public_document_id.ilike(term)
+            Document.holder_name.ilike(term, escape=LIKE_ESCAPE)
+            | Document.department.ilike(term, escape=LIKE_ESCAPE)
+            | Document.document_type.ilike(term, escape=LIKE_ESCAPE)
+            | Document.public_document_id.ilike(term, escape=LIKE_ESCAPE)
         )
 
     if status and status.strip():
@@ -702,6 +781,116 @@ def bulk_register_documents(
     return success_response(data=data, request_id=request_id)
 
 
+class CertificateAssignment(BaseModel):
+    filename: str
+    student_number: str
+    document_type: str
+    qr_position: str | None = None
+
+
+@router.post("/bulk/match")
+def match_certificate_batch(
+    request: Request,
+    pdf_zip: UploadFile | None = File(None),
+    pdf_files: list[UploadFile] | None = File(None),
+    student_ids: str = Form(default=""),
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
+):
+    """Read certificate text and suggest a registered student. Nothing is saved."""
+    if actor.institution_id is None:
+        raise HTTPException(status_code=400, detail="An institution is required.")
+    selected_student_ids = []
+    for raw_id in (student_ids or "").split(","):
+        raw_id = raw_id.strip()
+        if not raw_id:
+            continue
+        try:
+            selected_student_ids.append(UUID(raw_id))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="A selected student is not valid.") from exc
+    if len(selected_student_ids) > 1000:
+        raise HTTPException(status_code=413, detail="Select no more than 1,000 students at a time.")
+    if len(set(selected_student_ids)) != len(selected_student_ids):
+        raise HTTPException(status_code=400, detail="A student was selected more than once.")
+    pdfs = collect_certificate_pdfs(pdf_zip, pdf_files)
+    people = (
+        load_people(db, actor.institution_id, selected_student_ids)
+        if selected_student_ids
+        else load_people(db, actor.institution_id)
+    )
+    proposals = propose_matches(pdfs, people)
+    return success_response(
+        data={
+            "proposals": proposals,
+            "students": [
+                {
+                    "student_number": person.student_number,
+                    "full_name": person.full_name,
+                    "email": person.email,
+                    "department": person.department,
+                }
+                for person in people
+            ],
+        },
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.post("/bulk/register-matched")
+def register_matched_certificates(
+    request: Request,
+    assignments: str = Form(...),
+    terms_agreed: str = Form(default="false"),
+    pdf_zip: UploadFile | None = File(None),
+    pdf_files: list[UploadFile] | None = File(None),
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
+):
+    """Register certificates a person has already paired. Students are never created."""
+    if terms_agreed.lower() != "true":
+        raise HTTPException(
+            status_code=400,
+            detail="You must confirm that these records are authorized before registering them.",
+        )
+    if actor.institution_id is None:
+        raise HTTPException(status_code=400, detail="An institution is required.")
+    try:
+        raw_assignments = json.loads(assignments)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=400, detail="The certificate choices were not valid.") from exc
+    if not isinstance(raw_assignments, list) or not raw_assignments:
+        raise HTTPException(status_code=400, detail="Choose at least one certificate to register.")
+    if len(raw_assignments) > MAX_BULK_ROWS:
+        raise HTTPException(status_code=413, detail="Bulk import exceeds the maximum of 200 PDFs.")
+    try:
+        choices = [CertificateAssignment.model_validate(item).model_dump() for item in raw_assignments]
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail="Each certificate needs a file name, a student ID, and a document type.",
+        ) from exc
+
+    pdfs = collect_certificate_pdfs(pdf_zip, pdf_files)
+    people = load_people(db, actor.institution_id)
+    parsed_rows, failed = rows_from_assignments(choices, pdfs, people)
+    if not parsed_rows:
+        return success_response(
+            data=bulk_result(len(failed), [], failed),
+            request_id=getattr(request.state, "request_id", None),
+        )
+    data = register_bulk_documents(
+        db=db,
+        actor=actor,
+        parsed_rows=parsed_rows,
+        failed=failed,
+        pdfs=pdfs,
+        dry_run=False,
+        create_missing_students=False,
+    )
+    return success_response(data=data, request_id=getattr(request.state, "request_id", None))
+
+
 class BulkApproveRequest(BaseModel):
     public_document_ids: list[str]
 
@@ -713,7 +902,7 @@ def approve_documents_bulk_endpoint(
     db: Session = Depends(get_db),
     actor: User = Depends(require_compliant_roles(UserRole.institution_admin)),
 ):
-    """Approve up to 50 pending documents: stamp QR + sign each safely."""
+    """Approve pending documents. More than 50 ids is rejected instead of dropped."""
     data = approve_documents_bulk(db=db, actor=actor, public_document_ids=body.public_document_ids)
     return success_response(data=data, request_id=getattr(request.state, "request_id", None))
 
@@ -727,9 +916,10 @@ def download_stamped_pdf(
 ):
     if not re.match(r"^[A-Za-z0-9\-_/]+$", public_document_id):
         raise HTTPException(status_code=400, detail="Invalid document ID")
-    row = db.query(Document).filter_by(
-        public_document_id=public_document_id,
-        institution_id=actor.institution_id,
+    row = db.query(Document).filter(
+        Document.public_document_id == public_document_id,
+        Document.institution_id == actor.institution_id,
+        Document.deleted_at.is_(None),
     ).first()
     if not row:
         raise HTTPException(status_code=404, detail="Document not found")
@@ -741,6 +931,66 @@ def download_stamped_pdf(
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{public_document_id}_verified.pdf"'},
     )
+
+
+class BulkDownloadStampedZipRequest(BaseModel):
+    public_document_ids: list[str]
+
+
+@router.post("/bulk/download-stamped-zip")
+def download_stamped_documents_zip(
+    body: BulkDownloadStampedZipRequest,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
+):
+    if not body.public_document_ids:
+        raise HTTPException(status_code=400, detail="No document IDs provided.")
+    if len(body.public_document_ids) > 200:
+        raise HTTPException(status_code=413, detail="Exceeds maximum limit of 200 documents.")
+
+    docs = (
+        db.query(Document)
+        .filter(
+            Document.public_document_id.in_(body.public_document_ids),
+            Document.institution_id == actor.institution_id,
+            Document.deleted_at.is_(None),
+        )
+        .all()
+    )
+    if not docs:
+        raise HTTPException(status_code=404, detail="No document records found.")
+
+    from app.services.artifact_access import check_pdf_access
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for doc in docs:
+            try:
+                data = check_pdf_access(
+                    db,
+                    doc.public_document_id,
+                    staff_institution_id=actor.institution_id,
+                )
+                safe_name = f"{doc.public_document_id}_{re.sub(r'[^a-zA-Z0-9_-]', '_', doc.holder_name)}.pdf"
+                zf.writestr(safe_name, data)
+            except Exception as exc:
+                logger.error(
+                    "Could not fetch stamped PDF for %s: %s",
+                    doc.public_document_id,
+                    exc,
+                )
+
+    buf.seek(0)
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="stamped_documents_{datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")}.zip"'
+        },
+    )
+
 
 
 @router.post("/{public_document_id:path}/source-file", response_model=ApiResponse[DocumentOut])
@@ -854,7 +1104,10 @@ def dispute_document(
             status_code=429,
             detail="Too many dispute requests. Please try again later.",
         )
-    row = db.query(Document).filter(Document.public_document_id == public_document_id).first()
+    row = db.query(Document).filter(
+        Document.public_document_id == public_document_id,
+        Document.deleted_at.is_(None),
+    ).first()
     if not row:
         raise HTTPException(status_code=404, detail="Document not found")
 
@@ -927,9 +1180,10 @@ def link_document_to_student(
     from app.models.student import Student
     from app.services.audit import write_audit_log
 
-    row = db.query(Document).filter_by(
-        public_document_id=public_document_id,
-        institution_id=actor.institution_id,
+    row = db.query(Document).filter(
+        Document.public_document_id == public_document_id,
+        Document.institution_id == actor.institution_id,
+        Document.deleted_at.is_(None),
     ).first()
     if not row:
         raise HTTPException(status_code=404, detail="Document not found")

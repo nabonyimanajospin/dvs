@@ -3,6 +3,7 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import NavLinks from "@/components/NavLinks";
 import Toast from "@/components/Toast";
+import { SessionUserProvider } from "@/lib/session-user";
 import BrandLogo from "@/components/BrandLogo";
 import { fontDisplay, fontSans } from "@/app/fonts";
 import NextTopLoader from "nextjs-toploader";
@@ -86,36 +87,38 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           Skip to main content
         </a>
 
-        <NextTopLoader
-          color="#3b82f6"
-          initialPosition={0.08}
-          crawlSpeed={200}
-          height={3}
-          crawl={true}
-          showSpinner={false}
-          easing="ease"
-          speed={200}
-          shadow="0 0 10px #3b82f6,0 0 5px #3b82f6"
-        />
+        <SessionUserProvider>
+          <NextTopLoader
+            color="#3b82f6"
+            initialPosition={0.08}
+            crawlSpeed={200}
+            height={3}
+            crawl={true}
+            showSpinner={false}
+            easing="ease"
+            speed={200}
+            shadow="0 0 10px #3b82f6,0 0 5px #3b82f6"
+          />
 
-        <header
-          role="banner"
-          className="sticky top-0 z-50 flex h-[var(--ddvs-header-h)] shrink-0 items-center border-b border-slate-200 bg-white md:bg-white/95 md:backdrop-blur-[2px]"
-        >
-          <div className="relative mx-auto flex h-full w-full max-w-6xl flex-col justify-center px-4 sm:px-6 lg:px-8">
-            <div className="flex items-center justify-between gap-3 min-w-0">
-              <BrandLogo size="sm" className="shrink-0 md:hidden" />
-              <BrandLogo className="hidden shrink-0 md:flex" />
-              <NavLinks />
+          <header
+            role="banner"
+            className="sticky top-0 z-50 flex h-[var(--ddvs-header-h)] shrink-0 items-center border-b border-slate-200 bg-white md:bg-white/95 md:backdrop-blur-[2px]"
+          >
+            <div className="relative mx-auto flex h-full w-full max-w-6xl flex-col justify-center px-4 sm:px-6 lg:px-8">
+              <div className="flex items-center justify-between gap-3 min-w-0">
+                <BrandLogo size="sm" className="shrink-0 md:hidden" />
+                <BrandLogo className="hidden shrink-0 md:flex" />
+                <NavLinks />
+              </div>
             </div>
-          </div>
-        </header>
+          </header>
 
-        <main id="main-content" className="min-w-0 flex-1" tabIndex={-1}>
-          {children}
-        </main>
+          <main id="main-content" className="min-w-0 flex-1" tabIndex={-1}>
+            {children}
+          </main>
 
-        <Toast />
+          <Toast />
+        </SessionUserProvider>
       </body>
     </html>
   );
