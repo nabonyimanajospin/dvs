@@ -238,10 +238,12 @@ function RegisterDocumentWizardPage() {
       setSourceFile(null);
       return;
     }
-    const looksLikePdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
-    if (!looksLikePdf) {
+    const name = file.name.toLowerCase();
+    const looksUsable =
+      ["application/pdf", "image/jpeg", "image/png"].includes(file.type) || /\.(pdf|jpe?g|png)$/.test(name);
+    if (!looksUsable) {
       setSourceFile(null);
-      setError("Please upload a PDF certificate or document.");
+      setError("Please upload a PDF, JPG or PNG of the certificate.");
       return;
     }
     setError(null);
@@ -531,17 +533,17 @@ function RegisterDocumentWizardPage() {
                   )}
                 </div>
                 <div className="rounded-lg border border-brand-100 bg-white p-3">
-                  <label className="mb-2 block text-sm font-semibold text-slate-800">PDF file</label>
+                  <label className="mb-2 block text-sm font-semibold text-slate-800">Certificate file (PDF, JPG or PNG)</label>
                   <input
                     type="file"
-                    accept="application/pdf"
+                    accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png"
                     onChange={(e) => handleSourceFileChange(e.target.files?.[0] || null)}
                     className="block w-full cursor-pointer text-sm text-slate-700 file:mr-3 file:rounded-md file:border-0 file:bg-brand-700 file:px-3 file:py-2 file:text-sm file:font-semibold file:text-white hover:file:bg-brand-800"
                   />
                   {sourceFile ? (
                     <p className="mt-2 break-all text-xs font-semibold text-emerald-700">Ready: {sourceFile.name}</p>
                   ) : (
-                    <p className="mt-2 text-xs text-slate-500">PDF only. No file yet? You can still create a pending record.</p>
+                    <p className="mt-2 text-xs text-slate-500">A photo or scan is turned into a PDF for you. No file yet? You can still create a pending record.</p>
                   )}
                 </div>
               </div>
@@ -840,10 +842,10 @@ function RegisterDocumentWizardPage() {
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
-                <label className="mb-1 block text-sm font-medium">Certificate PDF</label>
+                <label className="mb-1 block text-sm font-medium">Certificate file (PDF, JPG or PNG)</label>
                 <input
                   type="file"
-                  accept="application/pdf"
+                  accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png"
                   onChange={(e) => handleSourceFileChange(e.target.files?.[0] || null)}
                   className="block w-full text-sm text-slate-700 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-sm file:font-semibold file:bg-brand-50 file:text-brand-700 hover:file:bg-brand-100 cursor-pointer"
                 />
@@ -852,7 +854,7 @@ function RegisterDocumentWizardPage() {
                 )}
                 {!sourceFile && (
                   <p className="mt-1 text-xs text-amber-700">
-                    Without a PDF, DDVS will save this as pending. It will not create a QR code, stamped PDF, or active verification until a PDF is attached and approved.
+                    Without a file, DDVS will save this as pending. It will not create a QR code, stamped PDF, or active verification until a file is attached and approved.
                   </p>
                 )}
               </div>
