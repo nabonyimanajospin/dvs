@@ -48,16 +48,24 @@ def _mock_smtp_and_pdfs(monkeypatch):
 # tests don't need a live DB, so we patch create_engine before any app import
 # so conftest itself can load cleanly.
 import sys as _sys
-_mock_psycopg = MagicMock()
-_sys.modules.setdefault("psycopg", _mock_psycopg)
-_sys.modules.setdefault("psycopg.rows", _mock_psycopg)
+try:  # Prefer the real driver so the `db` fixture can open real connections.
+    import psycopg  # noqa: F401
+    import psycopg.rows  # noqa: F401
+except ImportError:  # Driver not installed: DB-less tests still import the app.
+    _mock_psycopg = MagicMock()
+    _sys.modules.setdefault("psycopg", _mock_psycopg)
+    _sys.modules.setdefault("psycopg.rows", _mock_psycopg)
 
 import sqlalchemy  # noqa: E402 — must come after the mock injection
 _real_create_engine = sqlalchemy.create_engine
 
 def _patched_create_engine(url, **kwargs):
-    """Return a mock engine when called with the test/default Postgres URL."""
-    if "psycopg" in str(url) or "postgresql" in str(url):
+    """Return a mock engine when called with the test/default Postgres URL.
+
+    Disabled when RUN_POSTGRES_TESTS=1: the `integration/` suite must use the real engine.
+    """
+    import os
+    if os.environ.get("RUN_POSTGRES_TESTS") != "1" and ("psycopg" in str(url) or "postgresql" in str(url)):
         return MagicMock()
     return _real_create_engine(url, **kwargs)
 
@@ -108,20 +116,49 @@ def make_login_db(user):
     return FakeDB(user)
 
 
-@pytest.fixture
-def db():
-    """Database session fixture: uses PostgreSQL when DATABASE_URL is provided."""
+def _test_database_url() -> str | None:
+    """Return TEST_DATABASE_URL, or skip. Never falls back to DATABASE_URL.
+
+    The database name must end in ``test`` so a misconfigured env can never point
+    the suite (which creates tables) at a development or production database.
+    """
     import os
-    from sqlalchemy import create_engine as _create_engine
-    from sqlalchemy.orm import Session as _Session
+    from sqlalchemy.engine import make_url
+
+    url = os.getenv("TEST_DATABASE_URL")
+    if not url or "postgresql" not in url:
+        pytest.skip("Set TEST_DATABASE_URL to a PostgreSQL database whose name ends in 'test'")
+    name = (make_url(url).database or "").lower()
+    if not name.endswith("test"):
+        pytest.fail(f"Refusing to run database tests against '{name}': the name must end in 'test'.")
+    return url
+
+
+@pytest.fixture(scope="session")
+def _db_engine():
+    """One real engine per run. Uses the unpatched ``create_engine`` captured above;
+    the module-level mock exists only so importing the app needs no database."""
     from app.core.database import Base
 
-    db_url = os.getenv("TEST_DATABASE_URL") or os.getenv("DATABASE_URL")
-    if not db_url or "postgresql" not in db_url:
-        pytest.skip("Set DATABASE_URL to a valid PostgreSQL connection string to run database tests")
-
-    engine = _create_engine(db_url, pool_pre_ping=True)
+    engine = _real_create_engine(_test_database_url(), pool_pre_ping=True)
     Base.metadata.create_all(engine)
-    with _Session(engine) as session:
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture
+def db(_db_engine):
+    """Real PostgreSQL session. Each test runs in a transaction that is rolled back,
+    so commits inside the code under test never leak between tests."""
+    from sqlalchemy.orm import Session as _Session
+
+    connection = _db_engine.connect()
+    outer = connection.begin()
+    session = _Session(bind=connection, join_transaction_mode="create_savepoint")
+    try:
         yield session
+    finally:
+        session.close()
+        outer.rollback()
+        connection.close()
 
