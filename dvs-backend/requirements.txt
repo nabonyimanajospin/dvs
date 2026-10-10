@@ -12,6 +12,7 @@ argon2-cffi==25.1.0
 bcrypt==4.0.1
 python-multipart==0.0.31
 qrcode[pil]==7.4.2
+Pillow>=10.3,<13  # photo and scan intake (also needed by qrcode)
 pypdf==6.16.1
 reportlab==4.4.5
 email-validator==2.2.0

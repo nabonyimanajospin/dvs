@@ -15,6 +15,7 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
+from app.services.image_pdf import IMAGE_SUFFIXES, image_to_pdf, is_supported_image, pdf_name_for
 from app.services.batch_limits import (
     BATCH_MAX_COMPRESSION_RATIO,
     BATCH_MAX_FILES,
@@ -85,9 +86,38 @@ def member_safety(info: zipfile.ZipInfo) -> tuple[str, str] | None:
         )
     if info.file_size > BATCH_MAX_PDF_BYTES:
         return ("skip", f"{display_filename(name)} is larger than 20 MB.")
-    if not base.endswith(".pdf"):
-        return ("skip", f"{display_filename(name)} is not a PDF.")
+    if not base.endswith((".pdf", *IMAGE_SUFFIXES)):
+        return ("skip", f"{display_filename(name)} is not a PDF, JPG or PNG.")
     return None
+
+
+def _unique_pdf_name(report: ZipReport, name: str) -> str:
+    taken = {member.filename.casefold() for member in report.accepted}
+    if name.casefold() not in taken:
+        return name
+    stem, number = Path(name).stem, 2
+    while f"{stem} ({number}).pdf".casefold() in taken:
+        number += 1
+    return f"{stem} ({number}).pdf"
+
+
+def _accept(report: ZipReport, name: str, payload: bytes) -> None:
+    """Add a PDF as it is, turn a JPG or PNG into a one-page PDF, or say why it was skipped."""
+    if payload.startswith(b"%PDF"):
+        report.accepted.append(ZipMember(filename=name, data=payload))
+        return
+    if is_supported_image(payload):
+        try:
+            converted = image_to_pdf(payload)
+        except ValueError as exc:
+            report.skipped.append({"filename": name, "reason": f"{name} cannot be used: {exc}."})
+            return
+        if len(converted) > BATCH_MAX_PDF_BYTES:
+            report.skipped.append({"filename": name, "reason": f"{name} is larger than 20 MB once converted."})
+            return
+        report.accepted.append(ZipMember(filename=_unique_pdf_name(report, pdf_name_for(name)), data=converted))
+        return
+    report.skipped.append({"filename": name, "reason": f"{name} is not a PDF, JPG or PNG."})
 
 
 def inspect_zip(data: bytes) -> ZipReport:
@@ -134,12 +164,7 @@ def inspect_zip(data: bytes) -> ZipReport:
                     }
                 )
                 continue
-            if not payload.startswith(b"%PDF"):
-                report.skipped.append(
-                    {"filename": display_filename(info.filename), "reason": f"{display_filename(info.filename)} is not a PDF."}
-                )
-                continue
-            report.accepted.append(ZipMember(filename=display_filename(info.filename), data=payload))
+            _accept(report, display_filename(info.filename), payload)
             if len(report.accepted) > BATCH_MAX_FILES:
                 raise HTTPException(status_code=400, detail=f"A batch can hold {BATCH_MAX_FILES} files.")
     return report
@@ -158,11 +183,8 @@ def inspect_loose_pdfs(files: list[tuple[str, bytes]]) -> ZipReport:
         if payload.startswith(_NESTED_MAGIC):
             report.skipped.append({"filename": safe, "reason": f"{safe} is a nested archive."})
             continue
-        if not payload.startswith(b"%PDF"):
-            report.skipped.append({"filename": safe, "reason": f"{safe} is not a PDF."})
-            continue
         if len(payload) > BATCH_MAX_PDF_BYTES:
             report.skipped.append({"filename": safe, "reason": f"{safe} is larger than 20 MB."})
             continue
-        report.accepted.append(ZipMember(filename=safe, data=payload))
+        _accept(report, safe, payload)
     return report
