@@ -15,20 +15,22 @@ jobs:
     runs-on: ubuntu-latest
 
     env:
-      # Required settings. These two values protect only the throwaway CI database,
-      # so they are fixed here instead of being repository secrets.
+      # Everything here protects only a throwaway database that exists for the length of
+      # this job, so the values are fixed instead of being repository secrets. Nothing
+      # needs to be configured on GitHub for the tests to run.
+      CI_PG_PASSWORD: ci-only-postgres-password
       AUDIT_HMAC_KEY: ci-only-audit-hmac-key-0123456789abcdef
       SIGNING_KEY_PASSWORD: ci-only-signing-key-password-0123
-      SECRET_KEY: ${{ secrets.CI_SECRET_KEY }}
+      SECRET_KEY: ci-only-secret-key-0123456789abcdef0123456789
       SUPER_ADMIN_EMAIL: admin@dvs.rw
-      SUPER_ADMIN_PASSWORD: ${{ secrets.CI_SUPER_ADMIN_PASSWORD }}
+      SUPER_ADMIN_PASSWORD: ci-only-admin-password-123
 
     services:
       postgres:
         image: postgres:16
         env:
           POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: ${{ secrets.CI_POSTGRES_PASSWORD }}
+          POSTGRES_PASSWORD: ci-only-postgres-password
           POSTGRES_DB: dvs
         ports:
           - 5432:5432
@@ -62,49 +64,47 @@ jobs:
     - name: Run database migrations
       working-directory: ./dvs-backend
       env:
-        MIGRATION_DATABASE_URL: postgresql+psycopg://postgres:${{ secrets.CI_POSTGRES_PASSWORD }}@localhost:5432/dvs
-        DATABASE_URL: postgresql+psycopg://postgres:${{ secrets.CI_POSTGRES_PASSWORD }}@localhost:5432/dvs
+        MIGRATION_DATABASE_URL: postgresql+psycopg://postgres:${{ env.CI_PG_PASSWORD }}@localhost:5432/dvs
+        DATABASE_URL: postgresql+psycopg://postgres:${{ env.CI_PG_PASSWORD }}@localhost:5432/dvs
       run: alembic upgrade head
 
     - name: Provision restricted application role
       working-directory: ./dvs-backend
       env:
-        MIGRATION_DATABASE_URL: postgresql+psycopg://postgres:${{ secrets.CI_POSTGRES_PASSWORD }}@localhost:5432/dvs
-        DATABASE_URL: postgresql+psycopg://postgres:${{ secrets.CI_POSTGRES_PASSWORD }}@localhost:5432/dvs
-        DVS_APP_DB_PASSWORD: ci-dvs-app-${{ secrets.CI_POSTGRES_PASSWORD }}
+        MIGRATION_DATABASE_URL: postgresql+psycopg://postgres:${{ env.CI_PG_PASSWORD }}@localhost:5432/dvs
+        DATABASE_URL: postgresql+psycopg://postgres:${{ env.CI_PG_PASSWORD }}@localhost:5432/dvs
+        DVS_APP_DB_PASSWORD: ci-dvs-app-${{ env.CI_PG_PASSWORD }}
       run: python scripts/provision_audit_app_role.py
 
     - name: Verify migration and model agreement
       working-directory: ./dvs-backend
       env:
-        MIGRATION_DATABASE_URL: postgresql+psycopg://postgres:${{ secrets.CI_POSTGRES_PASSWORD }}@localhost:5432/dvs
-        DATABASE_URL: postgresql+psycopg://dvs_app:ci-dvs-app-${{ secrets.CI_POSTGRES_PASSWORD }}@localhost:5432/dvs
+        MIGRATION_DATABASE_URL: postgresql+psycopg://postgres:${{ env.CI_PG_PASSWORD }}@localhost:5432/dvs
+        DATABASE_URL: postgresql+psycopg://dvs_app:ci-dvs-app-${{ env.CI_PG_PASSWORD }}@localhost:5432/dvs
       run: alembic check
 
     - name: Real PostgreSQL integration tests
       working-directory: ./dvs-backend
       env:
-        MIGRATION_DATABASE_URL: postgresql+psycopg://postgres:${{ secrets.CI_POSTGRES_PASSWORD }}@localhost:5432/dvs
-        DATABASE_URL: postgresql+psycopg://dvs_app:ci-dvs-app-${{ secrets.CI_POSTGRES_PASSWORD }}@localhost:5432/dvs
+        MIGRATION_DATABASE_URL: postgresql+psycopg://postgres:${{ env.CI_PG_PASSWORD }}@localhost:5432/dvs
+        DATABASE_URL: postgresql+psycopg://dvs_app:ci-dvs-app-${{ env.CI_PG_PASSWORD }}@localhost:5432/dvs
         RUN_POSTGRES_TESTS: "1"
         SEED_DEMO_DATA: "false"
       run: pytest integration -q
 
     - name: Create isolated test database
       env:
-        PGPASSWORD: ${{ secrets.CI_POSTGRES_PASSWORD }}
+        PGPASSWORD: ${{ env.CI_PG_PASSWORD }}
       run: psql -h localhost -U postgres -c "CREATE DATABASE dvs_test"
 
     - name: Run Backend Tests
       working-directory: ./dvs-backend
       env:
         # Database tests refuse to run unless the database name ends in "test".
-        TEST_DATABASE_URL: postgresql+psycopg://postgres:${{ secrets.CI_POSTGRES_PASSWORD }}@localhost:5432/dvs_test
-        MIGRATION_DATABASE_URL: postgresql+psycopg://postgres:${{ secrets.CI_POSTGRES_PASSWORD }}@localhost:5432/dvs
-        DATABASE_URL: postgresql+psycopg://dvs_app:ci-dvs-app-${{ secrets.CI_POSTGRES_PASSWORD }}@localhost:5432/dvs
-        SECRET_KEY: ${{ secrets.CI_SECRET_KEY }}
+        TEST_DATABASE_URL: postgresql+psycopg://postgres:${{ env.CI_PG_PASSWORD }}@localhost:5432/dvs_test
+        MIGRATION_DATABASE_URL: postgresql+psycopg://postgres:${{ env.CI_PG_PASSWORD }}@localhost:5432/dvs
+        DATABASE_URL: postgresql+psycopg://dvs_app:ci-dvs-app-${{ env.CI_PG_PASSWORD }}@localhost:5432/dvs
         SUPER_ADMIN_EMAIL: admin@dvs.rw
-        SUPER_ADMIN_PASSWORD: ${{ secrets.CI_SUPER_ADMIN_PASSWORD }}
         SEED_DEMO_DATA: "false"
       run: pytest tests/ -v
 
