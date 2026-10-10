@@ -27,6 +27,8 @@ test("institution sidebar collapses to an accessible rail and can stay pinned op
     return route.fulfill({ status: 503, json: { success: false } });
   });
 
+  // Below 1280px wide the menu starts as a collapsed rail.
+  await page.setViewportSize({ width: 1100, height: 800 });
   await page.goto("/dashboard");
 
   const sidebar = page.locator("aside").filter({ has: page.getByRole("navigation", { name: "Dashboard sections" }) });
@@ -48,6 +50,47 @@ test("institution sidebar collapses to an accessible rail and can stay pinned op
   await expect(sidebar.getByRole("button", { name: "Unpin expanded navigation" })).toHaveAttribute("aria-expanded", "true");
   await page.locator("body").click({ position: { x: 500, y: 100 } });
   await expect(sidebar).toHaveCSS("width", "240px");
+});
+
+test("a new visitor on a wide screen sees the labelled menu, and the choice is remembered", async ({ page, isMobile }) => {
+  test.skip(isMobile, "Desktop sidebar is replaced by the mobile dashboard navigation.");
+
+  await page.context().addCookies([
+    { name: "access_token", value: "test.access.token", url: "http://localhost:3000" },
+  ]);
+  await page.route("**/api/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/auth/me")) {
+      return route.fulfill({
+        json: {
+          success: true,
+          data: {
+            id: "test-institution-admin",
+            email: "admin@example.test",
+            role: "institution_admin",
+            institution_id: "test-institution",
+            terms_agreed: true,
+            must_change_password: false,
+          },
+        },
+      });
+    }
+    return route.fulfill({ status: 503, json: { success: false } });
+  });
+
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto("/dashboard");
+  const sidebar = page.locator("aside").filter({ has: page.getByRole("navigation", { name: "Dashboard sections" }) });
+
+  // First visit on a wide screen: expanded without hovering.
+  await expect(sidebar).toHaveCSS("width", "240px");
+
+  // Unpin it; the choice survives a reload even on this wide screen.
+  await sidebar.getByRole("button", { name: "Unpin expanded navigation" }).click();
+  await page.locator("body").click({ position: { x: 700, y: 300 } }); // leave the menu: no hover, no focus
+  await expect(sidebar).toHaveCSS("width", "72px");
+  await page.reload();
+  await expect(sidebar).toHaveCSS("width", "72px");
 });
 
 test("a mounted institution dashboard returns to sign-in after session expiry", async ({ page, isMobile }) => {
@@ -324,6 +367,8 @@ test("bulk document flow requires its PDF archive and explains saved partial res
   });
 
   await page.goto("/dashboard/documents/bulk");
+  // The page opens on "Match certificates"; this test covers the spreadsheet import.
+  await page.getByRole("button", { name: /Spreadsheet import/ }).click();
   const files = page.locator('input[type="file"]');
   await expect(files.nth(1)).toHaveAttribute("required", "");
   await files.nth(0).setInputFiles({
@@ -337,7 +382,7 @@ test("bulk document flow requires its PDF archive and explains saved partial res
     buffer: Buffer.from("mock zip archive"),
   });
 
-  await page.getByRole("button", { name: "Preview Import" }).click();
+  await page.getByRole("button", { name: /Preview Batch/ }).click();
   await expect(page.getByText("Preview only: no records have been saved.")).toBeVisible();
   await page.getByText("I confirm that these document records are authorized for issuance.").click();
   await page.getByRole("button", { name: "Confirm & Register" }).click();

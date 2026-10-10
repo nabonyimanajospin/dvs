@@ -29,7 +29,8 @@ export default function BulkDocumentIssuancePage() {
   
   // Options for Match Preview
   const [createMissing, setCreateMissing] = useState(true);
-  const [mode, setMode] = useState<"saved" | "match" | "csv">("saved");
+  // Match is the default until the saved batch has been proven with real staff.
+  const [mode, setMode] = useState<"saved" | "match" | "csv">("match");
   const [activeBatchId, setActiveBatchId] = useState<string | null>(null);
 
   async function handleDocumentFilesChange(fileList: FileList | null) {
@@ -205,10 +206,10 @@ export default function BulkDocumentIssuancePage() {
           title="Register Documents in Bulk"
           subtitle={
             mode === "saved"
-              ? "Draft, stage, and match certificate files with persistent batches that you can resume anytime."
+              ? "Keep your work on the server: add certificates, match them to students and come back later to finish."
               : mode === "match"
-              ? "Directly upload PDF documents and match them against the student register in your browser."
-              : "Import multiple documents using a CSV spreadsheet and a ZIP archive of PDFs."
+              ? "Upload certificate PDFs and match them to your students. Nothing is saved until you register, so finish in one visit."
+              : "Import many documents at once from a spreadsheet (CSV) and a ZIP file of PDFs."
           }
           action={
             <div className="flex gap-2">
@@ -240,24 +241,24 @@ export default function BulkDocumentIssuancePage() {
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
           <button
             type="button"
-            className={mode === "saved" ? "btn btn-primary text-sm" : "btn btn-outline text-sm"}
-            onClick={() => setMode("saved")}
-          >
-            Saved Batches (Draft & Staged)
-          </button>
-          <button
-            type="button"
             className={mode === "match" ? "btn btn-primary text-sm" : "btn btn-outline text-sm"}
             onClick={() => setMode("match")}
           >
-            Direct Match (In-Memory)
+            Match certificates <span className="font-normal opacity-80">(not saved)</span>
           </button>
           <button
             type="button"
             className={mode === "csv" ? "btn btn-primary text-sm" : "btn btn-outline text-sm"}
             onClick={() => setMode("csv")}
           >
-            Spreadsheet Import (CSV + ZIP)
+            Spreadsheet import (CSV + ZIP)
+          </button>
+          <button
+            type="button"
+            className={mode === "saved" ? "btn btn-primary text-sm" : "btn btn-outline text-sm"}
+            onClick={() => setMode("saved")}
+          >
+            Saved batch <span className="font-normal opacity-80">(new)</span>
           </button>
         </div>
 
