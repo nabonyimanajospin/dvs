@@ -427,6 +427,7 @@ def register_bulk_documents(
     *,
     dry_run: bool,
     create_missing_students: bool = True,
+    notify_holders: bool = True,
 ) -> dict:
     registered: list[dict] = []
     emails_to_send: list[dict] = []
@@ -533,7 +534,7 @@ def register_bulk_documents(
                     doc_holder_email = getattr(doc, "holder_email", None)
                     student_email = getattr(doc_student, "email", None) if doc_student else None
                     target_email = doc_holder_email or student_email
-                    if target_email:
+                    if target_email and notify_holders:
                         notification = {
                             "holder_name": doc.holder_name,
                             "to_email": target_email,

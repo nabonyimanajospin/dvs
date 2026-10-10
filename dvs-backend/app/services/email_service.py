@@ -240,17 +240,19 @@ def send_document_registered_student_notice(
     institution_name: str,
     document_type: str,
 ) -> None:
+    from html import escape
     from urllib.parse import quote
     subject = f"Your credential {public_document_id} has been issued by {institution_name}"
     verify_url = f"{settings.VERIFY_BASE_URL}/{quote(public_document_id, safe='')}"
     portal_url = f"{settings.VERIFY_BASE_URL.replace('/verify', '')}/student/login"
+    # Names come from spreadsheets and forms, so they are written as text, not as markup.
     body = f"""
-    <p>Dear {holder_name},</p>
-    <p>We are pleased to inform you that a new digital credential has been issued to you by <strong>{institution_name}</strong>
+    <p>Dear {escape(holder_name)},</p>
+    <p>We are pleased to inform you that a new digital credential has been issued to you by <strong>{escape(institution_name)}</strong>
     on the Digital Document Verification System (DDVS).</p>
     <ul>
-      <li><strong>Document ID:</strong> {public_document_id}</li>
-      <li><strong>Document Type:</strong> {document_type}</li>
+      <li><strong>Document ID:</strong> {escape(public_document_id)}</li>
+      <li><strong>Document Type:</strong> {escape(document_type)}</li>
     </ul>
     <p>You can verify this document and access its details online at: <a href="{verify_url}">{verify_url}</a></p>
     <p>You can also log in to your personal Student Portal using your email to view all your registered credentials: <a href="{portal_url}">{portal_url}</a></p>

@@ -1151,6 +1151,7 @@ def register_batch(
             pdfs=pdfs,
             dry_run=False,
             create_missing_students=True,
+            notify_holders=batch.notify_holders,
         )
     except Exception as exc:
         batch.status = "needs_attention"
