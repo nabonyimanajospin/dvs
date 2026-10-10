@@ -532,7 +532,7 @@ ALL of the following must be true before going live:
 | Redis password set | `REDIS_PASSWORD` is a strong random value |
 | SMTP configured | Real SMTP — OTP emails actually deliver |
 | Sentry DSN set | Errors captured in production |
-| Backup tested | `infra/backup/backup_and_restore.sh` runs successfully |
+| Backup tested | `infra/backup/backup.sh` and `infra/backup/restore_drill.sh` pass (see docs/BACKUP-RESTORE-DRILL.md) |
 | Load test passed | p95 response time < 500 ms at 50 concurrent users |
 
 ---

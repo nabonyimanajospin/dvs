@@ -89,10 +89,9 @@
    ```bash
    docker-compose -f docker-compose.prod.yml stop backend
    ```
-2. Execute automated restore script:
-   ```bash
-   ./infra/backup/backup_and_restore.sh
-   ```
+2. Restore from the latest backup. Follow "How to restore after a real disaster" in
+   `docs/BACKUP-RESTORE-DRILL.md` (decrypt the backup, then `pg_restore`). Use
+   `./infra/backup/restore_drill.sh` first if you want to check a backup without touching the live data.
 3. Restart backend services and verify audit chain integrity:
    ```bash
    cd dvs-backend && pytest tests/test_audit_restore_drill.py -v
