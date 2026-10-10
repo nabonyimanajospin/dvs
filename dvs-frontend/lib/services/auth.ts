@@ -34,6 +34,8 @@ export type CurrentUser = {
     grantor_user_id: string;
   } | null;
   institution_id: string | null;
+  plan_slug?: string | null;
+  plan_name?: string | null;
   terms_agreed: boolean;
   must_change_password: boolean;
   mfa_enabled?: boolean;

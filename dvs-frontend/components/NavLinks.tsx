@@ -5,17 +5,14 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import ResponsiveNavShell from "@/components/ResponsiveNavShell";
-import { clearAccessToken, subscribeToAuthState } from "@/lib/auth";
+import { clearAccessToken } from "@/lib/auth";
 import { apiFetch } from "@/lib/api";
 import {
   canRegisterDocuments,
-  clearAuthCache,
-  getCachedUser,
   getEffectiveRole,
   isSuperAdmin,
-  resolveCurrentUser,
-  type CurrentUser,
 } from "@/lib/services/auth";
+import { useSessionUser } from "@/lib/session-user";
 import { hasPermission } from "@/lib/permissions";
 import { subscribeToStudentAuth, notifyStudentAuthChanged } from "@/lib/student-auth";
 import { resolveStudentSession, logoutStudent } from "@/lib/services/student_portal";
@@ -23,7 +20,7 @@ import { resolveStudentSession, logoutStudent } from "@/lib/services/student_por
 export default function NavLinks() {
   const router = useRouter();
   const pathname = usePathname();
-  const [user, setUser] = useState<CurrentUser | null>(() => getCachedUser());
+  const { user, clearLocalUser } = useSessionUser();
   const [studentEmail, setStudentEmail] = useState<string | null>(null);
   const [adminMenuOpen, setAdminMenuOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -45,31 +42,6 @@ export default function NavLinks() {
     pathname === "/forgot-password" ||
     pathname === "/reset-password" ||
     pathname.startsWith("/student/");
-
-  useEffect(() => {
-    let cancelled = false;
-
-    const syncAuthState = async (force = false) => {
-      try {
-        const currentUser = await resolveCurrentUser(force ? { force: true } : undefined);
-        if (!cancelled) setUser(currentUser);
-      } catch {
-        if (!cancelled) setUser(null);
-      }
-    };
-
-    void syncAuthState(false);
-
-    const unsubscribe = subscribeToAuthState(() => {
-      clearAuthCache();
-      void syncAuthState(true);
-    });
-
-    return () => {
-      cancelled = true;
-      unsubscribe();
-    };
-  }, []);
 
   useEffect(() => {
     setMobileOpen(false);
@@ -133,8 +105,7 @@ export default function NavLinks() {
     const targetRoute = wasAdmin ? "/dvs-admin" : "/login";
 
     // 1. Immediately drop local user state & clear auth cache
-    setUser(null);
-    clearAuthCache();
+    clearLocalUser();
 
     // 2. Await backend logout so the HTTP-only cookie is destroyed FIRST
     try {
