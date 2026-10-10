@@ -261,6 +261,8 @@ def test_google_login_success(client, monkeypatch):
         id=inst_id,
         status=InstitutionStatus.approved,
         terms_agreed_at="2026-01-01",
+        paid_status="unpaid",
+        billing_status="trial",
     )
 
     async def _mock_verify(id_token: str):
@@ -268,9 +270,14 @@ def test_google_login_success(client, monkeypatch):
         return {"email": "staff@ur.ac.rw", "email_verified": "true"}
 
     monkeypatch.setattr(auth_endpoints, "_verify_google_token", _mock_verify)
+    # This test covers login and session issue; the profile payload has its own tests.
+    monkeypatch.setattr(
+        auth_endpoints, "build_current_user_payload", lambda _db, u: {"email": u.email}
+    )
 
     class _FakeJoinQuery:
         def outerjoin(self, *a, **kw): return self
+        def options(self, *a, **kw): return self
         def filter(self, *a, **kw): return self
         def order_by(self, *a, **kw): return self
         def first(self): return (user, inst)
@@ -279,12 +286,16 @@ def test_google_login_success(client, monkeypatch):
         def order_by(self, *a, **kw): return self
         def first(self): return None
 
+    class _FakeInstitutionQuery(_FakeJoinQuery):
+        def first(self): return inst
+
     class _FakeDB:
         def query(self, model, *a, **kw):
             from app.models.logs import AuditLog
             if model == AuditLog:
                 return _FakeAuditQuery()
-            return _FakeJoinQuery()
+            # query(User, Institution) is a join; single-model queries return the institution.
+            return _FakeJoinQuery() if a else _FakeInstitutionQuery()
         def add(self, *a, **kw): pass
         def flush(self): pass
         def commit(self): pass

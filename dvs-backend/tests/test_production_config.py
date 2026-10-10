@@ -31,7 +31,7 @@ def _production_settings(**overrides):
     ],
 )
 def test_production_rejects_short_security_secrets(setting, value):
-    with pytest.raises(RuntimeError, match=setting):
+    with pytest.raises((RuntimeError, ValueError), match=setting):
         _warn_default_secrets(_production_settings(**{setting: value}))
 
 

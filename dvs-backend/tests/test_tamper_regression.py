@@ -9,7 +9,8 @@ import pytest
 from app.services.verification_service import verify_document_and_log, OUTCOME_VERIFIED, OUTCOME_TAMPERED, OUTCOME_STORAGE_UNAVAILABLE
 from app.models.document import Document
 from app.models.institution import Institution
-from app.models.enums import InstitutionStatus, DocumentStatus
+from app.models.enums import InstitutionStatus, DocumentStatus, UserRole
+from app.models.user import User
 
 
 def compute_sha256(data: bytes) -> str:
@@ -21,7 +22,6 @@ def test_tampered_stamped_pdf_returns_tampered_result(db):
     Test that modifying any bytes of a stamped PDF causes verification
     to compute a hash mismatch and return TAMPERED or STORAGE_UNAVAILABLE status.
     """
-    user_id = uuid4()
     # Create test institution
     inst = Institution(
         name="Test University for Tamper Audit",
@@ -30,8 +30,18 @@ def test_tampered_stamped_pdf_returns_tampered_result(db):
         status=InstitutionStatus.approved,
     )
     db.add(inst)
+    db.flush()
+    # documents.created_by is a real foreign key, so the issuer must exist.
+    issuer = User(
+        email="registrar@tuta.test",
+        password_hash="x",
+        role=UserRole.registrar,
+        institution_id=inst.id,
+    )
+    db.add(issuer)
     db.commit()
     db.refresh(inst)
+    user_id = issuer.id
 
     original_pdf_bytes = b"%PDF-1.4 test document content for tamper verification"
     original_hash = compute_sha256(original_pdf_bytes)

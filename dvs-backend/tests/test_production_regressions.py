@@ -26,8 +26,7 @@ from app.services.trial_service import check_issuance_permitted
 
 @pytest.mark.parametrize("path,authorization,cookie", [
     ("/api/v1/documents", "Basic abc", "access_token"),
-    ("/api/v1/auth/refresh", "Bearer abc", "refresh_token"),
-    ("/api/v1/auth/logout", "Bearer abc", "refresh_token"),
+    ("/api/v1/documents/DOC-1/revoke", "Basic abc", "access_token"),
 ])
 def test_cookie_actions_cannot_bypass_csrf(path, authorization, cookie):
     request = Request({"type": "http", "method": "POST", "path": path,
@@ -37,6 +36,17 @@ def test_cookie_actions_cannot_bypass_csrf(path, authorization, cookie):
     response = asyncio.run(validate_csrf(request, next_call))
     assert response.status_code == 403
     next_call.assert_not_awaited()
+
+
+@pytest.mark.parametrize("path", ["/api/v1/auth/refresh", "/api/v1/auth/logout"])
+def test_refresh_and_logout_are_csrf_exempt_by_design(path):
+    """Both are called when no CSRF token can be relied on (expired or cleared session).
+    Cookies are SameSite=strict in production, so a cross-site POST carries no cookie."""
+    request = Request({"type": "http", "method": "POST", "path": path,
+        "headers": [(b"cookie", b"refresh_token=session")]})
+    next_call = AsyncMock()
+    asyncio.run(validate_csrf(request, next_call))
+    next_call.assert_awaited_once()
 
 
 @pytest.mark.parametrize("jti", [None, "bad-id", str(uuid4())])
