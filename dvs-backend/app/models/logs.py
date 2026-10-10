@@ -28,6 +28,9 @@ class AuditLog(Base):
     __table_args__ = (
         Index("ix_audit_logs_created_at", "created_at"),
         Index("ix_audit_logs_action_created_at", "action", "created_at"),
+        # Already created by migrations; declared here so `alembic check` sees no drift.
+        Index("ix_audit_logs_target_action", "target_id", "action"),
+        Index("ix_audit_logs_target_created_at", "target_id", "created_at"),
         {"sqlite_autoincrement": True},
     )
 
