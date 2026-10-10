@@ -1,0 +1,37 @@
+"""The deployment files must match what the app needs to start (Docker itself is not run here)."""
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+# Without every one of these the production app exits at start (see core/config.py).
+REQUIRED_TO_START = {
+    "POSTGRES_USER", "POSTGRES_PASSWORD", "SECRET_KEY", "SUPER_ADMIN_EMAIL", "SUPER_ADMIN_PASSWORD",
+    "SIGNING_KEY_PASSWORD", "AUDIT_HMAC_KEY", "DVS_APP_DB_PASSWORD", "METRICS_TOKEN",
+    "REDIS_PASSWORD", "MINIO_ACCESS_KEY", "MINIO_SECRET_KEY",
+    "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM",
+    "CORS_ORIGINS", "VERIFY_BASE_URL", "NEXT_PUBLIC_API_BASE_URL",
+}
+
+
+def _declared() -> set[str]:
+    text = (ROOT / ".env.production.example").read_text(encoding="utf-8")
+    return set(re.findall(r"^([A-Z0-9_]+)=", text, re.M))
+
+
+def test_the_example_env_lists_everything_the_app_needs_to_start():
+    missing = sorted(REQUIRED_TO_START - _declared())
+    assert not missing, f".env.production.example is missing: {missing}"
+
+
+def test_every_variable_the_production_compose_file_requires_is_in_the_example():
+    compose = (ROOT / "docker-compose.prod.yml").read_text(encoding="utf-8")
+    required = set(re.findall(r"\$\{([A-Z0-9_]+)\}", compose))  # ${NAME} with no default
+    missing = sorted(required - _declared())
+    assert not missing, f"docker-compose.prod.yml needs variables the example does not list: {missing}"
+
+
+def test_the_production_compose_file_keeps_the_database_and_backend_private():
+    compose = (ROOT / "docker-compose.prod.yml").read_text(encoding="utf-8")
+    published = re.findall(r"^\s+-\s+\"?(\d[\d.:]*:\d+)\"?\s*$", compose, re.M)
+    assert not any(":5432" in port or ":8000" in port or ":6379" in port for port in published), published
