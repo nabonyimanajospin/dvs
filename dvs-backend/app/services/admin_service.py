@@ -256,6 +256,31 @@ def extend_trial_days(
     return row
 
 
+def _invalidate_institution_verify_caches(db: Session, institution_id: UUID) -> None:
+    """Drop cached verify results for every document of this institution.
+
+    verify_document_and_log does not read the cache. Invalidation still runs so a
+    planted VERIFIED entry cannot outlive a suspend, archive, or key revocation.
+    """
+    from app.models.document import Document
+    from app.services.verify_cache import invalidate_verify_cache
+
+    try:
+        rows = (
+            db.query(Document.public_document_id)
+            .filter(Document.institution_id == institution_id)
+            .all()
+        )
+    except Exception:
+        return
+    if not isinstance(rows, list):
+        return
+    for row in rows:
+        public_id = row[0] if not isinstance(row, str) else row
+        if isinstance(public_id, str) and public_id:
+            invalidate_verify_cache(public_id)
+
+
 def suspend_institution(db: Session, institution_id: UUID, actor: User) -> Institution:
     row = db.query(Institution).filter(Institution.id == institution_id).first()
     if not row:
@@ -264,6 +289,7 @@ def suspend_institution(db: Session, institution_id: UUID, actor: User) -> Insti
         raise HTTPException(status_code=400, detail="Institution is already suspended")
 
     row.status = InstitutionStatus.suspended
+    _invalidate_institution_verify_caches(db, institution_id)
     write_audit_log(
         db,
         action="institution.suspend",
@@ -314,8 +340,16 @@ def archive_institution(db: Session, institution_id: UUID, actor: User, reason: 
         raise HTTPException(status_code=400, detail="Institution is already archived")
     if row.status not in (InstitutionStatus.suspended, InstitutionStatus.approved):
         raise HTTPException(status_code=400, detail="Only approved or suspended institutions can be archived")
+    cleaned_reason = (reason or "").strip()
+    if not cleaned_reason:
+        raise HTTPException(
+            status_code=400,
+            detail="An archive reason is required. Verifiers see it in plain words.",
+        )
 
     row.status = InstitutionStatus.archived
+    row.archive_reason = cleaned_reason
+    _invalidate_institution_verify_caches(db, institution_id)
     write_audit_log(
         db,
         action="institution.archive",
@@ -323,7 +357,7 @@ def archive_institution(db: Session, institution_id: UUID, actor: User, reason: 
         target_id=str(institution_id),
         actor_user_id=actor.id,
         actor_role=actor.role.value,
-        metadata={"reason": reason.strip() or "Decommissioned/Archived by super admin"},
+        metadata={"reason": cleaned_reason},
     )
     db.commit()
     _bump_institution_directory_caches()
@@ -597,6 +631,7 @@ def revoke_institution_key(db: Session, institution_id: UUID, actor: User, reaso
 
     from app.services.signing import revoke_institution_signing_key
     revoke_institution_signing_key(db, row, reason=reason)
+    _invalidate_institution_verify_caches(db, institution_id)
     write_audit_log(
         db,
         action="institution.revoke_key",
