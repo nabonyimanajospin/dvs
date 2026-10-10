@@ -21,6 +21,11 @@ def _feat(*labels: str) -> list[dict]:
     return [{"key": f"f{i}", "label": label, "included": True} for i, label in enumerate(labels)]
 
 
+def documents_feature(per_month: int) -> str:
+    """The document allowance in one wording for every plan, built from the limit itself."""
+    return f"Up to {per_month:,} documents / month ({per_month * 12:,} / year)"
+
+
 # Live catalog slugs that include template generation (see DEFAULT_PLANS features).
 # Legacy professional/enterprise rows are deactivated on seed and must not grant access.
 TEMPLATE_ENTITLED_PLAN_SLUGS = frozenset({"growth", "institutional"})
@@ -65,7 +70,7 @@ DEFAULT_PLANS = [
         "document_limit_monthly": 100,
         "user_limit": 10,
         "features": _feat(
-            "100 docs/mo · 1,200 docs/yr",
+            documents_feature(100),
             "Up to 10 team users",
             "Public QR verification",
             "Stamped PDF + digital signature",
@@ -93,7 +98,7 @@ DEFAULT_PLANS = [
         "document_limit_monthly": 500,
         "user_limit": 25,
         "features": _feat(
-            "Up to 6,000 documents / year",
+            documents_feature(500),
             "Up to 25 team users",
             "Bulk CSV + PDF registration",
             "Template-based document generation",
@@ -122,7 +127,7 @@ DEFAULT_PLANS = [
         "document_limit_monthly": 3000,
         "user_limit": 100,
         "features": _feat(
-            "Up to 36,000 documents / year",
+            documents_feature(3000),
             "Up to 100 team users",
             "Bulk CSV + PDF registration",
             "Template-based document generation",
