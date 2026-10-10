@@ -280,7 +280,9 @@ def test_issuance_blocked_on_trial_expiry():
 
 
 
-def test_yearly_billing_is_refused_while_only_monthly_is_offered(db):
+def test_yearly_billing_is_refused_while_only_monthly_is_offered():
+    from app.services.trial_service import submit_payment_claim
+    db = _session()
     inst = Institution(name="Monthly Only", code="MONO", official_email="m@monthly.test",
                        status=InstitutionStatus.approved)
     db.add(inst)
