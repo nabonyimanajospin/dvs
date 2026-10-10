@@ -5,6 +5,7 @@ import random
 
 from app.services.batch_matching import (
     REASON_FILE,
+    REASON_FILE_GUESS,
     REASON_ID,
     REASON_ID_CONFLICT,
     REASON_NAME,
@@ -258,3 +259,50 @@ def test_titles_do_not_block_an_exact_name():
     decision = match_certificate("Dr. Jean Claude Niyonzima", "a.pdf", [person("1", "Jean Claude Niyonzima")])
     assert decision.tier == 2
     assert decision.status == "auto_confirmed"
+
+
+# ── the file's own name as a clue (scans and photos have no text to read) ─────────
+
+def test_student_number_in_the_file_name_suggests_that_person_for_a_scan():
+    people = [person("1", "Alice Mukamana", "2026-RTB-001"), person("2", "Bob Habimana", "2026-RTB-002")]
+    decision = match_certificate("", "2026-RTB-002.pdf", people, text_status="no_text")
+    assert decision.status == "needs_confirmation"  # never automatic
+    assert decision.candidate_ids == ["2"]
+    assert decision.reason == REASON_FILE_GUESS
+    assert decision.recipient_id is None
+
+
+def test_full_name_in_the_file_name_suggests_that_person_even_when_reordered():
+    people = [person("1", "Alice Mukamana"), person("2", "Bob Habimana")]
+    for name in ("Alice_Mukamana_certificate.pdf", "mukamana-alice scan.jpg"):
+        decision = match_certificate("", name, people, text_status="no_text")
+        assert (decision.status, decision.candidate_ids) == ("needs_confirmation", ["1"]), name
+
+
+def test_a_lone_first_name_in_a_file_name_picks_nobody():
+    people = [person("1", "Alice Mukamana"), person("2", "Alice Uwase")]
+    decision = match_certificate("", "alice.pdf", people, text_status="no_text")
+    assert decision.status == "unresolved"
+
+
+def test_two_people_fitting_one_file_name_is_a_conflict():
+    people = [person("1", "Alice Mukamana", "2026-RTB-001"), person("2", "Zed Other", "2026-RTB-001")]
+    decision = match_certificate("", "2026-RTB-001.pdf", people, text_status="no_text")
+    assert decision.status == "conflict"
+
+
+def test_the_file_name_clue_also_helps_when_the_text_names_nobody():
+    people = [person("1", "Alice Mukamana", "2026-RTB-001")]
+    decision = match_certificate("Certificate of completion, awarded with pride", "2026-RTB-001.pdf", people)
+    assert (decision.status, decision.candidate_ids) == ("needs_confirmation", ["1"])
+
+
+def test_a_clear_match_in_the_text_is_not_overridden_by_the_file_name():
+    people = [person("1", "Alice Mukamana", "2026-RTB-001"), person("2", "Bob Habimana", "2026-RTB-002")]
+    decision = match_certificate("Awarded to Alice Mukamana", "2026-RTB-002.pdf", people)
+    assert (decision.status, decision.recipient_id) == ("auto_confirmed", "1")
+
+
+def test_an_unrelated_file_name_is_still_unresolved():
+    decision = match_certificate("", "IMG_20261010_0001.jpg", [person("1", "Alice Mukamana", "2026-RTB-001")], text_status="no_text")
+    assert decision.status == "unresolved"

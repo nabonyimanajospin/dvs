@@ -33,6 +33,7 @@ REASON_ID_CONFLICT = "ID and name belong to different people."
 REASON_NONE = "No registered person found in this file."
 REASON_SCAN = "No readable text (scanned or flattened)"
 REASON_FILE = "Matched by file name."
+REASON_FILE_GUESS = "The file name suggests this person. Please confirm."
 REASON_TOO_MANY = "Too many similar names to suggest safely."
 REASON_UNREADABLE = "This file could not be read."
 
@@ -231,12 +232,43 @@ def _file_name_hits(filename: str, people: list[_Person]) -> list[_Person]:
     return [person for person in people if person.file_name and person.file_name == base]
 
 
+def _file_name_suggestion(filename: str, people: list[_Person]) -> MatchDecision | None:
+    """A student number or a full name written inside the file's own name, e.g. 2026-RTB-001.pdf.
+
+    Scans and photos have no text to read, so the file name is often the only clue. It is
+    never trusted on its own: one person is only ever suggested, for a human to confirm.
+    """
+    stem = normalize_text(Path(filename or "").stem)
+    tokens = stem.split()
+    if not tokens:
+        return None
+    by_number = [p for p in people if p.number_tokens and _contains_sequence(tokens, p.number_tokens)]
+    if by_number:
+        if len(by_number) == 1:
+            return _decision("needs_confirmation", None, "file_number", REASON_FILE_GUESS, by_number)
+        return _decision("conflict", None, "file_number", REASON_SEVERAL, by_number)
+    # Names need at least two words so a lone first name in a file name cannot pick someone.
+    by_name = [
+        p for p in people
+        if len(p.name_tokens) >= 2
+        and (_contains_sequence(tokens, p.name_tokens) or _window_same_words(tokens, p.name_tokens))
+    ]
+    if len(by_name) == 1:
+        return _decision("needs_confirmation", None, "file_name_person", REASON_FILE_GUESS, by_name)
+    if len(by_name) > 1:
+        return _decision("conflict", None, "file_name_person", REASON_SEVERAL, by_name)
+    return None
+
+
 def _scan_or_file(filename: str, people: list[_Person], *, unreadable: bool) -> MatchDecision:
     hits = _file_name_hits(filename, people)
     if len(hits) == 1:
         return _decision("auto_confirmed", None, "file_name", REASON_FILE, hits, recipient=hits[0])
     if len(hits) > 1:
         return _decision("conflict", None, "file_name", REASON_SEVERAL, hits)
+    suggestion = _file_name_suggestion(filename, people)
+    if suggestion:
+        return suggestion
     if unreadable:
         return _decision("unresolved", None, "unreadable", REASON_UNREADABLE, [])
     return _decision("unresolved", None, "no_text", REASON_SCAN, [])
@@ -327,4 +359,7 @@ def match_certificate(
         return _decision("auto_confirmed", None, "file_name", REASON_FILE, file_hits, recipient=file_hits[0])
     if len(file_hits) > 1:
         return _decision("conflict", None, "file_name", REASON_SEVERAL, file_hits)
+    suggestion = _file_name_suggestion(filename, people)
+    if suggestion:
+        return suggestion
     return _decision("unresolved", None, "none", REASON_NONE, [])
