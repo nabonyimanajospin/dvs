@@ -1,10 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { PanelLeftClose, PanelLeftOpen, ShieldCheck } from "lucide-react";
 
 import { useAdminAuth } from "@/lib/admin-auth";
-import { ADMIN_NAV_GROUPS, adminTabHref } from "@/lib/admin-nav";
+import { adminTabHref, getAdminNavGroups } from "@/lib/admin-nav";
 import { useCollapsibleSidebar } from "@/lib/hooks/useCollapsibleSidebar";
 
 type AdminSidebarProps = {
@@ -13,6 +12,7 @@ type AdminSidebarProps = {
 
 export default function AdminSidebar({ activeTab }: AdminSidebarProps) {
   const { user } = useAdminAuth();
+  const groups = getAdminNavGroups(user.role);
   const {
     isPinned,
     isExpanded,
@@ -59,7 +59,7 @@ export default function AdminSidebar({ activeTab }: AdminSidebarProps) {
         </div>
 
         <nav id="admin-console-navigation" aria-label="Administration" className="space-y-3">
-          {ADMIN_NAV_GROUPS.map((group) => (
+          {groups.map((group) => (
             <div key={group.label}>
               <p className={`mb-1 px-3 text-[10px] font-bold uppercase tracking-widest text-slate-400 ${isExpanded ? "" : "sr-only"}`}>
                 {group.label}
@@ -69,11 +69,24 @@ export default function AdminSidebar({ activeTab }: AdminSidebarProps) {
                   const active = activeTab === id;
                   return (
                     <li key={id}>
-                      <Link
+                      <a
                         href={adminTabHref(id)}
                         aria-label={label}
                         aria-current={active ? "page" : undefined}
                         title={isExpanded ? undefined : label}
+                        onPointerDown={(event) => {
+                          if (
+                            event.button !== 0 ||
+                            event.metaKey ||
+                            event.ctrlKey ||
+                            event.shiftKey ||
+                            event.altKey
+                          ) {
+                            return;
+                          }
+                          event.preventDefault();
+                          window.location.assign(adminTabHref(id));
+                        }}
                         className={`group flex min-h-10 items-center rounded-xl text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500 ${
                           isExpanded ? "gap-2.5 px-3" : "justify-center px-2"
                         } ${
@@ -84,7 +97,7 @@ export default function AdminSidebar({ activeTab }: AdminSidebarProps) {
                       >
                         <Icon className={`h-4 w-4 shrink-0 ${active ? "text-brand-600" : "text-slate-400 group-hover:text-slate-600"}`} aria-hidden="true" />
                         {isExpanded && <span className="truncate">{label}</span>}
-                      </Link>
+                      </a>
                     </li>
                   );
                 })}

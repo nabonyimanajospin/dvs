@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo } from "react";
 
-import { ADMIN_NAV_GROUPS, adminTabHref } from "@/lib/admin-nav";
+import { adminTabHref, getAdminNavGroups } from "@/lib/admin-nav";
+import { useAdminAuth } from "@/lib/admin-auth";
 
 type AdminMobileNavProps = {
   activeTab: string;
@@ -12,9 +13,10 @@ type AdminMobileNavProps = {
 
 export default function AdminMobileNav({ activeTab }: AdminMobileNavProps) {
   const router = useRouter();
+  const { user } = useAdminAuth();
   const items = useMemo(
-    () => ADMIN_NAV_GROUPS.flatMap((group) => group.items.map((item) => ({ ...item, group: group.label }))),
-    [],
+    () => getAdminNavGroups(user.role).flatMap((group) => group.items.map((item) => ({ ...item, group: group.label }))),
+    [user.role],
   );
 
   useEffect(() => {

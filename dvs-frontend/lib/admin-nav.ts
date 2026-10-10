@@ -1,3 +1,4 @@
+import type { UserRole } from "@/lib/services/auth";
 import {
   Archive,
   Bell,
@@ -20,6 +21,7 @@ export type AdminNavItem = {
   id: string;
   label: string;
   icon: LucideIcon;
+  roles: readonly UserRole[];
 };
 
 export type AdminNavGroup = {
@@ -30,37 +32,45 @@ export type AdminNavGroup = {
 export const ADMIN_NAV_GROUPS = [
   {
     label: "Workspace",
-    items: [{ id: "overview", label: "Overview", icon: LayoutDashboard }],
+    items: [{ id: "overview", label: "Overview", icon: LayoutDashboard, roles: ["super_admin"] }],
   },
   {
     label: "Institutions",
     items: [
-      { id: "pending", label: "Pending applications", icon: ClipboardCheck },
-      { id: "approved", label: "Approved institutions", icon: Building2 },
-      { id: "suspended", label: "Suspended institutions", icon: CirclePause },
-      { id: "archived", label: "Archived institutions", icon: Archive },
+      { id: "pending", label: "Pending applications", icon: ClipboardCheck, roles: ["super_admin"] },
+      { id: "approved", label: "Approved institutions", icon: Building2, roles: ["super_admin"] },
+      { id: "suspended", label: "Suspended institutions", icon: CirclePause, roles: ["super_admin"] },
+      { id: "archived", label: "Archived institutions", icon: Archive, roles: ["super_admin"] },
     ],
   },
   {
     label: "Operations",
     items: [
-      { id: "documents", label: "Global documents", icon: FileCheck2 },
-      { id: "disputes", label: "Disputes", icon: TriangleAlert },
-      { id: "billing", label: "Payments & trials", icon: Receipt },
+      { id: "documents", label: "Global documents", icon: FileCheck2, roles: ["super_admin"] },
+      { id: "disputes", label: "Disputes", icon: TriangleAlert, roles: ["super_admin"] },
+      { id: "billing", label: "Payments & trials", icon: Receipt, roles: ["super_admin"] },
     ],
   },
   {
     label: "Platform",
     items: [
-      { id: "manage_users", label: "All users", icon: Users },
-      { id: "users", label: "Create user", icon: UserPlus },
-      { id: "support", label: "Messages", icon: Mail },
-      { id: "announcements", label: "Announcements", icon: Bell },
-      { id: "audit", label: "Audit logs", icon: ScrollText },
-      { id: "security", label: "Security & MFA", icon: ShieldCheck },
+      { id: "manage_users", label: "All users", icon: Users, roles: ["super_admin"] },
+      { id: "users", label: "Create user", icon: UserPlus, roles: ["super_admin"] },
+      { id: "support", label: "Messages", icon: Mail, roles: ["super_admin"] },
+      { id: "announcements", label: "Announcements", icon: Bell, roles: ["super_admin"] },
+      { id: "audit", label: "Audit logs", icon: ScrollText, roles: ["super_admin"] },
+      { id: "security", label: "Security & MFA", icon: ShieldCheck, roles: ["super_admin"] },
     ],
   },
 ] as const satisfies readonly AdminNavGroup[];
+
+/** Sections the signed-in role may see. Empty groups are omitted. */
+export function getAdminNavGroups(role: UserRole): AdminNavGroup[] {
+  return ADMIN_NAV_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => (item.roles as readonly UserRole[]).includes(role)),
+  })).filter((group) => group.items.length > 0);
+}
 
 export function resolveAdminActiveTab(pathname: string, tab: string | null, from: string | null): string {
   const requested = pathname.startsWith("/admin/institutions/")
