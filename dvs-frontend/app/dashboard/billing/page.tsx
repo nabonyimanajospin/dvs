@@ -100,7 +100,7 @@ function PlanCard({
         {isFreePlan ? (
           <>
             <p className="text-3xl font-extrabold tracking-tight text-emerald-600">Trial</p>
-            <p className="mt-1 text-xs text-slate-500">90 days · 150 documents max</p>
+            <p className="mt-1 text-xs text-slate-500">90 days · 150 documents in total, one time</p>
           </>
         ) : isEnterprise ? (
           <>

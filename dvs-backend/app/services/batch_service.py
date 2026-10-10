@@ -44,6 +44,8 @@ from app.services.bulk_document_service import (
     register_bulk_documents,
 )
 from app.services.storage import storage
+from app.services.trial_service import check_batch_fits
+from app.models.enums import UserRole
 
 logger = logging.getLogger(__name__)
 
@@ -1081,6 +1083,9 @@ def register_batch(
             status_code=400,
             detail="No confirmed documents to register. Review and confirm matches first.",
         )
+
+    if actor.role == UserRole.institution_admin and actor.institution is not None:
+        check_batch_fits(actor.institution, len(confirmed_items))
 
     file_ids = [item.file_id for item in confirmed_items]
     recipient_ids = [item.recipient_id for item in confirmed_items]

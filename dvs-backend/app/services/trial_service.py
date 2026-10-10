@@ -121,6 +121,40 @@ def check_issuance_permitted(institution: Institution) -> None:
 
 
 
+def check_batch_fits(institution: Institution, count: int) -> None:
+    """Refuse a whole batch up front if it cannot fit in the remaining trial quota.
+
+    Without this a batch would save the first documents and fail on the one that crosses
+    the limit, leaving the institution with a half-finished batch.
+    """
+    check_issuance_permitted(institution)
+    if not getattr(settings, "ENABLE_PAYMENT_TRIAL_MODULE", True):
+        return
+    if getattr(institution, "billing_status", "trial") == "active_paid":
+        return
+    if getattr(institution, "trial_end_date", None) is None and not getattr(institution, "trial_start_date", None):
+        return  # trial never initialised (legacy data): same exemption as check_issuance_permitted
+    quota = getattr(institution, "trial_doc_quota", DEFAULT_TRIAL_DOC_QUOTA) or DEFAULT_TRIAL_DOC_QUOTA
+    used = getattr(institution, "docs_issued_count", 0) or 0
+    remaining = max(quota - used, 0)
+    if count > remaining:
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "BATCH_EXCEEDS_QUOTA",
+                "message": (
+                    f"This batch has {count} documents but your trial has {remaining} left "
+                    f"({used} of {quota} used). Remove some documents or choose a plan, then try again. "
+                    "Nothing has been issued."
+                ),
+                "docs_issued_count": used,
+                "trial_doc_quota": quota,
+                "remaining": remaining,
+                "requested": count,
+            },
+        )
+
+
 def atomic_increment_document_count(db: Session, institution: Institution) -> None:
     """Atomically increment the docs_issued_count during document creation.
 
