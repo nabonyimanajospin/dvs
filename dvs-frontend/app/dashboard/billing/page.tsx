@@ -73,6 +73,9 @@ function PlanCard({
   const isFreePlan = plan.slug === "free";
   const isEnterprise = plan.slug === "enterprise";
   const canSelect = plan.is_selectable && !isFreePlan && !isEnterprise && !paymentPending && onSelect;
+  const included = (plan.features || []).filter((feature) => feature.included);
+  const [showAllFeatures, setShowAllFeatures] = useState(false);
+  const visibleFeatures = showAllFeatures ? included : included.slice(0, 4);
 
   const monthlyRwf = plan.price_monthly_rwf ?? 0;
   const annualRwf = plan.price_annual_rwf ?? 0;
@@ -80,7 +83,7 @@ function PlanCard({
 
   return (
     <div
-      className={`flex h-full flex-col rounded-2xl border bg-white p-5 shadow-sm transition-shadow hover:shadow-md ${
+      className={`flex h-full flex-col rounded-2xl border bg-white p-4 shadow-sm transition-shadow hover:shadow-md ${
         isCurrent ? "border-brand-400 ring-2 ring-brand-100" : "border-slate-200"
       }`}
     >
@@ -93,7 +96,7 @@ function PlanCard({
       </div>
       <h3 className="mt-1 text-lg font-bold text-slate-900">{plan.name}</h3>
 
-      <div className="mt-4">
+      <div className="mt-3">
         {isFreePlan ? (
           <>
             <p className="text-3xl font-extrabold tracking-tight text-emerald-600">Trial</p>
@@ -125,25 +128,34 @@ function PlanCard({
 
       <p className="mt-3 text-sm text-slate-600 leading-relaxed">{plan.description}</p>
 
-      <ul className="mt-5 flex-1 space-y-2.5">
-        {(plan.features || []).filter((feature) => feature.included).map((f) => (
+      <ul className="mt-3 flex-1 space-y-1.5">
+        {visibleFeatures.map((f) => (
           <li key={f.key || f.label} className="flex gap-2 text-sm text-slate-700">
             <CheckIcon />
             <span>{f.label}</span>
           </li>
         ))}
       </ul>
+      {included.length > 4 && (
+        <button
+          type="button"
+          onClick={() => setShowAllFeatures((open) => !open)}
+          className="mt-2 text-left text-sm font-semibold text-brand-700 hover:text-brand-800"
+        >
+          {showAllFeatures ? "Show fewer features" : "See all features"}
+        </button>
+      )}
 
       {isEnterprise ? (
-        <p className="mt-6 text-sm text-slate-500">Contact support to discuss this plan.</p>
+        <p className="mt-4 text-sm text-slate-500">Contact support to discuss this plan.</p>
       ) : isFreePlan ? (
-        isCurrent && <p className="mt-6 text-center text-sm font-semibold text-brand-700">Current trial</p>
+        isCurrent && <p className="mt-4 text-center text-sm font-semibold text-brand-700">Current trial</p>
       ) : (
         <button
           type="button"
           disabled={!canSelect}
           onClick={() => canSelect && onSelect?.(plan.slug)}
-          className="mt-6 w-full rounded-xl border-2 border-emerald-500 bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-60 transition-colors"
+          className="mt-4 w-full rounded-xl border-2 border-emerald-500 bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-60 transition-colors"
         >
           {paymentPending ? "Payment under review" : isCurrent ? "Renew this plan" : `Choose ${plan.name}`}
         </button>
