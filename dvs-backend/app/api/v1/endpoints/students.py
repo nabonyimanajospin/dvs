@@ -3,6 +3,7 @@ from uuid import UUID
 
 from email_validator import EmailNotValidError, validate_email
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_compliant_roles
@@ -17,10 +18,12 @@ from app.schemas.student import (
     AcademicRecordCreate,
     AcademicRecordOut,
     StudentCreate,
+    StudentRegister,
     StudentListItem,
     StudentOut,
     StudentWorkspaceOut,
 )
+from app.services.student_numbers import next_student_number
 from app.services.audit import write_audit_log
 from app.services.institution_guards import require_institution_feature
 from app.services.search_text import LIKE_ESCAPE, like_contains
@@ -78,49 +81,62 @@ def list_students(
 
 @router.post("", response_model=ApiResponse[StudentOut])
 def register_student(
-    payload: StudentCreate,
+    payload: StudentRegister,
     request: Request,
     db: Session = Depends(get_db),
     actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
 ):
     require_institution_feature(actor, has_students=True)
-    # Check duplicate student number within institution
-    existing = db.query(Student).filter(
-        Student.institution_id == actor.institution_id,
-        Student.student_number == payload.student_number.strip(),
-    ).first()
-    if existing:
-        raise HTTPException(
-            status_code=409,
-            detail=f"Student number '{payload.student_number}' is already registered in your institution.",
-        )
+    typed_number = payload.student_number.strip() if payload.student_number else None
+    if typed_number:
+        existing = db.query(Student).filter(
+            Student.institution_id == actor.institution_id,
+            Student.student_number == typed_number,
+        ).first()
+        if existing:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Student number '{typed_number}' is already registered in your institution.",
+            )
 
-    student = Student(
-        institution_id=actor.institution_id,
-        student_number=payload.student_number.strip(),
-        full_name=sanitize_text(payload.full_name),
-        national_id=payload.national_id.strip() if payload.national_id else None,
-        date_of_birth=payload.date_of_birth,
-        email=payload.email.strip().lower() if payload.email else None,
-        phone=payload.phone.strip() if payload.phone else None,
-        program=sanitize_text(payload.program) if payload.program else None,
-        department=sanitize_text(payload.department) if payload.department else None,
-        level=sanitize_text(payload.level) if payload.level else None,
-        enrollment_year=payload.enrollment_year,
-        graduation_year=payload.graduation_year,
-        created_by=actor.id,
-    )
-    db.add(student)
-    write_audit_log(
-        db,
-        action="student.create",
-        target_type="student",
-        target_id=payload.student_number,
-        actor_user_id=actor.id,
-        actor_role=actor.role.value,
-        metadata={"institution_id": str(actor.institution_id), "full_name": student.full_name},
-    )
-    db.commit()
+    student = None
+    # An automatic number is taken from the highest one in use; if two people register at the same
+    # moment the database refuses the repeat and we simply take the next number.
+    for attempt in range(5):
+        number = typed_number or next_student_number(db, actor.institution_id)
+        student = Student(
+            institution_id=actor.institution_id,
+            student_number=number,
+            full_name=sanitize_text(payload.full_name),
+            national_id=payload.national_id.strip() if payload.national_id else None,
+            date_of_birth=payload.date_of_birth,
+            email=payload.email.strip().lower(),
+            phone=payload.phone.strip() if payload.phone else None,
+            program=sanitize_text(payload.program),
+            department=sanitize_text(payload.department) if payload.department else None,
+            level=sanitize_text(payload.level),
+            enrollment_year=payload.enrollment_year,
+            graduation_year=payload.graduation_year,
+            created_by=actor.id,
+        )
+        db.add(student)
+        write_audit_log(
+            db,
+            action="student.create",
+            target_type="student",
+            target_id=number,
+            actor_user_id=actor.id,
+            actor_role=actor.role.value,
+            metadata={"institution_id": str(actor.institution_id), "full_name": student.full_name,
+                      "number_assigned_automatically": typed_number is None},
+        )
+        try:
+            db.commit()
+            break
+        except IntegrityError:
+            db.rollback()
+            if typed_number or attempt == 4:
+                raise HTTPException(status_code=409, detail="That student number is already in use. Please try again.") from None
     db.refresh(student)
     return success_response(
         data=StudentOut.model_validate(student),

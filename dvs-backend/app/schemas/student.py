@@ -83,6 +83,24 @@ class StudentCreate(BaseModel):
         return self
 
 
+
+class StudentRegister(StudentCreate):
+    """Registering one student from the form: name, course, level and email are required.
+
+    The student number is optional; when it is left blank the system numbers the student itself.
+    """
+
+    student_number: str | None = Field(default=None, max_length=80)
+    email: EmailStr = Field(max_length=200)
+    program: str = Field(min_length=2, max_length=200)
+    level: str = Field(min_length=2, max_length=80)
+
+    @field_validator("student_number")
+    @classmethod
+    def blank_number_means_automatic(cls, v: str | None) -> str | None:
+        v = (v or "").strip()
+        return v or None
+
 class AcademicRecordCreate(BaseModel):
     course_code: str | None = Field(default=None, max_length=30)
     course_name: str = Field(min_length=1, max_length=200)
