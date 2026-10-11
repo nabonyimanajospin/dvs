@@ -40,35 +40,25 @@ function isTermsExemptPath(pathname: string): boolean {
   );
 }
 
+/** Where this person must go first (sign-in rules), or null when they may see the page they asked for. */
+function gateRedirectTarget(current: CurrentUser, pathname: string): string | null {
+  if (current.role === "super_admin") return "/admin";
+  if (!INSTITUTION_ROLES.has(current.role)) return getDefaultRouteForRole(current.role);
+  if (current.must_change_password && !isPasswordChangeExemptPath(pathname)) return "/dashboard/change-password";
+  if (current.role === "institution_admin" && !current.terms_agreed && !isTermsExemptPath(pathname)) return "/dashboard/terms";
+  return null;
+}
+
 function applyGateRedirects(
   current: CurrentUser,
   pathname: string,
   router: ReturnType<typeof useRouter>,
 ): boolean {
-  if (current.role === "super_admin") {
-    router.replace("/admin");
+  const target = gateRedirectTarget(current, pathname);
+  if (target) {
+    router.replace(target);
     return false;
   }
-
-  if (!INSTITUTION_ROLES.has(current.role)) {
-    router.replace(getDefaultRouteForRole(current.role));
-    return false;
-  }
-
-  if (current.must_change_password && !isPasswordChangeExemptPath(pathname)) {
-    router.replace("/dashboard/change-password");
-    return false;
-  }
-
-  if (
-    current.role === "institution_admin" &&
-    !current.terms_agreed &&
-    !isTermsExemptPath(pathname)
-  ) {
-    router.replace("/dashboard/terms");
-    return false;
-  }
-
   return true;
 }
 
@@ -104,7 +94,9 @@ function DashboardAuthShell({ children }: { children: ReactNode }) {
 
   if (sessionError) return <SessionRecovery message={sessionError} />;
 
-  if (!ready || !value || !INSTITUTION_ROLES.has(value.user.role)) {
+  // While a rule is about to send this person elsewhere (accept the terms, change the password),
+  // show a loading placeholder instead of a page that would only show errors for a moment.
+  if (!ready || !value || !INSTITUTION_ROLES.has(value.user.role) || gateRedirectTarget(value.user, pathname)) {
     return (
       <div className="container-page py-10">
         <div className="mx-auto max-w-2xl space-y-4">

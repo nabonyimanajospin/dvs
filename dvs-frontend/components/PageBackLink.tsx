@@ -28,6 +28,8 @@ export default function PageBackLink({ root, rootLabel }: { root: string; rootLa
   const parts = pathname.split("/").filter(Boolean);
   const rootParts = root.split("/").filter(Boolean);
   if (parts.length <= rootParts.length) return null;
+  // Steps a person must finish before using the portal have nothing sensible to go back to.
+  if (pathname.startsWith("/dashboard/terms") || pathname.startsWith("/dashboard/change-password")) return null;
   const parentParts = parts.slice(0, -1);
   const parent = `/${parentParts.join("/")}`;
   const atRoot = parentParts.length === rootParts.length;
