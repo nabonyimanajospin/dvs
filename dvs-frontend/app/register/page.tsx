@@ -8,6 +8,8 @@ import TextField from "@/components/form/TextField";
 import { requestInstitution } from "@/lib/services/institutions";
 import { showToast } from "@/lib/toast";
 
+const STEPS = ["Institution", "Contact & applicant", "Account & review"];
+
 const PERSONAL_EMAIL_DOMAINS = ["gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "icloud.com", "aol.com"];
 
 export default function RegisterInstitutionPage() {
@@ -21,6 +23,8 @@ export default function RegisterInstitutionPage() {
   const [applicantName, setApplicantName] = useState("");
   const [applicantRole, setApplicantRole] = useState("");
   const [agreedTerms, setAgreedTerms] = useState(false);
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [step, setStep] = useState(0);
 
   const [loading, setLoading] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -43,8 +47,42 @@ export default function RegisterInstitutionPage() {
     if (error) showToast(error, "error");
   }, [error]);
 
+  // What must be filled before moving on from each step, said in plain words.
+  function problemWithStep(index: number): string | null {
+    if (index === 0) {
+      if (!name.trim()) return "Please enter the institution's full name.";
+      if (code.trim().length < 2) return "Please enter a short code of at least 2 letters or numbers.";
+      if (!registrationNumber.trim()) return "Please enter the official registration number.";
+    }
+    if (index === 1) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return "Please enter a valid official email address.";
+      if (!phoneNumber.trim()) return "Please enter the institution's phone number.";
+      if (!physicalAddress.trim()) return "Please enter the physical campus address.";
+      if (!applicantName.trim()) return "Please enter your full name as the applicant.";
+    }
+    return null;
+  }
+
+  function goNext() {
+    const problem = problemWithStep(step);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    setError(null);
+    setStep((current) => Math.min(current + 1, STEPS.length - 1));
+  }
+
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (step < STEPS.length - 1) {
+      goNext();
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError("The two passwords are not the same.");
+      return;
+    }
     setLoading(true);
     setError(null);
 
@@ -176,156 +214,162 @@ export default function RegisterInstitutionPage() {
           </p>
         </div>
 
-        <form className="space-y-4" onSubmit={onSubmit}>
-          <TextField
-            label="Institution Full Name *"
-            value={name}
-            onChange={setName}
-            placeholder="e.g. Adventist University of Central Africa"
-            required
-          />
+        {/* Progress */}
+        <ol className="flex items-center gap-2" aria-label="Registration progress">
+          {STEPS.map((label, index) => (
+            <li key={label} className="flex flex-1 items-center gap-2">
+              <span
+                aria-current={index === step ? "step" : undefined}
+                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                  index < step ? "bg-brand-600 text-white" : index === step ? "bg-brand-600 text-white ring-4 ring-brand-600/20" : "border border-slate-300 bg-white text-slate-400"
+                }`}
+              >
+                {index < step ? "✓" : index + 1}
+              </span>
+              <span className={`hidden text-xs font-medium sm:block ${index === step ? "text-brand-700" : "text-slate-400"}`}>{label}</span>
+              {index < STEPS.length - 1 && <span className={`h-0.5 flex-1 ${index < step ? "bg-brand-600" : "bg-slate-200"}`} />}
+            </li>
+          ))}
+        </ol>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <TextField
-                label="Institution Code (Short Code) *"
-                value={code}
-                onChange={(v) => setCode(v.toUpperCase().replace(/[^A-Z0-9]/g, ""))}
-                placeholder="e.g. AUCA"
-                required
-              />
-              {code.trim().length >= 2 && (
-                <p className="mt-1 text-[11px] text-slate-600 font-medium">
-                  Format: <span className="font-mono text-brand-700 bg-brand-50 px-1 py-0.5 rounded">{code.trim().toUpperCase()}-DEG-2026-ABC123</span>
-                </p>
-              )}
-            </div>
-
-            <TextField
-              label="Registration Number (RDB/RTB/MINEDUC) *"
-              value={registrationNumber}
-              onChange={setRegistrationNumber}
-              placeholder="e.g. RTB/ACCRED/2024/0912"
-              required
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <TextField
-                label="Official Institutional Email Address *"
-                type="email"
-                value={email}
-                onChange={setEmail}
-                placeholder="admin@auca.ac.rw"
-                required
-              />
-              {isPersonalEmail && (
-                <p className="mt-1 text-[11px] text-amber-700 font-medium">
-                  💡 Official domain (e.g. @auca.ac.rw) speeds up approval.
-                </p>
-              )}
-            </div>
-
-            <TextField
-              label="Official Institution Phone Number *"
-              type="text"
-              value={phoneNumber}
-              onChange={setPhoneNumber}
-              placeholder="e.g. +250 788 123 456"
-              required
-            />
-          </div>
-
-          <TextField
-            label="Physical Campus Address *"
-            value={physicalAddress}
-            onChange={setPhysicalAddress}
-            placeholder="e.g. Kigali, Gasabo District, KG 541 St"
-          />
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <TextField
-              label="Applicant Full Name *"
-              value={applicantName}
-              onChange={setApplicantName}
-              placeholder="e.g. Dr. Jean Baptiste Hakizimana"
-              required
-            />
-
-            <TextField
-              label="Applicant Official Role / Title"
-              value={applicantRole}
-              onChange={setApplicantRole}
-              placeholder="e.g. Director of Academic Affairs / Registrar"
-            />
-          </div>
-
-          <div>
-            <TextField
-              label="Administrator Password *"
-              type="password"
-              value={password}
-              onChange={setPassword}
-              placeholder="Minimum 8 characters"
-              required
-            />
-
-            {/* Password Strength Indicator */}
-            {password.length > 0 && (
-              <div className="mt-2 space-y-1.5 bg-slate-50 p-2.5 rounded-lg border border-slate-100 text-[11px]">
-                <div className="flex items-center justify-between text-slate-600 font-semibold">
-                  <span>Password Strength</span>
-                  <span className={strengthScore === 3 ? "text-emerald-700" : strengthScore === 2 ? "text-amber-700" : "text-red-600"}>
-                    {strengthScore === 3 ? "Strong" : strengthScore === 2 ? "Medium" : "Weak"}
-                  </span>
-                </div>
-                <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
-                  <div
-                    className={`h-full transition-all duration-300 ${
-                      strengthScore === 3 ? "bg-emerald-500" : strengthScore === 2 ? "bg-amber-500" : "bg-red-500"
-                    }`}
-                    style={{ width: `${(strengthScore / 3) * 100}%` }}
+        <form className="space-y-4" onSubmit={onSubmit} noValidate>
+          {step === 0 && (
+            <div className="space-y-4">
+              <h2 className="text-base font-bold text-slate-900">Institution details</h2>
+              <TextField label="Institution Full Name *" value={name} onChange={setName} placeholder="e.g. Adventist University of Central Africa" required />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <TextField
+                    label="Institution Code (Short Code) *"
+                    value={code}
+                    onChange={(v) => setCode(v.toUpperCase().replace(/[^A-Z0-9]/g, ""))}
+                    placeholder="e.g. AUCA"
+                    required
                   />
+                  {code.trim().length >= 2 && (
+                    <p className="mt-1 text-[11px] text-slate-600 font-medium">
+                      Document IDs will look like <span className="font-mono text-brand-700 bg-brand-50 px-1 py-0.5 rounded">{code.trim().toUpperCase()}-CRT-2026-ABC123</span>
+                    </p>
+                  )}
                 </div>
-                <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-slate-500 pt-1">
-                  <span className={hasMinLength ? "text-emerald-700 font-bold" : "text-slate-400"}>
-                    {hasMinLength ? "✓" : "○"} 8+ characters
-                  </span>
-                  <span className={hasUpper ? "text-emerald-700 font-bold" : "text-slate-400"}>
-                    {hasUpper ? "✓" : "○"} Uppercase letter
-                  </span>
-                  <span className={hasNumberOrSymbol ? "text-emerald-700 font-bold" : "text-slate-400"}>
-                    {hasNumberOrSymbol ? "✓" : "○"} Number or symbol
-                  </span>
-                </div>
+                <TextField
+                  label="Registration Number (RDB/RTB/MINEDUC) *"
+                  value={registrationNumber}
+                  onChange={setRegistrationNumber}
+                  placeholder="e.g. RTB/ACCRED/2024/0912"
+                  required
+                />
               </div>
+              <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                Your registration number is checked against official records as part of the review.
+              </p>
+            </div>
+          )}
+
+          {step === 1 && (
+            <div className="space-y-4">
+              <h2 className="text-base font-bold text-slate-900">Contact and applicant</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <TextField label="Official Institutional Email Address *" type="email" value={email} onChange={setEmail} placeholder="admin@auca.ac.rw" required />
+                  {isPersonalEmail && (
+                    <p className="mt-1 text-[11px] text-amber-700 font-medium">An official domain (e.g. @auca.ac.rw) speeds up approval.</p>
+                  )}
+                </div>
+                <TextField label="Official Institution Phone Number *" type="text" value={phoneNumber} onChange={setPhoneNumber} placeholder="e.g. +250 788 123 456" required />
+              </div>
+              <TextField label="Physical Campus Address *" value={physicalAddress} onChange={setPhysicalAddress} placeholder="e.g. Kigali, Gasabo District, KG 541 St" required />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <TextField label="Applicant Full Name *" value={applicantName} onChange={setApplicantName} placeholder="e.g. Dr. Jean Baptiste Hakizimana" required />
+                <TextField label="Applicant Role / Title" value={applicantRole} onChange={setApplicantRole} placeholder="e.g. Registrar" />
+              </div>
+            </div>
+          )}
+
+          {step === 2 && (
+            <div className="space-y-4">
+              <h2 className="text-base font-bold text-slate-900">Account and review</h2>
+              <div>
+                <TextField label="Administrator Password *" type="password" value={password} onChange={setPassword} placeholder="Minimum 8 characters" required />
+                {password.length > 0 && (
+                  <div className="mt-2 space-y-1.5 bg-slate-50 p-2.5 rounded-lg border border-slate-100 text-[11px]">
+                    <div className="flex items-center justify-between text-slate-600 font-semibold">
+                      <span>Password Strength</span>
+                      <span className={strengthScore === 3 ? "text-emerald-700" : strengthScore === 2 ? "text-amber-700" : "text-red-600"}>
+                        {strengthScore === 3 ? "Strong" : strengthScore === 2 ? "Medium" : "Weak"}
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
+                      <div
+                        className={`h-full transition-all duration-300 ${strengthScore === 3 ? "bg-emerald-500" : strengthScore === 2 ? "bg-amber-500" : "bg-red-500"}`}
+                        style={{ width: `${(strengthScore / 3) * 100}%` }}
+                      />
+                    </div>
+                    <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-slate-500 pt-1">
+                      <span className={hasMinLength ? "text-emerald-700 font-bold" : "text-slate-400"}>{hasMinLength ? "✓" : "○"} 8+ characters</span>
+                      <span className={hasUpper ? "text-emerald-700 font-bold" : "text-slate-400"}>{hasUpper ? "✓" : "○"} Uppercase letter</span>
+                      <span className={hasNumberOrSymbol ? "text-emerald-700 font-bold" : "text-slate-400"}>{hasNumberOrSymbol ? "✓" : "○"} Number or symbol</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+              <TextField label="Confirm Password *" type="password" value={confirmPassword} onChange={setConfirmPassword} placeholder="Type the password again" required />
+              {confirmPassword.length > 0 && confirmPassword !== password && (
+                <p role="alert" className="text-xs font-medium text-red-600">The two passwords are not the same.</p>
+              )}
+
+              <div className="rounded-xl border border-slate-200 bg-white">
+                <p className="border-b border-slate-100 px-3 py-2 text-xs font-bold uppercase tracking-wider text-slate-500">Check your details</p>
+                {[
+                  ["Institution", `${name.trim()} (${code.trim().toUpperCase()})`],
+                  ["Registration No.", registrationNumber.trim()],
+                  ["Official email", email.trim().toLowerCase()],
+                  ["Phone", phoneNumber.trim()],
+                  ["Address", physicalAddress.trim()],
+                  ["Applicant", `${applicantName.trim()}${applicantRole.trim() ? `, ${applicantRole.trim()}` : ""}`],
+                ].map(([label, value]) => (
+                  <div key={label} className="flex justify-between gap-3 border-b border-slate-50 px-3 py-2 text-xs last:border-b-0">
+                    <span className="text-slate-500">{label}</span>
+                    <span className="text-right font-medium text-slate-900">{value}</span>
+                  </div>
+                ))}
+                <p className="px-3 py-2 text-[11px] text-slate-500">Once submitted, changes go through support. Use Back if something needs fixing.</p>
+              </div>
+
+              <label className="flex items-start gap-2.5 cursor-pointer text-xs text-slate-700">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 rounded border-slate-300 accent-brand-600 h-4 w-4"
+                  checked={agreedTerms}
+                  onChange={(e) => setAgreedTerms(e.target.checked)}
+                />
+                <span>
+                  I represent that I am an authorized representative of this institution and agree to the <strong>DDVS Platform Terms of Service &amp; Data Privacy Policy</strong>.
+                </span>
+              </label>
+            </div>
+          )}
+
+          <div className="flex items-center justify-between gap-3 pt-2">
+            {step === 0 ? (
+              <Link href="/" className="btn btn-outline text-xs py-2.5">Cancel</Link>
+            ) : (
+              <button type="button" className="btn btn-outline text-xs py-2.5" onClick={() => { setError(null); setStep(step - 1); }}>
+                ← Back
+              </button>
+            )}
+            {step < STEPS.length - 1 ? (
+              <button type="submit" className="btn btn-primary text-xs py-2.5">Continue →</button>
+            ) : (
+              <SubmitButton
+                label="Submit Registration Request →"
+                loadingLabel="Submitting Request..."
+                isLoading={loading}
+                disabled={!agreedTerms || password.length === 0 || confirmPassword !== password}
+                className="text-xs py-2.5"
+              />
             )}
           </div>
-
-          {/* Terms & Data Privacy Agreement */}
-          <div className="pt-2">
-            <label className="flex items-start gap-2.5 cursor-pointer text-xs text-slate-700">
-              <input
-                type="checkbox"
-                required
-                className="mt-0.5 rounded border-slate-300 accent-brand-600 h-4 w-4"
-                checked={agreedTerms}
-                onChange={(e) => setAgreedTerms(e.target.checked)}
-              />
-              <span>
-                I represent that I am an authorized representative of this institution and agree to the <strong>DDVS Platform Terms of Service & Data Privacy Policy</strong>.
-              </span>
-            </label>
-          </div>
-
-          <SubmitButton
-            label="Submit Registration Request →"
-            loadingLabel="Submitting Request..."
-            isLoading={loading}
-            disabled={!agreedTerms}
-            className="w-full text-xs py-2.5 mt-2"
-          />
         </form>
 
         <p className="text-center text-xs text-slate-500 border-t border-slate-100 pt-4">
