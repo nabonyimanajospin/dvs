@@ -68,7 +68,7 @@ export function middleware(request: NextRequest) {
     `connect-src ${connectSources.join(" ")}`,
     `script-src 'self' 'nonce-${nonce}' https://accounts.google.com ${isProd ? "" : "'unsafe-eval'"}`,
     "style-src 'self' 'unsafe-inline' https://accounts.google.com",
-    "frame-src https://accounts.google.com",
+    "frame-src https://accounts.google.com blob:",
     "img-src 'self' data: blob: https:",
     "font-src 'self'",
     "frame-ancestors 'none'",

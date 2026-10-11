@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error the config is plain JavaScript (an .mjs file) without type declarations
 import config from "../../next.config.mjs";
@@ -16,5 +18,10 @@ describe("security headers", async () => {
     expect(policy).not.toMatch(/camera=\*/);
     expect(policy).toContain("microphone=()");
     expect(policy).toContain("geolocation=()");
+  });
+
+  it("lets a certificate be previewed in a frame from a local blob: URL (otherwise the preview is blank)", () => {
+    const source = readFileSync(join(__dirname, "../../middleware.ts"), "utf-8");
+    expect(source).toMatch(/"frame-src [^"]*blob:/);
   });
 });
