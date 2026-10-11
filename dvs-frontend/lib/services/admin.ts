@@ -19,6 +19,11 @@ export type InstitutionRecord = {
   physical_address?: string | null;
   applicant_name?: string | null;
   applicant_role?: string | null;
+  institution_type?: string | null;
+  accreditation_body?: string | null;
+  website?: string | null;
+  has_accreditation_file?: boolean;
+  accreditation_file_name?: string | null;
   created_at: string;
 };
 

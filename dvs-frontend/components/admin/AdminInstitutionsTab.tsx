@@ -185,6 +185,12 @@ export default function AdminInstitutionsTab({
                       ) : (
                         <div className="text-slate-400 italic text-[11px]">Legacy / Unspecified</div>
                       )}
+                      {item.institution_type && (
+                        <div className="text-[11px] text-slate-600 mt-1">{item.institution_type}{item.accreditation_body ? ` · ${item.accreditation_body}` : ""}</div>
+                      )}
+                      <div className={`text-[11px] mt-1 font-semibold ${item.has_accreditation_file ? "text-emerald-700" : "text-amber-700"}`}>
+                        {item.has_accreditation_file ? "✓ Accreditation document attached" : "No accreditation document"}
+                      </div>
                       <div className="text-[10px] text-slate-400 mt-1">
                         Submitted: {new Date(item.created_at).toLocaleDateString()}
                       </div>
