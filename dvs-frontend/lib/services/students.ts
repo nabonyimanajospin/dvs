@@ -77,7 +77,8 @@ export type StudentWorkspaceOut = {
 
 
 export type StudentCreate = {
-  student_number: string;
+  /** Leave out when registering and the system gives the next number itself. */
+  student_number?: string;
   full_name: string;
   national_id?: string;
   date_of_birth?: string;

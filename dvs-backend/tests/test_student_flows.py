@@ -133,6 +133,7 @@ def test_register_student_success(client):
                 "/api/v1/students",
                 json={
                     "student_number": "22001234",
+                    "email": "jean.pierre@example.com",
                     "full_name": "Jean Pierre Habimana",
                     "program": "BSc Computer Science",
                     "department": "School of Computing",
@@ -169,6 +170,9 @@ def test_register_student_duplicate_number_returns_409(client):
         json={
             "student_number": "22001234",
             "full_name": "Jean Pierre",
+            "email": "jean.pierre@example.com",
+            "program": "BSc Computer Science",
+            "level": "Undergraduate",
         },
     )
     assert response.status_code == 409

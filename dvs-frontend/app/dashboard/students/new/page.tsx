@@ -36,7 +36,18 @@ export default function RegisterStudentPage() {
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    const parsed = studentCreateSchema.safeParse(form);
+    const missing = [
+      !form.full_name.trim() && "the full name",
+      !form.program.trim() && "the program or course",
+      !form.level && "the level (certificate, diploma, degree...)",
+      !form.email.trim() && "the email, which the student needs to see their documents",
+    ].filter(Boolean);
+    if (missing.length > 0) {
+      showToast(`Please fill in ${missing.join(", ")}.`, "error");
+      return;
+    }
+    // The number is optional: a blank one is replaced by the next automatic number on the server.
+    const parsed = studentCreateSchema.safeParse({ ...form, student_number: form.student_number.trim() || "automatic" });
     if (!parsed.success) {
       showToast(parsed.error.errors[0]?.message ?? "Please check the form.", "error");
       return;
@@ -46,15 +57,15 @@ export default function RegisterStudentPage() {
     setLoading(true);
     try {
       const student = await registerStudent({
-        student_number: data.student_number,
+        student_number: form.student_number.trim() || undefined,
         full_name: data.full_name,
         national_id: data.national_id || undefined,
         date_of_birth: data.date_of_birth || undefined,
-        email: data.email || undefined,
+        email: data.email,
         phone: data.phone || undefined,
-        program: data.program || undefined,
+        program: data.program,
         department: data.department || undefined,
-        level: data.level || undefined,
+        level: data.level,
         enrollment_year: data.enrollment_year,
         graduation_year: data.graduation_year,
       });
@@ -82,27 +93,54 @@ export default function RegisterStudentPage() {
         <form className="mt-6 grid gap-4" onSubmit={onSubmit}>
           <div className="grid gap-4 sm:grid-cols-2">
             <TextField
-              label="Student Number *"
-              value={form.student_number}
-              onChange={(v) => set("student_number", v)}
-              placeholder="e.g. 22001234"
-              required
-            />
-            <TextField
               label="Full Name *"
               value={form.full_name}
               onChange={(v) => set("full_name", v)}
               placeholder="e.g. Jean Pierre Habimana"
               required
             />
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
             <TextField
-              label="Program / Course"
+              label="Program / Course *"
               value={form.program}
               onChange={(v) => set("program", v)}
               placeholder="e.g. BSc Information Technology"
+              required
+            />
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-sm font-medium">Level *</label>
+              <select
+                className="input"
+                value={form.level}
+                onChange={(e) => set("level", e.target.value)}
+                required
+              >
+                <option value="">Select level</option>
+                {LEVELS.map((l) => <option key={l} value={l}>{l}</option>)}
+              </select>
+            </div>
+            <TextField
+              label="Email *"
+              value={form.email}
+              onChange={(v) => set("email", v)}
+              type="email"
+              placeholder="student@email.com"
+              required
+            />
+          </div>
+
+          <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+            Everything below is optional. If you leave the student number empty, the system gives the next one itself (for example the second student gets number 00002).
+          </p>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <TextField
+              label="Student Number"
+              value={form.student_number}
+              onChange={(v) => set("student_number", v)}
+              placeholder="Leave empty for an automatic number"
             />
             <TextField
               label="Department"
@@ -113,22 +151,17 @@ export default function RegisterStudentPage() {
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-sm font-medium">Level</label>
-              <select
-                className="input"
-                value={form.level}
-                onChange={(e) => set("level", e.target.value)}
-              >
-                <option value="">Select level (optional)</option>
-                {LEVELS.map((l) => <option key={l} value={l}>{l}</option>)}
-              </select>
-            </div>
             <TextField
               label="National ID"
               value={form.national_id}
               onChange={(v) => set("national_id", v)}
               placeholder="Optional"
+            />
+            <TextField
+              label="Phone"
+              value={form.phone}
+              onChange={(v) => set("phone", v)}
+              placeholder="+250 7XX XXX XXX (optional)"
             />
           </div>
 
@@ -150,22 +183,6 @@ export default function RegisterStudentPage() {
               min={1900}
               max={new Date().getFullYear() + 10}
               placeholder="e.g. 2026"
-            />
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <TextField
-              label="Email"
-              value={form.email}
-              onChange={(v) => set("email", v)}
-              type="email"
-              placeholder="student@email.com (optional)"
-            />
-            <TextField
-              label="Phone"
-              value={form.phone}
-              onChange={(v) => set("phone", v)}
-              placeholder="+250 7XX XXX XXX (optional)"
             />
           </div>
 
