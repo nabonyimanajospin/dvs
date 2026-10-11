@@ -966,4 +966,4 @@ the application reaches the super admin"*. One purpose per commit. Never mix unr
 **Upgrade, do not rebuild.** Verify before you judge. Propose before you change. Wait for consent. Report before you move on.
 Where something is already good, prove it and leave it alone. Where something is weak, fix the weakness, not the style. Keep
 the approved look. Make the main journey, issuing documents in bulk with one clear path from list to printed pages, the
-easiest thing in the product. Protect every holder's privacy. Make it fast, make it reliable, make it boring to operate.
+easiest thing in the product. Protect every holder's privacy. Make it very fast, make it reliable, secure, quality of high level, make it boring to operate. 
