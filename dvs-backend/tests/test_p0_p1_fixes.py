@@ -110,6 +110,12 @@ def test_institution_registration_rate_limit(client, monkeypatch):
             "code": "TST",
             "official_email": "admin@test.ac.rw",
             "password": "ChangeThisNow123!",
+            "institution_type": "University",
+            "registration_number": "RTB/ACCRED/2024/0912",
+            "accreditation_body": "Rwanda TVET Board",
+            "phone_number": "+250788123456",
+            "physical_address": "Kigali, Gasabo",
+            "applicant_name": "Jean Test",
         },
     )
     assert response.status_code == 429

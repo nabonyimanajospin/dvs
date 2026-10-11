@@ -18,7 +18,7 @@ PUBLIC = {
     ("POST", "/api/v1/auth/forgot-password"), ("POST", "/api/v1/auth/reset-password"), ("POST", "/api/v1/auth/mfa/verify"),
     ("GET", "/api/v1/documents/bulk/template"), ("GET", "/api/v1/students/bulk/template"),
     ("POST", "/api/v1/documents/{public_document_id:path}/dispute"),
-    ("GET", "/api/v1/institutions/pricing-tiers"), ("POST", "/api/v1/institutions/request"),
+    ("GET", "/api/v1/institutions/pricing-tiers"), ("POST", "/api/v1/institutions/request"), ("POST", "/api/v1/institutions/request/{institution_id}/accreditation-file"),
     ("GET", "/api/v1/metrics"), ("GET", "/api/v1/metrics/"),  # needs METRICS_TOKEN, which production requires
     ("POST", "/api/v1/student-portal/logout"), ("POST", "/api/v1/student-portal/otp/request"),
     ("POST", "/api/v1/student-portal/otp/verify"),

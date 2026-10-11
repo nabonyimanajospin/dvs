@@ -20,6 +20,12 @@ class Institution(Base):
     physical_address: Mapped[str | None] = mapped_column(String(255), nullable=True)
     applicant_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
     applicant_role: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # What the applicant tells us so the super admin can judge the application
+    institution_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    accreditation_body: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    accreditation_file_key: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    accreditation_file_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    accreditation_file_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     pending_password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
     signing_private_key_pem: Mapped[str | None] = mapped_column(Text, nullable=True)
     signing_public_key_pem: Mapped[str | None] = mapped_column(Text, nullable=True)
