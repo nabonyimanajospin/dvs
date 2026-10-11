@@ -37,6 +37,7 @@ READ  →  CHECK  →  REPORT FINDINGS  →  PROPOSE  →  WAIT FOR CONSENT  →
   code and it looks fine" is not a check.
 * **REPORT FINDINGS** before changing anything (format in section 12).
 * **PROPOSE** every change with: what, why, what it touches, risk, how you will test it, how to undo it.
+  * **Plain format rule for proposals:** Anything which is to be proposed must be written in a plain, clear format so the owner will be knowing and understanding what is being proposed or requested fully, not in dense technical jargon. Explain the change in real-world terms: what changes on the screen or in behavior, why it is needed, and the direct benefit before asking for consent.
 * **WAIT FOR CONSENT.** The owner answers per proposal. Silence is not consent. Do not batch several unapproved ideas into
   one commit.
   * Waiting for consent means: after presenting your PROPOSALS table (labeled P1, P2, P3...), you must end your response completely. Do not call file-edit tools or make commits until the user explicitly replies in chat approving specific proposal numbers.
@@ -266,6 +267,12 @@ form field, modal, toast, empty state, loading skeleton, error state and page he
 deviations. Every page must have: a clear title, a one-line purpose, loading/empty/error states, a **back path** (a "Back to…"
 link exists globally; verify it makes sense on each page), keyboard access, visible focus, and a mobile layout without
 horizontal page scroll.
+
+* **UI best practices checklist for every page (Phone, PC, and Tablet):**
+  * **Phone (Mobile):** Phone and PC must be done exceptionally well. Every page must be rigorously verified on mobile screens (375px–430px). Zero horizontal scrolling, zero clipped cards, and zero overflow. Touch targets must be comfortable (minimum 44×44px with clear tap spacing). Forms, drawers, and modal sheets must stay fully visible when the mobile keyboard pops up. Navigation menus must collapse neatly into accessible mobile bars and must never cover underlying content or buttons.
+  * **PC (Desktop):** A polished, executive desktop experience. Layouts must stay balanced with intentional container widths (never stretch single form fields or cards infinitely across 1920px displays). Complex tables must offer clear column alignments, readable typography, and smooth table scrolling without breaking page margins.
+  * **Tablet:** Clean fluid adaptation between desktop sidebars and mobile sheets. Multi-step wizards and summary grids must reflow without awkward text wrapping or misaligned action buttons.
+  * **Visual consistency and professional aesthetic:** The entire application must look cohesive, nice, and professional—arranged and designed with high standards. Enforce the approved blue/slate theme with crisp contrast, clean borders, subtle shadows, and intentional whitespace (4/8/16/24px spacing scale). Page elements must stay aligned to a consistent grid. Provide smooth state transitions (loading skeletons that match content shape instead of jarring blank shifts, clear inline field errors, and distinct confirmation toasts). Floating widgets or help buttons must be anchored in reserved layout slots and never overlap cards or text.
 
 ### G8. Accessibility and language
 
@@ -915,8 +922,8 @@ CONFIRMED GOOD (no change):
   - <item> [VERIFIED] — how checked, what seen
 PROBLEMS:
   P1 <title> — severity (critical/high/medium/low) — evidence [tag] — impact
-PROPOSALS (each needs consent):
-  A1 <change> — why — files/areas touched — risk — test plan — undo plan — effort
+PROPOSALS (each needs consent — written in plain, clear format so the owner understands fully without technical jargon):
+  A1 <change described in plain English> — why — files/areas touched — risk — test plan — undo plan — effort
 OPEN QUESTIONS for the owner (with your recommended answer):
   Q1 ...
 NOT CHECKED (and why):
