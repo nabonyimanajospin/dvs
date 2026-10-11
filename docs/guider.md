@@ -750,9 +750,7 @@ your first, or import a CSV"), error states with retry, skeletons not spinners, 
 
 State the lifecycle as a diagram in words and prove each arrow with a test:
 
-`application → approved → terms → trial (90 days or 150 documents, whichever first) → [claim a plan] → admin confirms →
-paid period starts that moment (30 days) → reminders at 14/5/2/1 days → renew (unused time is kept) or expire → back to Free
-and issuing blocked → payment again`.
+`application → approved → terms → trial (90 days or 150 documents, whichever first) → [claim a plan and if he chooses free, no problem, and if he chooses paid or institutional, then go to payments] → admin confirms or not confirm → if confirm, paid period starts that moment (30 days) → reminders at 14/5/2/1 days → renew (unused time is kept) or expire → issuing blocked → payment again`.
 
 Check and report:
 
