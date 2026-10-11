@@ -111,9 +111,9 @@ and see their own documents.
 * **Repo layout (under `dvs-project/`):** `dvs-backend/`, `dvs-frontend/`, `infra/` (nginx, backup scripts), `docs/`,
   `scripts/` (Windows dev launchers), `.github/workflows/ci.yml`.
 * **Local Host Environment:** Windows (PowerShell/CMD). Backend venv is located at `dvs-backend/venv/Scripts/python.exe`. When running pytest locally on Windows, supply `--basetemp=pytest-temp` to avoid Windows temporary folder permission conflicts.
-* **Prototype:** `DDVS_Prototype_Updated (1)/DDVS_Prototype` is a clickable Vite prototype with all 14 modules. It is a
-  *reference for ideas and flows*, not production code. Where the prototype is better (for example its institution
-  registration stepper), the production system should adopt the idea.
+* **Prototype:** `prototype/` is a clickable Vite prototype that covers all fourteen capabilities and shows **the way the
+  owner wants the finished system to look and behave**. It is a *reference for screens and behaviour*, not production code
+  (it has no server). Section 15 lists exactly what to port from it. Run it with `cd prototype && npm install && npm run dev`.
 
 ### 2.3 Roles
 
@@ -317,6 +317,7 @@ statements in `docs/`. Keep a single source of truth for environment variables a
 | B10 | Performance and load | Measured, not assumed |
 | B11 | Code quality, tests, documentation | Make it maintainable |
 | B12 | Challenges: what the owner may have forgotten | Proposals, each needing consent |
+| B13 | Port the prototype's behaviour | Bring the screens and flows in section 15 into the real system, area by area |
 
 For every batch use the **Batch template (section 12)**.
 
@@ -965,3 +966,123 @@ the application reaches the super admin"*. One purpose per commit. Never mix unr
 Where something is already good, prove it and leave it alone. Where something is weak, fix the weakness, not the style. Keep
 the approved look. Make the main journey, issuing documents in bulk with one clear path from list to printed pages, the
 easiest thing in the product. Protect every holder's privacy. Make it very fast, make it reliable, secure, quality of high level, make it boring to operate. 
+
+
+---
+
+## 15. The prototype is the target design (B13: what to port)
+
+> **Read this with `prototype/README.md`.** The owner has approved the prototype's look and behaviour as the way the real
+> system should be. It is a front-end simulation: your job in B13 is to bring the *behaviour* to the real system (real
+> backend, real database, real security), keeping the real system's strengths (signing, audit chain, tenant isolation,
+> tests). Port area by area, report after each, and wait for consent as always. Where the real system is already equal or
+> better, write a "confirmed" entry and change nothing.
+
+### 15.1 How to port safely
+
+1. Run the prototype and walk `prototype/PRESENTATION-GUIDE.md` once. Then walk the same story on the real system and list every difference.
+2. For each row of the table below: decide *same / better / worse* than the real system (evidence tags), propose the smallest change, and wait for consent.
+3. Keep the real system's backend rules (validation on the server, tenant checks, audit, idempotency). The prototype's checks are demonstrations of the *user experience*; every one of them must also exist on the server.
+4. Do not copy prototype code blindly. It writes simple PDFs and keeps everything in the browser. Re-implement against the real API and the real PDF stamping.
+5. Add an automated test for each ported behaviour (the prototype's behaviours are the acceptance criteria).
+
+### 15.2 Standards the prototype demonstrates (apply them everywhere)
+
+| Standard | What it means in practice |
+|---|---|
+| **Name capabilities, never number them** | The overview page ("Platform") groups the fourteen capabilities under four headings by name. Screens and menus never say "Module 3". |
+| **Every list is searchable, filterable, paged and exportable** | Search box, 2 to 4 filters, "N of M" counts, Previous/Next, CSV export of exactly what is filtered, a clear empty state. |
+| **Every entity has full CRUD (or archive)** | Create, Read, Update and Delete/Archive, each with validation, a confirmation for destructive actions, an audit entry, and an immediate effect. Where deleting would orphan history (a student with documents, an institution), refuse or archive and say why. |
+| **Protect the last administrator** | The last active administrator of an institution, and of the platform, cannot be disabled or removed. |
+| **Validate where people type** | Names: letters, spaces, dots, apostrophes, hyphens. Student/registration IDs: letters, digits, space, dot, slash, hyphen. Emails: valid and unique. Codes: capital letters and digits. Error text appears under the field in plain words, and the button stays disabled until the form is valid. The server repeats every rule. |
+| **Say what happened and what is next** | Every action ends with a confirmation sentence that states the effect ("Removed and signed out everywhere; past actions stay in the audit trail"). |
+| **Reasons are required for serious actions** | Revoke, reject, suspend, resolve a dispute: a written reason (minimum length), stored in the audit trail. |
+| **Multi-step work shows a progress bar** | Bulk issuing: Upload, Match people, Add QR codes, Preview, Download. Back never loses work. Nothing is issued until the last "Generate". |
+| **A way out of every blocked step** | A disabled button always has a visible explanation and a visible way forward ("Leave out", "Put back", "Leave out the N unmatched"). |
+| **No placeholder or demo wording in the product** | Helpers for presenters live behind a switch (Ctrl+Shift+D) and are off by default. |
+| **Labels are linked to their fields** | `label for` / `id`, so screen readers and tests find fields by name. |
+| **Live counters** | Menu badges (pending approvals, applications) follow the real counts. |
+| **State is shown, not hidden** | Maintenance mode, trial/plan usage, tamper alerts and open disputes appear on the screens that depend on them. |
+
+### 15.3 The port list
+
+"Prototype" names where to see it; "Action" is what to do in B13. Treat "Real system today" as a starting guess to verify, not a fact.
+
+#### Public
+
+| Area | Prototype behaviour | Real system today (verify) | Action |
+|---|---|---|---|
+| Platform overview page | Fourteen capabilities in four named groups, a flow strip, no numbers | Home and trust pages exist; no grouped overview | Add the page (or fold the groups into the public "How it works") |
+| Verify by ID, file or QR | One page, three tabs; result states Verified, Revoked, Replaced, Tampered, Pending, Not found with a "why" line; **holder name masked** | Same three methods and masking exist | Confirm; add the "why" line and the Replaced state if missing |
+| Uploaded-file check | The file's SHA-256 is compared; a registered ID with a different fingerprint is **Tampered** | Hash and signature checks exist | Confirm with tests; make the message plain |
+| Scanner | Looks for a code and finds one; typing the ID is the fallback | Camera scanner exists | Confirm on iOS and Android |
+| Report a problem | Any result with a document offers "Report a problem"; it creates a **dispute** the platform sees; an open dispute shows a notice on the result | Dispute route exists for revoked documents | Offer it on every result; show the notice while open |
+| Institution application | Three steps with evidence, review, confirm password; applications appear in the admin list at once | Three-step form built | Confirm; see B2 for the missing steps (email verification, status page, expiry) |
+
+#### Institution portal
+
+| Area | Prototype behaviour | Real system today (verify) | Action |
+|---|---|---|---|
+| Overview | "What needs your attention" list with links; monthly usage bar against the plan with a firm-limit note; issued/pending/verifications/tamper cards; issued and verified charts for six months; mix of verification results; live announcements; maintenance banner | Overview with onboarding checklist; no trial/plan usage, no attention list | Port all; this is the highest-value screen (B6) |
+| Bulk issuing: Upload and match | Sample file, drop zone, grouped list (All / Needs a choice / Ready / Left out), per-row **Choose person, Leave out, Put back, Same for many**; **Leave out the N unmatched**; person list is the whole register A to Z with search | Match panel exists with a searchable register list and leave-out | Add Put back, Leave out all unmatched, Same for many |
+| **One certificate for many people** | "Same for many": search/filter by programme, pick people (or everyone), choose the type; creates one document per person, each with its own ID, signature and QR | Not supported | Build (backend: one source PDF, many stamped copies; idempotent; quota check up front) |
+| Add QR codes (own step) | Four-corner thumbnails, three sizes, a **paper preview** showing the page and the QR inside the margins; flip through documents | QR corner chosen in the Review step with a simulation | Make QR placement its own step with a faithful page preview |
+| Preview | Each document as it will be printed (QR only on the paper, ID as a tiny foot line); mark as checked; "QR position" to go back; **Generate N documents** | Stamp-preview endpoint exists | Reuse the same geometry for preview and stamp (already shared in the backend); show the real page, not the viewer frame |
+| Download | Tick the documents wanted: ZIP of selected, one PDF to print (selected, sorted by name), per-row PDF; warns if anything is left out | One PDF to print and ZIP exist, for a whole batch | Add selection (checkboxes) and per-row download |
+| Single issuance | Holder pick, type, upload, QR corner; registrar submits for approval | Exists | Confirm |
+| All Credentials | Search; type and status filters; counts; paging; row actions; detail drawer with metadata, signature and hash, QR, **history timeline**; revoke with reason; **reissue corrected copy**; credential types (add, enable/disable, validity) | Register with filters exists; reissue and types vary | Port the detail drawer, reissue and types management |
+| Pending approvals | Queue, checklist, approve/reject with reason, effect immediate; menu badge live | Exists | Add the live badge |
+| QR Code Management | Counts (active, retired, revoked, scans); table with filters; QR preview; link panel; download reference; copy link; regenerate with confirmation; QR history; "generate for all eligible" | Basic | Port |
+| Signing & Keys | Active key, fingerprint, algorithm, rotation (old key kept); signature association (pick a credential, see key, check signature now); signing activity | No read-only key page | Build the read-only key page (a known gap) |
+| Tamper detection | Valid / suspicious / revoked counts; **Run bulk validation** with progress; tamper alerts with **Restore from signed backup** and **Revoke** | Validation logic exists; no screen | Build the screen on the existing checks |
+| Credential history | Event table with search, event type and date filters, CSV; click a row to open that credential's timeline | Audit log only | Port |
+| Tracking | Pipeline counts (awaiting approval, issued, verified by others, revoked); progress bars per row; last check | Not present | Port |
+| Reports | Management summary (by type, department, results, method), issuance/verification/audit tabs, period presets, export CSV/Excel/PDF, schedule by email, history | Reports exist with filters | Port the summary tab and scheduling |
+| Verifications | Trend chart, filters (result, method), export | Exists | Add the filters |
+| Audit trail | Search, category and date filters, paging, **integrity check** that names the broken entry, CSV with each entry's fingerprint | Chain and verifier exist | Add the screen button and the plain-language result |
+| Team Users | Search and role filter; **Add, Edit, Reset password, Deactivate/Reactivate, Remove**; owner protected; tabs for roles and permissions, live sessions (sign out), access history; no password is emailed | Team management exists | Fill CRUD gaps; add sessions and access history tabs |
+| Student register | Search; **Add, Edit, Remove** with validation; removal blocked when documents exist; CSV import and template | Registry and CSV import exist | Add edit/remove with the same rules; make the CSV import follow the same required fields (B5) |
+| Support | Conversations: the institution writes, the platform answers, the answer appears on the institution's screen; reply back | Contact widget exists | Build the two-way thread |
+| Plan & Billing | Monthly plans only; firm limit; trial 90 days or 150 documents, whichever first | Done in the real system | Confirm wording matches |
+
+#### Platform administration
+
+| Area | Prototype behaviour | Real system today (verify) | Action |
+|---|---|---|---|
+| Overview | Attention list (applications, tamper alerts, maintenance), counts, recent platform activity, institution summary | Overview exists | Add the attention list and live tamper count |
+| Institutions | Pending/Approved/Suspended/**Archived** tabs; **Add institution** (direct onboarding), **Edit details**, **Archive/Restore**; application evidence shown (type, registration number, accreditation body, document); four-point checklist; approve, reject, request info, suspend with reasons | Pending/approved/suspended/archived and the checklist exist | Add direct onboarding and edit details; show evidence in the modal (done in B2) |
+| All Users | Platform-wide table; filters (institution, role, status); paging; export; **Create, Edit, Reset password, Disable/Enable, Remove**; last administrator protected; role permissions editor | List and create exist | Add edit/remove, filters, last-admin rule |
+| Payments & trials | Claims confirm/reject; **confirming starts the plan at once** and the institution sees it; plan editor (price, documents, users) with ladder rules; change an institution's plan (free with a reason, or as if paid); trial pause/extend | Done in the real system | Confirm the immediate effect |
+| Disputes | Open/Resolved tabs; outcome choices (no action, reissue, revoke) with findings; effect on the document is immediate | Dispute route exists | Port the outcomes and the screen |
+| Announcements | Severity (information, warning, critical), audience (institutions, public, both), end date, **a sentence stating who sees it and until when**, withdraw, seen-by counts; reaches the dashboards and the public banner | Title, body, expiry; no audience | Add audience, severity, reach statement, seen counts |
+| Messages | Inbox with search/unread filter; threaded conversation; answer reaches the institution | Support messages exist | Port the thread |
+| Security & MFA | MFA requirement with confirmation to turn off; **recovery codes** shown once; idle timeout; admin sessions with sign out; "sign out all others" | MFA exists; no recovery codes | Build recovery codes and the break-glass note (a known gap) |
+| System Administration | Service health check; **maintenance mode** (pauses issuing, keeps verification, banner everywhere); backups with restore drill; API keys (secret shown once, revoke); scheduled jobs table; security policy summary | Health endpoints; backup scripts | Build the screen; maintenance mode needs real enforcement on issuing routes |
+| Audit trail (platform) | Platform-wide, with an Institution column | Exists | Add the column |
+
+### 15.4 Cross-cutting behaviours to reproduce exactly
+
+1. **The same numbers everywhere.** A credential issued appears in the register, QR list, tracking, history, dashboard, reports and audit trail at once. Use one source of truth per fact; no screen keeps its own copy.
+2. **Preview equals print.** One module defines the page geometry (margins, QR size, text band) and both the preview and the PDF use it. Test it by rendering a stamped PDF and checking the QR sits fully inside the page in all four corners and all three sizes.
+3. **The QR stays small and alone.** Only the QR code is placed on the page, with a margin; the document ID is a small foot line. No label box over the document.
+4. **Presenter tools off by default.** Nothing in the product says "demo" or "try an example".
+5. **Maintenance mode** blocks issuing everywhere (server-side, with a clear message), and never blocks verification.
+6. **Removal rules.** Remove only what has no history attached; otherwise archive. The audit entry says what stays.
+7. **Reasons and confirmations** exactly as in 15.2.
+
+### 15.5 Suggested order for B13 (each step reported before the next)
+
+1. Bulk issuing: steps, matching actions, Same for many, QR step, paper preview, selection downloads.
+2. Institution Overview and the register/tracking/history screens.
+3. Verify result states, Report a problem and disputes end to end.
+4. Tamper detection, Signing & Keys, QR Code Management.
+5. Team Users, Student register and Support threads.
+6. Platform: Users, Institutions (add/edit/archive), Announcements, Security recovery codes, System Administration with real maintenance mode.
+7. The Platform overview page and a final comparison walk of `prototype/PRESENTATION-GUIDE.md` on the real system.
+
+### 15.6 Acceptance for B13
+
+* The walkthrough in `prototype/PRESENTATION-GUIDE.md` can be performed on the real system with no step missing.
+* Every behaviour in 15.3 marked "Port" has an automated test, and the end-to-end journeys in B11 still pass.
+* Nothing the real system already did better (server-side validation, tenant isolation, signing, audit chain, backups) was weakened.
+* The owner has seen the result screen by screen and approved it.
