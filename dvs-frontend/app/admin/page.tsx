@@ -776,6 +776,30 @@ function AdminPageContent() {
             <button type="button" onClick={() => setApprovalModal(null)} className="text-slate-400 hover:text-slate-600 font-bold">✕</button>
           </div>
 
+          <div className="rounded-xl border border-slate-200 bg-white p-3 text-xs text-slate-700 space-y-1">
+            <p className="font-semibold text-slate-900">What the applicant told us</p>
+            <p>Type: <strong>{approvalModal.institution_type || "not given"}</strong> · Accreditation: <strong>{approvalModal.accreditation_body || "not given"}</strong></p>
+            <p>Registration no.: <strong className="font-mono">{approvalModal.registration_number || "not given"}</strong> · Phone: <strong>{approvalModal.phone_number || "not given"}</strong></p>
+            <p>
+              Website:{" "}
+              {approvalModal.website ? (
+                <a href={approvalModal.website} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand-700 underline">{approvalModal.website} ↗</a>
+              ) : (
+                <strong>not given</strong>
+              )}
+            </p>
+            <p>
+              Document:{" "}
+              {approvalModal.has_accreditation_file ? (
+                <a href={`/api/v1/admin/institutions/${approvalModal.id}/accreditation-file`} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand-700 underline">
+                  Open {approvalModal.accreditation_file_name || "accreditation document"} ↗
+                </a>
+              ) : (
+                <strong className="text-amber-700">none attached</strong>
+              )}
+            </p>
+          </div>
+
           <div className="space-y-3.5 text-xs text-slate-700 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
             <p className="font-semibold text-slate-900">Verify and check off all four requirements before approving:</p>
 

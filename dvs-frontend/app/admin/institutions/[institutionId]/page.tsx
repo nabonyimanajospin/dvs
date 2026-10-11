@@ -27,6 +27,10 @@ type InstitutionDetail = {
   physical_address?: string | null;
   applicant_name?: string | null;
   applicant_role?: string | null;
+  institution_type?: string | null;
+  accreditation_body?: string | null;
+  has_accreditation_file?: boolean;
+  accreditation_file_name?: string | null;
   stats: {
     documents: number;
     active_documents: number;
@@ -230,7 +234,9 @@ function InstitutionDetailPageContent({ params }: { params: Promise<{ institutio
           <div className="mt-4 grid grid-cols-2 gap-4 rounded-xl border border-slate-100 bg-slate-50 p-4 text-xs sm:grid-cols-3">
             {(
               [
+                ["Institution Type", detail.institution_type],
                 ["Registration No.", detail.registration_number],
+                ["Accreditation Body", detail.accreditation_body],
                 ["Institution Phone", detail.phone_number],
                 ["Physical Address", detail.physical_address],
                 ["Applicant", detail.applicant_name],
@@ -244,6 +250,23 @@ function InstitutionDetailPageContent({ params }: { params: Promise<{ institutio
                 </p>
               </div>
             ))}
+            <div>
+              <p className="font-bold uppercase tracking-wider text-[10px] text-slate-400">Accreditation Document</p>
+              <p className="mt-1 font-semibold text-slate-800 break-words">
+                {detail.has_accreditation_file ? (
+                  <a
+                    href={`/api/v1/admin/institutions/${detail.id}/accreditation-file`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-brand-700 underline"
+                  >
+                    View {detail.accreditation_file_name || "document"} ↗
+                  </a>
+                ) : (
+                  <span className="font-normal italic text-amber-700">Not uploaded. Ask the applicant before approving.</span>
+                )}
+              </p>
+            </div>
           </div>
         </div>
 
