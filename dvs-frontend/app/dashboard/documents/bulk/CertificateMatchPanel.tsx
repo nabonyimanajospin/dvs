@@ -60,6 +60,8 @@ async function pdfsFromZip(zip: File): Promise<File[]> {
   return pdfs;
 }
 
+const PICK_LIST_LIMIT = 100;
+
 export default function CertificateMatchPanel({ role }: Props) {
   const isAdmin = role === "institution_admin";
   const [files, setFiles] = useState<File[]>([]);
@@ -267,13 +269,15 @@ export default function CertificateMatchPanel({ role }: Props) {
   const selectedType = current ? choices[current.filename]?.documentType || current.document_type : "CRT";
   const search = query.trim().toLowerCase();
   const suggestedNumbers = new Set((current?.alternatives || []).map((item) => item.student_number));
-  const searchHits = students
-    .filter((student) => {
-      if (!search) return false;
-      return [student.full_name, student.student_number, student.email || "", student.department || ""].join(" ").toLowerCase().includes(search);
-    })
+  // With nothing typed the whole register is listed (A to Z) so a person can simply be picked;
+  // typing narrows the same list. Long registers scroll, so only the first PICK_LIST_LIMIT are drawn.
+  const matchesSearch = (student: CertificateStudent) =>
+    !search || [student.full_name, student.student_number, student.email || "", student.department || ""].join(" ").toLowerCase().includes(search);
+  const allHits = [...students]
+    .filter(matchesSearch)
     .filter((student) => !suggestedNumbers.has(student.student_number))
-    .slice(0, 6);
+    .sort((left, right) => left.full_name.localeCompare(right.full_name));
+  const searchHits = allHits.slice(0, PICK_LIST_LIMIT);
 
   useEffect(() => {
     const search = recipientQuery.trim();
@@ -497,14 +501,24 @@ export default function CertificateMatchPanel({ role }: Props) {
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
               />
-              {searchHits.map((student) => (
-                <PersonButton
-                  key={student.student_number}
-                  student={student}
-                  disabled={typeTaken(current.filename, student.student_number, selectedType)}
-                  onClick={() => keep(current.filename, student, selectedType)}
-                />
-              ))}
+              {searchHits.length > 0 && (
+                <p className="text-xs font-semibold text-slate-600">
+                  {search ? `${allHits.length} on the register match` : `Everyone on the register (${allHits.length}). Pick the right person.`}
+                </p>
+              )}
+              <div className="max-h-80 space-y-2 overflow-y-auto pr-1">
+                {searchHits.map((student) => (
+                  <PersonButton
+                    key={student.student_number}
+                    student={student}
+                    disabled={typeTaken(current.filename, student.student_number, selectedType)}
+                    onClick={() => keep(current.filename, student, selectedType)}
+                  />
+                ))}
+                {allHits.length > searchHits.length && (
+                  <p className="text-xs text-slate-500">Showing the first {PICK_LIST_LIMIT}. Type a name, student ID or email to narrow it down.</p>
+                )}
+              </div>
               {students.length === 0 && (
                 <p className="text-sm text-slate-600">
                   Nobody is on the student register yet. <Link href="/dashboard/students" className="font-medium text-brand-700 underline">Add students first</Link>.
