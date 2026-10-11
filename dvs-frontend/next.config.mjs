@@ -69,6 +69,8 @@ const nextConfig = {
       // script-src enforces strict 'self' execution without unsafe-inline in production.
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https:",
+      // Certificate previews are PDFs opened from a local blob: URL inside a frame.
+      "frame-src 'self' blob: https://accounts.google.com",
       "font-src 'self'",
       "frame-ancestors 'none'",
       "base-uri 'self'",
