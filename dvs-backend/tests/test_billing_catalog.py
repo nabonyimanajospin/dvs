@@ -124,3 +124,17 @@ def test_paid_plan_wording_matches_the_document_limit():
     for plan in paid:
         first_line = plan["features"][0]["label"]
         assert first_line == documents_feature(plan["document_limit_monthly"]), plan["slug"]
+
+
+def test_the_card_text_always_follows_the_real_monthly_limit_even_if_stored_text_is_stale():
+    from types import SimpleNamespace
+
+    from app.services.billing_service import features_with_live_allowance
+
+    stale = SimpleNamespace(slug="starter", document_limit_monthly=150, features=[
+        {"key": "f0", "label": "100 docs/mo · 1,200 docs/yr", "included": True},
+        {"key": "f1", "label": "Up to 10 team users", "included": True},
+    ])
+    labels = [f["label"] for f in features_with_live_allowance(stale)]
+    assert labels[0] == "Up to 150 documents / month (1,800 / year)"
+    assert labels.count("Up to 10 team users") == 1 and not any("100 docs" in label for label in labels)

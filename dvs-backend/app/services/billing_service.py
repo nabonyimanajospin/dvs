@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta, timezone
 from html import escape
 from math import ceil
@@ -35,7 +36,7 @@ DEFAULT_PLANS = [
     {
         "slug": "free",
         "name": "Free",
-        "description": "Early access for every institution. The platform is free right now.",
+        "description": "Try everything free for 90 days or your first 150 documents, whichever comes first.",
         "price_monthly_cents": 0,
         "price_annual_rwf": 0,
         "overage_per_doc_rwf": 0,
@@ -49,7 +50,7 @@ DEFAULT_PLANS = [
             "Stamped PDF + digital signature",
             "Email support",
         ),
-        "badge": "Current early access",
+        "badge": "Free trial",
         "cta_label": "Included free",
         "billing_interval": "month",
         "period_days": 30,
@@ -508,13 +509,27 @@ def _effective_price_cents(plan: SubscriptionPlan, is_comped: bool) -> int:
     return plan.price_monthly_cents
 
 
+_ALLOWANCE_LINE = re.compile(r"\b(docs?|documents?)\b.*\b(mo|month|year|yr)\b|\b(mo|month|year|yr)\b.*\b(docs?|documents?)\b", re.I)
+
+
+def features_with_live_allowance(plan: SubscriptionPlan) -> list:
+    """The plan's feature list with the document-allowance line rebuilt from the real monthly limit,
+    so the card can never show a number that disagrees with what the plan actually allows."""
+    features = list(plan.features) if isinstance(plan.features, list) else []
+    if plan.slug == "free" or plan.document_limit_monthly is None:
+        return features
+    line = {"key": "documents", "label": documents_feature(plan.document_limit_monthly), "included": True}
+    kept = [f for f in features if not (isinstance(f, dict) and _ALLOWANCE_LINE.search(str(f.get("label", ""))))]
+    return [line, *kept]
+
+
 def _plan_to_dict(plan: SubscriptionPlan, *, is_comped: bool = True) -> dict:
     effective_rwf = _effective_price_rwf(plan, is_comped)
     # Monthly RWF = annual / 10  (annual = 10 months paid, 2 months free)
     price_annual_rwf = plan.price_annual_rwf or 0
     price_monthly_rwf = plan.price_annual_rwf // 10 if plan.price_annual_rwf else 0
     effective_monthly_rwf = effective_rwf // 10 if effective_rwf else 0
-    features = plan.features if isinstance(plan.features, list) else []
+    features = features_with_live_allowance(plan)
     return {
         "slug": plan.slug,
         "name": plan.name,
