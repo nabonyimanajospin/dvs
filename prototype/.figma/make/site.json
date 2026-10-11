@@ -1,0 +1,10 @@
+{
+  "description": "Streamline the issuance and verification of digital credentials for educational institutions in Rwanda, enhancing trust and reducing document fraud.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
