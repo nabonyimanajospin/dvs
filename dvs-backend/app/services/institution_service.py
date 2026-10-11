@@ -1,4 +1,7 @@
+import os
+
 from fastapi import HTTPException
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.security import hash_password
@@ -19,7 +22,7 @@ def validate_institution_request(db: Session, payload: InstitutionCreate) -> Non
     official_email = payload.official_email.lower()
 
     existing_name = db.query(Institution).filter(
-        Institution.name.ilike(name)
+        func.lower(Institution.name) == name.lower()
     ).first()
     if existing_name:
         if existing_name.status == InstitutionStatus.suspended:
@@ -55,6 +58,9 @@ def create_institution_request(db: Session, payload: InstitutionCreate) -> Insti
         code=sanitize_text(payload.code).upper(),
         official_email=payload.official_email.lower(),
         pending_password_hash=hash_password(payload.password),
+        institution_type=payload.institution_type,
+        accreditation_body=sanitize_text(payload.accreditation_body),
+        website=payload.website,
         registration_number=sanitize_text(payload.registration_number) if payload.registration_number else None,
         phone_number=sanitize_text(payload.phone_number) if payload.phone_number else None,
         physical_address=sanitize_text(payload.physical_address) if payload.physical_address else None,
@@ -74,6 +80,50 @@ def create_institution_request(db: Session, payload: InstitutionCreate) -> Insti
     ).start()
 
     return row
+
+
+ACCREDITATION_MAX_BYTES = 5 * 1024 * 1024
+
+
+def attach_accreditation_file(db: Session, institution: Institution, filename: str, content: bytes) -> Institution:
+    """Keep the applicant's accreditation document with a pending application.
+
+    Only a pending application with no file yet accepts one, and only a real PDF, PNG or JPEG
+    is kept (checked by its content, not by its name or declared type).
+    """
+    import hashlib
+    from uuid import uuid4
+
+    from app.services.storage import storage
+    from app.services.upload_validation import validate_pdf_content
+
+    if institution.status != InstitutionStatus.pending:
+        raise HTTPException(status_code=409, detail="This application is no longer open for new documents.")
+    if institution.accreditation_file_key:
+        raise HTTPException(status_code=409, detail="A document is already attached to this application.")
+    if not content or len(content) > ACCREDITATION_MAX_BYTES:
+        raise HTTPException(status_code=400, detail="The document must be between 1 byte and 5 MB.")
+    if content.startswith(b"%PDF"):
+        validate_pdf_content(content)
+        extension = ".pdf"
+    elif content.startswith(b"\x89PNG\r\n\x1a\n"):
+        extension = ".png"
+    elif content.startswith(b"\xff\xd8\xff"):
+        extension = ".jpg"
+    else:
+        raise HTTPException(status_code=400, detail="The document must be a PDF, PNG or JPEG file.")
+
+    key = f"accreditation/{institution.id}/{uuid4().hex}{extension}"
+    storage().save(key, content)
+    institution.accreditation_file_key = key
+    institution.accreditation_file_name = sanitize_text(os.path.basename(filename or "document"))[:200] or "document"
+    institution.accreditation_file_sha256 = hashlib.sha256(content).hexdigest()
+    write_audit_log(
+        db, action="institution.accreditation_file_attached", target_type="institution", target_id=str(institution.id),
+        actor_user_id=None, actor_role="applicant", metadata={"sha256": institution.accreditation_file_sha256, "bytes": len(content)},
+    )
+    db.commit()
+    return institution
 
 
 def update_institution_settings(db: Session, actor: User, payload: InstitutionSettingsUpdate) -> Institution:

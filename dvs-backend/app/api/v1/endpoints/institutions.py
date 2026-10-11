@@ -69,6 +69,32 @@ def request_institution(payload: InstitutionCreate, request: Request, db: Sessio
     )
 
 
+@router.post("/request/{institution_id}/accreditation-file")
+async def upload_accreditation_file(
+    institution_id: UUID,
+    request: Request,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+):
+    """The applicant attaches their accreditation document right after applying.
+
+    The application id is a long random value that only the applicant received, the application
+    must still be pending, and only one document is accepted.
+    """
+    from app.models.institution import Institution
+    from app.services.institution_service import ACCREDITATION_MAX_BYTES, attach_accreditation_file
+
+    client_ip = request.client.host if request.client else "unknown"
+    if not _registration_limiter.allow_request(f"institution_file:{client_ip}"):
+        raise HTTPException(status_code=429, detail="Too many attempts. Try again later.")
+    row = db.query(Institution).filter(Institution.id == institution_id).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Application not found.")
+    content = await file.read(ACCREDITATION_MAX_BYTES + 1)
+    attach_accreditation_file(db, row, file.filename or "document", content)
+    return success_response(data={"attached": True}, request_id=getattr(request.state, "request_id", None))
+
+
 class AgreeTermsPayload(BaseModel):
     selected_tier: str | None = Field(default="starter", description="Selected tier key: starter, growth, institutional")
 

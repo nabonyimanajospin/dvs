@@ -4,6 +4,8 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Literal
 from uuid import UUID
 
+import os
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, EmailStr, Field, field_validator
@@ -847,6 +849,11 @@ def _institution_admin_row(row) -> dict:
         "physical_address": getattr(row, "physical_address", None),
         "applicant_name": getattr(row, "applicant_name", None),
         "applicant_role": getattr(row, "applicant_role", None),
+        "institution_type": getattr(row, "institution_type", None),
+        "accreditation_body": getattr(row, "accreditation_body", None),
+        "website": getattr(row, "website", None),
+        "has_accreditation_file": bool(getattr(row, "accreditation_file_key", None)),
+        "accreditation_file_name": getattr(row, "accreditation_file_name", None),
     }
 
 
@@ -909,6 +916,42 @@ def list_archived_institutions(
 
 # ── Dynamic institution route — MUST be after all static /institutions/* ─────
 
+@router.get("/institutions/{institution_id}/accreditation-file")
+def download_accreditation_file(
+    institution_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    """The applicant's accreditation document, for the super admin reviewing the application."""
+    from fastapi.responses import Response
+
+    from app.services.storage import storage
+
+    inst = db.query(InstitutionModel).filter(InstitutionModel.id == institution_id).first()
+    if not inst or not inst.accreditation_file_key:
+        raise HTTPException(status_code=404, detail="No accreditation document was attached to this application.")
+    data = storage().read(inst.accreditation_file_key)
+    media_type = "application/pdf" if inst.accreditation_file_key.endswith(".pdf") else (
+        "image/png" if inst.accreditation_file_key.endswith(".png") else "image/jpeg"
+    )
+    write_audit_log(
+        db, action="institution.accreditation_file_viewed", target_type="institution", target_id=str(inst.id),
+        actor_user_id=actor.id, actor_role=actor.role.value, metadata={},
+    )
+    db.commit()
+    return Response(
+        content=data,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": 'inline; filename="accreditation' + os.path.splitext(inst.accreditation_file_key)[1] + '"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+        },
+    )
+
+
 @router.get("/institutions/{institution_id}")
 def get_institution_detail(
     institution_id: UUID,
@@ -943,6 +986,10 @@ def get_institution_detail(
             "physical_address": inst.physical_address,
             "applicant_name": inst.applicant_name,
             "applicant_role": inst.applicant_role,
+            "institution_type": inst.institution_type,
+            "accreditation_body": inst.accreditation_body,
+            "has_accreditation_file": bool(inst.accreditation_file_key),
+            "accreditation_file_name": inst.accreditation_file_name,
             "stats": {
                 "documents": doc_count,
                 "active_documents": active_docs,

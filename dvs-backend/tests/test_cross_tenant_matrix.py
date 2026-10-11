@@ -165,6 +165,7 @@ ROUTES = [
 # ID-bearing routes that are deliberately not institution-scoped, with the reason.
 EXEMPT = {
     ("POST", "/api/v1/documents/{}/dispute"): "public by design: a holder disputes a revoked document (rate-limited, proof-unlocked)",
+    ("POST", "/api/v1/institutions/request/{}/accreditation-file"): "public by design: an applicant (not yet an institution) attaches one document to their own pending application (rate-limited, unguessable id)",
 }
 
 # Routes under these prefixes are not institution-scoped (public, platform-admin or own-session).

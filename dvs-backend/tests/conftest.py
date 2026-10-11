@@ -141,6 +141,9 @@ def _db_engine():
     from app.core.database import Base
 
     engine = _real_create_engine(_test_database_url(), pool_pre_ping=True)
+    # The URL is guarded to a database whose name ends in "test", so rebuilding it is safe and
+    # stops an old copy of the tables (missing a newer column) from breaking the run.
+    Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
     yield engine
     engine.dispose()

@@ -5,16 +5,46 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
+INSTITUTION_TYPES = (
+    "University",
+    "TVET institution",
+    "Training centre",
+    "Professional body",
+    "Secondary school",
+    "Other",
+)
+
+
 class InstitutionCreate(BaseModel):
     name: str = Field(min_length=3, max_length=200)
     code: str = Field(min_length=2, max_length=10)
     official_email: EmailStr
-    password: str = Field(min_length=8, max_length=128)
-    registration_number: str | None = Field(default=None, max_length=100)
-    phone_number: str | None = Field(default=None, max_length=50)
-    physical_address: str | None = Field(default=None, max_length=255)
-    applicant_name: str | None = Field(default=None, max_length=150)
+    password: str = Field(min_length=10, max_length=128)
+    institution_type: str = Field(min_length=2, max_length=50)
+    registration_number: str = Field(min_length=2, max_length=100)
+    accreditation_body: str = Field(min_length=2, max_length=150)
+    phone_number: str = Field(min_length=5, max_length=50)
+    physical_address: str = Field(min_length=3, max_length=255)
+    website: str | None = Field(default=None, max_length=255)
+    applicant_name: str = Field(min_length=2, max_length=150)
     applicant_role: str | None = Field(default=None, max_length=100)
+
+    @field_validator("institution_type")
+    @classmethod
+    def known_institution_type(cls, v: str) -> str:
+        if v.strip() not in INSTITUTION_TYPES:
+            raise ValueError("Choose one of the listed institution types")
+        return v.strip()
+
+    @field_validator("website")
+    @classmethod
+    def website_must_be_a_web_address(cls, v: str | None) -> str | None:
+        v = (v or "").strip()
+        if not v:
+            return None
+        if not re.match(r"^https?://[^\s/$.?#][^\s]*$", v, re.I):
+            raise ValueError("The website must start with http:// or https://")
+        return v
 
     @field_validator("code")
     @classmethod
@@ -109,6 +139,11 @@ class InstitutionAdminOut(InstitutionOut):
     physical_address: str | None = None
     applicant_name: str | None = None
     applicant_role: str | None = None
+    institution_type: str | None = None
+    accreditation_body: str | None = None
+    website: str | None = None
+    has_accreditation_file: bool = False
+    accreditation_file_name: str | None = None
 
 
 class InstitutionUserOut(BaseModel):
