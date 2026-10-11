@@ -176,7 +176,8 @@ function LoginPageContent() {
           </p>
         </div>
 
-        {!challenge && <div className="mb-5">
+        {/* Google sign-in is only offered when it is configured; otherwise people would meet setup instructions. */}
+        {!challenge && Boolean(process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID) && <div className="mb-5">
           <GoogleSignInButton
             onMfaRequired={setChallenge}
             onSuccess={(user) => {
