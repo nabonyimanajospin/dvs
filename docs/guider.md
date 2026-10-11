@@ -978,6 +978,53 @@ easiest thing in the product. Protect every holder's privacy. Make it very fast,
 > tests). Port area by area, report after each, and wait for consent as always. Where the real system is already equal or
 > better, write a "confirmed" entry and change nothing.
 
+### 15.0 The prototype as it is now, in plain words
+
+This is a description of what you see when you run `prototype/` today. Read it first; 15.1 onward says what to do about it.
+
+**What it is.** A clickable simulation of the whole system with three areas sharing one pretend platform kept in the browser: the **public site**, the **institution portal** and the **platform (super admin) portal**. An action in one place shows up everywhere else. Issue a class and the register, QR list, tracking, history, dashboard, reports and audit trail all change. The page opens on the public home page; the top menu has Home, Verify, Institutions, How it works, Platform and Register institution.
+
+**The Platform page.** It shows the fourteen capabilities by name (no "Module 1, 2, 3") in four groups, and each card opens the working screen.
+
+#### The public site
+
+* **Verify** has three ways in: type the document ID, upload the file, or scan the QR. The result is one of *Verified*, *Revoked*, *Replaced by a newer copy*, *Tampered*, *Pending* or *Not found*, each with a plain "why" line. The holder's name is masked. An uploaded file is fingerprinted (real SHA-256); a registered ID with a different fingerprint is shown as *Tampered*.
+* **Report a problem** on any result creates a dispute that the platform team sees.
+* **Register institution** is a three-step application (details, evidence including the accreditation document, review and password). It appears in the platform's list of applications at once.
+
+#### The institution portal (what a registrar or administrator does)
+
+1. **Overview** shows what needs attention (with links), this month's usage against the plan, issued / pending / verifications / tamper cards, charts, announcements and a maintenance banner.
+2. **Bulk issuing** is five steps with a progress bar, and nothing is issued until the last button:
+   * **Upload.** Drop many certificate PDFs (a sample set is available behind the presenter switch).
+   * **Match people.** Each file is matched to a person on the student register by name. The list is grouped *All / Needs a choice / Ready / Left out*. Each row can **Choose person** (the whole register, A to Z, searchable), **Leave out**, or **Same for many**. **Put back** returns a file that was left out. **Leave out the N unmatched** clears every unresolved row at once. Uploaded files match people already on the register (typed in or imported by CSV); anyone not on the register must be added first.
+   * **Same for many.** One certificate, many people (or everyone with no name on it): search or filter, tick people, choose the type. One document per person is created, each with its own ID, signature and QR code.
+   * **Add QR codes.** Choose one of four corners and one of three sizes. A paper preview shows the page and the QR inside its margins; you can flip through the documents.
+   * **Preview.** Each document is shown as it will be printed. Only the QR code is placed on the paper, with the document ID as a tiny line at the foot. The preview and the real PDF use the same numbers, so they match. You can mark documents as checked, go back to change the QR position, then press **Generate N documents**.
+   * **Download.** Tick the documents you want, then get a **ZIP of separate PDFs**, **one PDF to print** (sorted by name) or a single file. It warns when something was left out.
+3. **Single issuance** is the one-by-one route: pick the holder and type, upload, choose the QR corner. A registrar submits for approval.
+4. **All Credentials** has search, type and status filters, paging and a detail drawer (metadata, signature, fingerprint, QR, history timeline). From there you can **revoke** (reason required) or **reissue a corrected copy** (the old one then shows as *Replaced*). Credential types can be added, switched off and given a validity.
+5. **Pending approvals** is a queue with a checklist and approve or reject (reason). The menu badge follows the real count.
+6. **QR Code Management** has counts, a table, a link panel, regenerate with a confirmation and QR history. **Signing & Keys** shows the active key, its fingerprint, rotation (old key kept) and signing activity. **Tamper detection** has *Run bulk validation* with progress, and for each alert **Restore from signed backup** or **Revoke**.
+7. **Credential history**, **Tracking**, **Reports**, **Verifications** and **Audit trail** each have search and filters. Reports export CSV, Excel and PDF. The audit trail has an **integrity check** that names the first broken entry.
+8. **Team Users** has add, edit, reset password, deactivate/reactivate and remove, with the owner and the last administrator protected, plus roles and permissions, live sessions (sign out) and access history. **Student register** has add, edit and remove (removal is refused when documents exist), CSV import and a template. **Support** is a two-way conversation with the platform team. **Plan & Billing** shows monthly plans only.
+
+#### The platform portal (what the super admin does)
+
+* **Overview** has an attention list (applications, tamper alerts, maintenance), counts and recent platform activity.
+* **Institutions** has tabs *Pending / Approved / Suspended / Archived*. The admin can approve (with the four-point checklist and the application evidence on screen), reject, request information, suspend and reactivate with reasons, **Add institution** directly, **Edit details** (code, type, contact) and **Archive / Restore**. Archived institutions cannot issue, but everything they issued still verifies.
+* **All Users** is platform-wide with filters, paging and export; it can create, edit, reset a password, disable or enable and remove users, and never the last administrator.
+* **Payments & trials**: confirming a claim starts the plan at once and the institution sees it. Plans (price, documents, users) are editable. An institution's plan can be changed by hand, free with a reason or as if paid.
+* **Disputes** has *Open / Resolved* tabs and outcomes *no action / reissue / revoke* with findings; the effect on the document is immediate.
+* **Announcements** have severity, audience, an end date and a sentence saying who sees it and until when; they reach the dashboards and the public banner and can be withdrawn.
+* **Messages** is an inbox with threads; the answer shows up on the institution's Support page.
+* **Security & MFA** has the MFA requirement, one-time **recovery codes**, idle timeout and admin sessions.
+* **System Administration** has a health check, **maintenance mode** (issuing paused for every institution, verification stays online), backups with a restore drill, API keys (secret shown once) and scheduled jobs.
+
+#### Real and simulated
+
+Real in the browser: SHA-256 fingerprints, the QR drawn into the PDF, PDF and ZIP writing, matching, the hash-chained audit trail and all form validation. Simulated: sign-in, email, payments, the camera, storage, signing keys and backups. State survives a refresh and clears when the tab closes. Helpers for presenters (alter a record, sample files, reset) are hidden unless switched on with Ctrl + Shift + D.
+
 ### 15.1 How to port safely
 
 1. Run the prototype and walk `prototype/PRESENTATION-GUIDE.md` once. Then walk the same story on the real system and list every difference.
