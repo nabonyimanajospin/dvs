@@ -5,7 +5,8 @@ import Link from "next/link";
 import PageHeader from "@/components/PageHeader";
 import SubmitButton from "@/components/form/SubmitButton";
 import TextField from "@/components/form/TextField";
-import { requestInstitution } from "@/lib/services/institutions";
+import { requestInstitution, uploadAccreditationFile } from "@/lib/services/institutions";
+import { ACCREDITATION_MAX_BYTES, ACCREDITATION_TYPES, INSTITUTION_TYPES } from "@/lib/institution-types";
 import { showToast } from "@/lib/toast";
 
 const STEPS = ["Institution", "Contact & applicant", "Account & review"];
@@ -24,6 +25,11 @@ export default function RegisterInstitutionPage() {
   const [applicantRole, setApplicantRole] = useState("");
   const [agreedTerms, setAgreedTerms] = useState(false);
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [institutionType, setInstitutionType] = useState("");
+  const [accreditationBody, setAccreditationBody] = useState("");
+  const [website, setWebsite] = useState("");
+  const [accreditationFile, setAccreditationFile] = useState<File | null>(null);
+  const [fileNotice, setFileNotice] = useState<string | null>(null);
   const [step, setStep] = useState(0);
 
   const [loading, setLoading] = useState(false);
@@ -33,7 +39,7 @@ export default function RegisterInstitutionPage() {
   const [error, setError] = useState<string | null>(null);
 
   // Password strength calculations
-  const hasMinLength = password.length >= 8;
+  const hasMinLength = password.length >= 10;
   const hasUpper = /[A-Z]/.test(password);
   const hasNumberOrSymbol = /[0-9!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(password);
 
@@ -52,13 +58,19 @@ export default function RegisterInstitutionPage() {
     if (index === 0) {
       if (!name.trim()) return "Please enter the institution's full name.";
       if (code.trim().length < 2) return "Please enter a short code of at least 2 letters or numbers.";
+      if (!institutionType) return "Please choose the type of institution.";
       if (!registrationNumber.trim()) return "Please enter the official registration number.";
+      if (accreditationBody.trim().length < 2) return "Please enter the accreditation or regulatory body.";
     }
     if (index === 1) {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return "Please enter a valid official email address.";
       if (!phoneNumber.trim()) return "Please enter the institution's phone number.";
       if (!physicalAddress.trim()) return "Please enter the physical campus address.";
       if (!applicantName.trim()) return "Please enter your full name as the applicant.";
+      if (website.trim() && !/^https?:\/\/\S+$/i.test(website.trim())) return "The website must start with http:// or https://";
+    }
+    if (index === 2) {
+      if (password.length < 10) return "The password must be at least 10 characters.";
     }
     return null;
   }
@@ -98,6 +110,9 @@ export default function RegisterInstitutionPage() {
         code: code.trim().toUpperCase(),
         official_email: email.trim().toLowerCase(),
         password,
+        institution_type: institutionType,
+        accreditation_body: accreditationBody.trim(),
+        website: website.trim() || undefined,
         registration_number: registrationNumber.trim(),
         phone_number: phoneNumber.trim(),
         physical_address: physicalAddress.trim(),
@@ -112,7 +127,16 @@ export default function RegisterInstitutionPage() {
       }
 
       try {
-        await requestInstitution(parsed.data);
+        const created = await requestInstitution(parsed.data);
+        if (accreditationFile) {
+          try {
+            await uploadAccreditationFile(created.id, accreditationFile);
+          } catch (uploadError) {
+            setFileNotice(
+              `Your application was received, but the document could not be uploaded (${uploadError instanceof Error ? uploadError.message : "unknown problem"}). Please send it to support so the review can continue.`,
+            );
+          }
+        }
         setSubmitted(true);
       } catch (err) {
         const message = err instanceof Error ? err.message : "Registration failed";
@@ -144,11 +168,14 @@ export default function RegisterInstitutionPage() {
           <div className="rounded-xl border border-slate-200 bg-white p-4 text-left text-xs text-slate-700 space-y-2">
             <p><strong>Institution:</strong> {name.trim()} ({code.trim().toUpperCase()})</p>
             <p><strong>Registration No.:</strong> {registrationNumber.trim()}</p>
+            <p><strong>Accreditation document:</strong> {accreditationFile && !fileNotice ? "Uploaded" : "Not attached"}</p>
             <p><strong>Official Email:</strong> {email.trim().toLowerCase()}</p>
             <p><strong>Applicant:</strong> {applicantName.trim()} ({applicantRole.trim() || "Applicant"})</p>
             <p><strong>Initial Status:</strong> <span className="font-semibold text-amber-700">Pending Administrative Approval</span></p>
             <p><strong>Trial Clock:</strong> Starts strictly upon official approval (90 Days / 150 Free Verified Documents)</p>
           </div>
+
+          {fileNotice && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-left text-xs text-amber-900">{fileNotice}</p>}
 
           <p className="text-xs text-slate-600">
             Our platform administrators will review your institution credentials against official accreditation records. Once approved, you can log in and start issuing tamper-proof verified documents.
@@ -260,6 +287,16 @@ export default function RegisterInstitutionPage() {
                   required
                 />
               </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="mb-1 block text-sm font-medium" htmlFor="institution-type">Institution Type *</label>
+                  <select id="institution-type" className="input" value={institutionType} onChange={(e) => setInstitutionType(e.target.value)} required>
+                    <option value="">Select type</option>
+                    {INSTITUTION_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
+                  </select>
+                </div>
+                <TextField label="Accreditation / Regulatory Body *" value={accreditationBody} onChange={setAccreditationBody} placeholder="e.g. Rwanda TVET Board, Higher Education Council" required />
+              </div>
               <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
                 Your registration number is checked against official records as part of the review.
               </p>
@@ -278,6 +315,7 @@ export default function RegisterInstitutionPage() {
                 </div>
                 <TextField label="Official Institution Phone Number *" type="text" value={phoneNumber} onChange={setPhoneNumber} placeholder="e.g. +250 788 123 456" required />
               </div>
+              <TextField label="Website" value={website} onChange={setWebsite} placeholder="https://www.yourinstitution.rw (optional)" />
               <TextField label="Physical Campus Address *" value={physicalAddress} onChange={setPhysicalAddress} placeholder="e.g. Kigali, Gasabo District, KG 541 St" required />
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <TextField label="Applicant Full Name *" value={applicantName} onChange={setApplicantName} placeholder="e.g. Dr. Jean Baptiste Hakizimana" required />
@@ -290,7 +328,7 @@ export default function RegisterInstitutionPage() {
             <div className="space-y-4">
               <h2 className="text-base font-bold text-slate-900">Account and review</h2>
               <div>
-                <TextField label="Administrator Password *" type="password" value={password} onChange={setPassword} placeholder="Minimum 8 characters" required />
+                <TextField label="Administrator Password *" type="password" value={password} onChange={setPassword} placeholder="Minimum 10 characters" required />
                 {password.length > 0 && (
                   <div className="mt-2 space-y-1.5 bg-slate-50 p-2.5 rounded-lg border border-slate-100 text-[11px]">
                     <div className="flex items-center justify-between text-slate-600 font-semibold">
@@ -306,7 +344,7 @@ export default function RegisterInstitutionPage() {
                       />
                     </div>
                     <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-slate-500 pt-1">
-                      <span className={hasMinLength ? "text-emerald-700 font-bold" : "text-slate-400"}>{hasMinLength ? "✓" : "○"} 8+ characters</span>
+                      <span className={hasMinLength ? "text-emerald-700 font-bold" : "text-slate-400"}>{hasMinLength ? "✓" : "○"} 10+ characters</span>
                       <span className={hasUpper ? "text-emerald-700 font-bold" : "text-slate-400"}>{hasUpper ? "✓" : "○"} Uppercase letter</span>
                       <span className={hasNumberOrSymbol ? "text-emerald-700 font-bold" : "text-slate-400"}>{hasNumberOrSymbol ? "✓" : "○"} Number or symbol</span>
                     </div>
@@ -318,11 +356,39 @@ export default function RegisterInstitutionPage() {
                 <p role="alert" className="text-xs font-medium text-red-600">The two passwords are not the same.</p>
               )}
 
+              <div>
+                <label className="mb-1 block text-sm font-medium" htmlFor="accreditation-file">Accreditation document (recommended)</label>
+                <input
+                  id="accreditation-file"
+                  type="file"
+                  accept="application/pdf,image/png,image/jpeg"
+                  className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-brand-50 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-brand-700"
+                  onChange={(e) => {
+                    const chosen = e.target.files?.[0] ?? null;
+                    if (chosen && !ACCREDITATION_TYPES.includes(chosen.type)) {
+                      setError("The document must be a PDF, PNG or JPEG file.");
+                      e.target.value = "";
+                      setAccreditationFile(null);
+                    } else if (chosen && chosen.size > ACCREDITATION_MAX_BYTES) {
+                      setError("The document must be 5 MB or smaller.");
+                      e.target.value = "";
+                      setAccreditationFile(null);
+                    } else {
+                      setAccreditationFile(chosen);
+                    }
+                  }}
+                />
+                <p className="mt-1 text-[11px] text-slate-500">Your accreditation certificate or licence (PDF, PNG or JPEG, up to 5 MB). Applications with a document are approved faster.</p>
+              </div>
+
               <div className="rounded-xl border border-slate-200 bg-white">
                 <p className="border-b border-slate-100 px-3 py-2 text-xs font-bold uppercase tracking-wider text-slate-500">Check your details</p>
                 {[
                   ["Institution", `${name.trim()} (${code.trim().toUpperCase()})`],
+                  ["Type", institutionType],
                   ["Registration No.", registrationNumber.trim()],
+                  ["Accreditation", `${accreditationBody.trim()}${accreditationFile ? ` · ${accreditationFile.name}` : " · no document"}`],
+                  ["Website", website.trim() || "None"],
                   ["Official email", email.trim().toLowerCase()],
                   ["Phone", phoneNumber.trim()],
                   ["Address", physicalAddress.trim()],

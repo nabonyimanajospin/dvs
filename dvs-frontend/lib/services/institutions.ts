@@ -47,10 +47,13 @@ export async function requestInstitution(payload: {
   code: string;
   official_email: string;
   password: string;
-  registration_number?: string;
-  phone_number?: string;
-  physical_address?: string;
-  applicant_name?: string;
+  institution_type: string;
+  accreditation_body: string;
+  website?: string;
+  registration_number: string;
+  phone_number: string;
+  physical_address: string;
+  applicant_name: string;
   applicant_role?: string;
 }): Promise<InstitutionRequestResult> {
   const res = await apiFetch<ApiEnvelope<InstitutionRequestResult>>("/institutions/request", {
@@ -63,6 +66,17 @@ export async function requestInstitution(payload: {
 }
 
 import type { CurrentUser } from "@/lib/services/auth";
+
+/** Attach the accreditation document to a just-submitted application. */
+export async function uploadAccreditationFile(applicationId: string, file: File): Promise<void> {
+  const body = new FormData();
+  body.append("file", file);
+  const res = await apiFetch<ApiEnvelope<{ attached: boolean }>>(
+    `/institutions/request/${encodeURIComponent(applicationId)}/accreditation-file`,
+    { method: "POST", body },
+  );
+  if (!res.success) throw new Error(res.error?.message || "The document could not be uploaded");
+}
 
 export async function agreeToTerms(): Promise<{ status: string; user?: CurrentUser }> {
   const res = await apiFetchWithAuth<ApiEnvelope<{ status: string; user?: CurrentUser }>>(
