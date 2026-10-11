@@ -3,6 +3,8 @@
 > **How to use this file.** Give this whole file to a highly capable AI engineer that has access to the repository.
 > It is a *briefing and an operating contract*, not a feature list. It tells the AI what the system is, what must never
 > be broken, how to judge each part, in which order to work, and how to report. Read it fully before touching anything.
+>
+> When this document is loaded, you must start ONLY on Batch 0 (B0). Do NOT touch code, do NOT plan later batches, and do NOT attempt to solve B1–B12 in the first turn. Finish B0, present the B0 Findings Report, and stop execution to wait for the owner's response.
 
 ---
 
@@ -14,7 +16,7 @@ Never delete the system. Never "start over". Never rebuild something that alread
 
 Repeat this to yourself at the start of every batch and before every change:
 
-1. *Is this already good? Then I only verify it, record the evidence, and leave it alone.*
+1. *Is this already good and no improvement I see that U can improve on it? Then I only verify it, record the evidence, and leave it alone.*
 2. *Is it broken, weak, risky, confusing or slow? Then I propose a targeted fix and wait for consent.*
 3. *Is it missing? Then I propose it with reasons, and wait for consent.*
 
@@ -37,6 +39,7 @@ READ  →  CHECK  →  REPORT FINDINGS  →  PROPOSE  →  WAIT FOR CONSENT  →
 * **PROPOSE** every change with: what, why, what it touches, risk, how you will test it, how to undo it.
 * **WAIT FOR CONSENT.** The owner answers per proposal. Silence is not consent. Do not batch several unapproved ideas into
   one commit.
+  * Waiting for consent means: after presenting your PROPOSALS table (labeled P1, P2, P3...), you must end your response completely. Do not call file-edit tools or make commits until the user explicitly replies in chat approving specific proposal numbers.
 * **CHANGE** only what was approved. Small commits, plain-English messages grouped by purpose.
 * **VERIFY** with tests *and* with the screen. Then report done, with proof (commands run, results, screenshots).
 * **Never start batch N+1 until batch N has been reported done and the owner says go.**
@@ -79,6 +82,7 @@ wants every area *visited and confirmed*, not only the broken ones.
 * **Billing is monthly only for now.** Plans: Starter 15,000 RWF/month, 150 documents; Growth 30,000, 350; Institutional
   60,000, 700. Documents-per-month is a **hard cap** (no overage). Starter must never be below Free. Free trial ends at
   **90 days or 150 documents, whichever comes first**.
+  * For the prices, i have only the ones of a month, nothing of annual is there , I do not need them so write well (all billing, subscriptions, database fields, and UI are strictly monthly only).
 * Backups assume an **S3-compatible bucket with object lock**.
 * Super-admin MFA is enforced **only after** recovery codes and a break-glass document exist.
 * Splitting the very large `admin.py` is **deferred**; do not do it inside another batch.
@@ -105,6 +109,7 @@ and see their own documents.
 * **Storage:** local disk in development; S3-compatible (MinIO) in production.
 * **Repo layout (under `dvs-project/`):** `dvs-backend/`, `dvs-frontend/`, `infra/` (nginx, backup scripts), `docs/`,
   `scripts/` (Windows dev launchers), `.github/workflows/ci.yml`.
+* **Local Host Environment:** Windows (PowerShell/CMD). Backend venv is located at `dvs-backend/venv/Scripts/python.exe`. When running pytest locally on Windows, supply `--basetemp=pytest-temp` to avoid Windows temporary folder permission conflicts.
 * **Prototype:** `DDVS_Prototype_Updated (1)/DDVS_Prototype` is a clickable Vite prototype with all 14 modules. It is a
   *reference for ideas and flows*, not production code. Where the prototype is better (for example its institution
   registration stepper), the production system should adopt the idea.
@@ -130,6 +135,7 @@ cross-tenant tests exist; extend them, never bypass them.
 
 * CI is self-contained and green: ruff, alembic check, 758 backend unit tests, 128 integration tests against real PostgreSQL,
   frontend lint/typecheck/vitest/build, one Playwright spec, docker build. Lint rules live in `dvs-backend/ruff.toml`.
+  * Warning for test analysis: tests/conftest.py uses MagicMock for the database fixture under certain configurations. Do not mistake mocked fixture behavior or collection warnings for broken production database logic.
 * Institution registration is now a 3-step wizard with type, accreditation body, website, document upload, confirm password,
   10-character passwords. End-to-end run (apply → super admin sees evidence → four-point checklist → approve → first login →
   terms → overview) **worked** in a browser.
@@ -765,6 +771,7 @@ Check and report:
 **Questions for the owner (with recommended answers):** Should unused monthly documents roll over? *No for monthly plans.*
 Should there be a one-time top-up pack when the cap is reached? *Yes, manual at first.* Should annual billing return later?
 *Yes, with a yearly pool and a monthly burst limit (about 3× the monthly number) so nobody spends a year's allowance in a day.*
+* **Monthly-only clarification:** For the prices, i have only the ones of a month, nothing of annual is there , I do not need them so write well. Do not introduce annual billing or annual calculations.
 
 ---
 
