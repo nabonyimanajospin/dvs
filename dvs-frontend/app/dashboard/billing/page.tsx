@@ -325,7 +325,7 @@ function InstitutionBillingPageContent() {
             <p className="text-sm font-semibold text-slate-700">{state.isTrial ? "Trial usage" : "Usage this month"}</p>
             <UsageBar
               used={state.isTrial ? state.trialUsed : data.usage.documents_this_month}
-              limit={state.isTrial ? state.trialLimit : data.plan.document_limit_monthly}
+              limit={state.isTrial ? state.trialLimit : (data.usage.document_limit ?? data.plan.document_limit_monthly)}
               label={state.isTrial ? "Documents across the entire trial" : "Documents registered this month"}
             />
             <UsageBar used={data.usage.users_total} limit={data.plan.user_limit} label="Team users" />

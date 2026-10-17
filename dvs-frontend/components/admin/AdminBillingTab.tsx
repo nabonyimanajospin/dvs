@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import PageHeader from "@/components/PageHeader";
 import AssignPlanModal from "@/components/admin/AssignPlanModal";
+import PaymentSetupNotice from "@/components/admin/PaymentSetupNotice";
 import PlanCatalogEditor from "@/components/admin/PlanCatalogEditor";
 import { TableSkeleton } from "@/components/Skeleton";
 import {
@@ -184,6 +185,7 @@ export default function AdminBillingTab() {
         title="Payment & Trial Administration Console"
         subtitle="Verify self-reported MoMo payments, manage trial quotas, and review billing invoices."
       />
+      <PaymentSetupNotice />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         {loadError && <p role="alert" className="text-sm text-red-700">{loadError}</p>}

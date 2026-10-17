@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.core.config import settings
 from app.models.billing import BillingRecord, InstitutionSubscription, SubscriptionPlan
 from app.models.document import Document
-from app.models.enums import BillingRecordStatus, SubscriptionStatus
+from app.models.enums import BillingRecordStatus, DocumentStatus, SubscriptionStatus
 from app.models.institution import Institution
 from app.models.user import User
 
@@ -80,8 +80,8 @@ DEFAULT_PLANS = [
         ),
         "badge": None,
         "cta_label": "Choose Starter",
-        "billing_interval": "year",
-        "period_days": 365,
+        "billing_interval": "month",
+        "period_days": 30,
         "trial_days": 0,
         "is_public": True,
         "is_active": True,
@@ -109,8 +109,8 @@ DEFAULT_PLANS = [
         ),
         "badge": "Most popular",
         "cta_label": "Choose Growth",
-        "billing_interval": "year",
-        "period_days": 365,
+        "billing_interval": "month",
+        "period_days": 30,
         "trial_days": 0,
         "is_public": True,
         "is_active": True,
@@ -138,8 +138,8 @@ DEFAULT_PLANS = [
         ),
         "badge": None,
         "cta_label": "Choose Institutional",
-        "billing_interval": "year",
-        "period_days": 365,
+        "billing_interval": "month",
+        "period_days": 30,
         "trial_days": 0,
         "is_public": True,
         "is_active": True,
@@ -227,12 +227,12 @@ def plan_payment_terms(plan: SubscriptionPlan, interval: str | None = None) -> t
     whole francs for RWF and cents for legacy USD plans.
     """
     if interval not in (None, "monthly", "annual"):
-        raise HTTPException(status_code=400, detail="Choose monthly or annual billing")
+        raise HTTPException(status_code=400, detail="Billing is monthly")
+    # Billing is monthly only. An older "annual" choice is read as monthly: one month, at the monthly price
+    # (which is kept as one tenth of the figure stored in price_annual_rwf).
     if plan.currency.upper() == "RWF":
-        annual = plan.price_annual_rwf or 0
-        monthly = interval == "monthly" or (interval is None and plan.billing_interval == "month")
-        return (annual // 10, 30) if monthly else (annual, max(1, plan.period_days or 365))
-    return plan.price_monthly_cents or 0, max(1, plan.period_days or 30)
+        return (plan.price_annual_rwf or 0) // 10, 30
+    return plan.price_monthly_cents or 0, 30
 
 
 def _sync_institution_entitlement(db: Session, sub: InstitutionSubscription, *, paid: bool = False) -> None:
@@ -293,6 +293,7 @@ def align_subscription_to_confirmed_payment(db: Session, institution_id: UUID) -
     now = _naive_utc(inst.payment_confirmed_at or inst.last_payment_date or _now())
     _, duration = plan_payment_terms(plan, inst.payment_claim_interval)
     sub.plan = plan
+    sub.carried_documents = 0  # a different plan starts with nothing carried over
     sub.is_comped = False
     sub.comp_reason = None
     sub.comp_end_date = None
@@ -354,6 +355,7 @@ def evaluate_subscription_period(db: Session, sub: InstitutionSubscription) -> I
     if sub.is_comped and comp_end is not None and _now() >= _naive_utc(comp_end):
         free_plan = get_plan_by_slug(db, "free")
         sub.plan = free_plan
+        sub.carried_documents = 0  # a different plan starts with nothing carried over
         sub.is_comped = False
         sub.comp_reason = "Comp grant expired automatically"
         sub.comp_end_date = None
@@ -404,14 +406,43 @@ def _month_start() -> datetime:
     return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
 
-def _usage_counts(db: Session, institution_id: UUID) -> dict:
-    month_start = _month_start()
+def counting_since(sub: InstitutionSubscription | None) -> datetime:
+    """The moment this institution's documents start counting against its limit.
+
+    A plan someone paid for counts from the day the payment was confirmed (the start of the paid period), so
+    documents issued earlier (during the free trial, or under an older plan) never use up the new allowance, and
+    the allowance does not reset on the 1st of a calendar month in the middle of a paid period. Anything else
+    (the free plan, a complimentary grant) keeps counting from the 1st of the month.
+
+    When an early renewal is waiting (the new period starts in the future), the period running now began one
+    period earlier, so that is where counting starts.
+    """
+    if sub is None or sub.plan is None or not is_paid_plan_in_force(sub) or sub.current_period_start is None:
+        return _month_start()
+    start = _naive_utc(sub.current_period_start)
+    if start > _now():
+        start -= timedelta(days=30)  # billing is monthly only; this only happens for a renewal queued by the old rule
+    return start
+
+
+def effective_document_limit(sub: InstitutionSubscription | None) -> int | None:
+    """Documents allowed in the current period: the plan's own limit plus anything carried over from an early
+    renewal. None means no limit."""
+    if sub is None or sub.plan is None or sub.plan.document_limit_monthly is None:
+        return None
+    return sub.plan.document_limit_monthly + max(sub.carried_documents or 0, 0)
+
+
+def _usage_counts(db: Session, institution_id: UUID, sub: InstitutionSubscription | None = None) -> dict:
+    month_start = counting_since(sub)
     documents_this_month = (
         db.query(func.count(Document.id))
         .filter(
             Document.institution_id == institution_id,
             Document.created_at >= month_start,
             Document.deleted_at.is_(None),
+            # A submission waiting for approval is not an issued document yet: it has no stamp and cannot be verified.
+            Document.status != DocumentStatus.pending_approval,
         )
         .scalar()
         or 0
@@ -454,8 +485,8 @@ def assert_can_issue_document(db: Session, institution_id: UUID) -> None:
     if plan is None:
         return
 
-    usage = _usage_counts(db, institution_id)
-    doc_limit = plan.document_limit_monthly
+    usage = _usage_counts(db, institution_id, sub)
+    doc_limit = effective_document_limit(sub)
     if doc_limit is not None and usage["documents_this_month"] >= doc_limit:
         raise HTTPException(
             status_code=402,
@@ -472,10 +503,10 @@ def assert_batch_fits_plan(db: Session, institution_id: UUID, count: int) -> Non
     sub = ensure_institution_subscription(db, institution_id)
     if sub.is_comped or not (settings.BILLING_CHARGES_ENABLED or is_paid_plan_in_force(sub)) or sub.plan is None:
         return
-    limit = sub.plan.document_limit_monthly
+    limit = effective_document_limit(sub)
     if limit is None:
         return
-    used = _usage_counts(db, institution_id)["documents_this_month"]
+    used = _usage_counts(db, institution_id, sub)["documents_this_month"]
     remaining = max(limit - used, 0)
     if count > remaining:
         raise HTTPException(
@@ -486,6 +517,73 @@ def assert_batch_fits_plan(db: Session, institution_id: UUID, count: int) -> Non
                 "Nothing has been issued."
             ),
         )
+
+
+def document_allowance(db: Session, institution_id: UUID) -> dict:
+    """How many more documents this institution may issue right now, and why.
+
+    One answer for the screens (the usage page, the bulk flow) so they never disagree with the
+    server's own refusal. ``kind`` is "plan" (a paid plan's monthly limit), "trial" (the free trial's
+    quota) or "none" (nothing limits issuing). ``blocked`` means nothing at all can be issued now.
+    """
+    from app.services.trial_service import DEFAULT_TRIAL_DOC_QUOTA
+
+    align_subscription_to_confirmed_payment(db, institution_id)
+    sub = ensure_institution_subscription(db, institution_id)
+    evaluate_subscription_period(db, sub)
+    inst = db.query(Institution).filter(Institution.id == institution_id).first()
+
+    result: dict = {
+        "kind": "none", "plan_name": sub.plan.name if sub.plan else None, "limit": None, "used": 0,
+        "remaining": None, "days_left": None, "period_ends": None, "blocked": False, "blocked_reason": None,
+    }
+    paid_in_force = not sub.is_comped and (settings.BILLING_CHARGES_ENABLED or is_paid_plan_in_force(sub))
+    if paid_in_force and sub.plan is not None and sub.plan.document_limit_monthly is not None:
+        limit = effective_document_limit(sub)
+        used = _usage_counts(db, institution_id, sub)["documents_this_month"]
+        since = counting_since(sub)
+        earlier = (
+            db.query(func.count(Document.id))
+            .filter(
+                Document.institution_id == institution_id,
+                Document.deleted_at.is_(None),
+                Document.status != DocumentStatus.pending_approval,
+                Document.created_at < since,
+            )
+            .scalar()
+            or 0
+        )
+        result.update(
+            kind="plan", limit=limit, used=used, remaining=max(limit - used, 0),
+            days_left=_days_remaining(sub.current_period_end),
+            period_ends=sub.current_period_end.isoformat() if sub.current_period_end else None,
+            period_started=since.isoformat(), issued_before_period=earlier, carried=sub.carried_documents or 0,
+        )
+        if sub.status != SubscriptionStatus.active:
+            result.update(blocked=True, blocked_reason="Your subscription is past due. Update billing before issuing more documents.")
+        elif result["remaining"] == 0:
+            result.update(blocked=True, blocked_reason=f"Your {sub.plan.name} plan's {limit} documents for this month are used up.")
+        return result
+
+    on_trial = (
+        inst is not None
+        and getattr(settings, "ENABLE_PAYMENT_TRIAL_MODULE", True)
+        and inst.billing_status in {"trial", "expired"}
+        and (inst.trial_end_date is not None or inst.trial_start_date is not None)
+    )
+    if on_trial:
+        quota = inst.trial_doc_quota or DEFAULT_TRIAL_DOC_QUOTA
+        used = inst.docs_issued_count or 0
+        result.update(
+            kind="trial", plan_name="Free trial", limit=quota, used=used, remaining=max(quota - used, 0),
+            days_left=_days_remaining(inst.trial_end_date),
+            period_ends=inst.trial_end_date.isoformat() if inst.trial_end_date else None,
+        )
+        if inst.trial_paused:
+            result.update(blocked=True, blocked_reason="Your trial is paused. Contact support to resume it.")
+        elif inst.billing_status == "expired" or result["remaining"] == 0 or result["days_left"] == 0:
+            result.update(blocked=True, blocked_reason="Your free trial has ended. Choose a plan to keep issuing documents.")
+    return result
 
 
 def _days_remaining(period_end: datetime | None) -> int | None:
@@ -574,7 +672,7 @@ def get_institution_billing(db: Session, institution_id: UUID) -> dict:
     if not sub or not sub.plan:
         raise HTTPException(status_code=404, detail="Subscription not found")
 
-    usage = _usage_counts(db, institution_id)
+    usage = _usage_counts(db, institution_id, sub)
     plan = sub.plan
     effective_cents = _effective_price_cents(plan, sub.is_comped)
     free_now = effective_cents == 0 and _effective_price_rwf(plan, sub.is_comped) == 0
@@ -658,7 +756,7 @@ def get_institution_billing(db: Session, institution_id: UUID) -> dict:
         "plan": _plan_to_dict(plan, is_comped=sub.is_comped),
         "effective_price_monthly_cents": effective_cents,
         "display_message": display_message,
-        "usage": usage,
+        "usage": {**usage, "document_limit": effective_document_limit(sub), "carried_documents": sub.carried_documents or 0},
         "available_plans": [_plan_to_dict(p, is_comped=False) for p in available],
         "billing_history": [
             {
@@ -714,16 +812,27 @@ def activate_institution_plan_after_payment(
     sub = ensure_institution_subscription(db, institution_id)
     now = _now()
 
-    # A renewal of the same paid plan preserves any unused purchased time.
-    renewal_start = now
+    # Renewing the same paid plan before it ends keeps everything that was paid for: the unused days are
+    # kept (the new period is added after them) and the unused documents are carried into the new period.
+    # The new period's counting starts now, so it is "this plan's documents + what was left", used from zero.
+    days = period_days or max(1, plan.period_days or 30)
+    paid_until = now
+    carried = 0
     if sub.plan_id == plan.id and not sub.is_comped and sub.current_period_end:
-        renewal_start = max(now, _naive_utc(sub.current_period_end))
+        old_end = _naive_utc(sub.current_period_end)
+        paid_until = max(now, old_end)
+        if old_end > now:
+            limit_now = effective_document_limit(sub)
+            if limit_now is not None:
+                used_now = _usage_counts(db, institution_id, sub)["documents_this_month"]
+                carried = max(limit_now - used_now, 0)
     sub.plan = plan
     sub.is_comped = False
     sub.comp_reason = None
     sub.comp_end_date = None
-    sub.current_period_start = renewal_start
-    sub.current_period_end = renewal_start + timedelta(days=period_days or max(1, plan.period_days or 30))
+    sub.carried_documents = carried
+    sub.current_period_start = now
+    sub.current_period_end = paid_until + timedelta(days=days)
     sub.status = SubscriptionStatus.active
     if stripe_customer_id:
         sub.payment_customer_id = str(stripe_customer_id)
@@ -1034,7 +1143,7 @@ def list_admin_billing(db: Session) -> dict:
                 .first()
             )
         evaluate_subscription_period(db, sub)
-        usage = _usage_counts(db, inst.id)
+        usage = _usage_counts(db, inst.id, sub)
         plan = sub.plan if sub else get_plan_by_slug(db, "free")
         effective = _effective_price_cents(plan, sub.is_comped if sub else True)
         rows.append(
@@ -1098,6 +1207,7 @@ def admin_assign_plan(
 
     sub = ensure_institution_subscription(db, institution_id)
     sub.plan = plan
+    sub.carried_documents = 0  # a different plan starts with nothing carried over
     if is_comped is not None:
         sub.is_comped = is_comped
     elif not settings.BILLING_CHARGES_ENABLED:
@@ -1167,6 +1277,7 @@ def institution_subscribe_to_plan(
     now = _now()
 
     sub.plan = plan
+    sub.carried_documents = 0  # a different plan starts with nothing carried over
     sub.is_comped = not charges_apply and amount_cents == 0
     if sub.is_comped and not charges_apply and plan.price_monthly_cents > 0:
         sub.comp_reason = "Early access — payment recorded as waived until billing goes live"
@@ -1368,6 +1479,7 @@ def process_subscription_reminders_and_expiry(db: Session) -> int:
             # an expired paid plan from stale institution flags.
             inst.billing_status = "expired"
             sub.plan = get_plan_by_slug(db, "free")
+            sub.carried_documents = 0  # a different plan starts with nothing carried over
             sub.is_comped = False
             sub.comp_end_date = None
             sub.comp_reason = "Complimentary grant expired" if was_comped else "Paid subscription expired"
