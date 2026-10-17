@@ -1,10 +1,37 @@
 import io
+import re
 
 from pypdf import PdfReader, PdfWriter
 from reportlab.lib.units import cm
 from reportlab.pdfgen import canvas
 
 POSITIONS = ("bottom_right", "bottom_left", "top_left", "top_right")
+
+# Free placement is written "custom:X,Y". X and Y run from 0 to 1 across the space the stamp can
+# move in on the page (0,0 is the top-left corner, 1,1 the bottom-right), so the same value puts the
+# stamp in the same relative place on a page of any size and always keeps it inside the print margin.
+_CUSTOM_POSITION = re.compile(r"^custom:(\d(?:\.\d{1,4})?),(\d(?:\.\d{1,4})?)$")
+
+
+def _custom_fractions(position: str) -> tuple[float, float] | None:
+    match = _CUSTOM_POSITION.match((position or "").strip().lower())
+    if not match:
+        return None
+    x, y = float(match.group(1)), float(match.group(2))
+    if not (0.0 <= x <= 1.0 and 0.0 <= y <= 1.0):
+        return None
+    return x, y
+
+
+def normalize_position(position: str | None) -> str | None:
+    """The canonical spelling of a valid stamp position (a corner or custom:X,Y), else None."""
+    value = (position or "").strip().lower().replace(" ", "_")
+    if value in POSITIONS:
+        return value
+    fractions = _custom_fractions(value)
+    if fractions is None:
+        return None
+    return f"custom:{fractions[0]:.4f},{fractions[1]:.4f}"
 
 _QR_SIZE = 3.2 * cm
 _PADDING = 0.15 * cm
@@ -23,6 +50,12 @@ def stamp_box(page_width: float, page_height: float, position: str) -> tuple[flo
     The real stamp and the preview both use this, so the preview is exactly where the stamp will be.
     """
     pos = (position or "bottom_right").strip().lower()
+    custom = _custom_fractions(pos)
+    if custom is not None:
+        span_x = max(page_width - _BOX_W - 2 * _PRINT_MARGIN, 0.0)
+        span_y = max(page_height - _BOX_H - 2 * _PRINT_MARGIN, 0.0)
+        # Y counts from the top of the page, PDF coordinates count from the bottom.
+        return _PRINT_MARGIN + custom[0] * span_x, _PRINT_MARGIN + (1.0 - custom[1]) * span_y, _BOX_W, _BOX_H
     left = _PRINT_MARGIN
     right = page_width - _BOX_W - _PRINT_MARGIN
     bottom = _PRINT_MARGIN
