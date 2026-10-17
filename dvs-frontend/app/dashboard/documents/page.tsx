@@ -38,6 +38,8 @@ export default function DocumentsPage() {
   const [revoking, setRevoking] = useState(false);
   const [revokeReason, setRevokeReason] = useState("");
   const [revokeTarget, setRevokeTarget] = useState<string | null>(null);
+  // Revoking is two steps on purpose: the reason, then a plain final warning. A stray click cannot revoke anything.
+  const [revokeSure, setRevokeSure] = useState(false);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"" | DocumentListItem["status"]>("");
   const [total, setTotal] = useState(0);
@@ -118,6 +120,7 @@ export default function DocumentsPage() {
       showToast("Document revoked successfully.", "success");
       setRevokeTarget(null);
       setRevokeReason("");
+      setRevokeSure(false);
       await loadDocuments(search, offset, statusFilter);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to revoke.", "error");
@@ -224,7 +227,7 @@ export default function DocumentsPage() {
                     </button>
                   )}
                   {canRevoke && item.status === "active" && (
-                    <button className="btn btn-outline border-red-300 text-xs text-red-600 hover:bg-red-50" type="button" onClick={() => setRevokeTarget(item.public_document_id)}>
+                    <button className="btn btn-outline border-red-300 text-xs text-red-600 hover:bg-red-50" type="button" onClick={() => { setRevokeSure(false); setRevokeTarget(item.public_document_id); }}>
                       Revoke
                     </button>
                   )}
@@ -285,7 +288,7 @@ export default function DocumentsPage() {
                       {(canRevoke || canApprove) && (
                         <td className="py-3 pr-4">
                           {item.status === "active" && canRevoke && (
-                            <button className="btn btn-danger text-xs" type="button" onClick={() => setRevokeTarget(item.public_document_id)}>
+                            <button className="btn btn-danger text-xs" type="button" onClick={() => { setRevokeSure(false); setRevokeTarget(item.public_document_id); }}>
                               Revoke
                             </button>
                           )}
@@ -345,7 +348,7 @@ export default function DocumentsPage() {
 
       {/* ── Revoke modal ── */}
       {revokeTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 backdrop-blur-sm" onClick={() => { setRevokeTarget(null); setRevokeReason(""); }}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 backdrop-blur-sm" onClick={() => { setRevokeTarget(null); setRevokeReason(""); setRevokeSure(false); }}>
           <div className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-2xl ring-1 ring-slate-200" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center gap-3">
               <div className="flex h-10 w-10 items-center justify-center rounded-full bg-red-100">
@@ -356,25 +359,49 @@ export default function DocumentsPage() {
                 <p className="text-xs text-slate-500">This action is permanent</p>
               </div>
             </div>
-            <p className="text-sm text-slate-700">
-              Revoking <span className="font-mono font-semibold text-slate-900">{revokeTarget}</span>. The reason will be permanently stored and shown publicly.
-            </p>
-            <textarea
-              className="input text-sm"
-              rows={3}
-              placeholder="Mandatory reason for revocation..."
-              value={revokeReason}
-              onChange={(e) => setRevokeReason(e.target.value)}
-              autoFocus
-            />
-            <div className="flex justify-end gap-3">
-              <button className="btn btn-outline" type="button" onClick={() => { setRevokeTarget(null); setRevokeReason(""); }}>
-                Cancel
-              </button>
-              <button className="btn btn-danger" type="button" disabled={revoking || !revokeReason.trim()} onClick={() => void handleRevoke()}>
-                {revoking ? "Revoking..." : "Confirm Revoke"}
-              </button>
-            </div>
+            {!revokeSure ? (
+              <>
+                <p className="text-sm text-slate-700">
+                  Revoking <span className="font-mono font-semibold text-slate-900">{revokeTarget}</span>. The reason will be permanently stored and shown publicly.
+                </p>
+                <textarea
+                  className="input text-sm"
+                  rows={3}
+                  placeholder="Mandatory reason for revocation..."
+                  value={revokeReason}
+                  onChange={(e) => setRevokeReason(e.target.value)}
+                  autoFocus
+                />
+                <div className="flex justify-end gap-3">
+                  <button className="btn btn-outline" type="button" onClick={() => { setRevokeTarget(null); setRevokeReason(""); setRevokeSure(false); }}>
+                    Cancel
+                  </button>
+                  <button className="btn btn-danger" type="button" disabled={!revokeReason.trim()} onClick={() => setRevokeSure(true)}>
+                    Continue
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div role="alert" className="space-y-2 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
+                  <p className="font-bold">Are you sure? This cannot be undone.</p>
+                  <ul className="list-disc space-y-1 pl-5">
+                    <li>From this moment anyone who checks <span className="font-mono font-semibold">{revokeTarget}</span> will see <strong>Revoked</strong>, with your reason.</li>
+                    <li>The holder loses the use of this document. To give them a correct one, you must issue a new document.</li>
+                    <li>The action is recorded in the audit log with your name.</li>
+                  </ul>
+                  <p className="rounded bg-white/70 px-2 py-1 text-xs text-slate-700">Your reason: {revokeReason.trim()}</p>
+                </div>
+                <div className="flex justify-end gap-3">
+                  <button className="btn btn-outline" type="button" disabled={revoking} onClick={() => setRevokeSure(false)}>
+                    Go back
+                  </button>
+                  <button className="btn btn-danger" type="button" disabled={revoking} onClick={() => void handleRevoke()}>
+                    {revoking ? "Revoking..." : "Yes, revoke this document"}
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}
