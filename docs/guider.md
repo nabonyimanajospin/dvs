@@ -4,7 +4,12 @@
 > It is a *briefing and an operating contract*, not a feature list. It tells the AI what the system is, what must never
 > be broken, how to judge each part, in which order to work, and how to report. Read it fully before touching anything.
 >
-> When this document is loaded, you must start ONLY on Batch 0 (B0). Do NOT touch code, do NOT plan later batches, and do NOT attempt to solve B1–B12 in the first turn. Finish B0, present the B0 Findings Report, and stop execution to wait for the owner's response.
+> **Read section 16 (Status log) first.** Work has already happened since this guide was first written: the issuing flow
+> was ported from the prototype, blank-PDF and quota protections were added, and the account menu, Usage page and
+> announcement audiences exist. Section 16 says exactly what is done, where the code is, what is deliberately *not*
+> done, and what the owner has decided. Where this guide and section 16 disagree, section 16 is newer and wins.
+>
+> When this document is loaded for a **fresh audit**, start ONLY on Batch 0 (B0). Do NOT touch code, do NOT plan later batches, and do NOT attempt to solve B1–B12 in the first turn. Finish B0, present the B0 Findings Report, and stop execution to wait for the owner's response. (When the owner gives a direct instruction for a named piece of work, as happened on 2026-10-17, do that work and record it in section 16.)
 
 ---
 
@@ -140,9 +145,12 @@ cross-tenant tests exist; extend them, never bypass them.
 * Institution registration is now a 3-step wizard with type, accreditation body, website, document upload, confirm password,
   10-character passwords. End-to-end run (apply → super admin sees evidence → four-point checklist → approve → first login →
   terms → overview) **worked** in a browser.
-* Bulk issuing works end to end: ZIP/PDFs/images → analysis → matching → staff confirmation → one QR corner for the whole
-  batch with a **SIMULATION** preview → registration → unique IDs → **one combined PDF to print** or ZIP, with a visible warning
-  if any document was left out.
+* Bulk issuing (the "Match certificates" panel) is a five-step flow like the prototype, **Upload → Match people → Add QR codes →
+  Preview → Download**: drop or choose PDFs or one ZIP → automatic matching → the person decides anything uncertain (choose a
+  person, leave out, put back, **same for many**, leave out all unmatched, assign unnamed files in order) → one QR place for the
+  whole batch (four corners **or placed by hand**) with a **SIMULATION** preview → a preview of every document → "Generate" →
+  unique IDs → tick which documents to download as a **ZIP** or **one PDF to print**, with a visible warning if any was left out.
+  Details and file locations are in section 16.
 * Billing: paid plans always expire and are always capped even when the global "charges" switch is off; a batch that would cross
   the limit is refused up front; the super admin can edit plans and change an institution's plan; plan card text is derived
   from the real limit.
@@ -598,8 +606,15 @@ Accept ZIP, many PDFs, JPG/PNG (converted to A4 PDF). Matching tiers (already im
 3. Same words in another order → needs confirmation.
 4. Close spelling → "possible", needs confirmation.
 5. The CSV row names this file (`pdf_filename`) → automatic.
-6. Only the **file name** suggests a person → suggestion, needs confirmation.
+6. Only the **file name** suggests a person → suggestion, needs confirmation. **A match that rests only on the file name is never
+   automatic** (changed 2026-10-17: anyone can name a file after a student, and an empty PDF named after a student used to
+   count as a certain match).
 7. Scans or no readable text → decided by the user, using the file name as a hint.
+8. **Blank PDF** (no text, image or drawing on any page) → set aside as "Blank PDF" and can never be issued or put back.
+9. **Damaged or password-protected PDF** → named and set aside ("Can't be opened"); the rest of the batch continues.
+10. **Identical files** (same SHA-256) → the first stays; copies are set aside under "Left out" (nothing is deleted) and the
+    screen asks whether the surviving file is meant for several people.
+11. **Same name, several students** → "Choose the student ID": never automatic, the person decides with the ID and email shown.
 
 The review screen must show, for each certificate: a **large readable preview** (the preview must work: blob frames are
 allowed by the CSP and a test guards it), what the system read, who it thinks it is and **why in one line**, and big buttons:
@@ -614,6 +629,10 @@ PDF; 500 files; names with accents (José, Béatrice); Kinyarwanda names; all-ca
 
 ### 5.4 QR placement in bulk (one decision for the whole batch)
 
+* **(Done 2026-10-17)** One **"Where should the QR stamp go?"** control: **four corners, or "Place it by hand"** (drag the stamp on
+  a page-shaped pad, or nudge with the arrow keys). A hand-placed spot is stored as `custom:X,Y`, where X and Y run 0 to 1
+  across the space the stamp can move in, so the same place lands in the same relative spot on a page of any size and always
+  stays inside the print margin. Sizes (small/normal/large) are **not built** (the backend knows position only).
 * One **"Where should the QR stamp go?"** control with four corners, large and obvious, remembered per institution.
 * A **live simulation** on a real page from the batch (dashed red box labelled SIMULATION) so the user sees exactly where it
   will land; a "next sample" button flips through different pages (portrait, landscape, scan). The real stamp and the
@@ -1071,11 +1090,11 @@ Real in the browser: SHA-256 fingerprints, the QR drawn into the PDF, PDF and ZI
 | Area | Prototype behaviour | Real system today (verify) | Action |
 |---|---|---|---|
 | Overview | "What needs your attention" list with links; monthly usage bar against the plan with a firm-limit note; issued/pending/verifications/tamper cards; issued and verified charts for six months; mix of verification results; live announcements; maintenance banner | Overview with onboarding checklist; no trial/plan usage, no attention list | Port all; this is the highest-value screen (B6) |
-| Bulk issuing: Upload and match | Sample file, drop zone, grouped list (All / Needs a choice / Ready / Left out), per-row **Choose person, Leave out, Put back, Same for many**; **Leave out the N unmatched**; person list is the whole register A to Z with search | Match panel exists with a searchable register list and leave-out | Add Put back, Leave out all unmatched, Same for many |
-| **One certificate for many people** | "Same for many": search/filter by programme, pick people (or everyone), choose the type; creates one document per person, each with its own ID, signature and QR | Not supported | Build (backend: one source PDF, many stamped copies; idempotent; quota check up front) |
-| Add QR codes (own step) | Four-corner thumbnails, three sizes, a **paper preview** showing the page and the QR inside the margins; flip through documents | QR corner chosen in the Review step with a simulation | Make QR placement its own step with a faithful page preview |
-| Preview | Each document as it will be printed (QR only on the paper, ID as a tiny foot line); mark as checked; "QR position" to go back; **Generate N documents** | Stamp-preview endpoint exists | Reuse the same geometry for preview and stamp (already shared in the backend); show the real page, not the viewer frame |
-| Download | Tick the documents wanted: ZIP of selected, one PDF to print (selected, sorted by name), per-row PDF; warns if anything is left out | One PDF to print and ZIP exist, for a whole batch | Add selection (checkboxes) and per-row download |
+| Bulk issuing: Upload and match | Sample file, drop zone, grouped list (All / Needs a choice / Ready / Left out), per-row **Choose person, Leave out, Put back, Same for many**; **Leave out the N unmatched**; person list is the whole register A to Z with search | **DONE 2026-10-17** (see section 16). Also: a "For many" filter, blank / unreadable / identical-copy handling | Confirm with a real batch |
+| **One certificate for many people** | "Same for many": search/filter by programme, pick people (or everyone), choose the type; creates one document per person, each with its own ID, signature and QR | **DONE 2026-10-17**: one source PDF, a signed, stamped copy per person; allowed only when asked for and only inside one batch (`shared_source_of`) | Confirm with a real batch |
+| Add QR codes (own step) | Four-corner thumbnails, three sizes, a **paper preview** showing the page and the QR inside the margins; flip through documents | **DONE** (four corners **plus placed by hand**; real-page simulation from the server). Sizes **not built** | Add sizes only if the owner still wants them |
+| Preview | Each document as it will be printed (QR only on the paper, ID as a tiny foot line); mark as checked; "QR position" to go back; **Generate N documents** | **DONE**: table, per-document simulation, mark as reviewed, Edit, back to matching or to the QR place, quota line | None |
+| Download | Tick the documents wanted: ZIP of selected, one PDF to print (selected, sorted by name), per-row PDF; warns if anything is left out | **DONE**: tick documents; ZIP or one PDF to print for the ticked set; per-row PDF | None |
 | Single issuance | Holder pick, type, upload, QR corner; registrar submits for approval | Exists | Confirm |
 | All Credentials | Search; type and status filters; counts; paging; row actions; detail drawer with metadata, signature and hash, QR, **history timeline**; revoke with reason; **reissue corrected copy**; credential types (add, enable/disable, validity) | Register with filters exists; reissue and types vary | Port the detail drawer, reissue and types management |
 | Pending approvals | Queue, checklist, approve/reject with reason, effect immediate; menu badge live | Exists | Add the live badge |
@@ -1090,7 +1109,7 @@ Real in the browser: SHA-256 fingerprints, the QR drawn into the PDF, PDF and ZI
 | Team Users | Search and role filter; **Add, Edit, Reset password, Deactivate/Reactivate, Remove**; owner protected; tabs for roles and permissions, live sessions (sign out), access history; no password is emailed | Team management exists | Fill CRUD gaps; add sessions and access history tabs |
 | Student register | Search; **Add, Edit, Remove** with validation; removal blocked when documents exist; CSV import and template | Registry and CSV import exist | Add edit/remove with the same rules; make the CSV import follow the same required fields (B5) |
 | Support | Conversations: the institution writes, the platform answers, the answer appears on the institution's screen; reply back | Contact widget exists | Build the two-way thread |
-| Plan & Billing | Monthly plans only; firm limit; trial 90 days or 150 documents, whichever first | Done in the real system | Confirm wording matches |
+| Plan & Billing | Monthly plans only; firm limit; trial 90 days or 150 documents, whichever first | Done in the real system. Now reached from the **account menu** (the person's name, top right), together with **Usage**, Settings & Logo, Change password and Terms; none of them are in the sidebar any more | Confirm wording matches |
 
 #### Platform administration
 
@@ -1101,7 +1120,7 @@ Real in the browser: SHA-256 fingerprints, the QR drawn into the PDF, PDF and ZI
 | All Users | Platform-wide table; filters (institution, role, status); paging; export; **Create, Edit, Reset password, Disable/Enable, Remove**; last administrator protected; role permissions editor | List and create exist | Add edit/remove, filters, last-admin rule |
 | Payments & trials | Claims confirm/reject; **confirming starts the plan at once** and the institution sees it; plan editor (price, documents, users) with ladder rules; change an institution's plan (free with a reason, or as if paid); trial pause/extend | Done in the real system | Confirm the immediate effect |
 | Disputes | Open/Resolved tabs; outcome choices (no action, reissue, revoke) with findings; effect on the document is immediate | Dispute route exists | Port the outcomes and the screen |
-| Announcements | Severity (information, warning, critical), audience (institutions, public, both), end date, **a sentence stating who sees it and until when**, withdraw, seen-by counts; reaches the dashboards and the public banner | Title, body, expiry; no audience | Add audience, severity, reach statement, seen counts |
+| Announcements | Severity (information, warning, critical), audience (institutions, public, both), end date, **a sentence stating who sees it and until when**, withdraw, seen-by counts; reaches the dashboards and the public banner | **DONE 2026-10-17** except seen-by counts: severity, audience, live preview, the reach sentence, dismissible banners (critical cannot be closed), a public banner under the top bar | Seen-by counts need read tracking (not built) |
 | Messages | Inbox with search/unread filter; threaded conversation; answer reaches the institution | Support messages exist | Port the thread |
 | Security & MFA | MFA requirement with confirmation to turn off; **recovery codes** shown once; idle timeout; admin sessions with sign out; "sign out all others" | MFA exists; no recovery codes | Build recovery codes and the break-glass note (a known gap) |
 | System Administration | Service health check; **maintenance mode** (pauses issuing, keeps verification, banner everywhere); backups with restore drill; API keys (secret shown once, revoke); scheduled jobs table; security policy summary | Health endpoints; backup scripts | Build the screen; maintenance mode needs real enforcement on issuing routes |
@@ -1133,3 +1152,204 @@ Real in the browser: SHA-256 fingerprints, the QR drawn into the PDF, PDF and ZI
 * Every behaviour in 15.3 marked "Port" has an automated test, and the end-to-end journeys in B11 still pass.
 * Nothing the real system already did better (server-side validation, tenant isolation, signing, audit chain, backups) was weakened.
 * The owner has seen the result screen by screen and approved it.
+
+---
+
+## 16. Status log (newest first; read this before anything else)
+
+### 16.4 2026-10-17 (after the owner tried it on the real data): fixes found by real use
+
+What the real database showed, and what was done. Each item was checked against real rows, not assumed.
+
+| Finding on the real data | Cause | Fix |
+|---|---|---|
+| Plans showed "per month" but a payment started a **one-year** period (AUCA ended Sept 2027) | Starter, Growth and Institutional were stored as yearly (365 days, interval "year"); the monthly price is kept as one tenth of `price_annual_rwf` | Migration `20261017_0003` makes the three plans monthly (30 days) and shortens any paid period granted for longer; the seed matches; `plan_payment_terms` ignores "annual" (billing is monthly only). Real DB migrated; AUCA's period now ends 28 Oct 2026 |
+| Verifications cards (Total 162, Verified 105, Not found 0, Revoked 8) did not add up | The summary returned only three outcomes; 34 tampered, 13 disputed and 2 older "VALID" entries were in the total but not on any card | `summarize_verification_outcomes` counts every outcome; cards for Tampered, Disputed, Expired, Other; clicking a card filters the list; the filter "Verified" includes the older "VALID" label |
+| Usage showed 0 of 150 although 27 documents exist | The 27 were issued before the plan started (28 Sept); by rule they are not counted | The page now says so: when counting started, how many earlier documents are excluded, any carried-over documents |
+| Tamper check flagged 9 documents as not matching their signature, 2 as unreadable | Real, not mocked. The 9 are older documents (no signed snapshot) whose signatures verify under **no** key AUCA holds (current or retired) and under no earlier payload layout; no edit is recorded for them. Most likely AUCA's signing key was replaced in the past without the old public key being kept. The 2 unreadable have no file on disk (and 2 more files are missing; 4 of 26 stored files cannot be read) | Findings now explain the likely cause from the record's own history; documents with no stored file are counted as "record only"; wording is "Signature does not match". The safe remedy for real data is to reissue or revoke them. The current code already keeps the old public key on every rotation |
+| "0 documents registered & stamped" shown as a success, with a raw "Already registered - existing ID: …" | The result screen always used the success headline; failures carried no file or person | Headline now says "Nothing was registered" (red) or "N registered, M need attention"; every failure names the person and file, explains in plain words, links to the existing document, and "Back to the batch to fix these" sets the failed ones aside |
+| An exact file already registered was only discovered after pressing Generate | Duplicate check ran at registration only | Matching now flags it ("Already registered as ID …"), set aside, never put back (`already-registered`, same rule as registration: a deleted record still counts) |
+| Validity sentence read "Every document in this batch valid until…" | Missing word | "is valid until …" |
+| Red "1 Issue" badge in the browser | A browser extension (Grammarly) adds attributes to `<body>` before React loads | `suppressHydrationWarning` on `<body>` |
+| Phone: Team Users page wider than the screen | A hidden "Actions" label (`sr-only`) in the table header sat outside the scrolling area | Header cell made `relative`. NOTE for tests: on a phone the page reports its own width as the content width, so overflow must be measured against `document.documentElement.clientWidth` (all e2e checks now do) |
+
+New or changed behaviour: revoking is two steps (reason, then a plain final warning); Team Users is one line per person with a "⋯" menu, labelled temporary-access form with 1 day / 1 week / 30 days and real limits; Reports has Summary, Issuance, Verification and Audit tabs with period export and print/PDF (departments and shares added; "issued" no longer counts submissions still waiting for approval, which are reported separately); the platform administrator can change their own password in Security and is sent there after a break-glass reset; payments tell the platform administrator exactly which settings are missing.
+
+**Platform administrator recovery (break-glass).** `scripts/reset_super_admin_password.py` (logic in `break_glass_service.py`, procedure in `docs/BREAK_GLASS.md`). There is deliberately no email reset for platform administrators. `.env` `SUPER_ADMIN_PASSWORD` is only the starting password; `FORCE_SUPER_ADMIN_PASSWORD_RESET` (default off) would overwrite it on every restart if switched on.
+
+**Payments.** Institutions see "Payment instructions are not available yet" until the server has `BILLING_CHARGES_ENABLED=true`, `BILLING_COMPANY_NAME`, and `BILLING_MOMO_NUMBER` or `BILLING_BANK_ACCOUNT` (and `BILLING_COMPANY_TIN` for invoices). In the real `.env` the company and payment values were absent. The admin Payments & trials tab now lists what is missing (`GET /admin/billing/payment-setup`).
+
+**Reports not built:** scheduled email delivery of a report (needs a schedule store and the email outbox), an "uploaded file / QR / typed ID" breakdown (the verification log does not record how a check was made).
+
+**Top-up pricing suggestion (not built).** Price a top-up document at the institution's current plan's per-document price (Starter 15,000 / 150 = 100 RWF; Growth about 86; Institutional about 86), in packs of 50 / 100 / 200, editable by the platform administrator. Rule: it adds to `carried_documents`, counting is not restarted, and the end date becomes the later of the current end and 30 days from payment.
+
+### 16.3 2026-10-17 (end of day): tamper check screen, durable holder emails
+
+**Tamper check (done).** `/dashboard/integrity` ("Tamper check", administrators only, in the sidebar) re-checks every live issued
+document of the institution, 100 at a time with a progress bar (`POST /documents/integrity-check`, `integrity_service.py`). For
+each document it re-reads the stored file (ignoring the "checked recently" cache) and runs the same authenticity check used by
+public verification (`verification_service._issued_authenticity`: stored file hash, digital signature, signed snapshot belongs to
+this document), and also flags a **blank original**. Findings are listed with the reason and a link to open the document to
+review or revoke it. It is read-only and audited (`integrity.check_run`). Tests: `tests/test_integrity_check.py`,
+`e2e/integrity.spec.ts`. Not built: a scheduled run, an email when something is found, and "restore from signed backup".
+
+**Issued-document emails are durable (done).** The "your credential has been issued" email to each holder (verify link, student
+portal link where the official PDF can be downloaded) used to be sent on a background thread with no retry, so a failed send
+was lost. It is now queued on the email outbox (`outbox_service.queue_document_issued_notice`) in the same transaction that
+issues the document, and the 30-second outbox worker retries it (attempts at once, +1 minute, +5 minutes, then marked failed).
+This covers bulk issuing, one-by-one issuing and approval of a registrar's submission. "Issue-and-send" therefore **already
+exists** in this form; what is still missing is a holder email that includes the PDF or a one-click personal link (see ideas).
+
+**A fake file with a copied QR is caught by its bytes (proven by test).** Uploading a PDF that carries a real DDVS stamp (QR and ID)
+copied onto a different page can never verify: the file's SHA-256 differs from the registered stamped file, so the result is
+"Tampered" naming the real document it imitates (or "Not found" if it carries no registered ID). A one-byte change to the genuine
+file is caught the same way. Test: `tests/test_blank_pdf_guard.py::test_a_fake_certificate_carrying_a_real_qr_and_id_is_caught_by_its_bytes`.
+The separate "paper check" (type the printed name, get yes or no) exists only for printed papers, which cannot be uploaded.
+
+**Home page example (done).** `components/home/VerifyDemo.tsx`, shown in the hero on wide screens (not on phones). It loops a short
+example (type an ID, then upload a PDF, each ending in "Valid"), is labelled "Example only · not a real document", has a close
+button whose choice is remembered on the device (`ddvs.hideHomeDemo`), pauses on hover and keyboard focus, and shows a still
+finished result when the device asks for reduced motion. Test: `e2e/home-demo.spec.ts`.
+
+### 16.2 2026-10-17 (later the same day): usage counting, batch validity, how a file is judged
+
+**Usage is counted from the payment date (done).** Before: a paid plan counted every document created since the **1st of the
+calendar month**, wherever the payment fell. So documents issued during the free trial used up the new plan's allowance, and the
+allowance restarted on the 1st in the middle of a paid period. Now (`billing_service.counting_since`): a paid plan counts from the
+start of the paid period, which is the day the payment was confirmed; the free plan and complimentary grants still use the
+calendar month; an early renewal (new period starts in the future) counts from the start of the period running now. Tests:
+`tests/test_document_allowance.py`.
+
+**A document counts when it is issued or approved, never when merely submitted (done).** A registrar's submission waits for an
+administrator (status `pending_approval`): it has no stamp, no QR and cannot be verified. It does not use up the allowance; it
+counts at the moment it is approved, so a rejected submission costs nothing. An administrator's own batch counts when it is
+generated. The free trial already worked this way (`docs_issued_count` rises on issue or approval); paid plans used to count the
+row at submission, which is what was changed. The Usage page says so.
+
+**Early renewal (done).** Renewing the same paid plan before the period ends keeps everything that was paid for: the unused days
+(the new 30 days are added after them) and the unused documents (`institution_subscriptions.carried_documents`, migration
+`20261017_0002`). The new period's counting starts at the payment, so the allowance is the plan's own limit plus what was left,
+used from zero. Example: Starter (150), 40 used, renew with 20 days left gives 150 + 110 = 260 documents and 50 days. Renewing
+after the period ended carries nothing; changing to a different plan carries nothing (the old rule: a new period starts at once).
+The limit shown everywhere is `billing_service.effective_document_limit`. The same field is how a **top-up** will work: a top-up
+adds its documents to `carried_documents` (10 left + 100 bought = 110), counting is not restarted, and the end date becomes the
+later of the current end and 30 days from the payment.
+
+**Batch validity (done).** The Preview step has one choice for the whole batch: never expires, until a date (end of that day), or
+**after a period the person types** (any whole number of months or years, up to 50 years, counted from today; 31 January plus one
+month is the last day of February). It travels as `expires_at` on every assignment; the server checks it (future, within 50 years) and
+stores it with each document, after which verification shows Expired. One-by-one registration already had this under "Advanced
+options". The CSV import still has no validity column.
+
+**How a file uploaded to the public verify page is judged** (so nobody has to re-derive it)
+
+| What is uploaded | Result | Why |
+|---|---|---|
+| The exact stamped PDF DDVS issued | Verified (then signature, status, expiry, key checks) | SHA-256 of the stamped file equals the registered one |
+| That PDF with anything changed, but its DDVS ID still in the text | Tampered, naming the document | The ID is found in the text; the hash differs |
+| The unstamped original used at registration | Tampered ("not the official stamped credential") | Matches an internal copy only |
+| Words but no DDVS ID or QR, or another registry's QR | Not found | Nothing in this registry matches |
+| Another institution's genuine stamped PDF | Verified, shown with **that** institution's name | It is genuine; the issuer on the result is what the reader must check |
+| A blank PDF | Not found, "this PDF is blank" | Nothing on any page |
+| A printed paper that carries a copied QR or ID (cannot be uploaded; scanned or typed) | The real record is shown | Fixed by the **paper check**: the person types the name printed on the paper and learns only "matches" or "does not match" (`POST /verification/{id}/confirm-holder`, rate limited, never reveals the name, same answer for unknown IDs) |
+
+Limits worth knowing: the public QR scan and the ID lookup show the real record for whoever's QR it is, so a fake document that
+carries a genuine QR is exposed only if the reader compares it with the paper. The **paper check** on a verified result makes that
+a one-step action (type the printed name, get yes or no). Still open, for later: print a short check code or the holder's name on
+the stamp itself; show the official PDF beside the result when the institution allows it (`allow_public_pdf`). The holder always
+has the official PDF in the student portal (`GET /student-portal/documents/{id}/pdf`, after the emailed code); staff can
+download it from the dashboard; both keep working if a copy is lost.
+
+### 16.1 2026-10-17: issuing flow, safety checks, account menu, announcements
+
+**Owner decisions made in this round (do not reopen without a strong reason)**
+
+* The bulk issuing screen must work like the prototype: five steps, matching with human decisions, one QR place for the whole
+  batch, a preview, one "Generate", then tick what to download. Things the real system already did better were kept
+  (recipient pre-selection, server-side search, 200 files / 100 MB limits, the authorisation checkbox, the registrar-versus-admin
+  wording, real signing and stamping).
+* A blank PDF must never become a credential. A match that rests only on a file name is never automatic.
+* The QR place is **four corners or placed by hand**, chosen once for all documents in the batch.
+* Account pages (Usage, Plan & Billing, Settings & Logo, Change password, Terms of Use, Sign out) live under the person's name,
+  top right (like Claude's account menu), not in the sidebar. The routes did not change.
+* A batch larger than what is left on the plan or trial can be **previewed but not generated**: "Generate" explains the numbers,
+  offers "issue the first N now", "go back and choose", or the billing page. The server refuses it too, before issuing anything.
+
+**What exists now, and where**
+
+| Area | Where (all under `dvs-project/`) |
+|---|---|
+| Five-step bulk panel | `dvs-frontend/app/dashboard/documents/bulk/` : `CertificateMatchPanel.tsx` (orchestrator, upload, download), `MatchStep.tsx`, `ShareDialog.tsx`, `QrStep.tsx`, `QrPlacer.tsx`, `PreviewStep.tsx`, `QuotaDialog.tsx`, `StampPreview.tsx`, `BulkDialog.tsx` |
+| Matching rules (pure, tested) | `dvs-frontend/lib/bulk-match.ts`, `lib/qr-placement.ts` |
+| Single-document upload | `dvs-frontend/components/form/FileDropZone.tsx`, used in `app/dashboard/documents/new/page.tsx` |
+| Blank-PDF check | `dvs-backend/app/services/upload_validation.py` (`pdf_is_blank`, `require_visible_content`), applied at register, approve and attach in `document_service.py`, and shown as "Blank PDF" in matching and on the public verify page |
+| Matching decisions | `dvs-backend/app/services/certificate_match.py` (`empty-file`, `unreadable`, filename-only is `review`), `certificate_batch_service.py` |
+| Same file for many people | `rows_from_assignments` (`shared` flag, honoured only if the file really goes to 2+ people) and `create_document_record(shared_source_of=…)`; the duplicate-PDF check still refuses a file registered in an earlier batch |
+| QR place by hand | `dvs-backend/app/services/pdf_embed.py` (`normalize_position`, `stamp_box`) and `evidence_metadata.py` |
+| Stamp preview (nothing saved) | `POST /api/v1/documents/bulk/stamp-preview` in `documents.py` |
+| Allowance and batch pre-check | `GET /api/v1/documents/allowance` (`billing_service.document_allowance`); `register-matched` calls `check_batch_fits` and `assert_batch_fits_plan` before issuing |
+| Account menu and Usage page | `dvs-frontend/components/dashboard/AccountMenu.tsx`, `lib/permissions.ts` (`ACCOUNT_MENU_ITEMS`), `app/dashboard/usage/page.tsx` |
+| Announcements | `announcement_service.py`, migration `20261017_0001`, `GET /api/v1/public/announcements`, `components/AnnouncementBanner.tsx`, `PublicAnnouncements.tsx`, `AdminAnnouncementsTab.tsx` |
+| Audit of old data | `dvs-backend/scripts/report_blank_documents.py` (read-only; lists issued documents whose original PDF is blank) |
+
+**How it was checked** (all run on 2026-10-17; re-run before relying on them)
+
+* Backend: `python -m pytest tests -q` (816 passed), `ruff check app --select F,E9`, `alembic upgrade head` / `downgrade -1` /
+  `upgrade head` and `alembic check` on the scratch database `dvs_migrate_test`.
+* Frontend: `npx tsc --noEmit`, `npx vitest run` (113 passed), `npx next build`.
+* Browser: `npx playwright test` (60 passed, desktop-only ones skipped on the phone project). Two caveats: `admin-navigation.spec.ts` can time out once when four browsers load the dev server together; and `core-user-flows.spec.ts` test 2 (staff login form) does not mock the API, so it fails if something is listening on port 8000 but not answering (the login page waits on "Checking your session"). The API is mocked, so these prove the screens and flows, not the live server. They
+  also assert that no step scrolls sideways at phone width. Set `SHOTS=<folder>` to save a picture of each step.
+* Test-suite warning: `tests/conftest.py` replaces `validate_pdf_content` with a mock for every test. A test that needs the real
+  validator must restore it (see `test_one_password_protected_file_is_named_and_the_others_still_match`).
+* The real development database `dvs` was upgraded to `20261017_0002` on 2026-10-17 after a backup (`pg_dump`, kept in the session
+  scratch folder, not in the repository). Every new database change needs `alembic upgrade head` once per environment, not per use.
+
+**Why a blank PDF could verify (finding)**
+
+Upload-verify returns Verified only for a file byte-identical to a stamped PDF the system issued, so a blank file that was never
+registered cannot verify [CODE + test]. The likely cause of the demo incident is that a blank PDF had been **registered**: the
+system accepted it, stamped page 1 and verified it correctly. It is now refused at registration, approval and attaching, and the
+public result names a blank upload plainly. Documents registered before this fix are not checked automatically: run
+`scripts/report_blank_documents.py` and revoke any it lists. A page whose only marks are drawn in white cannot be told apart
+from content by this check.
+
+**Deliberately NOT done (and why)**
+
+* **Top-up packs** ("buy 100 more now"): needs a decision on price and on how it is paid (payments are confirmed by a person
+  today; Stripe is untested). The owner confirmed the arithmetic: 10 left + 100 bought = 110. Proposed rule if approved: a top-up adds its documents to what is left and restarts a 30-day period from the confirmation
+  time; recorded as its own billing record; audited; confirmed by the super admin like other payments.
+* (Moved to "done" in 16.2: usage is now counted from the payment date.)
+* **QR sizes** (small/normal/large), **warning when a corner covers text or a seal**, **seen-by counts** on announcements,
+  **moving or timed cards** (a moving notice hurts people who need reduced motion; banners that end on a date do the same job).
+* **Prototype modules without a real screen yet**: Signing & Keys page, QR Code Management (regenerate), System Administration
+  (backups, maintenance mode with real enforcement, API keys), Credential history and Tracking pipelines, two-way Support
+  threads. (Tamper detection was built: see 16.3.) See 15.3 for what each should do.
+* The frontend billing types still contain annual fields; the owner decided billing is **monthly only**. Remove them when billing
+  is next touched.
+
+**Ideas for later: premium features (owner liked the first; none built yet)**
+
+1. **Issue-and-send, finished** (owner's favourite): holders already get an email with the verify link and the student-portal link
+   when a document is issued, durably (see 16.3). To finish it: a "Send to holders" summary on the Download step (who will be
+   emailed, who has no email on the register), a resend button per document, and a personal one-click link that signs the holder in
+   to their own document without typing the emailed code (short-lived, single-use). Never attach the PDF to a bulk email.
+2. **Employer verification pack**: one link that verifies several documents of one candidate together, with a printable proof page.
+3. **Alerts on odd verification patterns**: the same document checked from many places in a short time, or many failed checks
+   for one institution, shown on the institution's overview and to the super admin.
+4. **A public trust page per institution**: accreditation, signing-key fingerprint, recent revocations, how many documents issued.
+5. **Expiry and renewal reminders**: email the holder and the institution before a licence or short course ends; a one-click
+   "renew" that issues a replacement and marks the old one superseded.
+6. **A validity column in the CSV import**, and a default validity per document type (for example licences 2 years, degrees never).
+7. **Top-up packs** (see "Deliberately NOT done"), once the owner confirms price and the rule.
+8. **Instant payment confirmation** through a mobile-money API, so a payment is confirmed without a person and a top-up or
+   upgrade takes effect at once.
+9. **Holder wallet extras**: add-to-phone, share a verified link for a limited time, and a QR the holder can show at an interview.
+10. **Batch undo window**: a short period after "Generate" in which an administrator can revoke the whole batch in one step.
+
+**Suggested next steps (in this order)**
+
+1. Run the new flow with a real 20-file batch on the real backend (the browser tests mock the API).
+2. Run `scripts/report_blank_documents.py` on the real data.
+3. Decide the top-up rule and the usage period, then build them with tests.
+4. Signing & Keys (read-only key page), then QR management; later a scheduled tamper check with an email when it finds something.
+5. Remove the annual billing fields; add read tracking for announcements.
