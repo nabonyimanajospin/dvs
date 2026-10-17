@@ -118,12 +118,16 @@ def validate_metadata(evidence_type: str, metadata: dict) -> dict:
             raise HTTPException(status_code=422, detail="valid_until cannot be before valid_from")
 
     if "qr_position" in metadata:
-        pos = str(metadata["qr_position"]).strip().lower()
-        allowed_positions = {"bottom_left", "bottom_right", "top_left", "top_right"}
-        if pos not in allowed_positions:
+        from app.services.pdf_embed import normalize_position
+
+        pos = normalize_position(str(metadata["qr_position"]))
+        if pos is None:
             raise HTTPException(
                 status_code=422,
-                detail=f"Invalid qr_position '{metadata['qr_position']}'. Must be one of: {', '.join(sorted(allowed_positions))}",
+                detail=(
+                    f"Invalid qr_position '{metadata['qr_position']}'. Must be one of: bottom_left, bottom_right, "
+                    "top_left, top_right, or custom:X,Y with X and Y between 0 and 1."
+                ),
             )
         metadata["qr_position"] = pos
 

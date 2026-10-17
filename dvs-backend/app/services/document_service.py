@@ -18,7 +18,6 @@ from app.services.document_id import generate_public_document_id
 from app.services.email_service import (
     send_document_disputed_institution_notice,
     send_document_pending_approval_admin_notice,
-    send_document_registered_student_notice,
     send_document_revoked_holder_notice,
 )
 from app.services.evidence_metadata import metadata_canonical_hash, validate_metadata
@@ -34,7 +33,7 @@ from app.services.signing import (
 from app.services.stats_cache import invalidate_institution_stats
 from app.services.storage import storage
 from app.services.text_sanitizer import normalize_for_matching, sanitize_text
-from app.services.upload_validation import read_upload_bytes, validate_pdf_content
+from app.services.upload_validation import read_upload_bytes, require_visible_content, validate_pdf_content
 from app.services.verify_cache import invalidate_verify_cache
 
 CUSTOM_DOCUMENT_ID_PATTERN = re.compile(r"^[A-Za-z0-9\-_/]+$")
@@ -167,7 +166,13 @@ def create_document_record(
     document_metadata: dict | None = None,
     holder_email: str | None = None,
     storage_artifacts: list[str] | None = None,
+    shared_source_of: frozenset[str] | None = None,
 ) -> Document:
+    """``shared_source_of``: ids issued from this same file earlier in the same batch.
+
+    One certificate may be deliberately issued to several people. Only those siblings are
+    ignored by the duplicate-PDF check; a file registered earlier is still refused.
+    """
     require_operational_institution(actor)
 
     if not actor.institution_id:
@@ -290,6 +295,7 @@ def create_document_record(
     if source_file:
         content = ensure_pdf_bytes(read_upload_bytes(source_file))  # a JPG or PNG becomes a PDF
         validate_pdf_content(content)
+        require_visible_content(content)
         file_hash = sha256_bytes(content)
 
     # Check duplicate PDF — same file already registered by this institution
@@ -298,6 +304,13 @@ def create_document_record(
             Document.institution_id == actor.institution_id,
             Document.file_sha256 == file_hash,
         ).first()
+        if existing_pdf and existing_pdf.public_document_id in (shared_source_of or ()):
+            # Only a sibling from this same batch matched: look for any other copy.
+            existing_pdf = db.query(Document).filter(
+                Document.institution_id == actor.institution_id,
+                Document.file_sha256 == file_hash,
+                Document.public_document_id.notin_(shared_source_of),
+            ).first()
         if existing_pdf:
             raise HTTPException(
                 status_code=409,
@@ -457,23 +470,14 @@ def create_document_record(
             student_email = getattr(row_student, "email", None) if row_student else None
             target_email = row_holder_email or student_email
             if target_email:
-                import threading
-                def _send_registered_notice(**kwargs):
-                    try:
-                        send_document_registered_student_notice(**kwargs)
-                    except Exception as exc:
-                        logger.error("Failed to send document registered notice: %s", exc)
-                threading.Thread(
-                    target=_send_registered_notice,
-                    kwargs={
-                        "holder_name": row.holder_name,
-                        "to_email": target_email,
-                        "public_document_id": row.public_document_id,
-                        "institution_name": actor.institution.name,
-                        "document_type": row.document_type,
-                    },
-                    daemon=True,
-                ).start()
+                _queue_issued_notice(
+                    db,
+                    holder_name=row.holder_name,
+                    to_email=target_email,
+                    public_document_id=row.public_document_id,
+                    institution_name=actor.institution.name,
+                    document_type=row.document_type,
+                )
         elif status == DocumentStatus.pending_approval:
             # Notify institution admin that a registrar submitted a document awaiting review
             inst_email = getattr(actor.institution, "official_email", None)
@@ -574,6 +578,7 @@ def approve_document_record(
     if sha256_bytes(content) != row.file_sha256:
         raise HTTPException(status_code=409, detail="Original PDF integrity check failed. The stored file has changed since registration.")
     validate_pdf_content(content)
+    require_visible_content(content)
 
     verify_url = f"{settings.VERIFY_BASE_URL}/{quote(row.public_document_id, safe='')}"
     qr_bytes = generate_qr_bytes(verify_url)
@@ -716,6 +721,7 @@ def attach_source_pdf_to_pending_document(
 
     content = ensure_pdf_bytes(read_upload_bytes(source_file))  # a JPG or PNG becomes a PDF
     validate_pdf_content(content)
+    require_visible_content(content)
     file_hash = sha256_bytes(content)
 
     existing_pdf = db.query(Document).filter(
@@ -773,32 +779,38 @@ def attach_source_pdf_to_pending_document(
     return row
 
 
+def _queue_issued_notice(db: Session, **kwargs) -> None:
+    """Queue the holder's "issued" email on the durable outbox (retried until delivered). Never fails the caller."""
+    from app.services.outbox_service import queue_document_issued_notice
+
+    try:
+        queue_document_issued_notice(db, **kwargs)
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        logger.error("Could not queue the document issued notice (%s)", type(exc).__name__)
+
+
 def _notify_holder_document_approved(row: Document, background_tasks: BackgroundTasks = None) -> None:
+    from sqlalchemy.orm import object_session
+
     row_student = getattr(row, "student", None)
     row_holder_email = getattr(row, "holder_email", None)
     student_email = getattr(row_student, "email", None) if row_student else None
     target_email = row_holder_email or student_email
     if not target_email:
         return
-
-    def _send_approved_notice(**kwargs):
-        try:
-            send_document_registered_student_notice(**kwargs)
-        except Exception as exc:
-            logger.error("Failed to send document approved notice: %s", exc)
-
-    kwargs = {
-        "holder_name": row.holder_name,
-        "to_email": target_email,
-        "public_document_id": row.public_document_id,
-        "institution_name": row.institution.name,
-        "document_type": row.document_type,
-    }
-    if background_tasks:
-        background_tasks.add_task(_send_approved_notice, **kwargs)
-    else:
-        import threading
-        threading.Thread(target=_send_approved_notice, kwargs=kwargs, daemon=True).start()
+    session = object_session(row)
+    if session is None:
+        return
+    _queue_issued_notice(
+        session,
+        holder_name=row.holder_name,
+        to_email=target_email,
+        public_document_id=row.public_document_id,
+        institution_name=row.institution.name,
+        document_type=row.document_type,
+    )
 
 
 MAX_BULK_APPROVE = 50

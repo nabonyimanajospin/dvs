@@ -25,7 +25,6 @@ from app.services.document_service import create_document_record
 from app.services.email_service import (
     dispatch_email_async,
     send_bulk_pending_approval_admin_notice,
-    send_document_registered_student_notice,
 )
 from app.services.storage import storage
 
@@ -430,17 +429,17 @@ def register_bulk_documents(
     notify_holders: bool = True,
 ) -> dict:
     registered: list[dict] = []
-    emails_to_send: list[dict] = []
     matched_students = 0
     new_students = 0
     staged_storage_artifacts: list[str] = []
     pending_approval_count = 0
+    shared_ids: dict[str, set[str]] = {}
 
     for parsed in parsed_rows:
         pdf_bytes = pdfs.get(parsed["pdf_key"])
         if pdf_bytes is None:
             failed.append({
-                "row": parsed["row"],
+                "row": parsed["row"], "filename": parsed.get("pdf_filename"), "holder_name": parsed.get("holder_name"), "student_number": parsed.get("student_number"),
                 "error": (
                     f"PDF not found in ZIP for pdf_filename '{parsed['pdf_filename']}'. "
                     "Filenames must match exactly (case-insensitive)."
@@ -511,8 +510,16 @@ def register_bulk_documents(
                     document_metadata=doc_meta or None,
                     holder_email=parsed.get("holder_email"),
                     student_id=student_id,
+                    expires_at=parsed.get("expires_at"),
                     storage_artifacts=row_storage_artifacts,
+                    shared_source_of=(
+                        frozenset(shared_ids.get(parsed["pdf_key"], ()))
+                        if parsed.get("shared_source")
+                        else None
+                    ),
                 )
+                if parsed.get("shared_source"):
+                    shared_ids.setdefault(parsed["pdf_key"], set()).add(doc.public_document_id)
                 registered_item = {
                     "id": str(getattr(doc, "id", None) or uuid.uuid4()),
                     "row": parsed["row"],
@@ -544,14 +551,18 @@ def register_bulk_documents(
                         }
             registered.append(registered_item)
             if notification:
-                emails_to_send.append(notification)
+                # Queued in this same transaction: the email exists exactly when the document does, and the
+                # outbox worker retries it until it is delivered. (A dry run rolls it back with everything else.)
+                from app.services.outbox_service import queue_document_issued_notice
+
+                queue_document_issued_notice(db, **notification)
             staged_storage_artifacts.extend(row_storage_artifacts)
             pending_approval_count += int(registered_item["status"] == "pending_approval")
             matched_students += int(matched_student)
             new_students += int(created_student)
         except HTTPException as exc:
             _cleanup_storage_artifacts(row_storage_artifacts)
-            failed.append({"row": parsed["row"], "error": friendly_bulk_error(exc.detail)})
+            failed.append({"row": parsed["row"], "filename": parsed.get("pdf_filename"), "holder_name": parsed.get("holder_name"), "student_number": parsed.get("student_number"), "error": friendly_bulk_error(exc.detail)})
         except Exception as exc:
             _cleanup_storage_artifacts(row_storage_artifacts)
             logger.error(
@@ -559,7 +570,7 @@ def register_bulk_documents(
                 parsed["row"],
                 type(exc).__name__,
             )
-            failed.append({"row": parsed["row"], "error": "Document could not be registered due to an internal error."})
+            failed.append({"row": parsed["row"], "filename": parsed.get("pdf_filename"), "holder_name": parsed.get("holder_name"), "student_number": parsed.get("student_number"), "error": "Document could not be registered due to an internal error."})
 
     total_rows = len(registered) + len(failed)
 
@@ -583,8 +594,6 @@ def register_bulk_documents(
             finally:
                 _cleanup_storage_artifacts(staged_storage_artifacts)
             raise
-        for mail in emails_to_send:
-            _queue_bulk_notification(send_document_registered_student_notice, **mail)
         if (
             pending_approval_count
             and actor.role == UserRole.registrar

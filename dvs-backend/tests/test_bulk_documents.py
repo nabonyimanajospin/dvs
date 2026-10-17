@@ -23,6 +23,11 @@ from app.services.bulk_document_service import (
 )
 
 
+def _fake_db():
+    """A stand-in database for tests that mock the services. It must be a generator, as FastAPI expects."""
+    yield MagicMock()
+
+
 @pytest.fixture
 def client():
     with TestClient(app) as c:
@@ -215,7 +220,7 @@ def test_bulk_endpoint_missing_pdf_in_zip(client):
 def test_bulk_endpoint_reports_header_only_csv_as_a_failed_import(client):
     actor = _admin_actor()
     app.dependency_overrides[deps_module.get_current_user] = lambda: actor
-    app.dependency_overrides[document_endpoints.get_db] = lambda: iter([MagicMock()])
+    app.dependency_overrides[document_endpoints.get_db] = _fake_db
 
     response = client.post(
         "/api/v1/documents/bulk",
@@ -240,7 +245,7 @@ def test_bulk_endpoint_reports_header_only_csv_as_a_failed_import(client):
 def test_bulk_endpoint_rejects_oversized_csv_before_parsing(client, monkeypatch):
     actor = _admin_actor()
     app.dependency_overrides[deps_module.get_current_user] = lambda: actor
-    app.dependency_overrides[document_endpoints.get_db] = lambda: iter([MagicMock()])
+    app.dependency_overrides[document_endpoints.get_db] = _fake_db
     monkeypatch.setattr(document_endpoints, "MAX_BULK_CSV_BYTES", 8)
 
     response = client.post(
@@ -258,7 +263,7 @@ def test_bulk_endpoint_rejects_oversized_csv_before_parsing(client, monkeypatch)
 def test_bulk_endpoint_rejects_invalid_csv_encoding(client):
     actor = _admin_actor()
     app.dependency_overrides[deps_module.get_current_user] = lambda: actor
-    app.dependency_overrides[document_endpoints.get_db] = lambda: iter([MagicMock()])
+    app.dependency_overrides[document_endpoints.get_db] = _fake_db
 
     response = client.post(
         "/api/v1/documents/bulk",
@@ -275,7 +280,7 @@ def test_bulk_endpoint_rejects_invalid_csv_encoding(client):
 def test_bulk_endpoint_rejects_oversized_zip_before_expansion(client, monkeypatch):
     actor = _admin_actor()
     app.dependency_overrides[deps_module.get_current_user] = lambda: actor
-    app.dependency_overrides[document_endpoints.get_db] = lambda: iter([MagicMock()])
+    app.dependency_overrides[document_endpoints.get_db] = _fake_db
     monkeypatch.setattr(document_endpoints, "MAX_ZIP_BYTES", 8)
 
     response = client.post(
