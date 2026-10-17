@@ -17,6 +17,8 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.cookies import PROOF_ACCESS_COOKIE, set_proof_access_cookies
 from app.core.database import get_db
+from pydantic import BaseModel, Field
+
 from app.core.responses import success_response
 from app.models.document import Document
 from app.models.enums import DocumentStatus, InstitutionStatus
@@ -52,6 +54,12 @@ _otp_verify_limiter = (
     RedisRateLimiter(max_requests=5, window_seconds=300)
     if settings.REDIS_URL
     else InMemoryRateLimiter(max_requests=5, window_seconds=300)
+)
+
+_confirm_holder_limiter = (
+    RedisRateLimiter(max_requests=8, window_seconds=300)
+    if settings.REDIS_URL
+    else InMemoryRateLimiter(max_requests=8, window_seconds=300)
 )
 
 _verify_file_limiter = (
@@ -400,6 +408,38 @@ def verify_document_otp(
     return success_response(data=result, request_id=getattr(request.state, "request_id", None))
 
 
+class ConfirmHolderRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=200)
+
+
+@router.post("/{public_document_id:path}/confirm-holder")
+def confirm_holder_name(
+    public_document_id: str,
+    body: ConfirmHolderRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Does the name printed on a paper match the official record? Answers yes or no, never the name.
+
+    A fake paper can carry a genuine QR code or ID, and scanning it shows the real record. This lets the person
+    holding the paper check that the name on it is the one on the record, without the record being revealed.
+    Same words in another order, capitals and accents are ignored; a missing or different name is a no.
+    An unknown or unfinished document also answers no, so it cannot be used to find out which IDs exist.
+    """
+    from app.services.certificate_match import compare_names
+
+    client_ip = request.client.host if request.client else "unknown"
+    if not _confirm_holder_limiter.allow_request(f"{client_ip}:{public_document_id.upper()}"):
+        raise HTTPException(status_code=429, detail="Too many checks for this document. Please wait a few minutes.")
+    row = db.query(Document).filter(
+        Document.public_document_id == public_document_id,
+        Document.deleted_at.is_(None),
+        Document.status != DocumentStatus.pending_approval,
+    ).first()
+    matches = bool(row) and compare_names(body.name, row.holder_name)[0] == "same"
+    return success_response(data={"matches": matches}, request_id=getattr(request.state, "request_id", None))
+
+
 @router.get("/{public_document_id:path}", response_model=ApiResponse[VerificationResponse])
 def verify_document(
     public_document_id: str,
@@ -542,13 +582,20 @@ def verify_file(
             ),
         )
 
+    from app.services.upload_validation import pdf_is_blank
+
+    if pdf_is_blank(contents):
+        reason = (
+            "This PDF is blank: no page shows any text, image or QR code, so it cannot be an official "
+            "DDVS document."
+        )
+    else:
+        reason = (
+            "No matching registered document found for this file. It carries no DDVS stamp that matches "
+            "the registry, so it is not the official stamped credential, or it was never registered. "
+            "Only the exact stamped PDF issued by the institution can be verified this way."
+        )
     return success_response(
-        data={
-            "status": "NOT_FOUND",
-            "reason": (
-                "No matching registered document found for this file. "
-                "This PDF is not the official stamped credential on DDVS, or it was never registered."
-            ),
-        },
+        data={"status": "NOT_FOUND", "reason": reason},
         request_id=getattr(request.state, "request_id", None),
     )
