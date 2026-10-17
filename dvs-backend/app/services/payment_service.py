@@ -289,3 +289,32 @@ def mark_checkout_cancelled(db: Session, session_id: str) -> None:
         record.status = BillingRecordStatus.failed
         record.description = (record.description or "") + " — cancelled by user"
         db.commit()
+
+
+def payment_setup_status() -> dict:
+    """What is still needed before institutions can be shown how to pay. For the platform administrator.
+
+    Institutions see only "payment instructions are not available yet"; the administrator sees exactly which
+    server settings are missing, so the problem can be fixed instead of guessed at.
+    """
+
+    def real(value: str | None) -> bool:
+        value = (value or "").strip()
+        return bool(value) and "PENDING" not in value.upper()
+
+    missing: list[dict] = []
+    if not billing_charges_enabled():
+        missing.append({"setting": "BILLING_CHARGES_ENABLED", "what": "Turn charging on (set it to true)."})
+    if not real(settings.BILLING_COMPANY_NAME):
+        missing.append({"setting": "BILLING_COMPANY_NAME", "what": "The name that receives the payment."})
+    if not (real(settings.BILLING_MOMO_NUMBER) or real(settings.BILLING_BANK_ACCOUNT)):
+        missing.append({"setting": "BILLING_MOMO_NUMBER or BILLING_BANK_ACCOUNT", "what": "A mobile-money number or a bank account to pay into."})
+    if not real(settings.BILLING_COMPANY_TIN):
+        missing.append({"setting": "BILLING_COMPANY_TIN", "what": "The company tax number, printed on invoices (invoices stay off until it is set)."})
+    manual_instructions_ready = payment_public_config()["manual_payments_ready"]
+    return {
+        "manual_payments_ready": manual_instructions_ready,
+        "card_payments_ready": card_payments_configured(),
+        "invoices_ready": real(settings.BILLING_COMPANY_NAME) and real(settings.BILLING_COMPANY_TIN),
+        "missing": missing,
+    }

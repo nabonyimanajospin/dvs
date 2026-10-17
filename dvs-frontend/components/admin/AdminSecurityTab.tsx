@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { apiFetchWithAuth } from "@/lib/api";
+import AdminPasswordCard from "@/components/admin/AdminPasswordCard";
 import { CardSkeleton } from "@/components/Skeleton";
 import { showToast } from "@/lib/toast";
 
@@ -148,6 +149,8 @@ export default function AdminSecurityTab() {
 
   return (
     <section className="space-y-6" aria-labelledby="security-heading">
+      <AdminPasswordCard />
+
       <div className="card space-y-3">
         <h2 id="security-heading" className="text-lg font-bold text-slate-900">
           Account security & Multi-Factor Authentication

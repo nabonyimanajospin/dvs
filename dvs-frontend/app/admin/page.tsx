@@ -2,7 +2,7 @@
 
 import { FormEvent, Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 
 import dynamic from "next/dynamic";
 import ConfirmDialog from "@/components/ConfirmDialog";
@@ -122,6 +122,13 @@ function AdminPageContent() {
   const { user: currentUser } = useAdminAuth();
   const tabFromUrl = searchParams.get("tab") as Tab | null;
   const activeTab = tabFromUrl && VALID_TABS.includes(tabFromUrl) ? tabFromUrl : "overview";
+  const router = useRouter();
+  // After a break-glass reset the account has a temporary password. Take the administrator straight to the place
+  // where they choose their own, instead of letting them work on a password that was shared with someone.
+  const mustChangePassword = Boolean(currentUser?.must_change_password);
+  useEffect(() => {
+    if (mustChangePassword && activeTab !== "security") router.replace("/admin?tab=security");
+  }, [mustChangePassword, activeTab, router]);
   const [pendingInstitutions, setPendingInstitutions] = useState<InstitutionRecord[]>([]);
   const [approvedInstitutions, setApprovedInstitutions] = useState<InstitutionRecord[]>([]);
   const [suspendedInstitutions, setSuspendedInstitutions] = useState<InstitutionRecord[]>([]);

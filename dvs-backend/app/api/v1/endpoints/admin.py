@@ -1278,6 +1278,17 @@ class AdminRecordPaymentPayload(BaseModel):
     notes: str | None = Field(None, max_length=500)
 
 
+@router.get("/billing/payment-setup")
+def admin_payment_setup(
+    request: Request,
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    """Which payment settings are still missing on the server (names only, never the values)."""
+    from app.services.payment_service import payment_setup_status
+
+    return success_response(data=payment_setup_status(), request_id=getattr(request.state, "request_id", None))
+
+
 @router.get("/billing")
 def admin_billing_overview(
     request: Request,

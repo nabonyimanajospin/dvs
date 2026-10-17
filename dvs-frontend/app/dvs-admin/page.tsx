@@ -90,7 +90,7 @@ export default function AdminLoginPage() {
         <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-center text-xs text-slate-600">
           <p className="font-semibold text-slate-700">Password recovery</p>
           <p className="mt-1">
-            Platform administrator accounts cannot use email self-reset. If you are locked out, contact your designated DDVS operations contact for a manual recovery — do not use the institution forgot-password form.
+            Platform administrator accounts cannot be reset by email, on purpose. If you are locked out, ask the person who runs the DDVS server to issue you a temporary password (it takes about two minutes and is recorded in the audit log). You will be asked to choose your own password straight after signing in. Do not use the institution forgot-password form.
           </p>
         </div>
         <p className="mt-3 text-center text-sm text-slate-400">
