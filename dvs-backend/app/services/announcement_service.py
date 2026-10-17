@@ -22,13 +22,20 @@ def _iso(value):
 def serialize_announcement(row: Announcement) -> dict:
     return {
         "id": str(row.id), "title": row.title, "body": row.body,
+        "severity": row.severity, "audience": row.audience,
         "created_at": _iso(row.created_at), "expires_at": _iso(row.expires_at),
         "withdrawn_at": _iso(row.withdrawn_at),
     }
 
 
-def list_announcements(db: Session, *, include_inactive=False, limit=20, offset=0):
+# Who sees what: institution dashboards get "institutions" and "all"; the public site gets "public" and "all".
+_AUDIENCES = {"institutions": ("institutions", "all"), "public": ("public", "all")}
+
+
+def list_announcements(db: Session, *, include_inactive=False, limit=20, offset=0, for_audience: str | None = None):
     query = db.query(Announcement)
+    if for_audience in _AUDIENCES:
+        query = query.filter(Announcement.audience.in_(_AUDIENCES[for_audience]))
     if not include_inactive:
         query = query.filter(
             Announcement.withdrawn_at.is_(None),
@@ -43,12 +50,15 @@ def publish_announcement(db: Session, payload: AnnouncementCreate, actor: User):
     expires = payload.expires_at.astimezone(timezone.utc).replace(tzinfo=None) if payload.expires_at else None
     if expires and expires <= _now():
         raise HTTPException(400, "Choose an expiry time in the future")
-    row = Announcement(title=payload.title, body=payload.body, expires_at=expires, created_by=actor.id)
+    row = Announcement(
+        title=payload.title, body=payload.body, expires_at=expires, created_by=actor.id,
+        severity=payload.severity, audience=payload.audience,
+    )
     db.add(row)
     db.flush()
     write_audit_log(db, action="announcement.published", target_type="announcement", target_id=str(row.id),
                     actor_user_id=actor.id, actor_role=actor.role.value,
-                    metadata={"title": row.title, "audience": "institution_staff"})
+                    metadata={"title": row.title, "audience": row.audience, "severity": row.severity})
     db.commit()
     return serialize_announcement(row)
 

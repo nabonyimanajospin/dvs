@@ -20,5 +20,7 @@ class Announcement(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), nullable=False, index=True
     )
+    severity: Mapped[str] = mapped_column(String(12), default="info", server_default="info", nullable=False)
+    audience: Mapped[str] = mapped_column(String(12), default="institutions", server_default="institutions", nullable=False)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

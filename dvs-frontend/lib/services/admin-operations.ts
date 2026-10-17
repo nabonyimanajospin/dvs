@@ -1,9 +1,12 @@
 import { apiFetchWithAuth } from "@/lib/api";
 import type { ApiEnvelope } from "@/lib/api-types";
 
+export type AnnouncementSeverity = "info" | "warning" | "critical";
+export type AnnouncementAudience = "institutions" | "public" | "all";
 export type Announcement = {
   id: string; title: string; body: string; created_at: string;
   expires_at: string | null; withdrawn_at: string | null;
+  severity: AnnouncementSeverity; audience: AnnouncementAudience;
 };
 export type AnnouncementPage = { items: Announcement[]; total: number; limit: number; offset: number };
 
@@ -17,7 +20,10 @@ export function listAnnouncements(admin = false, offset = 0, signal?: AbortSigna
   return request<AnnouncementPage>(`/${admin ? "admin" : "institutions"}/announcements?limit=20&offset=${offset}`, { signal });
 }
 
-export function publishAnnouncement(payload: { title: string; body: string; expires_at: string | null }) {
+export function publishAnnouncement(payload: {
+  title: string; body: string; expires_at: string | null;
+  severity: AnnouncementSeverity; audience: AnnouncementAudience;
+}) {
   return request<Announcement>("/admin/announcements", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
   });

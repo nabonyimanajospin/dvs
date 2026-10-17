@@ -172,16 +172,17 @@ def test_expired_subscription_does_not_reactivate_from_legacy_flags(state):
 
 # ── paid plans start when the admin confirms, then expire and stay capped on their own ──
 
-def test_confirming_an_annual_payment_starts_a_year_at_the_new_price(state):
+def test_confirming_a_payment_starts_one_month_at_the_monthly_price_even_if_a_year_was_asked_for(state):
+    """Billing is monthly only. An old "annual" choice is treated as monthly: 30 days at one tenth of the old yearly figure."""
     from app.services.billing_service import seed_subscription_plans as seed
     db, inst, admin, staff = state
     seed(db)
     inst.selected_tier, inst.payment_claim_interval = "growth", "annual"
     confirm_institution_payment_claim(db, inst.id, "MOMO-ANNUAL-1", "momo_personal", actor=admin)
     sub = db.query(InstitutionSubscription).filter_by(institution_id=inst.id).one()
-    assert (sub.current_period_end - sub.current_period_start).days == 365
+    assert (sub.current_period_end - sub.current_period_start).days == 30
     assert sub.plan.slug == "growth" and sub.plan.document_limit_monthly == 350
-    assert db.query(BillingRecord).filter_by(institution_id=inst.id).one().amount_cents == 300000
+    assert db.query(BillingRecord).filter_by(institution_id=inst.id).one().amount_cents == 30000
 
 
 def test_a_paid_plan_expires_by_itself_even_while_the_charges_switch_is_off(state, monkeypatch):
@@ -205,7 +206,7 @@ def test_a_batch_over_the_monthly_plan_limit_is_refused_before_anything_is_issue
     seed_subscription_plans(db)
     monkeypatch.setattr(settings, "BILLING_CHARGES_ENABLED", False)
     confirm_institution_payment_claim(db, inst.id, "MOMO-CAP-1", "momo_personal", actor=admin)  # Starter: 150 a month
-    monkeypatch.setattr(billing_service, "_usage_counts", lambda db, institution_id: {"documents_this_month": 140})
+    monkeypatch.setattr(billing_service, "_usage_counts", lambda db, institution_id, sub=None: {"documents_this_month": 140})
     billing_service.assert_batch_fits_plan(db, inst.id, 10)
     with pytest.raises(HTTPException) as caught:
         billing_service.assert_batch_fits_plan(db, inst.id, 11)
