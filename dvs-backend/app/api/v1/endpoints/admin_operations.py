@@ -42,7 +42,13 @@ def archive_announcement(announcement_id: UUID, request: Request, db: Session = 
 def institution_announcements(request: Request, limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0),
                               db: Session = Depends(get_db),
                               actor: User = Depends(require_active_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor))):
-    return success_response(list_announcements(db, limit=limit, offset=offset), request.state.request_id)
+    return success_response(list_announcements(db, limit=limit, offset=offset, for_audience="institutions"), request.state.request_id)
+
+
+@router.get("/public/announcements")
+def public_announcements(request: Request, db: Session = Depends(get_db)):
+    """Notices meant for the public website (no sign-in). Only live ones, newest first, at most three."""
+    return success_response(list_announcements(db, limit=3, offset=0, for_audience="public"), request.state.request_id)
 
 
 @router.post("/admin/institutions/{institution_id}/support-view")

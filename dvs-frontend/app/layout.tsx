@@ -2,6 +2,7 @@ import "./globals.css";
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import NavLinks from "@/components/NavLinks";
+import PublicAnnouncements from "@/components/PublicAnnouncements";
 import Toast from "@/components/Toast";
 import { SessionUserProvider } from "@/lib/session-user";
 import BrandLogo from "@/components/BrandLogo";
@@ -78,7 +79,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           />
         )}
       </head>
-      <body className={`${fontSans.className} flex min-h-dvh flex-col overflow-x-clip`}>
+      {/* Browser extensions (for example Grammarly) add attributes to <body> before React loads. They are not part of the
+            page, so React is told not to treat them as a mismatch. */}
+      <body suppressHydrationWarning className={`${fontSans.className} flex min-h-dvh flex-col overflow-x-clip`}>
         {/* Skip navigation — first focusable element for keyboard/screen-reader users */}
         <a
           href="#main-content"
@@ -112,6 +115,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
               </div>
             </div>
           </header>
+
+          <PublicAnnouncements />
 
           <main id="main-content" className="min-w-0 flex-1" tabIndex={-1}>
             {children}
