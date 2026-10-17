@@ -19,7 +19,7 @@ from fastapi import (
     UploadFile,
 )
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, EmailStr, ValidationError
+from pydantic import BaseModel, EmailStr, Field, ValidationError
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
@@ -29,7 +29,7 @@ from app.core.cookies import PROOF_ACCESS_COOKIE
 from app.core.database import get_db
 from app.core.responses import success_response
 from app.models.document import Document
-from app.models.enums import UserRole
+from app.models.enums import DocumentStatus, UserRole
 from app.models.user import User
 from app.schemas.common import ApiResponse, StatusResponse
 from app.schemas.document import DocumentListPage, DocumentOut
@@ -166,6 +166,25 @@ def _day_bounds(date_from: str | None, date_to: str | None):
     return start, end
 
 
+def summarize_verification_outcomes(counts: dict[str, int]) -> dict[str, int]:
+    """Cards for the Verifications page. Every outcome is counted somewhere, so the cards add up to the total.
+
+    The older label "VALID" counts as verified. Outcomes without a card of their own (storage trouble, a suspended
+    issuer, and so on) are gathered under "other".
+    """
+    total = sum(counts.values())
+    verified = counts.get("VERIFIED", 0) + counts.get("VALID", 0)
+    named = {
+        "not_found": counts.get("NOT_FOUND", 0),
+        "revoked": counts.get("REVOKED", 0),
+        "tampered": counts.get("TAMPERED", 0),
+        "disputed": counts.get("DISPUTED", 0),
+        "expired": counts.get("EXPIRED", 0),
+    }
+    other = total - verified - sum(named.values())
+    return {"total": total, "verified": verified, **named, "other": other}
+
+
 @router.get("/verifications")
 def list_institution_verification_logs(
     request: Request,
@@ -183,11 +202,6 @@ def list_institution_verification_logs(
     from app.models.logs import VerificationLog
     safe_limit = max(1, min(limit, 200))
     safe_offset = max(0, offset)
-    from app.services.verification_service import (
-        OUTCOME_NOT_FOUND,
-        OUTCOME_REVOKED,
-        OUTCOME_VERIFIED,
-    )
     institution_doc_ids = select(Document.public_document_id).where(Document.institution_id == actor.institution_id)
     base_query = db.query(VerificationLog).filter(VerificationLog.public_document_id.in_(institution_doc_ids))
 
@@ -197,7 +211,10 @@ def list_institution_verification_logs(
     if outcome and outcome.strip():
         if outcome.strip().upper() not in known_outcomes:
             raise HTTPException(status_code=400, detail="Unknown outcome filter")
-        base_query = base_query.filter(VerificationLog.outcome == outcome.strip().upper())
+        wanted = outcome.strip().upper()
+        base_query = base_query.filter(
+            VerificationLog.outcome.in_(["VERIFIED", "VALID"]) if wanted == "VERIFIED" else VerificationLog.outcome == wanted
+        )
     if search and search.strip():
         base_query = base_query.filter(
             VerificationLog.public_document_id.ilike(like_contains(search), escape=LIKE_ESCAPE)
@@ -218,18 +235,14 @@ def list_institution_verification_logs(
         .group_by(VerificationLog.outcome)
         .all()
     )
-    counts = dict(summary_q)
-    verified = counts.get(OUTCOME_VERIFIED, 0)
-    not_found = counts.get(OUTCOME_NOT_FOUND, 0)
-    revoked = counts.get(OUTCOME_REVOKED, 0)
-    total = sum(counts.values())
+    summary = summarize_verification_outcomes(dict(summary_q))
 
     return success_response(
         data={
             "total": matching,  # rows matching the filters, used for paging
             "limit": safe_limit,
             "offset": safe_offset,
-            "summary": {"total": total, "verified": verified, "not_found": not_found, "revoked": revoked},
+            "summary": summary,
             "items": [
                 {
                     "document_id": v.public_document_id,
@@ -383,6 +396,8 @@ def export_institution_verifications_csv(
 @router.get("/audit-logs/export")
 def export_institution_audit_logs(
     request: Request,
+    date_from: str | None = None,
+    date_to: str | None = None,
     db: Session = Depends(get_db),
     actor: User = Depends(require_compliant_roles(UserRole.institution_admin)),
 ):
@@ -393,18 +408,18 @@ def export_institution_audit_logs(
     inst_code = inst.code if inst else "institution"
     institution_user_ids = select(UserModel.id).where(UserModel.institution_id == actor.institution_id)
     doc_ids = select(Document.public_document_id).where(Document.institution_id == actor.institution_id)
-    rows = (
-        db.query(AuditLog)
-        .filter(
-            or_(
-                AuditLog.target_id.in_(doc_ids),
-                AuditLog.actor_user_id.in_(institution_user_ids),
-            )
+    export_query = db.query(AuditLog).filter(
+        or_(
+            AuditLog.target_id.in_(doc_ids),
+            AuditLog.actor_user_id.in_(institution_user_ids),
         )
-        .order_by(AuditLog.id.asc())
-        .limit(5000)
-        .all()
     )
+    export_start, export_end = _day_bounds(date_from, date_to)
+    if export_start:
+        export_query = export_query.filter(AuditLog.created_at >= export_start)
+    if export_end:
+        export_query = export_query.filter(AuditLog.created_at < export_end)
+    rows = export_query.order_by(AuditLog.id.asc()).limit(5000).all()
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow([
@@ -468,9 +483,15 @@ def institution_report_summary(
         Document.created_at >= start,
         Document.created_at < end,
     )
+    # "Issued" means issued: a submission waiting for approval has no stamp yet and is reported separately.
+    issued_docs = documents.filter(Document.status != DocumentStatus.pending_approval)
     by_type = dict(
-        documents.with_entities(Document.document_type, func.count(Document.id)).group_by(Document.document_type).all()
+        issued_docs.with_entities(Document.document_type, func.count(Document.id)).group_by(Document.document_type).all()
     )
+    by_department = dict(
+        issued_docs.with_entities(Document.department, func.count(Document.id)).group_by(Document.department).all()
+    )
+    waiting_approval = documents.filter(Document.status == DocumentStatus.pending_approval).count()
     by_status = {
         (status.value if hasattr(status, "value") else str(status)): count
         for status, count in documents.with_entities(Document.status, func.count(Document.id))
@@ -479,7 +500,7 @@ def institution_report_summary(
     }
     issued_by_day = [
         {"day": str(day), "count": count}
-        for day, count in documents.with_entities(func.date(Document.created_at), func.count(Document.id))
+        for day, count in issued_docs.with_entities(func.date(Document.created_at), func.count(Document.id))
         .group_by(func.date(Document.created_at))
         .order_by(func.date(Document.created_at))
         .all()
@@ -509,7 +530,9 @@ def institution_report_summary(
             "issued": {
                 "total": sum(by_type.values()),
                 "by_type": by_type,
+                "by_department": dict(sorted(by_department.items(), key=lambda item: -item[1])),
                 "by_status": by_status,
+                "waiting_approval": waiting_approval,
                 "by_day": issued_by_day,
             },
             "verifications": {
@@ -590,6 +613,8 @@ def list_documents(
     cursor: str | None = None,
     limit: int = 50,
     offset: int = 0,
+    date_from: str | None = None,
+    date_to: str | None = None,
     db: Session = Depends(get_db),
     actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
 ):
@@ -599,6 +624,11 @@ def list_documents(
         Document.institution_id == actor.institution_id,
         Document.deleted_at.is_(None),
     )
+    period_start, period_end = _day_bounds(date_from, date_to)
+    if period_start:
+        query = query.filter(Document.created_at >= period_start)
+    if period_end:
+        query = query.filter(Document.created_at < period_end)
 
     if student_id and student_id.strip():
         from uuid import UUID
@@ -829,6 +859,55 @@ def download_csv_template():
     )
 
 
+@router.get("/allowance")
+def document_allowance_endpoint(
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
+):
+    """How many more documents this institution may issue now.
+
+    A document counts when it is issued or approved, on a paid plan and on the free trial alike. A registrar's
+    submissions wait for approval and do not use it up, so the limit is reported as not applying to a registrar."""
+    from app.services.billing_service import document_allowance
+
+    if actor.institution_id is None:
+        raise HTTPException(status_code=400, detail="An institution is required.")
+    allowance = document_allowance(db, actor.institution_id)
+    db.commit()
+    applies = actor.role == UserRole.institution_admin
+    data = {"applies": True, **allowance} if applies else {
+        "applies": False, "kind": "none", "limit": None, "used": 0, "remaining": None, "blocked": False,
+    }
+    return success_response(data=data, request_id=getattr(request.state, "request_id", None))
+
+
+class IntegrityCheckRequest(BaseModel):
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=100, ge=1, le=200)
+
+
+@router.post("/integrity-check")
+def integrity_check_endpoint(
+    body: IntegrityCheckRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin)),
+):
+    """Re-check a page of this institution's issued documents against their signatures and stored files.
+
+    Read-only: it reports what looks wrong (a changed file, a record that no longer matches its signature, a blank
+    original) and leaves the decision, such as revoking, to a person."""
+    from app.services.integrity_service import run_integrity_check
+
+    if actor.institution_id is None:
+        raise HTTPException(status_code=400, detail="An institution is required.")
+    return success_response(
+        data=run_integrity_check(db, actor, offset=body.offset, limit=body.limit),
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
 @router.post("/bulk")
 def bulk_register_documents(
     request: Request,
@@ -892,6 +971,42 @@ class CertificateAssignment(BaseModel):
     student_number: str
     document_type: str
     qr_position: str | None = None
+    shared: bool = False
+    expires_at: str | None = None
+
+
+@router.post("/bulk/stamp-preview")
+def preview_stamp_on_certificate(
+    pdf_file: UploadFile = File(...),
+    position: str = Form(default="bottom_right"),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
+):
+    """One uploaded certificate with a clearly marked SIMULATION of the QR stamp. Nothing is saved."""
+    from fastapi.responses import Response as _Response
+
+    from app.services import upload_validation
+    from app.services.pdf_embed import POSITIONS, normalize_position, render_stamp_preview
+    from app.services.qr import generate_qr_bytes
+
+    chosen = normalize_position(position)
+    if chosen is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Choose a corner (" + ", ".join(POSITIONS) + ") or a custom place such as custom:0.5,0.5.",
+        )
+    data = pdf_file.file.read(upload_validation.MAX_PDF_BYTES + 1)
+    if len(data) > upload_validation.MAX_PDF_BYTES:
+        raise HTTPException(status_code=413, detail="This PDF is too large to preview.")
+    upload_validation.validate_pdf_content(data)
+    try:
+        preview = render_stamp_preview(data, generate_qr_bytes("PREVIEW"), chosen)
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail="This file could not be previewed.") from exc
+    return _Response(
+        content=preview,
+        media_type="application/pdf",
+        headers={"Content-Disposition": 'inline; filename="stamp-preview.pdf"', "Cache-Control": "no-store"},
+    )
 
 
 @router.post("/bulk/match")
@@ -919,13 +1034,29 @@ def match_certificate_batch(
         raise HTTPException(status_code=413, detail="Select no more than 1,000 students at a time.")
     if len(set(selected_student_ids)) != len(selected_student_ids):
         raise HTTPException(status_code=400, detail="A student was selected more than once.")
-    pdfs = collect_certificate_pdfs(pdf_zip, pdf_files)
+    pdfs = collect_certificate_pdfs(pdf_zip, pdf_files, lenient=True)
     people = (
         load_people(db, actor.institution_id, selected_student_ids)
         if selected_student_ids
         else load_people(db, actor.institution_id)
     )
-    proposals = propose_matches(pdfs, people)
+    # Files this institution has already registered, found by their fingerprint, so the person is told now and
+    # not after pressing Generate. This follows the same rule as registration (a deleted record still counts).
+    import hashlib
+
+    digests = {hashlib.sha256(content).hexdigest() for content in pdfs.values()}
+    registered = {}
+    if digests:
+        for public_id, original, stamped in db.query(  # deleted records count, as they do at registration
+            Document.public_document_id, Document.file_sha256, Document.stamped_file_sha256
+        ).filter(
+            Document.institution_id == actor.institution_id,
+            or_(Document.file_sha256.in_(digests), Document.stamped_file_sha256.in_(digests)),
+        ):
+            for digest in (original, stamped):
+                if digest in digests:
+                    registered.setdefault(digest, public_id)
+    proposals = propose_matches(pdfs, people, registered)
     return success_response(
         data={
             "proposals": proposals,
@@ -980,6 +1111,17 @@ def register_matched_certificates(
     pdfs = collect_certificate_pdfs(pdf_zip, pdf_files)
     people = load_people(db, actor.institution_id)
     parsed_rows, failed = rows_from_assignments(choices, pdfs, people)
+    if parsed_rows and actor.institution is not None:
+        # Refuse the whole batch up front, with exact numbers, instead of issuing part of it.
+        # A document counts when it is issued (an administrator's batch) or approved (a registrar's submission),
+        # on a paid plan and on the free trial alike. So only an administrator's batch is checked here; a
+        # registrar's submissions are checked one by one when they are approved.
+        from app.services.billing_service import assert_batch_fits_plan
+        from app.services.trial_service import check_batch_fits
+
+        if actor.role == UserRole.institution_admin:
+            check_batch_fits(actor.institution, len(parsed_rows))
+            assert_batch_fits_plan(db, actor.institution_id, len(parsed_rows))
     if not parsed_rows:
         return success_response(
             data=bulk_result(len(failed), [], failed),
