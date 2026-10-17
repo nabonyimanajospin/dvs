@@ -116,3 +116,14 @@ export async function verifyDocumentOtp(documentId: string, code: string, challe
 
   return res.data;
 }
+
+/** Does the name printed on a paper match the official record? Yes or no; the record is never shown. */
+export async function confirmHolderName(documentId: string, name: string): Promise<boolean> {
+  const res = await apiFetch<ApiEnvelope<{ matches: boolean }>>(`/verification/${encodeURIComponent(documentId)}/confirm-holder`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+  if (!res.success) throw new Error(res.error?.message || "The check could not be done.");
+  return res.data.matches;
+}

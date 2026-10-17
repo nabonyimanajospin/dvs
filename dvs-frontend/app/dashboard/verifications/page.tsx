@@ -26,7 +26,7 @@ type VerificationPage = {
   total: number;
   limit: number;
   offset: number;
-  summary: { total: number; verified: number; not_found: number; revoked: number };
+  summary: { total: number; verified: number; not_found: number; revoked: number; tampered: number; disputed: number; expired: number; other: number };
   items: VerificationItem[];
 };
 
@@ -96,29 +96,35 @@ export default function VerificationAnalyticsPage() {
         </div>
 
         {loading && !data && (
-          <div className="grid gap-4 sm:grid-cols-4">
-            <CardSkeleton /><CardSkeleton /><CardSkeleton /><CardSkeleton />
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+            <CardSkeleton /><CardSkeleton /><CardSkeleton /><CardSkeleton /><CardSkeleton /><CardSkeleton />
           </div>
         )}
 
         {data && (
-          <div className="grid gap-4 sm:grid-cols-4">
-            <div className="card">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Total</p>
-              <p className="mt-2 text-3xl font-bold text-brand-900">{data.summary.total}</p>
-            </div>
-            <div className="card">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Verified</p>
-              <p className="mt-2 text-3xl font-bold text-green-700">{data.summary.verified}</p>
-            </div>
-            <div className="card">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Not Found</p>
-              <p className="mt-2 text-3xl font-bold text-slate-600">{data.summary.not_found}</p>
-            </div>
-            <div className="card">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Revoked</p>
-              <p className="mt-2 text-3xl font-bold text-red-700">{data.summary.revoked}</p>
-            </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6" aria-label="Verification results summary">
+            {([
+              ["", "Total", data.summary.total, "text-brand-900"],
+              ["VERIFIED", "Verified", data.summary.verified, "text-green-700"],
+              ["TAMPERED", "Tampered", data.summary.tampered, "text-red-700"],
+              ["REVOKED", "Revoked", data.summary.revoked, "text-red-700"],
+              ["DISPUTED", "Disputed", data.summary.disputed, "text-amber-700"],
+              ["NOT_FOUND", "Not found", data.summary.not_found, "text-slate-600"],
+              ...(data.summary.expired > 0 ? [["EXPIRED", "Expired", data.summary.expired, "text-amber-700"] as const] : []),
+              ...(data.summary.other > 0 ? [["", "Other", data.summary.other, "text-slate-600"] as const] : []),
+            ] as readonly (readonly [string, string, number, string])[]).map(([outcome, label, value, tone]) => (
+              <button
+                key={label}
+                type="button"
+                disabled={!outcome}
+                aria-pressed={Boolean(outcome) && filters.outcome === outcome}
+                onClick={() => setFilters({ ...filters, outcome: filters.outcome === outcome ? "" : outcome })}
+                className={`card text-left transition ${outcome ? "hover:border-brand-300" : "cursor-default"} ${outcome && filters.outcome === outcome ? "ring-2 ring-brand-500" : ""}`}
+              >
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">{label}</p>
+                <p className={`mt-2 text-3xl font-bold ${tone}`}>{value}</p>
+              </button>
+            ))}
           </div>
         )}
 
