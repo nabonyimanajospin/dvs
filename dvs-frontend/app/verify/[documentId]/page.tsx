@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { Lock, KeyRound, RefreshCw, WifiOff } from "lucide-react";
 import VerificationResultCard from "@/components/verify/VerificationResultCard";
+import ConfirmPaperCard from "@/components/verify/ConfirmPaperCard";
 import VerificationQrModal from "@/components/verify/VerificationModal";
 import { resolveApiBase } from "@/lib/api";
 import { rememberVerification } from "@/lib/recent-verifications";
@@ -472,6 +473,8 @@ function VerifyDetailPageContent() {
             )}
           </>
         )}
+
+        {data.status === "VERIFIED" && <ConfirmPaperCard documentId={data.public_document_id} />}
 
         {/* Dispute option */}
         {data.status === "REVOKED" && (
