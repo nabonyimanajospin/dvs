@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import ActionMenu from "@/components/dashboard/ActionMenu";
 import { TableSkeleton } from "@/components/Skeleton";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
 import { apiFetchWithAuth } from "@/lib/api";
@@ -34,6 +35,12 @@ type UsersPayload = {
   delegations: DelegationRow[];
   actor_is_primary_admin: boolean;
 };
+
+/** A date and time in the form a browser's datetime-local box wants (local time, to the minute). */
+function toLocalInput(date: Date): string {
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 16);
+}
 
 export default function InstitutionUsersPage() {
   const router = useRouter();
@@ -215,6 +222,11 @@ export default function InstitutionUsersPage() {
     }
   }
 
+  const ROLE_LABEL: Record<string, string> = {
+    institution_admin: "Administrator",
+    registrar: "Registrar",
+    auditor: "Auditor",
+  };
   const ROLE_COLORS: Record<string, string> = {
     institution_admin: "bg-brand-100 text-brand-800",
     registrar: "bg-blue-100 text-blue-800",
@@ -272,49 +284,81 @@ export default function InstitutionUsersPage() {
 
         {actorIsPrimary && (
           <form onSubmit={handleGrantDelegation} className="mt-4 space-y-3 rounded-xl border border-slate-200 p-4">
-            <p className="text-sm font-semibold text-slate-800">Temporary admin access</p>
-            <p className="text-xs text-slate-600">
-              Only the primary administrator can grant temporary admin powers to a registrar or auditor (max 30 days).
-            </p>
-            <div className="flex flex-wrap gap-3">
-              <select
-                className="input min-w-[220px] flex-1"
-                value={delegateUserId}
-                onChange={(e) => setDelegateUserId(e.target.value)}
-                required
-              >
-                <option value="">Select user</option>
-                {delegateCandidates.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.email} ({u.role})
-                  </option>
-                ))}
-              </select>
-              <input
-                type="datetime-local"
-                className="input w-auto"
-                value={delegateExpires}
-                onChange={(e) => setDelegateExpires(e.target.value)}
-                required
-              />
-              <button type="submit" className="btn btn-primary" disabled={granting}>
-                {granting ? "Granting..." : "Grant"}
-              </button>
+            <div>
+              <p className="text-sm font-semibold text-slate-800">Temporary admin access</p>
+              <p className="mt-0.5 text-xs text-slate-600">
+                Lend a registrar or auditor administrator powers for a short time (up to 30 days), for example while you are away. They lose them automatically
+                on the date you choose, and you can take them back at any moment. Only the primary administrator can do this.
+              </p>
             </div>
-            {delegations.length > 0 && (
-              <ul className="space-y-2 text-sm text-slate-700">
-                {delegations.map((d) => (
-                  <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2">
-                    <span>
-                      {emailById[d.grantee_user_id] || d.grantee_user_id} until{" "}
-                      {new Date(d.expires_at).toLocaleString()}
-                    </span>
-                    <button type="button" className="btn btn-outline text-xs" onClick={() => void handleRevokeDelegation(d.id)}>
-                      Revoke
+            {delegateCandidates.length === 0 ? (
+              <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">
+                There is nobody to lend access to yet. Create a registrar or auditor above first.
+              </p>
+            ) : (
+              <>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="delegate-user" className="mb-1 block text-xs font-semibold text-slate-700">Who gets the powers?</label>
+                    <select id="delegate-user" className="input w-full" value={delegateUserId} onChange={(e) => setDelegateUserId(e.target.value)} required>
+                      <option value="">Choose a person…</option>
+                      {delegateCandidates.map((u) => (
+                        <option key={u.id} value={u.id}>{u.email} ({ROLE_LABEL[u.role] ?? u.role})</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="delegate-until" className="mb-1 block text-xs font-semibold text-slate-700">Until when?</label>
+                    <input
+                      id="delegate-until"
+                      type="datetime-local"
+                      className="input w-full"
+                      value={delegateExpires}
+                      min={toLocalInput(new Date())}
+                      max={toLocalInput(new Date(Date.now() + 30 * 86_400_000))}
+                      onChange={(e) => setDelegateExpires(e.target.value)}
+                      required
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs text-slate-500">Quick choice:</span>
+                  {[
+                    ["1 day", 1],
+                    ["1 week", 7],
+                    ["30 days", 30],
+                  ].map(([label, days]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      className="rounded-full border border-slate-300 px-3 py-1 text-xs font-medium text-slate-700 hover:border-brand-400 hover:text-brand-700"
+                      onClick={() => setDelegateExpires(toLocalInput(new Date(Date.now() + Number(days) * 86_400_000 - 60_000)))}
+                    >
+                      {label}
                     </button>
-                  </li>
-                ))}
-              </ul>
+                  ))}
+                  <button type="submit" className="btn btn-primary ml-auto" disabled={granting || !delegateUserId || !delegateExpires}>
+                    {granting ? "Granting..." : "Grant temporary access"}
+                  </button>
+                </div>
+              </>
+            )}
+            {delegations.length > 0 && (
+              <div className="border-t border-slate-100 pt-3">
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Currently lent</p>
+                <ul className="space-y-2 text-sm text-slate-700">
+                  {delegations.map((d) => (
+                    <li key={d.id} className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="min-w-0 break-words">
+                        <strong>{emailById[d.grantee_user_id] || "A user"}</strong> until {new Date(d.expires_at).toLocaleString()}
+                      </span>
+                      <button type="button" className="btn btn-outline text-xs" onClick={() => void handleRevokeDelegation(d.id)}>
+                        Take back now
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
           </form>
         )}
@@ -330,78 +374,61 @@ export default function InstitutionUsersPage() {
             <table className="min-w-full text-left text-sm">
               <thead className="border-b border-slate-200 text-slate-500">
                 <tr>
-                  <th className="py-3 pr-4 font-medium">Email</th>
+                  <th className="py-3 pr-4 font-medium">Person</th>
                   <th className="py-3 pr-4 font-medium">Role</th>
                   <th className="py-3 pr-4 font-medium">Status</th>
-                  <th className="py-3 pr-4 font-medium">Joined</th>
-                  <th className="py-3 pr-4 font-medium">Actions</th>
+                  <th className="hidden py-3 pr-4 font-medium sm:table-cell">Joined</th>
+                  <th className="relative py-3 text-right font-medium"><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
-                {users.map((u) => (
-                  <tr key={u.id} className="border-b border-slate-100 last:border-b-0">
-                    <td className="py-3 pr-4 text-slate-800">
-                      {u.email}
-                      {u.is_primary_admin ? (
-                        <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-slate-600">
-                          Primary
+                {users.map((u) => {
+                  const isYou = u.id === currentUser.id;
+                  const menu = [
+                    ...(!u.is_primary_admin
+                      ? [{ label: u.is_active ? "Disable account" : "Enable account", danger: u.is_active, disabled: togglingId === u.id, onSelect: () => setToggleTarget({ id: u.id, email: u.email, active: u.is_active }) }]
+                      : []),
+                    ...(!u.is_primary_admin && u.role !== "institution_admin"
+                      ? [{ label: "Change role", onSelect: () => setRoleTarget({ id: u.id, email: u.email, role: u.role }) }]
+                      : []),
+                    ...(!u.is_primary_admin
+                      ? [{ label: "Remove from institution", danger: true, disabled: removingId === u.id, onSelect: () => setRemoveTarget({ id: u.id, email: u.email }) }]
+                      : []),
+                  ];
+                  return (
+                    <tr key={u.id} className="border-b border-slate-100 last:border-b-0">
+                      <td className="py-3 pr-4 text-slate-800">
+                        <span className="break-all">{u.email}</span>
+                        {u.is_primary_admin && <span className="ml-2 whitespace-nowrap rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-slate-600">Primary</span>}
+                        {isYou && <span className="ml-2 whitespace-nowrap rounded-full bg-brand-50 px-2 py-0.5 text-[10px] font-semibold uppercase text-brand-700">You</span>}
+                      </td>
+                      <td className="py-3 pr-4">
+                        <span className={`inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${ROLE_COLORS[u.role] ?? "bg-slate-100 text-slate-700"}`}>
+                          {ROLE_LABEL[u.role] ?? u.role.replace("_", " ")}
                         </span>
-                      ) : null}
-                    </td>
-                    <td className="py-3 pr-4">
-                      <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${ROLE_COLORS[u.role] ?? "bg-slate-100 text-slate-700"}`}>
-                        {u.role.replace("_", " ")}
-                      </span>
-                    </td>
-                    <td className="py-3 pr-4">
-                      <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${u.is_active ? "bg-green-100 text-green-800" : "bg-red-100 text-red-700"}`}>
-                        {u.is_active ? "Active" : "Disabled"}
-                      </span>
-                    </td>
-                    <td className="py-3 pr-4 text-slate-500">{new Date(u.created_at).toLocaleDateString()}</td>
-                    <td className="py-3 pr-4">
-                      <div className="flex flex-wrap gap-2">
-                        {!u.is_primary_admin && (
+                      </td>
+                      <td className="py-3 pr-4">
+                        <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${u.is_active ? "bg-green-100 text-green-800" : "bg-red-100 text-red-700"}`}>
+                          {u.is_active ? "Active" : "Disabled"}
+                        </span>
+                      </td>
+                      <td className="hidden py-3 pr-4 text-slate-500 sm:table-cell">{new Date(u.created_at).toLocaleDateString()}</td>
+                      <td className="py-3">
+                        <div className="flex items-center justify-end gap-2">
                           <button
                             type="button"
-                            className={`btn text-xs ${u.is_active ? "btn-outline border-red-300 text-red-600 hover:bg-red-50" : "btn-outline border-green-300 text-green-600 hover:bg-green-50"}`}
-                            disabled={togglingId === u.id}
-                            onClick={() => setToggleTarget({ id: u.id, email: u.email, active: u.is_active })}
+                            className="btn btn-outline whitespace-nowrap text-xs"
+                            disabled={resettingId === u.id}
+                            onClick={() => setResetTarget({ id: u.id, email: u.email })}
                           >
-                            {togglingId === u.id ? "..." : u.is_active ? "Disable" : "Enable"}
+                            {resettingId === u.id ? "Resetting…" : "Reset password"}
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          className="btn btn-outline text-xs"
-                          disabled={resettingId === u.id}
-                          onClick={() => setResetTarget({ id: u.id, email: u.email })}
-                        >
-                          {resettingId === u.id ? "Resetting..." : "Reset Password"}
-                        </button>
-                        {!u.is_primary_admin && u.role !== "institution_admin" && (
-                          <button
-                            type="button"
-                            className="btn btn-outline text-xs"
-                            onClick={() => setRoleTarget({ id: u.id, email: u.email, role: u.role })}
-                          >
-                            Change role
-                          </button>
-                        )}
-                        {!u.is_primary_admin && (
-                          <button
-                            type="button"
-                            className="btn btn-outline text-xs border-red-300 text-red-600 hover:bg-red-50"
-                            disabled={removingId === u.id}
-                            onClick={() => setRemoveTarget({ id: u.id, email: u.email })}
-                          >
-                            {removingId === u.id ? "..." : "Remove"}
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                          <ActionMenu label={`More actions for ${u.email}`} items={menu} />
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
