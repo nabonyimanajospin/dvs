@@ -82,6 +82,9 @@ export type InstitutionBilling = {
   display_message: string;
   usage: {
     documents_this_month: number;
+    /** This period's limit: the plan's own, plus documents carried over from an early renewal. */
+    document_limit?: number | null;
+    carried_documents?: number;
     documents_total: number;
     users_total: number;
   };

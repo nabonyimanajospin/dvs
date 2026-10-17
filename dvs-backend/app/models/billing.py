@@ -67,6 +67,9 @@ class InstitutionSubscription(Base):
     current_period_end: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     payment_customer_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Documents left over from the previous period when the same plan was renewed before it ended. They add to
+    # the plan's own monthly limit for the current period only, and are 0 after any other change of plan.
+    carried_documents: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
 
     plan: Mapped["SubscriptionPlan"] = relationship("SubscriptionPlan")
 
