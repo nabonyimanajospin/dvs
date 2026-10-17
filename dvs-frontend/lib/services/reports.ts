@@ -1,4 +1,4 @@
-import { apiFetchWithAuth } from "@/lib/api";
+import { apiFetchWithAuth, resolveApiBase } from "@/lib/api";
 
 export type DayCount = { day: string; count: number };
 
@@ -7,7 +7,10 @@ export type ReportSummary = {
   issued: {
     total: number;
     by_type: Record<string, number>;
+    by_department?: Record<string, number>;
     by_status: Record<string, number>;
+    /** Submissions in the period that are still waiting for approval; they are not counted in `total`. */
+    waiting_approval?: number;
     by_day: DayCount[];
   };
   verifications: {
@@ -28,4 +31,33 @@ export async function getReportSummary(dateFrom?: string, dateTo?: string): Prom
   const res = await apiFetchWithAuth<ApiEnvelope<ReportSummary>>(`/documents/reports/summary${query ? `?${query}` : ""}`);
   if (!res.success) throw new Error(res.error?.message || "Could not load the report");
   return res.data;
+}
+
+
+export type CheckRow = { document_id: string; outcome: string; ip: string | null; checked_at: string };
+export type CheckPage = { total: number; limit: number; offset: number; items: CheckRow[] };
+
+/** The verification report: every check of this institution's documents in the period, newest first. */
+export async function listChecksInPeriod(dateFrom: string, dateTo: string, offset = 0, limit = 25): Promise<CheckPage> {
+  const params = new URLSearchParams({ date_from: dateFrom, date_to: dateTo, limit: String(limit), offset: String(offset) });
+  const res = await apiFetchWithAuth<ApiEnvelope<CheckPage>>(`/documents/verifications?${params.toString()}`);
+  if (!res.success) throw new Error(res.error?.message || "Could not load the verification report");
+  return res.data;
+}
+
+/** Save a CSV the server builds (the whole period, not only the rows on screen). */
+export async function downloadServerCsv(path: string, filename: string): Promise<void> {
+  const res = await fetch(`${resolveApiBase()}${path}`, { credentials: "include", cache: "no-store" });
+  if (!res.ok) {
+    const problem = await res.json().catch(() => ({}));
+    throw new Error(problem?.error?.message || problem?.detail || "The download failed.");
+  }
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }
