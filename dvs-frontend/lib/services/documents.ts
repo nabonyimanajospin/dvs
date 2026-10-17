@@ -1,5 +1,5 @@
 import { EMPTY_LOG_FILTERS, logFilterParams, type LogFilterValues } from "@/lib/log-filters";
-import { apiFetchWithAuth, resolveApiBase } from "@/lib/api";
+import { apiFetchWithAuth, getCsrfToken, resolveApiBase } from "@/lib/api";
 import type { ApiEnvelope } from "@/lib/api-types";
 
 type RegisterDocumentResult = {
@@ -67,7 +67,7 @@ export type BulkResult = {
   registered_count: number;
   failed_count: number;
   registered: BulkRegisteredItem[];
-  failed: { row: number; error: string }[];
+  failed: { row: number; error: string; filename?: string | null; holder_name?: string | null; student_number?: string | null }[];
   matched_students: number;
   new_students: number;
 };
@@ -87,6 +87,9 @@ type DocumentListOptions = {
   student_id?: string;
   limit?: number;
   offset?: number;
+  /** Only documents registered in this period (days as YYYY-MM-DD, both included). */
+  date_from?: string;
+  date_to?: string;
 };
 
 export async function listDocumentPage(options: DocumentListOptions = {}): Promise<DocumentListPage> {
@@ -94,6 +97,8 @@ export async function listDocumentPage(options: DocumentListOptions = {}): Promi
   if (options.search?.trim()) params.set("search", options.search.trim());
   if (options.status) params.set("status", options.status);
   if (options.student_id) params.set("student_id", options.student_id);
+  if (options.date_from) params.set("date_from", options.date_from);
+  if (options.date_to) params.set("date_to", options.date_to);
   params.set("limit", String(options.limit ?? 50));
   params.set("offset", String(options.offset ?? 0));
 
@@ -129,6 +134,8 @@ export type CertificateProposal = {
   student_email: string | null;
   reason: string;
   alternatives: CertificateAlternative[];
+  /** Set when this exact file is already registered: the ID it was registered under. */
+  existing_document_id?: string;
 };
 
 export type CertificateStudent = {
@@ -162,7 +169,14 @@ export async function matchCertificates(
 
 export async function registerMatchedCertificates(
   pdfFiles: File[],
-  assignments: { filename: string; student_number: string; document_type: string; qr_position?: string }[],
+  assignments: {
+    filename: string;
+    student_number: string;
+    document_type: string;
+    qr_position?: string;
+    shared?: boolean;
+    expires_at?: string | null;
+  }[],
   pdfZip?: File | null,
 ): Promise<BulkResult> {
   const form = new FormData();
@@ -299,8 +313,12 @@ export async function revokeDocument(publicDocumentId: string, reason: string): 
   return res.data;
 }
 
-export function getInstitutionAuditLogExportUrl(): string {
-  return `${resolveApiBase()}/documents/audit-logs/export`;
+export function getInstitutionAuditLogExportUrl(dateFrom?: string, dateTo?: string): string {
+  const params = new URLSearchParams();
+  if (dateFrom) params.set("date_from", dateFrom);
+  if (dateTo) params.set("date_to", dateTo);
+  const query = params.toString();
+  return `${resolveApiBase()}/documents/audit-logs/export${query ? `?${query}` : ""}`;
 }
 
 
@@ -335,4 +353,89 @@ export async function getDocumentHistory(publicDocumentId: string): Promise<Docu
 /** The page that shows one document and its history. */
 export function documentPageHref(publicDocumentId: string): string {
   return `/dashboard/documents/view?id=${encodeURIComponent(publicDocumentId)}`;
+}
+
+
+/** One certificate with a marked SIMULATION of the QR stamp in the chosen corner. Nothing is saved. */
+export async function previewStampOnCertificate(file: File, position: string): Promise<Blob> {
+  const form = new FormData();
+  form.append("pdf_file", file);
+  form.append("position", position);
+  const csrf = getCsrfToken("/documents/bulk/stamp-preview");
+  const res = await fetch(`${resolveApiBase()}/documents/bulk/stamp-preview`, {
+    method: "POST",
+    body: form,
+    credentials: "include",
+    cache: "no-store",
+    headers: csrf ? { "X-CSRF-Token": csrf } : undefined,
+  });
+  if (!res.ok) {
+    const problem = await res.json().catch(() => ({}));
+    throw new Error(problem?.error?.message || problem?.detail || "This file could not be previewed.");
+  }
+  return res.blob();
+}
+
+
+export type DocumentAllowance = {
+  /** False for registrars: their submissions wait for approval, and the limit applies when an administrator approves. */
+  applies: boolean;
+  kind: "plan" | "trial" | "none";
+  plan_name?: string | null;
+  limit: number | null;
+  used: number;
+  remaining: number | null;
+  days_left?: number | null;
+  period_ends?: string | null;
+  /** When counting began for the current period (the day the plan's payment was confirmed). */
+  period_started?: string | null;
+  /** Documents issued before that day: they belong to the trial or an earlier plan and are not counted. */
+  issued_before_period?: number;
+  carried?: number;
+  blocked: boolean;
+  blocked_reason?: string | null;
+};
+
+/** How many more documents this institution may issue now. */
+export async function getDocumentAllowance(): Promise<DocumentAllowance> {
+  const res = await apiFetchWithAuth<ApiEnvelope<DocumentAllowance>>("/documents/allowance");
+  if (!res.success) throw new Error(res.error?.message || "Could not check your document allowance");
+  return res.data;
+}
+
+
+export type IntegrityFinding = {
+  public_document_id: string;
+  holder_name: string;
+  document_type: string;
+  issue_year: number;
+  status: string;
+  kind: "tampered" | "unreadable" | "blank";
+  reason: string;
+};
+
+export type IntegrityResult = {
+  total: number;
+  offset: number;
+  next_offset: number | null;
+  checked: number;
+  fine: number;
+  /** Of the fine ones, how many have no stored file, so only the record and signature were checked. */
+  record_only: number;
+  tampered: number;
+  blank: number;
+  unreadable: number;
+  findings: IntegrityFinding[];
+  checked_at: string;
+};
+
+/** Re-check a page of issued documents against their signatures and stored files. Read-only. */
+export async function runIntegrityCheck(offset = 0, limit = 100): Promise<IntegrityResult> {
+  const res = await apiFetchWithAuth<ApiEnvelope<IntegrityResult>>("/documents/integrity-check", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ offset, limit }),
+  });
+  if (!res.success) throw new Error(res.error?.message || "The check could not be run");
+  return res.data;
 }

@@ -9,34 +9,40 @@ import {
   registerMatchedCertificates,
   type BulkResult,
   type CertificateProposal,
+  getDocumentAllowance,
   type CertificateStudent,
+  type DocumentAllowance,
 } from "@/lib/services/documents";
 import { showToast } from "@/lib/toast";
 import BulkDownloadButtons from "@/components/dashboard/BulkDownloadButtons";
-import QrPositionPicker from "@/components/dashboard/QrPositionPicker";
 import { resolveApiBase } from "@/lib/api";
 import { listStudentPage, type StudentListItem } from "@/lib/services/students";
-
-const DOCUMENT_TYPES = [
-  { code: "DEG", label: "Degree (DEG) — Bachelor, Master, PhD" },
-  { code: "CRT", label: "Certificate (CRT) — Completion, Achievement, Diploma" },
-  { code: "TRN", label: "Academic Transcript (TRN) — Official Grade Record" },
-  { code: "CRS", label: "Course certificate (CRS) — Short Course / Workshop" },
-  { code: "LIC", label: "Professional Licence (LIC) — Board Accreditation" },
-];
-
-type Choice = {
-  status: "pending" | "kept" | "left-out";
-  studentNumber: string | null;
-  documentType: string;
-};
+import { buildAssignments, isReady, itemsFromProposals, keepFirst, leaveOut, type MatchItem } from "@/lib/bulk-match";
+import { explainFailure, resultHeadline } from "@/lib/bulk-failures";
+import { NEVER_EXPIRES, validityProblem, validityToIso, type Validity } from "@/lib/bulk-validity";
+import MatchStep, { type OpenMode } from "./MatchStep";
+import PreviewStep from "./PreviewStep";
+import QrStep from "./QrStep";
+import QuotaDialog from "./QuotaDialog";
 
 type Props = {
   role: string;
 };
 
+type Phase = "upload" | "match" | "qr" | "preview" | "done";
+
+const STEPS = ["Upload", "Match people", "Add QR codes", "Preview", "Download"];
+const PHASE_STEP: Record<Phase, number> = { upload: 0, match: 1, qr: 2, preview: 3, done: 4 };
+const MAX_FILES = 200;
+const MAX_BYTES = 100 * 1024 * 1024;
+
 function fileKey(name: string) {
   return name.toLowerCase();
+}
+
+function readableSize(bytes: number) {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
 async function pdfsFromZip(zip: File): Promise<File[]> {
@@ -48,7 +54,7 @@ async function pdfsFromZip(zip: File): Promise<File[]> {
     const base = path.split("/").pop() || "";
     if (!base || base.startsWith(".") || !base.toLowerCase().endsWith(".pdf")) continue;
     total += data.byteLength;
-    if (pdfs.length >= 200 || total > 100 * 1024 * 1024) {
+    if (pdfs.length >= MAX_FILES || total > MAX_BYTES) {
       throw new Error("A batch can contain at most 200 PDFs, or 100 MB.");
     }
     const copy = new Uint8Array(data.byteLength);
@@ -60,77 +66,54 @@ async function pdfsFromZip(zip: File): Promise<File[]> {
   return pdfs;
 }
 
-const PICK_LIST_LIMIT = 100;
-
 export default function CertificateMatchPanel({ role }: Props) {
   const isAdmin = role === "institution_admin";
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [phase, setPhase] = useState<Phase>("upload");
   const [files, setFiles] = useState<File[]>([]);
   const [pdfZip, setPdfZip] = useState<File | null>(null);
-  const [proposals, setProposals] = useState<CertificateProposal[]>([]);
   const [students, setStudents] = useState<CertificateStudent[]>([]);
-  const [choices, setChoices] = useState<Record<string, Choice>>({});
-  const [step, setStep] = useState<"upload" | "review" | "check" | "done">("upload");
+  const [items, setItems] = useState<MatchItem[]>([]);
+  const [uploadedCount, setUploadedCount] = useState(0);
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const [openMode, setOpenMode] = useState<OpenMode>("edit");
+  const [reviewed, setReviewed] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
   const [recipientQuery, setRecipientQuery] = useState("");
   const [recipientHits, setRecipientHits] = useState<StudentListItem[]>([]);
   const [selectedRecipients, setSelectedRecipients] = useState<Record<string, StudentListItem>>({});
   const [searchingRecipients, setSearchingRecipients] = useState(false);
   const recipientSearchSequence = useRef(0);
-  const [checkIndex, setCheckIndex] = useState(0);
   const [termsAgreed, setTermsAgreed] = useState(false);
-  const [result, setResult] = useState<BulkResult | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [qrPosition, setQrPosition] = useState<string>("bottom_right");
+  const [result, setResult] = useState<BulkResult | null>(null);
+  const [downloadIds, setDownloadIds] = useState<string[]>([]);
+  const [allowance, setAllowance] = useState<DocumentAllowance | null>(null);
+  const [quotaOpen, setQuotaOpen] = useState(false);
+  // The batch rows sent to the server, in order, so a failed row number can be turned back into a file in the list.
+  const [sentKeys, setSentKeys] = useState<string[]>([]);
+  const [validity, setValidity] = useState<Validity>(NEVER_EXPIRES);
+
   const filesByName = useMemo(() => new Map(files.map((file) => [fileKey(file.name), file])), [files]);
-  const pending = proposals.filter((item) => choices[item.filename]?.status === "pending");
-  const kept = proposals.filter((item) => choices[item.filename]?.status === "kept");
-  const current = pending[0] ?? null;
-  const previewFile = step === "check"
-    ? filesByName.get(fileKey(kept[checkIndex]?.filename || ""))
-    : current ? filesByName.get(fileKey(current.filename)) : undefined;
-
-  useEffect(() => {
-    if (!previewFile) {
-      setPreviewUrl(null);
-      return;
-    }
-    const url = URL.createObjectURL(previewFile);
-    setPreviewUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [previewFile]);
-
-  function typeTaken(filename: string, studentNumber: string, documentType: string) {
-    return proposals.some((item) => {
-      if (item.filename === filename) return false;
-      const choice = choices[item.filename];
-      return choice?.status === "kept" && choice.studentNumber === studentNumber && choice.documentType === documentType;
-    });
-  }
-
-  function keep(filename: string, student: CertificateStudent, documentType: string) {
-    if (typeTaken(filename, student.student_number, documentType)) {
-      showToast(`${student.full_name} already has this document type in the batch. Choose another type or leave this file out.`, "error");
-      return;
-    }
-    setChoices((currentChoices) => ({
-      ...currentChoices,
-      [filename]: { status: "kept", studentNumber: student.student_number, documentType },
-    }));
-    setQuery("");
-  }
+  const readyItems = items.filter(isReady);
+  const overQuota = Boolean(
+    allowance?.applies && (allowance.blocked || (allowance.remaining !== null && readyItems.length > allowance.remaining)),
+  );
+  const leftOut = items.filter((item) => item.status === "left-out");
 
   async function addFiles(list: FileList | File[]) {
     const incoming = Array.from(list);
     setUploadError(null);
+    if (incoming.length === 0) return;
     if (incoming.some((file) => file.name.toLowerCase().endsWith(".zip")) && incoming.length !== 1) {
       setUploadError("Choose one ZIP, or select the PDF files together.");
       return;
     }
     const zip = incoming.length === 1 && incoming[0].name.toLowerCase().endsWith(".zip") ? incoming[0] : null;
     if (zip) {
-      if (zip.size > 100 * 1024 * 1024) {
+      if (zip.size > MAX_BYTES) {
         setUploadError("The ZIP is larger than the 100 MB upload limit.");
         return;
       }
@@ -141,29 +124,25 @@ export default function CertificateMatchPanel({ role }: Props) {
     }
     const next = [...files];
     const seen = new Set(next.map((file) => fileKey(file.name)));
-    try {
-      for (const file of incoming) {
-        const expanded = file.name.toLowerCase().endsWith(".zip") ? await pdfsFromZip(file) : [file];
-        for (const pdf of expanded) {
-          if (!pdf.name.toLowerCase().endsWith(".pdf")) {
-            showToast(`${pdf.name} is not a PDF.`, "error");
-            continue;
-          }
-          const key = fileKey(pdf.name);
-          if (seen.has(key)) {
-            showToast(`${pdf.name} is already in this batch.`, "error");
-            continue;
-          }
-          seen.add(key);
-          next.push(pdf);
-        }
+    for (const file of incoming) {
+      if (!file.name.toLowerCase().endsWith(".pdf")) {
+        showToast(`${file.name} is not a PDF.`, "error");
+        continue;
       }
-    } catch (err) {
-      setUploadError(err instanceof Error ? err.message : "The ZIP could not be opened.");
+      const key = fileKey(file.name);
+      if (seen.has(key)) {
+        showToast(`${file.name} is already in this batch.`, "error");
+        continue;
+      }
+      seen.add(key);
+      next.push(file);
+    }
+    if (next.length > MAX_FILES) {
+      setUploadError("A batch can contain at most 200 PDFs.");
       return;
     }
-    if (next.length > 200) {
-      setUploadError("A batch can contain at most 200 PDFs.");
+    if (next.reduce((sum, file) => sum + file.size, 0) > MAX_BYTES) {
+      setUploadError("A batch can be at most 100 MB. Split it into smaller batches or use a ZIP.");
       return;
     }
     setPdfZip(null);
@@ -183,25 +162,18 @@ export default function CertificateMatchPanel({ role }: Props) {
     try {
       const match = await matchCertificates(filesToRead, zipToRead, Object.keys(selectedRecipients));
       const previewFiles = zipToRead ? await pdfsFromZip(zipToRead) : filesToRead;
-      const initial: Record<string, Choice> = {};
-      for (const proposal of match.proposals) {
-        if (proposal.decision === "matched" && proposal.student_number) {
-          initial[proposal.filename] = { status: "kept", studentNumber: proposal.student_number, documentType: proposal.document_type };
-        } else if (proposal.decision === "duplicate-file") {
-          initial[proposal.filename] = { status: "left-out", studentNumber: null, documentType: proposal.document_type };
-        } else {
-          initial[proposal.filename] = { status: "pending", studentNumber: proposal.student_number, documentType: proposal.document_type };
-        }
-      }
-      setProposals(match.proposals);
+      const nextItems = itemsFromProposals(match.proposals as CertificateProposal[]);
+      const firstPending = nextItems.find((item) => item.status === "pending");
       setFiles(previewFiles);
       setStudents(match.students);
-      setChoices(initial);
+      setItems(nextItems);
+      setUploadedCount(match.proposals.length);
+      setReviewed([]);
       setTermsAgreed(false);
       setResult(null);
-      setCheckIndex(0);
-      const needsDecision = match.proposals.some((proposal) => initial[proposal.filename].status === "pending");
-      setStep(needsDecision ? "review" : "check");
+      setOpenKey(firstPending?.key ?? null);
+      setOpenMode("edit");
+      setPhase("match");
     } catch (err) {
       const message = err instanceof Error ? err.message : "The documents could not be read.";
       setUploadError(message);
@@ -211,30 +183,40 @@ export default function CertificateMatchPanel({ role }: Props) {
     }
   }
 
-  async function approveBatch() {
+  async function generate() {
+    // Check the allowance fresh: it may have changed since the preview opened.
+    let current = allowance;
+    try {
+      current = await getDocumentAllowance();
+      setAllowance(current);
+    } catch {
+      /* the server refuses an oversized batch itself, so a failed check is not fatal */
+    }
+    if (current?.applies && (current.blocked || (current.remaining !== null && readyItems.length > current.remaining))) {
+      setQuotaOpen(true);
+      return;
+    }
     if (!termsAgreed) {
       showToast("Confirm that these records are authorized before registering them.", "error");
       return;
     }
-    const assignments = kept.flatMap((proposal) => {
-      const choice = choices[proposal.filename];
-      if (!choice?.studentNumber) return [];
-      return [{
-        filename: proposal.filename,
-        student_number: choice.studentNumber,
-        document_type: choice.documentType,
-        qr_position: qrPosition,
-      }];
-    });
+    const problem = validityProblem(validity);
+    if (problem) {
+      showToast(problem, "error");
+      return;
+    }
+    const assignments = buildAssignments(items, qrPosition, validityToIso(validity));
     if (!assignments.length) {
       showToast("No document is paired with a person yet.", "error");
       return;
     }
     setLoading(true);
     try {
+      setSentKeys(items.filter(isReady).map((item) => item.key));
       const registered = await registerMatchedCertificates(pdfZip ? [] : files, assignments, pdfZip);
       setResult(registered);
-      setStep("done");
+      setDownloadIds(registered.registered.map((item) => item.public_document_id).filter(Boolean));
+      setPhase("done");
       if (registered.failed_count > 0) {
         showToast(
           registered.registered_count > 0
@@ -252,32 +234,49 @@ export default function CertificateMatchPanel({ role }: Props) {
     }
   }
 
+  /** Back to the batch with the documents that failed set aside, so the rest can be registered. */
+  function reviewFailed() {
+    if (!result) return;
+    const failedKeys = new Set(result.failed.map((item) => sentKeys[item.row - 1]).filter(Boolean));
+    setItems((current) => current.map((item) => (failedKeys.has(item.key) ? leaveOut([item], item.key)[0] : item)));
+    setResult(null);
+    setReviewed([]);
+    setOpenKey(null);
+    setPhase("match");
+  }
+
   function reset() {
     setFiles([]);
     setPdfZip(null);
-    setProposals([]);
     setStudents([]);
-    setChoices({});
-    setStep("upload");
+    setItems([]);
+    setUploadedCount(0);
+    setReviewed([]);
+    setOpenKey(null);
+    setPhase("upload");
     setResult(null);
+    setDownloadIds([]);
     setUploadError(null);
     setTermsAgreed(false);
     setSelectedRecipients({});
     setRecipientQuery("");
+    setValidity(NEVER_EXPIRES);
   }
 
-  const selectedType = current ? choices[current.filename]?.documentType || current.document_type : "CRT";
-  const search = query.trim().toLowerCase();
-  const suggestedNumbers = new Set((current?.alternatives || []).map((item) => item.student_number));
-  // With nothing typed the whole register is listed (A to Z) so a person can simply be picked;
-  // typing narrows the same list. Long registers scroll, so only the first PICK_LIST_LIMIT are drawn.
-  const matchesSearch = (student: CertificateStudent) =>
-    !search || [student.full_name, student.student_number, student.email || "", student.department || ""].join(" ").toLowerCase().includes(search);
-  const allHits = [...students]
-    .filter(matchesSearch)
-    .filter((student) => !suggestedNumbers.has(student.student_number))
-    .sort((left, right) => left.full_name.localeCompare(right.full_name));
-  const searchHits = allHits.slice(0, PICK_LIST_LIMIT);
+  function openForEdit(key: string) {
+    setOpenKey(key);
+    setOpenMode("edit");
+    setPhase("match");
+  }
+
+  useEffect(() => {
+    if (phase !== "match" && phase !== "preview") return;
+    let cancelled = false;
+    getDocumentAllowance()
+      .then((value) => { if (!cancelled) setAllowance(value); })
+      .catch(() => { if (!cancelled) setAllowance(null); });
+    return () => { cancelled = true; };
+  }, [phase]);
 
   useEffect(() => {
     const search = recipientQuery.trim();
@@ -302,34 +301,41 @@ export default function CertificateMatchPanel({ role }: Props) {
       });
   }, [recipientQuery]);
 
+  const recipientCount = Object.keys(selectedRecipients).length;
+
   return (
     <div className="space-y-6">
-      <ol aria-label="Document registration steps" className="grid grid-cols-3 gap-2 text-xs sm:text-sm">
-        {[
-          [1, "Choose recipients and upload"],
-          [2, "Review matches"],
-          [3, "Confirm registration"],
-        ].map(([number, label]) => {
-          const activeStep = step === "upload" ? 1 : step === "review" ? 2 : step === "check" ? 3 : 4;
-          const active = Number(number) === activeStep;
-          const complete = Number(number) < activeStep;
+      <ol aria-label="Document registration steps" className="grid grid-cols-5 gap-2 text-xs sm:text-sm">
+        {STEPS.map((label, number) => {
+          const activeStep = PHASE_STEP[phase];
+          const active = number === activeStep;
+          const complete = number < activeStep;
           return (
-            <li key={number} aria-current={active ? "step" : undefined} className={`rounded-lg border px-3 py-2 ${active ? "border-brand-300 bg-brand-50 font-semibold text-brand-800" : complete ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-slate-200 bg-white text-slate-500"}`}>
-              <span className="mr-1">{complete ? "✓" : number}.</span>{label}
+            <li
+              key={label}
+              aria-current={active ? "step" : undefined}
+              className={`rounded-lg border px-2 py-2 text-center sm:px-3 ${active ? "border-brand-300 bg-brand-50 font-semibold text-brand-800" : complete ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-slate-200 bg-white text-slate-500"}`}
+            >
+              <span className="mr-1">{complete ? "✓" : number + 1}.</span>
+              {label}
             </li>
           );
         })}
       </ol>
-      {step === "upload" && (
+
+      {phase === "upload" && (
         <div className="card space-y-5">
           <div>
-            <h2 className="text-lg font-bold text-slate-900">Choose recipients and documents</h2>
+            <h2 className="text-lg font-bold text-slate-900">Upload the documents</h2>
             <p className="mt-1 text-sm text-slate-600">
-              Search and select the people for this batch, or leave the list empty to match against the full student register. Then choose several document PDFs or one ZIP; matching starts automatically.
+              Drop one PDF, many PDFs, or one ZIP. Each is read and matched to a person already on your student register. You then check anything uncertain, place the QR code, preview, and download the stamped files.
             </p>
           </div>
+
           <div className="space-y-3">
-            <label className="block text-sm font-medium text-slate-800" htmlFor="bulk-recipient-search">Who should receive these documents? <span className="font-normal text-slate-500">Optional</span></label>
+            <label className="block text-sm font-medium text-slate-800" htmlFor="bulk-recipient-search">
+              Who should receive these documents? <span className="font-normal text-slate-500">Optional</span>
+            </label>
             <p className="text-xs text-slate-500">Select people to limit matching to this group. Leave it empty to search your full student register.</p>
             <input
               id="bulk-recipient-search"
@@ -342,46 +348,43 @@ export default function CertificateMatchPanel({ role }: Props) {
             {searchingRecipients && <p className="text-xs text-slate-500">Searching the student register...</p>}
             {recipientHits.length > 0 && (
               <ul className="max-h-52 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200">
-                {recipientHits.map((student) => {
-                  const selected = Boolean(selectedRecipients[student.id]);
-                  return (
-                    <li key={student.id}>
-                      <label className="flex w-full cursor-pointer items-center gap-3 px-3 py-2 text-left hover:bg-slate-50">
-                        <input
-                          type="checkbox"
-                          checked={selected}
-                          className="h-4 w-4 rounded border-slate-300 text-brand-600"
-                          onChange={() => setSelectedRecipients((currentRecipients) => {
-                            const next = { ...currentRecipients };
-                            if (next[student.id]) delete next[student.id];
-                            else if (Object.keys(next).length >= 1000) {
-                              showToast("Select no more than 1,000 students for one batch.", "error");
-                            } else next[student.id] = student;
-                            return next;
-                          })}
-                        />
-                        <span className="min-w-0">
-                          <span className="block truncate text-sm font-medium text-slate-900">{student.full_name}</span>
-                          <span className="block text-xs text-slate-500">{student.student_number}{student.program ? ` - ${student.program}` : ""}</span>
-                        </span>
-                      </label>
-                    </li>
-                  );
-                })}
+                {recipientHits.map((student) => (
+                  <li key={student.id}>
+                    <label className="flex w-full cursor-pointer items-center gap-3 px-3 py-2 text-left hover:bg-slate-50">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(selectedRecipients[student.id])}
+                        className="h-4 w-4 rounded border-slate-300 text-brand-600"
+                        onChange={() => setSelectedRecipients((current) => {
+                          const next = { ...current };
+                          if (next[student.id]) delete next[student.id];
+                          else if (Object.keys(next).length >= 1000) {
+                            showToast("Select no more than 1,000 students for one batch.", "error");
+                          } else next[student.id] = student;
+                          return next;
+                        })}
+                      />
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-medium text-slate-900">{student.full_name}</span>
+                        <span className="block text-xs text-slate-500">{student.student_number}{student.program ? ` - ${student.program}` : ""}</span>
+                      </span>
+                    </label>
+                  </li>
+                ))}
               </ul>
             )}
             {recipientQuery.trim().length >= 2 && !searchingRecipients && recipientHits.length === 0 && (
               <p className="text-sm text-slate-500">No students found. Check the name or student number.</p>
             )}
-            {Object.keys(selectedRecipients).length > 0 && (
+            {recipientCount > 0 && (
               <div className="flex flex-wrap gap-2" aria-label="Selected recipients">
                 {Object.values(selectedRecipients).map((student) => (
                   <button
                     key={student.id}
                     type="button"
                     className="rounded-full bg-brand-50 px-3 py-1 text-xs font-medium text-brand-800"
-                    onClick={() => setSelectedRecipients((currentRecipients) => {
-                      const next = { ...currentRecipients };
+                    onClick={() => setSelectedRecipients((current) => {
+                      const next = { ...current };
                       delete next[student.id];
                       return next;
                     })}
@@ -393,32 +396,57 @@ export default function CertificateMatchPanel({ role }: Props) {
               </div>
             )}
           </div>
-          <label className="block cursor-pointer rounded-lg border border-dashed border-slate-300 bg-slate-50 p-8 text-center">
-            <span className="text-sm font-semibold text-slate-800">{loading ? "Uploading and matching documents..." : "Choose PDF documents or one ZIP"}</span>
+
+          <div
+            role="button"
+            tabIndex={0}
+            aria-disabled={loading}
+            onClick={() => { if (!loading) inputRef.current?.click(); }}
+            onKeyDown={(event) => { if (!loading && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); inputRef.current?.click(); } }}
+            onDragOver={(event) => { event.preventDefault(); if (!loading) setDragging(true); }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(event) => {
+              event.preventDefault();
+              setDragging(false);
+              if (!loading) void addFiles(event.dataTransfer.files);
+            }}
+            className={`cursor-pointer rounded-xl border-2 border-dashed px-6 py-12 text-center transition ${dragging ? "border-brand-600 bg-brand-50" : "border-slate-300 bg-slate-50 hover:border-brand-500"} ${loading ? "cursor-wait opacity-80" : ""}`}
+          >
+            {loading ? (
+              <div className="flex flex-col items-center gap-2">
+                <div className="h-8 w-8 animate-spin rounded-full border-2 border-brand-600 border-t-transparent" />
+                <p className="text-sm font-semibold text-slate-800">Uploading and matching documents…</p>
+              </div>
+            ) : (
+              <>
+                <p className="text-lg font-semibold text-slate-900">Drop the documents here, or click to choose</p>
+                <p className="mt-1 text-sm text-slate-600">One PDF, many PDFs, or one ZIP of PDFs · up to 200 files or 100 MB · matching starts automatically</p>
+              </>
+            )}
             <input
+              ref={inputRef}
               type="file"
               accept="application/pdf,.pdf,application/zip,.zip"
               multiple
               className="sr-only"
               disabled={loading}
+              onClick={(event) => event.stopPropagation()}
               onChange={(event) => {
                 if (event.target.files) void addFiles(event.target.files);
                 event.target.value = "";
               }}
             />
-          </label>
+          </div>
+
           <p role="status" aria-live="polite" className="text-sm text-slate-600">
             {loading
               ? "Uploading your files securely and checking each document for a student match. This may take a little while for large files."
               : pdfZip
-                ? `Selected ZIP: ${pdfZip.name}`
+                ? `Selected ZIP: ${pdfZip.name} (${readableSize(pdfZip.size)})`
                 : files.length > 0
-                  ? `${files.length} document PDF${files.length === 1 ? "" : "s"} selected.`
-                  : "Choose one or more PDFs, or one ZIP containing PDFs. Matching starts after selection."}
+                  ? `${files.length} document PDF${files.length === 1 ? "" : "s"} selected (${readableSize(files.reduce((sum, file) => sum + file.size, 0))}).`
+                  : "People must already be on the student register. Nothing is saved until you generate the documents."}
           </p>
-          {files.length > 0 && (
-            <p className="text-sm text-slate-700">{files.length} document PDF{files.length === 1 ? "" : "s"} selected.</p>
-          )}
           {uploadError && (
             <div role="alert" className="space-y-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
               <p><span className="font-semibold">Upload or matching failed.</span> {uploadError}</p>
@@ -431,295 +459,188 @@ export default function CertificateMatchPanel({ role }: Props) {
           )}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <Link href="/dashboard/students" className="text-sm font-medium text-brand-700 underline">Open the student register</Link>
-            {Object.keys(selectedRecipients).length > 0 && (
-              <span className="text-sm text-slate-600">Matching against {Object.keys(selectedRecipients).length} selected student{Object.keys(selectedRecipients).length === 1 ? "" : "s"}</span>
+            {recipientCount > 0 && (
+              <span className="text-sm text-slate-600">Matching against {recipientCount} selected student{recipientCount === 1 ? "" : "s"}</span>
             )}
           </div>
         </div>
       )}
 
-      {step === "review" && current && (
+      {phase === "match" && (
+        <MatchStep
+          items={items}
+          onChange={setItems}
+          students={students}
+          filesByName={filesByName}
+          uploadedCount={uploadedCount}
+          reviewed={reviewed}
+          onReview={(key) => setReviewed((current) => (current.includes(key) ? current : [...current, key]))}
+          onUnreview={(keys) => setReviewed((current) => (keys === "all" ? [] : current.filter((key) => !keys.includes(key))))}
+          openKey={openKey}
+          openMode={openMode}
+          onOpen={(key, mode) => { setOpenKey(key); setOpenMode(mode); }}
+          onContinue={() => setPhase("qr")}
+          onReset={reset}
+        />
+      )}
+
+      {phase === "qr" && (
+        <QrStep
+          items={readyItems}
+          students={students}
+          filesByName={filesByName}
+          qrPosition={qrPosition}
+          onQrPosition={setQrPosition}
+          onBack={() => setPhase("match")}
+          onNext={() => setPhase("preview")}
+        />
+      )}
+
+      {phase === "preview" && (
+        <PreviewStep
+          items={readyItems}
+          leftOut={leftOut}
+          students={students}
+          filesByName={filesByName}
+          qrPosition={qrPosition}
+          reviewed={reviewed}
+          onReview={(key) => setReviewed((current) => (current.includes(key) ? current : [...current, key]))}
+          onEdit={openForEdit}
+          onChangeQr={() => setPhase("qr")}
+          onBackToMatching={() => setPhase("match")}
+          isAdmin={isAdmin}
+          allowance={allowance}
+          overQuota={overQuota}
+          validity={validity}
+          onValidity={setValidity}
+          termsAgreed={termsAgreed}
+          onTerms={setTermsAgreed}
+          loading={loading}
+          onGenerate={() => void generate()}
+        />
+      )}
+
+      {quotaOpen && allowance && (
+        <QuotaDialog
+          allowance={allowance}
+          needed={readyItems.length}
+          canManageBilling={isAdmin}
+          onClose={() => setQuotaOpen(false)}
+          onKeepFirst={(count) => {
+            setItems((current) => keepFirst(current, count));
+            setReviewed([]);
+            setQuotaOpen(false);
+          }}
+          onBackToMatching={() => { setQuotaOpen(false); setPhase("match"); }}
+        />
+      )}
+
+      {phase === "done" && result && (
         <div className="card space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-bold text-slate-900">{titleFor(current.decision)}</h2>
-            <p className="text-sm text-slate-500">{pending.length} still to decide · {kept.length} paired</p>
-          </div>
-          <div className="grid gap-4 lg:grid-cols-2">
-            <iframe title={current.filename} src={previewUrl || undefined} className="h-[520px] w-full rounded-lg border border-slate-200 bg-white" />
-            <div className="space-y-3">
-              <p className="text-sm text-slate-700">{current.reason}</p>
-              <p className="text-sm text-slate-600">
-                The document says: <span className="font-semibold text-slate-900">{current.extracted_name || "no name"}</span>
-                {current.extracted_student_number ? ` · ${current.extracted_student_number}` : ""}
-              </p>
-              <div className="space-y-1">
-                <label className="block text-xs font-semibold text-slate-700">Document Type</label>
-                <select
-                  className="input cursor-pointer bg-white text-slate-900 text-xs py-2 font-medium"
-                  value={selectedType}
-                  onChange={(e) => {
-                    const newType = e.target.value;
-                    setChoices((currentChoices) => {
-                      const prev = currentChoices[current.filename] || {
-                        status: current.decision === "matched" ? "kept" : "pending",
-                        studentNumber: current.student_number,
-                        documentType: current.document_type,
-                      };
-                      return {
-                        ...currentChoices,
-                        [current.filename]: { ...prev, documentType: newType },
-                      };
-                    });
-                  }}
-                >
-                  {DOCUMENT_TYPES.map((type) => (
-                    <option key={type.code} value={type.code} className="bg-white text-slate-900 py-1">
-                      {type.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {current.alternatives.map((alternative) => {
-                const student = students.find((item) => item.student_number === alternative.student_number) || {
-                  student_number: alternative.student_number,
-                  full_name: alternative.full_name,
-                  email: alternative.email,
-                  department: null,
-                };
-                return (
-                  <PersonButton
-                    key={alternative.student_number}
-                    student={student}
-                    disabled={typeTaken(current.filename, student.student_number, selectedType)}
-                    onClick={() => keep(current.filename, student, selectedType)}
-                  />
-                );
-              })}
-              <input
-                className="input"
-                placeholder="Search the register by name, student ID, or email"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-              {searchHits.length > 0 && (
-                <p className="text-xs font-semibold text-slate-600">
-                  {search ? `${allHits.length} on the register match` : `Everyone on the register (${allHits.length}). Pick the right person.`}
-                </p>
-              )}
-              <div className="max-h-80 space-y-2 overflow-y-auto pr-1">
-                {searchHits.map((student) => (
-                  <PersonButton
-                    key={student.student_number}
-                    student={student}
-                    disabled={typeTaken(current.filename, student.student_number, selectedType)}
-                    onClick={() => keep(current.filename, student, selectedType)}
-                  />
-                ))}
-                {allHits.length > searchHits.length && (
-                  <p className="text-xs text-slate-500">Showing the first {PICK_LIST_LIMIT}. Type a name, student ID or email to narrow it down.</p>
+          {(() => {
+            const headline = resultHeadline(result.registered_count, result.failed_count);
+            return (
+              <div>
+                <h2 className={`text-lg font-bold ${headline.tone === "bad" ? "text-red-800" : headline.tone === "warn" ? "text-amber-800" : "text-slate-900"}`}>
+                  {headline.text}
+                </h2>
+                {result.registered_count > 0 ? (
+                  <p className="text-sm text-slate-600">
+                    {isAdmin
+                      ? "Each registered document has its own ID, cryptographic seal and verification QR code, and is on its holder's account. Choose what to download."
+                      : "These records stay pending until an institution administrator approves them."}
+                  </p>
+                ) : (
+                  <p className="text-sm text-slate-600">None of the documents in this batch could be registered. Nothing was issued and nothing was counted against your plan. See why below.</p>
                 )}
               </div>
-              {students.length === 0 && (
-                <p className="text-sm text-slate-600">
-                  Nobody is on the student register yet. <Link href="/dashboard/students" className="font-medium text-brand-700 underline">Add students first</Link>.
-                </p>
-              )}
-              <button
-                type="button"
-                className="btn btn-outline w-full"
-                onClick={() => setChoices((currentChoices) => ({
-                  ...currentChoices,
-                  [current.filename]: { ...currentChoices[current.filename], status: "left-out", studentNumber: null },
-                }))}
-              >
-                Leave this file out
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {step === "review" && !current && kept.length === 0 && (
-        <div className="card space-y-2">
-          <h2 className="text-lg font-bold text-slate-900">Nothing in this batch can be registered</h2>
-          <p className="text-sm text-slate-600">Identical copies are left out. A document is registered only after it is paired with someone already on the student register.</p>
-        </div>
-      )}
-
-      {(step === "review" || step === "check") && kept.length > 0 && step === "review" && pending.length === 0 && (
-        <div className="card space-y-3">
-          <h2 className="text-lg font-bold text-slate-900">Every document has a decision</h2>
-          <button type="button" className="btn btn-primary" onClick={() => { setCheckIndex(0); setStep("check"); }}>
-            Review the documents
-          </button>
-        </div>
-      )}
-
-      {step === "review" && pending.length === 0 && kept.length > 0 && (
-        <PairedList proposals={proposals} choices={choices} students={students} onChange={(filename) => {
-          setChoices((currentChoices) => ({
-            ...currentChoices,
-            [filename]: { ...currentChoices[filename], status: "pending", studentNumber: null },
-          }));
-        }} />
-      )}
-
-      {step === "review" && pending.length > 0 && kept.length > 0 && (
-        <PairedList proposals={kept} choices={choices} students={students} onChange={(filename) => {
-          setChoices((currentChoices) => ({
-            ...currentChoices,
-            [filename]: { ...currentChoices[filename], status: "pending", studentNumber: null },
-          }));
-        }} />
-      )}
-
-      {step === "check" && (
-        <div className="card space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-bold text-slate-900">Look through the batch</h2>
-            <p className="text-sm text-slate-500">{kept.length === 0 ? "Nothing to register" : `${checkIndex + 1} of ${kept.length}`}</p>
-          </div>
-          {kept.length > 0 && (
+            );
+          })()}
+          {result.registered.length > 0 && (
             <>
-              <p className="text-sm text-slate-700">{keptLabel(kept[checkIndex], choices, students)}</p>
-              <iframe title={kept[checkIndex].filename} src={previewUrl || undefined} className="h-[520px] w-full rounded-lg border border-slate-200 bg-white" />
-              <div className="flex gap-2">
-                <button type="button" className="btn btn-outline" disabled={checkIndex === 0} onClick={() => setCheckIndex((index) => index - 1)}>Previous</button>
-                <button type="button" className="btn btn-outline" disabled={checkIndex >= kept.length - 1} onClick={() => setCheckIndex((index) => index + 1)}>Next</button>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="flex items-center gap-2 text-sm font-semibold text-slate-800">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4"
+                    checked={downloadIds.length === result.registered.length}
+                    onChange={() => setDownloadIds(downloadIds.length === result.registered.length ? [] : result.registered.map((item) => item.public_document_id))}
+                  />
+                  {downloadIds.length === result.registered.length ? "All selected" : `${downloadIds.length} of ${result.registered.length} selected`}
+                </label>
               </div>
+              <ul className="max-h-96 space-y-2 overflow-y-auto text-sm">
+                {result.registered.map((item) => (
+                  <li key={item.public_document_id || item.row} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2">
+                    <label className="flex min-w-0 items-center gap-3">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4"
+                        aria-label={`Select ${item.holder_name}`}
+                        checked={downloadIds.includes(item.public_document_id)}
+                        onChange={() => setDownloadIds((current) => (current.includes(item.public_document_id) ? current.filter((id) => id !== item.public_document_id) : [...current, item.public_document_id]))}
+                      />
+                      <span className="min-w-0">
+                        <span className="font-semibold text-slate-900">{item.holder_name}</span>
+                        <span className="text-slate-500"> · {item.document_type} · {item.public_document_id}</span>
+                      </span>
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <StatusBadge status={item.status === "active" ? "ACTIVE" : "PENDING_APPROVAL"} />
+                      {item.public_document_id && (
+                        <a
+                          href={`${resolveApiBase()}/documents/${encodeURIComponent(item.public_document_id)}/download`}
+                          download
+                          className="btn btn-outline btn-sm py-1 text-xs"
+                        >
+                          Download PDF
+                        </a>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
             </>
           )}
-
-          <QrPositionPicker value={qrPosition} onChange={setQrPosition} />
-
-          <p className="text-sm text-slate-600">
-            {isAdmin
-              ? "You are an institution administrator, so a registered document is available to the holder immediately. They sign in with the email already on the student register."
-              : "You are a registrar, so these records wait for an institution administrator to approve them. The holder can open the document after that approval."}
-          </p>
-          <label className="flex items-center gap-2 text-sm text-slate-800">
-            <input type="checkbox" className="h-4 w-4 rounded border-slate-300 text-brand-600" checked={termsAgreed} onChange={(event) => setTermsAgreed(event.target.checked)} />
-            I confirm that these document records are authorized for issuance.
-          </label>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className="btn btn-outline" onClick={() => setStep("review")}>Back to decisions</button>
-            <button type="button" className="btn btn-primary" disabled={loading || kept.length === 0} onClick={() => void approveBatch()}>
-              {loading ? "Registering & Stamping..." : "Approve and register batch"}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {step === "done" && result && (
-        <div className="card space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-bold text-slate-900">
-                {result.registered_count} document{result.registered_count === 1 ? "" : "s"} registered &amp; stamped
-              </h2>
-              <p className="text-sm text-slate-600">
-                {isAdmin
-                  ? "Every document has received its unique verification QR code and cryptographic seal."
-                  : "These records stay pending until an institution administrator approves them."}
-              </p>
-            </div>
-          </div>
-          <ul className="space-y-2 text-sm">
-            {result.registered.map((item) => (
-              <li key={item.public_document_id || item.row} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2">
-                <span>
-                  <span className="font-semibold text-slate-900">{item.holder_name}</span>
-                  <span className="text-slate-500"> · {item.document_type} · {item.public_document_id}</span>
-                </span>
-                <div className="flex items-center gap-2">
-                  <StatusBadge status={item.status === "active" ? "ACTIVE" : "PENDING_APPROVAL"} />
-                  {item.public_document_id && (
-                    <a
-                      href={`${resolveApiBase()}/documents/${encodeURIComponent(item.public_document_id)}/download`}
-                      download
-                      className="btn btn-outline btn-sm text-xs py-1"
-                    >
-                      Download PDF
-                    </a>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
           {result.failed.length > 0 && (
-            <ul className="space-y-1 text-sm text-red-700">
-              {result.failed.map((item) => <li key={`${item.row}-${item.error}`}>{item.error}</li>)}
-            </ul>
+            <section aria-label="Documents that were not registered" className="space-y-2">
+              <h3 className="text-sm font-bold text-slate-900">Not registered ({result.failed.length})</h3>
+              <ul className="space-y-2">
+                {result.failed.map((item) => {
+                  const why = explainFailure(item.error);
+                  return (
+                    <li key={`${item.row}-${item.error}`} className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm">
+                      <p className="break-words font-semibold text-red-900">
+                        {item.holder_name || item.student_number || "A document"}
+                        {item.filename ? <span className="font-normal text-red-800"> · {item.filename}</span> : null}
+                      </p>
+                      <p className="mt-0.5 font-medium text-red-900">{why.title}</p>
+                      <p className="text-red-800">{why.advice}</p>
+                      {why.existingId && (
+                        <Link href={`/dashboard/documents/view?id=${encodeURIComponent(why.existingId)}`} className="mt-1 inline-block font-mono text-xs font-semibold text-red-900 underline">
+                          Open {why.existingId}
+                        </Link>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
           )}
-          {result.registered_count > 1 && (
-            <BulkDownloadButtons
-              count={result.registered_count}
-              documentIds={result.registered.map((item) => item.public_document_id).filter(Boolean) as string[]}
-            />
+          {downloadIds.length > 0 ? (
+            <BulkDownloadButtons key={downloadIds.join("|")} count={downloadIds.length} documentIds={downloadIds} />
+          ) : (
+            result.registered.length > 0 && <p className="text-xs text-slate-500">Tick at least one document to download.</p>
           )}
           <div className="flex flex-wrap gap-3 pt-2">
-            <button type="button" className="btn btn-outline" onClick={reset}>Register another batch</button>
+            {result.failed.length > 0 && (
+              <button type="button" className="btn btn-primary" onClick={reviewFailed}>Back to the batch to fix these</button>
+            )}
+            <Link href="/dashboard/documents" className="btn btn-outline">Open the register</Link>
+            <button type="button" className="btn btn-outline" onClick={reset}>Start another batch</button>
           </div>
         </div>
       )}
-
-      {step !== "upload" && step !== "done" && (
-        <button type="button" className="text-sm font-medium text-slate-500 underline" onClick={reset}>Start again</button>
-      )}
-    </div>
-  );
-}
-
-function titleFor(decision: string) {
-  if (decision === "blank") return "This document has no name";
-  if (decision === "ambiguous") return "Choose the student ID";
-  if (decision === "unmatched") return "This name is not on the register";
-  if (decision === "already-has-certificate") return "This person already has this document type";
-  if (decision === "review") return "The name is close. Choose the person.";
-  return "Choose the person";
-}
-
-function keptLabel(proposal: CertificateProposal, choices: Record<string, Choice>, students: CertificateStudent[]) {
-  const choice = choices[proposal.filename];
-  const student = students.find((item) => item.student_number === choice?.studentNumber);
-  const type = DOCUMENT_TYPES.find((item) => item.code === choice?.documentType)?.label || choice?.documentType;
-  if (!student) return proposal.filename;
-  return `${student.full_name} · ${student.student_number} · ${student.email || "no email yet"} · ${type}`;
-}
-
-function PersonButton({ student, disabled, onClick }: { student: CertificateStudent; disabled: boolean; onClick: () => void }) {
-  return (
-    <button type="button" className="btn btn-outline h-auto w-full justify-start whitespace-normal py-3 text-left" disabled={disabled} onClick={onClick}>
-      <span className="block font-semibold">{student.full_name}</span>
-      <span className="block text-xs font-normal text-slate-500">
-        {student.student_number} · {student.email || "No email yet. Add one on the student register before this person can sign in."}
-      </span>
-    </button>
-  );
-}
-
-function PairedList({
-  proposals,
-  choices,
-  students,
-  onChange,
-}: {
-  proposals: CertificateProposal[];
-  choices: Record<string, Choice>;
-  students: CertificateStudent[];
-  onChange: (filename: string) => void;
-}) {
-  const paired = proposals.filter((item) => choices[item.filename]?.status === "kept");
-  if (!paired.length) return null;
-  return (
-    <div className="card space-y-2">
-      <h3 className="text-sm font-semibold text-slate-900">Paired</h3>
-      {paired.map((item) => (
-        <div key={item.filename} className="flex items-center justify-between gap-3 text-sm">
-          <span>{keptLabel(item, choices, students)}</span>
-          <button type="button" className="text-brand-700 underline" onClick={() => onChange(item.filename)}>Change</button>
-        </div>
-      ))}
     </div>
   );
 }
