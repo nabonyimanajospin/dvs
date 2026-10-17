@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
+import AccountMenu from "@/components/dashboard/AccountMenu";
 import ResponsiveNavShell from "@/components/ResponsiveNavShell";
 import { clearAccessToken } from "@/lib/auth";
 import { apiFetch } from "@/lib/api";
@@ -146,12 +147,12 @@ export default function NavLinks() {
         <Link href="/verify" className="text-slate-700 hover:text-brand-700" onClick={closeMobile}>
           Verify
         </Link>
-        <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium uppercase tracking-wide text-slate-600">
-          {user.role.replace("_", " ")}
-        </span>
-        <button className="text-slate-700 hover:text-brand-700" onClick={handleLogout} type="button">
-          Logout
-        </button>
+        <div className="hidden md:block">
+          <AccountMenu user={user} onSignOut={handleLogout} />
+        </div>
+        <div className="md:hidden">
+          <AccountMenu user={user} onSignOut={handleLogout} variant="list" onNavigate={closeMobile} />
+        </div>
       </ResponsiveNavShell>
     );
   }

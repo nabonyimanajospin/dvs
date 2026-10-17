@@ -79,7 +79,7 @@ async function fetchWithTimeout(url: string, init?: RequestInit): Promise<Respon
   }
 }
 
-function getCsrfToken(path: string): string | null {
+export function getCsrfToken(path: string): string | null {
   if (typeof document === "undefined") return null;
   // R07: Prefer holder CSRF token for student portal requests, otherwise staff token
   const isStudent = path.startsWith("/student-portal/");

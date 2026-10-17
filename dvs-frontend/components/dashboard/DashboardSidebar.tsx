@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-import DashboardOverflowMenu from "@/components/dashboard/DashboardOverflowMenu";
 import { getDashboardNavItems, isDashboardNavActive } from "@/lib/permissions";
 import { getEffectiveRole } from "@/lib/services/auth";
 import { useCollapsibleSidebar } from "@/lib/hooks/useCollapsibleSidebar";
@@ -19,11 +18,9 @@ import {
   Users,
   CheckCircle2,
   ClipboardList,
+  ShieldCheck,
   BarChart3,
   UserCheck,
-  Settings,
-  CreditCard,
-  KeyRound,
   Layers,
   PanelLeftClose,
   PanelLeftOpen,
@@ -39,12 +36,10 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   "/dashboard/students": Users,
   "/dashboard/verifications": CheckCircle2,
   "/dashboard/audit-logs": ClipboardList,
+  "/dashboard/integrity": ShieldCheck,
   "/dashboard/reports": BarChart3,
   "/dashboard/users": UserCheck,
   "/dashboard/templates": Layers,
-  "/dashboard/settings": Settings,
-  "/dashboard/billing": CreditCard,
-  "/dashboard/change-password": KeyRound,
 };
 
 export default function DashboardSidebar() {
@@ -117,14 +112,6 @@ export default function DashboardSidebar() {
             );
           })}
         </nav>
-
-        {isExpanded ? (
-          <DashboardOverflowMenu />
-        ) : (
-          <div className="mt-3 border-t border-slate-100 pt-3">
-            <DashboardOverflowMenu compact />
-          </div>
-        )}
 
         <div className={`mt-auto border-t border-slate-100 pt-4 ${isExpanded ? "px-2" : "px-1"}`}>
           <div className={`flex items-center ${isExpanded ? "gap-3" : "justify-center"}`}>
