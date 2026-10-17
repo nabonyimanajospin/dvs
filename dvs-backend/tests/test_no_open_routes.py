@@ -22,9 +22,11 @@ PUBLIC = {
     ("GET", "/api/v1/metrics"), ("GET", "/api/v1/metrics/"),  # needs METRICS_TOKEN, which production requires
     ("POST", "/api/v1/student-portal/logout"), ("POST", "/api/v1/student-portal/otp/request"),
     ("POST", "/api/v1/student-portal/otp/verify"),
+    ("GET", "/api/v1/public/announcements"),  # notices for the public website
     ("GET", "/api/v1/verification/public/institutions"), ("GET", "/api/v1/verification/public/stats"),
     ("POST", "/api/v1/verification/verify-file"),
     ("GET", "/api/v1/verification/{public_document_id:path}"),
+    ("POST", "/api/v1/verification/{public_document_id:path}/confirm-holder"),  # yes/no only, rate limited
     ("POST", "/api/v1/verification/{public_document_id:path}/otp/request"),
     ("POST", "/api/v1/verification/{public_document_id:path}/otp/verify"),
     ("GET", "/api/v1/verification/{public_document_id:path}/pdf"),

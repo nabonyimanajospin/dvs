@@ -34,11 +34,24 @@ export const DASHBOARD_NAV_ITEMS: DashboardNavItem[] = [
   { href: "/dashboard/verifications", label: "Verifications", roles: ["institution_admin", "registrar"] },
   { href: "/dashboard/reports", label: "Reports", roles: ["institution_admin", "registrar", "auditor"] },
   { href: "/dashboard/audit-logs", label: "Audit Logs", roles: ["institution_admin", "registrar", "auditor"] },
+  { href: "/dashboard/integrity", label: "Tamper check", roles: ["institution_admin"] },
   { href: "/dashboard/users", label: "Team Users", roles: ["institution_admin"] },
-  { href: "/dashboard/settings", label: "Settings & Logo", roles: ["institution_admin"] },
-  { href: "/dashboard/billing", label: "Plan & Billing", roles: ["institution_admin"] },
-  { href: "/dashboard/change-password", label: "Change Password", roles: ["institution_admin", "registrar", "auditor"] },
 ];
+
+export type AccountMenuItem = { href: string; label: string; hint: string; roles: UserRole[] };
+
+/** Everything about the person and the institution account lives under the name menu, not the sidebar. */
+export const ACCOUNT_MENU_ITEMS: AccountMenuItem[] = [
+  { href: "/dashboard/usage", label: "Usage", hint: "Documents used and left", roles: ["institution_admin"] },
+  { href: "/dashboard/billing", label: "Plan & Billing", hint: "Your plan, payments and upgrades", roles: ["institution_admin"] },
+  { href: "/dashboard/settings", label: "Settings & Logo", hint: "Institution details and defaults", roles: ["institution_admin"] },
+  { href: "/dashboard/change-password", label: "Change password", hint: "Keep your account safe", roles: ["institution_admin", "registrar", "auditor"] },
+  { href: "/dashboard/terms?view=1", label: "Terms of Use", hint: "What you agreed to", roles: ["institution_admin"] },
+];
+
+export function getAccountMenuItems(role: UserRole): AccountMenuItem[] {
+  return ACCOUNT_MENU_ITEMS.filter((item) => item.roles.includes(role));
+}
 
 const ROLE_PERMISSIONS: Record<UserRole, ReadonlySet<DashboardPermission>> = {
   institution_admin: new Set([
@@ -66,10 +79,12 @@ const ROLE_PERMISSIONS: Record<UserRole, ReadonlySet<DashboardPermission>> = {
 export const DASHBOARD_ROUTE_RULES: { prefix: string; permission: DashboardPermission }[] = [
   { prefix: "/dashboard/settings", permission: "manage_settings" },
   { prefix: "/dashboard/billing", permission: "manage_settings" },
+  { prefix: "/dashboard/usage", permission: "manage_settings" },
   { prefix: "/dashboard/users", permission: "manage_users" },
   { prefix: "/dashboard/templates", permission: "manage_templates" },
   { prefix: "/dashboard/verifications", permission: "view_verifications" },
   { prefix: "/dashboard/audit-logs", permission: "view_audit_logs" },
+  { prefix: "/dashboard/integrity", permission: "approve_documents" },
   { prefix: "/dashboard/reports", permission: "view_audit_logs" },
   { prefix: "/dashboard/documents/new", permission: "register_documents" },
   { prefix: "/dashboard/documents/bulk", permission: "register_documents" },

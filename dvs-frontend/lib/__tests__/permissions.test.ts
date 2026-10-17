@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   canAccessDashboardPath,
   DASHBOARD_NAV_ITEMS,
+  getAccountMenuItems,
   getDashboardNavItems,
   hasPermission,
   isDashboardNavActive,
@@ -85,5 +86,40 @@ describe("the Register documents entry", () => {
     const labels = DASHBOARD_NAV_ITEMS.map((item) => item.label);
     expect(labels).not.toContain("Upload & Secure");
     expect(labels).not.toContain("Bulk Upload");
+  });
+});
+
+
+describe("the account menu", () => {
+  it("holds the account pages, so the sidebar is only for the work", () => {
+    const sidebar = getDashboardNavItems("institution_admin").map((item) => item.href);
+    for (const moved of ["/dashboard/billing", "/dashboard/settings", "/dashboard/change-password", "/dashboard/usage"]) {
+      expect(sidebar).not.toContain(moved);
+    }
+    const admin = getAccountMenuItems("institution_admin").map((item) => item.href);
+    expect(admin).toEqual(expect.arrayContaining(["/dashboard/usage", "/dashboard/billing", "/dashboard/settings", "/dashboard/change-password"]));
+  });
+
+  it("gives a registrar and an auditor only what they may open", () => {
+    for (const role of ["registrar", "auditor"] as const) {
+      expect(getAccountMenuItems(role).map((item) => item.href)).toEqual(["/dashboard/change-password"]);
+    }
+  });
+
+  it("protects the usage page like billing", () => {
+    expect(requiredPermissionForPath("/dashboard/usage")).toBe("manage_settings");
+    expect(canAccessDashboardPath("registrar", "/dashboard/usage")).toBe(false);
+  });
+});
+
+
+describe("the tamper check", () => {
+  it("is for administrators only", () => {
+    expect(getDashboardNavItems("institution_admin").some((item) => item.href === "/dashboard/integrity")).toBe(true);
+    for (const role of ["registrar", "auditor"] as const) {
+      expect(getDashboardNavItems(role).some((item) => item.href === "/dashboard/integrity")).toBe(false);
+      expect(canAccessDashboardPath(role, "/dashboard/integrity")).toBe(false);
+    }
+    expect(canAccessDashboardPath("institution_admin", "/dashboard/integrity")).toBe(true);
   });
 });
