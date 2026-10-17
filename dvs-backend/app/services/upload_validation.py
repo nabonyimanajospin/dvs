@@ -13,6 +13,7 @@ group is stopped and a new one starts for the next file.
 import atexit
 import io
 import multiprocessing
+import re
 import threading
 from multiprocessing import TimeoutError as PoolTimeout
 from typing import Any
@@ -43,6 +44,67 @@ def _pdf_parse_task(content: bytes) -> dict:  # pragma: no cover - runs in a wor
         # Touch the first page to ensure it is parseable without decompression bomb.
         _ = reader.pages[0]
         return {"ok": True, "pages": page_count}
+    except Exception as exc:
+        return {"ok": False, "error": f"PDF parse failed: {exc}"}
+
+
+# Operators that put ink on the page: filling or stroking a path, showing text, an inline image.
+_PAINTING_OPERATORS = re.compile(rb"(?<![\w/.])(?:f\*?|F|S|s|B\*?|b\*?|sh|Tj|TJ|BI)(?![\w])")
+
+
+def _page_has_visible_content(page) -> bool:
+    """True when the page shows text, a picture, drawn shapes or a non-link annotation.
+
+    A page that is empty, or only sets up the drawing state, is blank. A page whose only
+    marks are drawn in white cannot be told apart from content this way; that is accepted.
+    """
+    try:
+        if (page.extract_text() or "").strip():
+            return True
+    except Exception:
+        pass
+    try:
+        contents = page.get_contents()
+        if contents is not None and _PAINTING_OPERATORS.search(contents.get_data()):
+            return True
+    except Exception:
+        pass
+    try:
+        resources = page.get("/Resources")
+        resources = resources.get_object() if resources is not None else {}
+        xobjects = resources.get("/XObject")
+        xobjects = xobjects.get_object() if xobjects is not None else {}
+        for reference in xobjects.values():
+            item = reference.get_object()
+            kind = item.get("/Subtype")
+            if kind == "/Image":
+                return True
+            if kind == "/Form" and _PAINTING_OPERATORS.search(item.get_data()):
+                return True
+    except Exception:
+        pass
+    try:
+        annotations = page.get("/Annots")
+        annotations = annotations.get_object() if annotations is not None else []
+        for reference in annotations:
+            if reference.get_object().get("/Subtype") != "/Link":
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def _pdf_is_blank(content: bytes) -> bool:
+    """True only when the file parses and none of its pages shows anything."""
+    import pypdf
+
+    reader = pypdf.PdfReader(io.BytesIO(content), strict=False)
+    return not any(_page_has_visible_content(page) for page in reader.pages)
+
+
+def _pdf_blank_task(content: bytes) -> dict:  # pragma: no cover - runs in a worker process
+    try:
+        return {"ok": True, "blank": _pdf_is_blank(content)}
     except Exception as exc:
         return {"ok": False, "error": f"PDF parse failed: {exc}"}
 
@@ -172,6 +234,37 @@ def validate_pdf_content(content: bytes) -> None:
             status_code=400,
             detail="Failed to safely parse PDF file. It may be corrupt or encrypted.",
         )
+
+
+def pdf_is_blank(content: bytes) -> bool:
+    """Whether every page of this PDF is blank. A file that cannot be read is NOT reported blank.
+
+    Corrupt or unreadable files are refused by ``validate_pdf_content``; this answers one question only.
+    """
+    try:
+        pool = _get_pool()
+        result = pool.apply_async(_pdf_blank_task, (content,)).get(timeout=PDF_PARSE_TIMEOUT_SECONDS)
+    except PoolTimeout:
+        return False
+    except Exception:
+        try:
+            return _pdf_is_blank(content)
+        except Exception:
+            return False
+    return bool(result.get("ok") and result.get("blank"))
+
+
+BLANK_PDF_MESSAGE = (
+    "This PDF is blank: none of its pages shows any text, image or drawing. "
+    "A blank document cannot be registered or stamped, because it would still verify as authentic. "
+    "Upload the real certificate."
+)
+
+
+def require_visible_content(content: bytes) -> None:
+    """Refuse a PDF whose pages are all blank, so an empty sheet can never be issued as a credential."""
+    if pdf_is_blank(content):
+        raise HTTPException(status_code=422, detail=BLANK_PDF_MESSAGE)
 
 
 def _validate_inline(content: bytes) -> None:

@@ -5,7 +5,8 @@ This path never creates a student. The existing CSV import is unchanged.
 
 from __future__ import annotations
 
-from datetime import date
+from collections import Counter
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from uuid import UUID
 
@@ -14,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.models.student import Student
 from app.services import upload_validation
+from app.services.pdf_embed import normalize_position
 from app.services.bulk_document_service import (
     ALLOWED_DOCUMENT_TYPES,
     MAX_BULK_ROWS,
@@ -26,6 +28,7 @@ from app.services.certificate_match import (
     analyse_certificates,
     extract_pdf_texts,
     sha256_hex,
+    unreadable_row,
 )
 
 
@@ -50,8 +53,14 @@ def load_people(
 def collect_certificate_pdfs(
     pdf_zip: UploadFile | None,
     pdf_files: list[UploadFile] | None,
+    *,
+    lenient: bool = False,
 ) -> dict[str, bytes]:
-    """Map a lowercase filename to PDF bytes. A ZIP and loose PDFs can be combined."""
+    """Map a lowercase filename to PDF bytes. A ZIP and loose PDFs can be combined.
+
+    ``lenient`` keeps a damaged or password-protected PDF in the result instead of failing the whole
+    upload; ``propose_matches`` then reports that one file as unreadable.
+    """
     pdfs: dict[str, bytes] = {}
     total = 0
 
@@ -76,7 +85,8 @@ def collect_certificate_pdfs(
                 status_code=413,
                 detail=f"PDF '{basename}' exceeds the maximum size of {upload_validation.MAX_PDF_BYTES // (1024 * 1024)} MB.",
             )
-        upload_validation.validate_pdf_content(content)
+        if not lenient:
+            upload_validation.validate_pdf_content(content)
         key = basename.casefold()
         if key in pdfs:
             raise HTTPException(status_code=400, detail=f"Duplicate PDF filename: {basename}")
@@ -92,19 +102,71 @@ def collect_certificate_pdfs(
     return pdfs
 
 
-def propose_matches(pdfs: dict[str, bytes], people: list[RegisteredPerson]) -> list[dict]:
+def propose_matches(
+    pdfs: dict[str, bytes],
+    people: list[RegisteredPerson],
+    registered: dict[str, str] | None = None,
+) -> list[dict]:
     names = list(pdfs)
+    # One damaged or password-protected file must not stop the other 199: it is set aside and named.
+    unreadable: dict[str, str] = {}
+    readable: list[str] = []
+    for name in names:
+        try:
+            upload_validation.validate_pdf_content(pdfs[name])
+            readable.append(name)
+        except HTTPException as exc:
+            unreadable[name] = str(exc.detail)
     try:
-        texts = extract_pdf_texts([pdfs[name] for name in names])
+        texts = extract_pdf_texts([pdfs[name] for name in readable])
     except TimeoutError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    if len(texts) != len(names):
-        texts = [""] * len(names)
+    if len(texts) != len(readable):
+        texts = [""] * len(readable)
     files = [
-        CertificateFile(filename=name, content=pdfs[name], text=text)
-        for name, text in zip(names, texts)
+        CertificateFile(filename=name, content=pdfs[name], text=text, empty=upload_validation.pdf_is_blank(pdfs[name]))
+        for name, text in zip(readable, texts)
     ]
-    return analyse_certificates(files, people)
+    rows = {row["filename"]: row for row in analyse_certificates(files, people)}
+    for name, reason in unreadable.items():
+        rows[name] = unreadable_row(name, pdfs[name], reason, people)
+    # An exact copy of a file this institution has already registered can never be registered again.
+    for name, row in list(rows.items()):
+        existing = (registered or {}).get(row["sha256"])
+        if existing and row["decision"] not in {"empty-file", "unreadable"}:
+            rows[name] = {
+                **row,
+                "decision": "already-registered",
+                "student_number": None,
+                "student_name": None,
+                "student_email": None,
+                "confidence": 0,
+                "alternatives": [],
+                "existing_document_id": existing,
+                "reason": f"This exact file is already registered as {existing}. It cannot be registered twice.",
+            }
+    return [rows[name] for name in names]
+
+
+def parse_validity(value) -> tuple[datetime | None, bool]:
+    """Read a validity end date sent by the screen. Returns (end, ok); no value means it never expires.
+
+    The end must be in the future and no more than 50 years away, so a typo cannot create a document that is
+    already expired or that outlives everyone.
+    """
+    text = str(value or "").strip()
+    if not text:
+        return None, True
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None, False
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    if parsed <= now or parsed > now + timedelta(days=366 * 50):
+        return None, False
+    return parsed, True
 
 
 def rows_from_assignments(
@@ -122,6 +184,12 @@ def rows_from_assignments(
     seen_files: set[str] = set()
     seen_hash: dict[str, str] = {}
     seen_type: set[tuple[str, str]] = set()
+    # A file is "shared" only when the person asked for it AND it really goes to 2+ people here.
+    wanted = Counter(
+        Path(str(item.get("filename") or "").replace("\\", "/")).name.casefold()
+        for item in assignments
+        if item.get("shared")
+    )
 
     for index, item in enumerate(assignments, start=1):
         filename = Path(str(item.get("filename") or "").replace("\\", "/")).name
@@ -129,29 +197,38 @@ def rows_from_assignments(
         document_type = str(item.get("document_type") or "").strip().upper()
         key = filename.casefold()
         if not filename or key not in pdfs:
-            failed.append({"row": index, "error": f"PDF '{filename or 'unknown'}' was not in this upload."})
+            failed.append({"row": index, "filename": filename, "student_number": student_number, "error": f"PDF '{filename or 'unknown'}' was not in this upload."})
             continue
-        if key in seen_files:
-            failed.append({"row": index, "error": f"Duplicate pdf_filename in this batch: {filename}"})
+        shared = bool(item.get("shared")) and wanted[key] > 1
+        if key in seen_files and not shared:
+            failed.append({"row": index, "filename": filename, "student_number": student_number, "error": f"Duplicate pdf_filename in this batch: {filename}"})
             continue
         if document_type not in ALLOWED_DOCUMENT_TYPES:
-            failed.append({"row": index, "error": f"document_type must be one of {', '.join(sorted(ALLOWED_DOCUMENT_TYPES))}."})
+            failed.append({"row": index, "filename": filename, "student_number": student_number, "error": f"document_type must be one of {', '.join(sorted(ALLOWED_DOCUMENT_TYPES))}."})
+            continue
+        qr_position = normalize_position(str(item.get("qr_position") or "bottom_right"))
+        if qr_position is None:
+            failed.append({"row": index, "filename": filename, "student_number": student_number, "error": "The QR code position is not valid."})
+            continue
+        expires_at, validity_ok = parse_validity(item.get("expires_at"))
+        if not validity_ok:
+            failed.append({"row": index, "filename": filename, "student_number": student_number, "error": "The validity end date is not valid. It must be in the future."})
             continue
         person = by_number.get(student_number.casefold())
         if person is None:
             failed.append({
-                "row": index,
+                "row": index, "filename": filename, "student_number": student_number,
                 "error": f"Student {student_number} is not on the register. A certificate cannot create a person.",
             })
             continue
         digest = sha256_hex(pdfs[key])
-        if digest in seen_hash:
-            failed.append({"row": index, "error": f"This file is identical to {seen_hash[digest]}."})
+        if digest in seen_hash and not (shared and seen_hash[digest].casefold() == key):
+            failed.append({"row": index, "filename": filename, "student_number": student_number, "error": f"This file is identical to {seen_hash[digest]}."})
             continue
         type_key = (person.student_number.casefold(), document_type)
         if type_key in seen_type:
             failed.append({
-                "row": index,
+                "row": index, "filename": filename, "student_number": student_number,
                 "error": f"{person.full_name} already has this type of certificate in this batch.",
             })
             continue
@@ -172,9 +249,11 @@ def rows_from_assignments(
                 "evidence_type": None,
                 "holder_email": person.email,
                 "student_number": person.student_number,
-                "qr_position": item.get("qr_position") or "bottom_right",
+                "qr_position": qr_position,
+                "expires_at": expires_at,
                 "pdf_filename": filename,
                 "pdf_key": key,
+                "shared_source": shared,
             }
         )
 

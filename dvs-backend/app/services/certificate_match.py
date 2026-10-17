@@ -45,6 +45,8 @@ class CertificateFile:
     filename: str
     content: bytes
     text: str
+    # True when no page of the PDF shows anything. Such a file can never be issued.
+    empty: bool = False
 
 
 def sha256_hex(content: bytes) -> str:
@@ -203,9 +205,13 @@ def extract_fields(text: str, filename: str, people: list[RegisteredPerson]) -> 
     extracted_name = names[0] if names else None
     distinct = {fold_text(name) for name in names if fold_text(name)}
     student_number = _student_number_in_text(text, filename, people)
+    # What the DOCUMENT itself says, apart from its file name. A match that rests only on the
+    # file name is never certain: anyone can name a file after a student.
+    in_document = bool(names) or bool(_student_number_in_text(text, "", people))
     if not extracted_name:
         extracted_name = _name_from_filename(filename, student_number)
     return {
+        "in_document": in_document,
         "extracted_name": extracted_name,
         "student_number": student_number,
         "several_names": len(distinct) > 1,
@@ -258,11 +264,17 @@ def analyse_certificates(files: list[CertificateFile], people: list[RegisteredPe
     for item in files:
         digest = sha256_hex(item.content)
         fields = extract_fields(item.text, item.filename, people)
+        if item.empty:
+            preliminary.append(_row(
+                item, digest, fields, "empty-file", 0, None,
+                "This PDF is blank: none of its pages shows any text, image or drawing. It cannot be issued.", [],
+            ))
+            continue
         if digest in seen_hash:
             preliminary.append(_row(item, digest, fields, "duplicate-file", 0, None, f"This file is identical to {seen_hash[digest]}.", []))
             continue
         seen_hash[digest] = item.filename
-        preliminary.append(_decide(item, digest, fields, people))
+        preliminary.append(_decide_checked(item, digest, fields, people))
 
     taken: set[str] = set()
     decided: list[dict] = []
@@ -282,6 +294,22 @@ def analyse_certificates(files: list[CertificateFile], people: list[RegisteredPe
                 taken.add(key)
         decided.append(row)
     return decided
+
+
+def _decide_checked(item: CertificateFile, digest: str, fields: dict, people: list[RegisteredPerson]) -> dict:
+    """Like ``_decide``, but a pairing supported only by the file name waits for a person to confirm."""
+    row = _decide(item, digest, fields, people)
+    if row["decision"] != "matched" or fields.get("in_document", True):
+        return row
+    person = next((p for p in people if p.student_number == row["student_number"]), None)
+    if person is None:
+        return row
+    reason = (
+        f"Only the file name points to {person.full_name}. The document itself shows no name or "
+        "student ID, so please look at it and confirm the person."
+    )
+    return {**row, "decision": "review", "confidence": min(row["confidence"], 60), "reason": reason,
+            "alternatives": [_alternative(person, 60, reason)]}
 
 
 def _decide(item: CertificateFile, digest: str, fields: dict, people: list[RegisteredPerson]) -> dict:
@@ -338,6 +366,16 @@ def _decide(item: CertificateFile, digest: str, fields: dict, people: list[Regis
             [_alternative(item["person"], item["confidence"], item["reason"]) for item in possible[:3]],
         )
     return _row(item, digest, fields, "unmatched", ranked[0]["confidence"] if ranked else 0, None, "This name is not on the register. A new person is not created from a certificate.", [])
+
+
+def unreadable_row(filename: str, content: bytes, reason: str, people: list[RegisteredPerson]) -> dict:
+    """A file that could not be read (damaged, password-protected, not really a PDF). It is never matched."""
+    item = CertificateFile(filename=filename, content=content, text="")
+    fields = extract_fields("", filename, people)
+    return _row(
+        item, sha256_hex(content), fields, "unreadable", 0, None,
+        f"This file could not be read: {reason} Open it, fix or re-save it, and upload it again.", [],
+    )
 
 
 def _alternative(person: RegisteredPerson, confidence: int, reason: str) -> dict:
