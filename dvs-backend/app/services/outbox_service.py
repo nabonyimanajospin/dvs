@@ -22,7 +22,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy.orm import Session
 
 from app.models.outbox import EmailOutbox
-from app.services.email_service import _send_email
+from app.services.email_service import _send_email, build_document_registered_student_notice
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +63,29 @@ def queue_transactional_email(
     )
     db.add(outbox_entry)
     return outbox_entry
+
+
+def queue_document_issued_notice(
+    db: Session,
+    *,
+    holder_name: str,
+    to_email: str,
+    public_document_id: str,
+    institution_name: str,
+    document_type: str,
+) -> EmailOutbox:
+    """Queue the "your document has been issued" email for one holder, to be retried until it is delivered.
+
+    Called inside the transaction that issues the document, so the email exists if and only if the document does.
+    The holder gets the verify link and the student-portal link, where the official PDF can be downloaded.
+    """
+    subject, body = build_document_registered_student_notice(
+        holder_name, to_email, public_document_id, institution_name, document_type
+    )
+    return queue_transactional_email(
+        db, to_email, subject, body,
+        metadata={"kind": "document_issued", "public_document_id": public_document_id},
+    )
 
 
 def process_pending_outbox_emails(db: Session, limit: int = 50) -> int:

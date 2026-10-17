@@ -234,13 +234,14 @@ def send_document_otp_code(
     _send_email(to_email, subject, body)
 
 
-def send_document_registered_student_notice(
+def build_document_registered_student_notice(
     holder_name: str,
     to_email: str,
     public_document_id: str,
     institution_name: str,
     document_type: str,
-) -> None:
+) -> tuple[str, str]:
+    """The subject and body of the email a holder gets when a document is issued to them."""
     from html import escape
     from urllib.parse import quote
     subject = f"Your credential {public_document_id} has been issued by {institution_name}"
@@ -256,11 +257,24 @@ def send_document_registered_student_notice(
       <li><strong>Document Type:</strong> {escape(document_type)}</li>
     </ul>
     <p>You can verify this document and access its details online at: <a href="{verify_url}">{verify_url}</a></p>
-    <p>You can also log in to your personal Student Portal using your email to view all your registered credentials: <a href="{portal_url}">{portal_url}</a></p>
+    <p>You can also log in to your personal Student Portal using your email to view all your registered credentials and download your official PDF: <a href="{portal_url}">{portal_url}</a></p>
     <br>
     <p>Best regards,</p>
     <p>DDVS Team</p>
     """
+    return subject, body
+
+
+def send_document_registered_student_notice(
+    holder_name: str,
+    to_email: str,
+    public_document_id: str,
+    institution_name: str,
+    document_type: str,
+) -> None:
+    subject, body = build_document_registered_student_notice(
+        holder_name, to_email, public_document_id, institution_name, document_type
+    )
     _send_email(to_email, subject, body)
 
 
