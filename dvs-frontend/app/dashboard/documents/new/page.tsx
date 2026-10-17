@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
 import { CardSkeleton } from "@/components/Skeleton";
+import FileDropZone from "@/components/form/FileDropZone";
 import SubmitButton from "@/components/form/SubmitButton";
 import TextField from "@/components/form/TextField";
 import { resolveApiBase, resolveBackendOrigin } from "@/lib/api";
@@ -533,18 +534,14 @@ function RegisterDocumentWizardPage() {
                   )}
                 </div>
                 <div className="rounded-lg border border-brand-100 bg-white p-3">
-                  <label className="mb-2 block text-sm font-semibold text-slate-800">Certificate file (PDF, JPG or PNG)</label>
-                  <input
-                    type="file"
+                  <p className="mb-2 text-sm font-semibold text-slate-800">Certificate file (PDF, JPG or PNG)</p>
+                  <FileDropZone
+                    compact
+                    file={sourceFile}
+                    onFile={handleSourceFileChange}
                     accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png"
-                    onChange={(e) => handleSourceFileChange(e.target.files?.[0] || null)}
-                    className="block w-full cursor-pointer text-sm text-slate-700 file:mr-3 file:rounded-md file:border-0 file:bg-brand-700 file:px-3 file:py-2 file:text-sm file:font-semibold file:text-white hover:file:bg-brand-800"
+                    hint="A photo or scan is turned into a PDF for you. No file yet? You can still create a pending record."
                   />
-                  {sourceFile ? (
-                    <p className="mt-2 break-all text-xs font-semibold text-emerald-700">Ready: {sourceFile.name}</p>
-                  ) : (
-                    <p className="mt-2 text-xs text-slate-500">A photo or scan is turned into a PDF for you. No file yet? You can still create a pending record.</p>
-                  )}
                 </div>
               </div>
             </div>
@@ -842,21 +839,22 @@ function RegisterDocumentWizardPage() {
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
-                <label className="mb-1 block text-sm font-medium">Certificate file (PDF, JPG or PNG)</label>
-                <input
-                  type="file"
+                <p className="mb-1 text-sm font-medium">Certificate file (PDF, JPG or PNG)</p>
+                <FileDropZone
+                  file={sourceFile}
+                  onFile={handleSourceFileChange}
                   accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png"
-                  onChange={(e) => handleSourceFileChange(e.target.files?.[0] || null)}
-                  className="block w-full text-sm text-slate-700 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-sm file:font-semibold file:bg-brand-50 file:text-brand-700 hover:file:bg-brand-100 cursor-pointer"
+                  hint="PDF, JPG or PNG. A cryptographic fingerprint of the file is recorded when you submit."
                 />
-                {sourceFile && (
-                  <p className="mt-1 text-xs text-emerald-700">Selected: {sourceFile.name}</p>
-                )}
                 {!sourceFile && (
-                  <p className="mt-1 text-xs text-amber-700">
+                  <p className="mt-2 text-xs text-amber-700">
                     Without a file, DDVS will save this as pending. It will not create a QR code, stamped PDF, or active verification until a file is attached and approved.
                   </p>
                 )}
+                <p className="mt-2 text-xs text-slate-500">
+                  Is this the same certificate for several people, or do you have a whole class?{" "}
+                  <Link href="/dashboard/documents/bulk" className="font-semibold text-brand-700 underline">Use bulk registration</Link>, where one file can be given to many people.
+                </p>
               </div>
 
               <QrPositionPicker value={qrPosition} onChange={setQrPosition} />
