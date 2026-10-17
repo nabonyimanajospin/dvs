@@ -1,5 +1,6 @@
 "use client";
 
+import VerifyDemo from "@/components/home/VerifyDemo";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import InstitutionLogo from "@/components/InstitutionLogo";
@@ -173,7 +174,7 @@ export default function HomePage() {
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_20%_0%,rgba(11,109,183,0.28),transparent_55%),radial-gradient(ellipse_at_90%_80%,rgba(8,47,77,0.55),transparent_50%)]" />
         <div className="pointer-events-none absolute inset-y-0 right-0 w-1/2 bg-gradient-to-l from-black/25 to-transparent" />
 
-        <div className="relative mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-4 py-16 sm:px-8 sm:py-20 lg:px-10">
+        <div className="relative mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center gap-10 px-4 py-16 sm:px-8 sm:py-20 lg:flex-row lg:items-center lg:justify-between lg:px-10">
           <div className="max-w-3xl">
             <div className="animate-ddvs-fade flex items-center gap-4">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -224,6 +225,9 @@ export default function HomePage() {
                 {loginLabel}
               </Link>
             </div>
+          </div>
+          <div className="hidden shrink-0 lg:block">
+            <VerifyDemo />
           </div>
         </div>
       </section>
