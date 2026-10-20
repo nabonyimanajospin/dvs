@@ -213,8 +213,8 @@ def test_document_create_success_returns_envelope(client, monkeypatch):
 def test_document_revoke_forbidden_uses_error_envelope(client, monkeypatch):
     from fastapi import HTTPException
 
-    registrar_user = SimpleNamespace(
-        role=UserRole.registrar,
+    admin_user = SimpleNamespace(
+        role=UserRole.institution_admin,
         id=uuid4(),
         institution_id=uuid4(),
         institution=SimpleNamespace(
@@ -223,7 +223,7 @@ def test_document_revoke_forbidden_uses_error_envelope(client, monkeypatch):
         ),
         password_changed_at=datetime.now(timezone.utc),
     )
-    app.dependency_overrides[deps_module.get_current_user] = lambda: registrar_user
+    app.dependency_overrides[deps_module.get_current_user] = lambda: admin_user
     app.dependency_overrides[document_endpoints.get_db] = lambda: iter([None])
 
     def forbid_revoke(**_kwargs):

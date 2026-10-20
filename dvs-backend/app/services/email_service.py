@@ -400,6 +400,112 @@ def send_bulk_pending_approval_admin_notice(
     _send_email(to_email, subject, body)
 
 
+def document_rejected_notice(
+    public_document_id: str,
+    holder_name: str,
+    reason: str,
+) -> tuple[str, str]:
+    """Subject and body telling a registrar an admin rejected their pending submission."""
+    subject = f"Your submission {public_document_id} was not approved"
+    body = f"""
+    <p>Your submission <strong>{escape(public_document_id)}</strong> ({escape(holder_name)}) was reviewed and was
+    <strong>not approved</strong>. It has been removed and was never issued.</p>
+    <p><strong>Reason:</strong> {escape(reason)}</p>
+    <p>You can correct the details and submit it again.</p>
+    <br>
+    <p>DDVS Team</p>
+    """
+    return subject, body
+
+
+def dispute_outcome_holder_notice(
+    public_document_id: str,
+    holder_name: str,
+    institution_name: str,
+    reinstated: bool,
+    note: str | None,
+) -> tuple[str, str]:
+    """Subject and body telling the holder how their dispute of a revocation was decided."""
+    if reinstated:
+        subject = f"Your document {public_document_id} has been reinstated"
+        outcome = "The revocation was withdrawn and your document is <strong>valid again</strong>."
+    else:
+        subject = f"Your dispute of {public_document_id} was reviewed: it remains revoked"
+        outcome = "The revocation was <strong>upheld</strong>: the document remains revoked."
+    note_line = f"<p><strong>Note from the institution:</strong> {escape(note)}</p>" if note else ""
+    body = f"""
+    <p>Dear {escape(holder_name)},</p>
+    <p>{escape(institution_name)} reviewed your dispute of document <strong>{escape(public_document_id)}</strong>.
+    {outcome}</p>
+    {note_line}
+    <br>
+    <p>DDVS Team</p>
+    """
+    return subject, body
+
+
+def student_email_changed_notice(student_name: str, institution_name: str) -> tuple[str, str]:
+    """Subject and body for the OLD address when an institution changes the email on a student record.
+
+    It deliberately does not name the new address.
+    """
+    subject = f"The contact email on your {institution_name} record was changed"
+    body = f"""
+    <p>Dear {escape(student_name)},</p>
+    <p>{escape(institution_name)} changed the contact email on your student record. Access to your DDVS documents
+    follows the email on the record, so this address no longer gives access to them.</p>
+    <p>If you did not expect this, please contact {escape(institution_name)} straight away.</p>
+    <br>
+    <p>DDVS Team</p>
+    """
+    return subject, body
+
+
+def revoke_request_admin_notice(
+    institution_name: str,
+    public_document_id: str,
+    holder_name: str,
+    requested_by_email: str,
+    reason: str,
+    dashboard_url: str,
+) -> tuple[str, str]:
+    """Subject and body telling an institution admin that a registrar wants a credential revoked."""
+    subject = f"Action required: revocation requested for {public_document_id}"
+    body = f"""
+    <p>Dear {escape(institution_name)} Admin,</p>
+    <p>A registrar has asked for the following credential to be revoked. It stays valid and verifiable until you decide.</p>
+    <ul>
+      <li><strong>Document ID:</strong> {escape(public_document_id)}</li>
+      <li><strong>Holder:</strong> {escape(holder_name)}</li>
+      <li><strong>Requested by:</strong> {escape(requested_by_email)}</li>
+      <li><strong>Reason given:</strong> {escape(reason)}</li>
+    </ul>
+    <p><a href="{escape(dashboard_url, quote=True)}" style="display:inline-block;padding:10px 20px;background:#084b7e;color:#fff;text-decoration:none;border-radius:6px;font-weight:bold;">Review the request</a></p>
+    <br>
+    <p>DDVS Team</p>
+    """
+    return subject, body
+
+
+def revoke_request_decision_notice(
+    public_document_id: str,
+    holder_name: str,
+    approved: bool,
+    note: str | None,
+) -> tuple[str, str]:
+    """Subject and body telling the registrar how the admin decided their revocation request."""
+    outcome = "approved and the credential is now revoked" if approved else "declined and the credential stays valid"
+    subject = f"Your revocation request for {public_document_id} was {'approved' if approved else 'declined'}"
+    note_line = f"<p><strong>Note from the admin:</strong> {escape(note)}</p>" if note else ""
+    body = f"""
+    <p>Your request to revoke <strong>{escape(public_document_id)}</strong> ({escape(holder_name)}) was {outcome}.</p>
+    {note_line}
+    <br>
+    <p>DDVS Team</p>
+    """
+    return subject, body
+
+
 def send_password_reset_email(to_email: str, reset_url: str) -> None:
     subject = "Reset your DDVS password"
     body = f"""

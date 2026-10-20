@@ -11,6 +11,7 @@ from sqlalchemy import (
     String,
     Text,
     Uuid,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 
@@ -28,6 +29,12 @@ class Document(Base):
         Index("ix_documents_stamped_file_sha256", "stamped_file_sha256"),
         Index("ix_documents_file_sha256", "file_sha256"),
         Index("ix_documents_deleted_at", "deleted_at"),
+        Index(
+            "ix_documents_open_revoke_requests",
+            "institution_id",
+            "revoke_requested_at",
+            postgresql_where=text("revoke_requested_at IS NOT NULL AND deleted_at IS NULL"),
+        ),
         ForeignKeyConstraint(
             ["student_id", "institution_id"],
             ["students.id", "students.institution_id"],
@@ -84,6 +91,12 @@ class Document(Base):
     modification_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     student_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     holder_email: Mapped[str | None] = mapped_column(String(200), nullable=True, index=True)
+
+    # Maker-checker for revocation: a registrar asks, an institution admin decides. While a request is open the
+    # credential stays exactly as it was (still verifiable); it only changes when an admin approves.
+    revoke_requested_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    revoke_requested_by: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    revoke_request_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # Soft-delete — DATA-03
     # When set, the document is logically deleted. All list/fetch queries MUST

@@ -57,6 +57,10 @@ from app.services.document_service import (
     create_document_record,
     dispute_document_record,
     reissue_document_record,
+    decide_dispute_record,
+    decide_revoke_request_record,
+    reject_pending_document_record,
+    request_revoke_document_record,
     revoke_document_record,
 )
 from app.services.rate_limit import InMemoryRateLimiter
@@ -99,6 +103,29 @@ def _parse_custom_id_agreement(value: str | None) -> datetime:
     if parsed.tzinfo is not None:
         parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
     return parsed
+
+
+EXPORT_ROW_LIMIT = 10000
+
+
+def _audit_data_access(db: Session, actor: User, action: str, target_id: str | None, **metadata) -> None:
+    """Record that someone took data out of the system (an export or a download), and save it right away.
+
+    The row is committed here because these responses stream out after the handler's own work is done; a row
+    left pending would be rolled back when the request ends.
+    """
+    from app.services.audit import write_audit_log
+
+    write_audit_log(
+        db,
+        action=action,
+        target_type="export" if action.startswith("export.") else "document",
+        target_id=target_id,
+        actor_user_id=actor.id,
+        actor_role=actor.role.value,
+        metadata={"institution_id": str(actor.institution_id), **metadata},
+    )
+    db.commit()
 
 
 @router.get("/stats")
@@ -195,7 +222,7 @@ def list_institution_verification_logs(
     date_from: str | None = None,
     date_to: str | None = None,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
 ):
     from sqlalchemy import func
 
@@ -282,9 +309,10 @@ def export_institution_documents_csv(
     if status:
         try:
             enum_status = DocumentStatus(status)
-            query = query.filter(Document.status == enum_status)
         except ValueError:
-            pass
+            allowed = ", ".join(item.value for item in DocumentStatus)
+            raise HTTPException(status_code=400, detail=f"Invalid status. Must be one of: {allowed}") from None
+        query = query.filter(Document.status == enum_status)
 
     if document_type:
         query = query.filter(Document.document_type == document_type)
@@ -298,7 +326,17 @@ def export_institution_documents_csv(
     if date_to:
         query = query.filter(Document.created_at <= datetime.combine(date_to, datetime.max.time()))
 
-    rows = query.order_by(Document.created_at.desc()).limit(10000).all()
+    from sqlalchemy.orm import joinedload
+
+    # One extra row tells us whether the limit cut the export short, so the file never looks complete when it is not.
+    rows = (
+        query.options(joinedload(Document.student))
+        .order_by(Document.created_at.desc())
+        .limit(EXPORT_ROW_LIMIT + 1)
+        .all()
+    )
+    truncated = len(rows) > EXPORT_ROW_LIMIT
+    rows = rows[:EXPORT_ROW_LIMIT]
 
     output = io.StringIO()
     writer = csv.writer(output)
@@ -331,10 +369,19 @@ def export_institution_documents_csv(
         ])
     output.seek(0)
     filename = f"dvs_credentials_{inst_code}_{datetime.now(timezone.utc).strftime('%Y%m%d')}.csv"
+    _audit_data_access(
+        db, actor, "export.documents", inst_code, rows=len(rows), truncated=truncated,
+        filters={"status": status, "document_type": document_type, "department": department,
+                 "date_from": str(date_from) if date_from else None, "date_to": str(date_to) if date_to else None},
+    )
+    headers = {"Content-Disposition": f'attachment; filename="{filename}"'}
+    if truncated:
+        headers["X-Export-Truncated"] = "true"
+        headers["X-Export-Row-Limit"] = str(EXPORT_ROW_LIMIT)
     return StreamingResponse(
         iter([output.getvalue()]),
         media_type="text/csv",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers=headers,
     )
 
 
@@ -345,7 +392,7 @@ def export_institution_verifications_csv(
     date_from: date | None = None,
     date_to: date | None = None,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
 ):
     """Export institution verification check logs as a sanitized CSV report."""
     from app.models.institution import Institution
@@ -386,6 +433,7 @@ def export_institution_verifications_csv(
         ])
     output.seek(0)
     filename = f"dvs_verifications_{inst_code}_{datetime.now(timezone.utc).strftime('%Y%m%d')}.csv"
+    _audit_data_access(db, actor, "export.verifications", inst_code, rows=len(rows), outcome=outcome)
     return StreamingResponse(
         iter([output.getvalue()]),
         media_type="text/csv",
@@ -442,6 +490,7 @@ def export_institution_audit_logs(
             sanitize_csv_cell(row.chain_hash or ""),
         ])
     output.seek(0)
+    _audit_data_access(db, actor, "export.audit_logs", inst_code, rows=len(rows))
     return StreamingResponse(
         iter([output.getvalue()]),
         media_type="text/csv",
@@ -688,6 +737,8 @@ def list_documents(
             "created_at": row.created_at.isoformat(),
             "stamped_pdf_key": getattr(row, "stamped_pdf_key", None),
             "has_source_file": bool(row.file_object_key),
+            "revoke_requested": getattr(row, "revoke_requested_at", None) is not None,
+            "created_by_me": getattr(row, "created_by", None) == actor.id,
         }
         for row in rows
     ]
@@ -882,6 +933,45 @@ def document_allowance_endpoint(
     return success_response(data=data, request_id=getattr(request.state, "request_id", None))
 
 
+@router.get("/revoke-requests")
+def list_revoke_requests(
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin)),
+):
+    """Open revocation requests from registrars, oldest first, for the admin's approval queue."""
+    rows = (
+        db.query(Document, User.email)
+        .outerjoin(User, User.id == Document.revoke_requested_by)
+        .filter(
+            Document.institution_id == actor.institution_id,
+            Document.deleted_at.is_(None),
+            Document.revoke_requested_at.is_not(None),
+        )
+        .order_by(Document.revoke_requested_at.asc())
+        .limit(200)
+        .all()
+    )
+    items = [
+        {
+            "public_document_id": doc.public_document_id,
+            "holder_name": doc.holder_name,
+            "document_type": doc.document_type,
+            "department": doc.department,
+            "issue_year": doc.issue_year,
+            "status": doc.status.value,
+            "reason": doc.revoke_request_reason,
+            "requested_at": doc.revoke_requested_at.isoformat(),
+            "requested_by_email": requester_email,
+        }
+        for doc, requester_email in rows
+    ]
+    return success_response(
+        data={"total": len(items), "items": items},
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
 class IntegrityCheckRequest(BaseModel):
     offset: int = Field(default=0, ge=0)
     limit: int = Field(default=100, ge=1, le=200)
@@ -1047,10 +1137,11 @@ def match_certificate_batch(
     digests = {hashlib.sha256(content).hexdigest() for content in pdfs.values()}
     registered = {}
     if digests:
-        for public_id, original, stamped in db.query(  # deleted records count, as they do at registration
+        for public_id, original, stamped in db.query(  # a rejected (deleted) record frees its file, as at registration
             Document.public_document_id, Document.file_sha256, Document.stamped_file_sha256
         ).filter(
             Document.institution_id == actor.institution_id,
+            Document.deleted_at.is_(None),
             or_(Document.file_sha256.in_(digests), Document.stamped_file_sha256.in_(digests)),
         ):
             for digest in (original, stamped):
@@ -1199,6 +1290,7 @@ def download_stamped_pdf(
     from app.services.artifact_access import check_pdf_access
     pdf_bytes = check_pdf_access(db, public_document_id, staff_institution_id=actor.institution_id)
     from fastapi.responses import Response as _Response
+    _audit_data_access(db, actor, "document.pdf_downloaded", public_document_id)
     return _Response(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -1238,18 +1330,19 @@ def download_stamped_documents_zip(
 ):
     """The chosen documents as a ZIP. Anything that cannot be included is listed inside it."""
     from app.services.bulk_download import (
-        build_zip,
+        build_zip_file,
         collect_stamped_pdfs,
         response_headers,
+        stream_file,
     )
 
     docs, wanted = _selected_documents(db, actor, body.public_document_ids)
     collected = collect_stamped_pdfs(db, docs, actor.institution_id, wanted_ids=wanted)
-    return Response(
-        content=build_zip(collected),
-        media_type="application/zip",
-        headers=response_headers(collected, f"stamped_documents_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.zip"),
-    )
+    _audit_data_access(db, actor, "document.bulk_download_zip", None, documents=len(docs))
+    archive, size = build_zip_file(collected)
+    headers = response_headers(collected, f"stamped_documents_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.zip")
+    headers["Content-Length"] = str(size)
+    return StreamingResponse(stream_file(archive), media_type="application/zip", headers=headers)
 
 
 @router.post("/bulk/download-print-pdf")
@@ -1267,6 +1360,7 @@ def download_print_pdf(
 
     docs, wanted = _selected_documents(db, actor, body.public_document_ids)
     collected = collect_stamped_pdfs(db, docs, actor.institution_id, wanted_ids=wanted)
+    _audit_data_access(db, actor, "document.bulk_download_print", None, documents=len(docs))
     return Response(
         content=build_print_pdf(collected),
         media_type="application/pdf",
@@ -1319,7 +1413,84 @@ def revoke_document(
     db: Session = Depends(get_db),
     actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
 ):
+    from app.services.user_access import get_effective_role
+
+    if get_effective_role(db, actor) == UserRole.registrar:
+        # A registrar cannot withdraw a live credential alone; the request waits for an admin.
+        row = request_revoke_document_record(db=db, actor=actor, public_document_id=public_document_id, reason=reason)
+        return success_response(
+            data={"status": "revoke_requested", "public_document_id": row.public_document_id},
+            request_id=getattr(request.state, "request_id", None),
+        )
     row = revoke_document_record(db=db, actor=actor, public_document_id=public_document_id, reason=reason)
+    return success_response(
+        data={"status": row.status.value, "public_document_id": row.public_document_id},
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.post("/{public_document_id:path}/reject", response_model=ApiResponse[StatusResponse])
+def reject_pending_document(
+    public_document_id: str,
+    request: Request,
+    reason: str = Form(default=""),
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
+):
+    """Reject a submission waiting for approval (admin) or withdraw your own (registrar)."""
+    row, outcome = reject_pending_document_record(
+        db=db, actor=actor, public_document_id=public_document_id, reason=reason,
+    )
+    return success_response(
+        data={"status": outcome, "public_document_id": row.public_document_id},
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+class DisputeDecisionBody(BaseModel):
+    decision: str = Field(pattern="^(reinstate|uphold)$")
+    note: str | None = Field(default=None, max_length=500)
+
+
+@router.post("/{public_document_id:path}/dispute-decision", response_model=ApiResponse[StatusResponse])
+def decide_dispute(
+    public_document_id: str,
+    body: DisputeDecisionBody,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
+):
+    """The institution decides a holder's dispute: reinstate the document, or uphold the revocation."""
+    row = decide_dispute_record(
+        db=db, actor=actor, public_document_id=public_document_id, uphold=body.decision == "uphold", note=body.note,
+    )
+    return success_response(
+        data={"status": row.status.value, "public_document_id": row.public_document_id},
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+class RevokeDecisionBody(BaseModel):
+    decision: str = Field(pattern="^(approve|decline)$")
+    note: str | None = Field(default=None, max_length=500)
+
+
+@router.post("/{public_document_id:path}/revoke-decision", response_model=ApiResponse[StatusResponse])
+def decide_revoke_request(
+    public_document_id: str,
+    body: RevokeDecisionBody,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin)),
+):
+    """Approve (revokes the credential) or decline (it stays valid) a registrar's revocation request."""
+    row = decide_revoke_request_record(
+        db=db,
+        actor=actor,
+        public_document_id=public_document_id,
+        approve=body.decision == "approve",
+        note=body.note,
+    )
     return success_response(
         data={"status": row.status.value, "public_document_id": row.public_document_id},
         request_id=getattr(request.state, "request_id", None),
