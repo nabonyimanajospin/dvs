@@ -10,7 +10,12 @@ from pathlib import Path
 from typing import Any
 
 from app.services.batch_limits import BATCH_TEXT_CHAR_CAP, BATCH_TEXT_PAGE_CAP
-from app.services.upload_validation import PDF_MAX_PAGES, PDF_PARSE_TIMEOUT_SECONDS
+from app.services.upload_validation import (
+    PDF_MAX_PAGES,
+    PDF_PARSE_TIMEOUT_SECONDS,
+    PDF_SANDBOX_STARTUP_SECONDS,
+    find_active_content,
+)
 
 
 def _read_one_pdf(blob: bytes) -> dict:
@@ -29,6 +34,10 @@ def _read_one_pdf(blob: bytes) -> dict:
                 "text_status": "unreadable",
                 "reason": "This PDF has too many pages.",
             }
+        problem = find_active_content(reader)
+        if problem:
+            # Said now, while the file is read, rather than as a failure when the batch is registered.
+            return {"ok": False, "pages": page_count, "text": "", "text_status": "unreadable", "reason": problem}
         parts: list[str] = []
         for page in reader.pages[:BATCH_TEXT_PAGE_CAP]:
             parts.append(page.extract_text() or "")
@@ -40,6 +49,9 @@ def _read_one_pdf(blob: bytes) -> dict:
 
 
 def _extract_worker(paths: list[str], result_queue: Any) -> None:  # pragma: no cover
+    import pypdf  # noqa: F401 - loaded now, so the time it takes is "starting up", not time spent on the first file
+
+    result_queue.put(("ready", None, None))
     for index, path in enumerate(paths):
         try:
             blob = Path(path).read_bytes()
@@ -55,15 +67,92 @@ def _unreadable(reason: str = "This PDF could not be read.") -> dict:
     return {"ok": False, "pages": 0, "text": "", "text_status": "unreadable", "reason": reason}
 
 
+MAX_ROUNDS = 200  # restarts allowed in one batch: a hard ceiling so a fault can never loop forever
+
+
+def _drive_rounds(
+    count: int,
+    make_round,
+    on_tick=None,
+    timeout: float = PDF_PARSE_TIMEOUT_SECONDS,
+    max_rounds: int = MAX_ROUNDS,
+    startup_timeout: float = PDF_SANDBOX_STARTUP_SECONDS,
+) -> list[dict]:
+    """Read ``count`` files through worker "rounds", restarting the worker after a file that hangs.
+
+    ``make_round(positions)`` starts a worker for those file positions and returns an object with ``get(timeout)``
+    (the next message, or ``queue.Empty`` when the worker has gone quiet) and ``stop()``. A worker first says
+    "ready" once it has started; the first message gets the longer ``startup_timeout``, because starting a process
+    is not reading a file. After that each file gets ``timeout``. When a worker goes quiet the file it was on is
+    marked unreadable and a fresh worker carries on with the files after it, so one bad file costs one file, not
+    everything that came after it. A worker that never says anything at all did not start: that is reported once
+    and not retried.
+    """
+    results: list[dict] = [_unreadable() for _ in range(count)]
+    remaining = list(range(count))
+    for _ in range(max_rounds):
+        if not remaining:
+            break
+        order = remaining
+        worker = make_round(order)
+        finished: set[int] = set()
+        stuck: int | None = None
+        heard = False
+        try:
+            while True:
+                try:
+                    kind, position, payload = worker.get(timeout if heard else startup_timeout)
+                except stdlib_queue.Empty:
+                    if heard:
+                        stuck = next((p for p in range(len(order)) if p not in finished), None)
+                    else:
+                        for position_in_round in order:
+                            results[position_in_round] = _unreadable("The PDF reader did not start. Try the upload again.")
+                    break
+                heard = True
+                if kind == "ready":
+                    continue
+                if kind == "done":
+                    break
+                if isinstance(position, int) and 0 <= position < len(order) and isinstance(payload, dict):
+                    results[order[position]] = payload
+                    finished.add(position)
+                    if on_tick is not None:
+                        on_tick()
+        finally:
+            worker.stop()
+        if stuck is None:
+            break  # finished (or stopped without reading the rest): whatever is unread stays unreadable
+        results[order[stuck]] = _unreadable("This PDF took too long to read.")
+        remaining = [order[p] for p in range(len(order)) if p not in finished and p != stuck]
+    return results
+
+
+class _ProcessRound:
+    """One real worker process reading the given files and reporting each result as it finishes."""
+
+    def __init__(self, paths: list[str]) -> None:
+        ctx = multiprocessing.get_context("spawn")
+        self._queue: Any = ctx.Queue()
+        self._process = ctx.Process(target=_extract_worker, args=(paths, self._queue), daemon=True)
+        self._process.start()
+
+    def get(self, timeout: float):
+        return self._queue.get(timeout=timeout)
+
+    def stop(self) -> None:
+        try:
+            if self._process.is_alive():
+                self._process.kill()
+            self._process.join(timeout=2)
+        except Exception:
+            pass
+
+
 def extract_pdf_batch(blobs: list[bytes], on_tick=None) -> list[dict]:
-    """Extract text for every PDF. One hung file does not crash the batch."""
+    """Extract text for every PDF. One hung file does not stop the files after it."""
     if not blobs:
         return []
-    results: list[dict] = [_unreadable() for _ in blobs]
-
-    def _tick() -> None:
-        if on_tick is not None:
-            on_tick()
     temp_dir = tempfile.mkdtemp(prefix="dvs-batch-")
     paths: list[str] = []
     try:
@@ -71,33 +160,27 @@ def extract_pdf_batch(blobs: list[bytes], on_tick=None) -> list[dict]:
             path = str(Path(temp_dir) / f"{index}.pdf")
             Path(path).write_bytes(blob)
             paths.append(path)
+
+        def make_round(positions: list[int]) -> _ProcessRound:
+            return _ProcessRound([paths[i] for i in positions])
+
         try:
-            ctx = multiprocessing.get_context("spawn")
-            result_queue: Any = ctx.Queue()
-            worker = ctx.Process(target=_extract_worker, args=(paths, result_queue), daemon=True)
-            worker.start()
+            # Start the first worker here so that "cannot start a process at all" falls back to reading inline.
+            first = make_round(list(range(len(blobs))))
         except Exception:
             results = []
             for blob in blobs:
                 results.append(_read_one_pdf(blob))
-                _tick()
+                if on_tick is not None:
+                    on_tick()
             return results
-        try:
-            while True:
-                try:
-                    kind, index, payload = result_queue.get(timeout=PDF_PARSE_TIMEOUT_SECONDS)
-                except stdlib_queue.Empty:
-                    worker.kill()
-                    break
-                if kind == "done":
-                    break
-                if isinstance(index, int) and 0 <= index < len(results) and isinstance(payload, dict):
-                    results[index] = payload
-                    _tick()
-        finally:
-            if worker.is_alive():
-                worker.kill()
-            worker.join(timeout=2)
+
+        started = [first]
+
+        def next_round(positions: list[int]):
+            return started.pop() if started else make_round(positions)
+
+        return _drive_rounds(len(blobs), next_round, on_tick)
     finally:
         for path in paths:
             try:
@@ -108,4 +191,3 @@ def extract_pdf_batch(blobs: list[bytes], on_tick=None) -> list[dict]:
             Path(temp_dir).rmdir()
         except OSError:
             pass
-    return results

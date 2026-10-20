@@ -38,6 +38,7 @@ from app.services.batch_matching import (
     MatchDecision,
     RecipientView,
     match_certificate,
+    prepare_recipients,
     name_tokens,
 )
 from app.services.batch_recipients import (
@@ -558,7 +559,8 @@ def _run_analysis(db: Session, batch: CertificateBatch, actor: User) -> None:
     )
     recipients = db.query(BatchRecipient).filter(BatchRecipient.batch_id == batch.id).all()
     by_id = {str(row.id): row for row in recipients}
-    views = _views(recipients)
+    # Normalised and indexed once for the whole batch, not once per certificate.
+    views = prepare_recipients(_views(recipients))
     backend = storage()
     blobs: list[bytes] = []
     live: list[BatchFile] = []
@@ -1075,8 +1077,14 @@ def register_batch(
             status_code=400,
             detail="You must confirm that these document records are authorized for issuance before registering.",
         )
+    if batch.status == "registering":
+        raise HTTPException(status_code=409, detail="This batch is already being registered. Wait for it to finish.")
     if batch.status in {"cancelled", "expired", "completed"}:
         raise HTTPException(status_code=400, detail=f"Cannot register a batch with status '{batch.status}'.")
+    # Take the row lock and look again: two clicks at the same moment must not both start the registration.
+    db.refresh(batch, with_for_update=True)
+    if batch.status == "registering":
+        raise HTTPException(status_code=409, detail="This batch is already being registered. Wait for it to finish.")
 
     assert_batch_allowed(db, actor.institution_id)
 
