@@ -104,7 +104,7 @@ export default function MatchStep(props: MatchStepProps) {
   return (
     <section className="space-y-4">
       {lone && lone.status !== "left-out" && (
-        <div className="rounded-xl border border-brand-200 bg-brand-50 p-4">
+        <div className="rounded-lg border border-brand-200 bg-brand-50 p-4">
           <p className="text-sm font-semibold text-slate-900">
             You uploaded one file. Is it for one person, or for many?
           </p>
@@ -494,7 +494,7 @@ function PersonButton({ student, selected, disabled, onClick }: { student: Certi
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className={`w-full rounded-xl border px-4 py-3 text-left disabled:opacity-40 ${selected ? "border-brand-600 bg-brand-50" : "border-slate-200 hover:border-brand-400 hover:bg-brand-50/40"}`}
+      className={`w-full rounded-lg border px-4 py-3 text-left disabled:opacity-40 ${selected ? "border-brand-600 bg-brand-50" : "border-slate-200 hover:border-brand-400 hover:bg-brand-50/40"}`}
     >
       <span className="block text-sm font-semibold text-slate-900">{student.full_name}</span>
       <span className="mt-0.5 block text-xs text-slate-500">

@@ -20,6 +20,9 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
         <DashboardRoleGuard>
           <BillingProvider>
             <DashboardMobileNav />
+            <div className="border-b border-slate-200 bg-white px-3 py-2 lg:hidden">
+              <GlobalSearch />
+            </div>
             <div className="flex min-h-[calc(100vh-var(--ddvs-dash-top))]">
               <DashboardSidebarGate />
               <div className="min-w-0 flex-1 flex flex-col">

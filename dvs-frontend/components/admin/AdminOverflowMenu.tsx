@@ -47,7 +47,7 @@ export default function AdminOverflowMenu({
         )}
       </button>
       {open && (
-        <div className="absolute right-0 z-30 mt-1 w-52 rounded-xl border border-slate-200 bg-white py-1 shadow-lg">
+        <div className="absolute right-0 z-30 mt-1 w-52 rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
           <button
             type="button"
             className="block w-full px-4 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50"

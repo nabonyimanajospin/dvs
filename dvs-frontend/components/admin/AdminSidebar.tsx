@@ -41,7 +41,7 @@ export default function AdminSidebar({ activeTab }: AdminSidebarProps) {
               <ShieldCheck className="h-4 w-4" aria-hidden="true" />
             </span>
             <div className="min-w-0">
-              <p className="truncate text-[10px] font-bold uppercase tracking-widest text-slate-400">Administration</p>
+              <p className="truncate text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">Administration</p>
               <p className="truncate text-xs text-slate-500">Platform workspace</p>
             </div>
           </div>
@@ -61,7 +61,7 @@ export default function AdminSidebar({ activeTab }: AdminSidebarProps) {
         <nav id="admin-console-navigation" aria-label="Administration" className="space-y-3">
           {groups.map((group) => (
             <div key={group.label}>
-              <p className={`mb-1 px-3 text-[10px] font-bold uppercase tracking-widest text-slate-400 ${isExpanded ? "" : "sr-only"}`}>
+              <p className={`mb-1 px-3 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500 ${isExpanded ? "" : "sr-only"}`}>
                 {group.label}
               </p>
               <ul className="space-y-0.5">
@@ -87,7 +87,7 @@ export default function AdminSidebar({ activeTab }: AdminSidebarProps) {
                           event.preventDefault();
                           window.location.assign(adminTabHref(id));
                         }}
-                        className={`group flex min-h-10 items-center rounded-xl text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500 ${
+                        className={`group flex min-h-10 items-center rounded-lg text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500 ${
                           isExpanded ? "gap-2.5 px-3" : "justify-center px-2"
                         } ${
                           active
@@ -117,7 +117,7 @@ export default function AdminSidebar({ activeTab }: AdminSidebarProps) {
             {isExpanded && (
               <div className="min-w-0">
                 <p className="truncate text-xs font-semibold text-slate-700">{user.email}</p>
-                <p className="text-[10px] capitalize text-slate-400">{user.role.replace(/_/g, " ")}</p>
+                <p className="text-[11px] capitalize text-slate-400">{user.role.replace(/_/g, " ")}</p>
               </div>
             )}
             {!isExpanded && <span className="sr-only">Signed in as {user.email}</span>}

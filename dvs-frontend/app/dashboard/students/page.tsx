@@ -68,17 +68,17 @@ export default function StudentsPage() {
 
           <div className="grid gap-3 md:grid-cols-3">
             <div className="rounded-lg border border-brand-100 bg-brand-50 p-4">
-              <p className="text-xs font-bold uppercase tracking-widest text-brand-700">Best path</p>
+              <p className="text-xs font-semibold uppercase tracking-[0.06em] text-brand-700">Best path</p>
               <p className="mt-2 text-sm font-semibold text-slate-900">Register holder first</p>
               <p className="mt-1 text-sm leading-6 text-slate-600">This keeps documents, transcript rows, and verification history connected to one person.</p>
             </div>
             <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-              <p className="text-xs font-bold uppercase tracking-widest text-slate-500">After workspace</p>
+              <p className="text-xs font-semibold uppercase tracking-[0.06em] text-slate-500">After workspace</p>
               <p className="mt-2 text-sm font-semibold text-slate-900">Issue from the row</p>
               <p className="mt-1 text-sm leading-6 text-slate-600">Use the Issue document button beside the holder to open the wizard already linked.</p>
             </div>
             <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-              <p className="text-xs font-bold uppercase tracking-widest text-slate-500">Need records</p>
+              <p className="text-xs font-semibold uppercase tracking-[0.06em] text-slate-500">Need records</p>
               <p className="mt-2 text-sm font-semibold text-slate-900">Open the workspace</p>
               <p className="mt-1 text-sm leading-6 text-slate-600">The workspace now groups details, transcript, and issued credentials together.</p>
             </div>

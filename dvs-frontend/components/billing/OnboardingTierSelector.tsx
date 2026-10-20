@@ -77,7 +77,7 @@ export default function OnboardingTierSelector({ onSuccess }: Props) {
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 rounded-2xl bg-white p-6 shadow-xl border border-slate-200">
+    <div className="mx-auto max-w-4xl space-y-6 rounded-lg bg-white p-6 shadow-lg border border-slate-200">
       <div>
         <h2 className="text-xl font-bold text-slate-900">Welcome to DDVS — Select Your Subscription Tier</h2>
         <p className="text-xs text-slate-500 mt-1">
@@ -97,7 +97,7 @@ export default function OnboardingTierSelector({ onSuccess }: Props) {
               <div
                 key={tier.tier_key}
                 onClick={() => setSelectedTier(tier.tier_key)}
-                className={`cursor-pointer flex flex-col justify-between rounded-xl border-2 p-4 transition-all ${
+                className={`cursor-pointer flex flex-col justify-between rounded-lg border-2 p-4 transition-all ${
                   isSelected
                     ? "border-brand-600 bg-brand-50/40 shadow-sm"
                     : "border-slate-200 hover:border-slate-300 bg-white"
@@ -133,7 +133,7 @@ export default function OnboardingTierSelector({ onSuccess }: Props) {
 
 
         {/* Mandatory Explicit Acknowledgment Checkbox */}
-        <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4">
+        <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-4">
           <label className="flex items-start gap-3 cursor-pointer">
             <input
               type="checkbox"

@@ -115,7 +115,7 @@ export default function DashboardPage() {
       <div className="space-y-7">
         <section className="flex flex-col gap-5 border-b border-slate-200 pb-6 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-brand-700">Overview</p>
+            <p className="text-xs font-semibold uppercase tracking-[0.08em] text-brand-700">Overview</p>
             <h1 className="mt-1 font-sans text-3xl font-semibold tracking-tight text-slate-950">Your workspace</h1>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
               Manage credentials, review activity, and keep your institution&apos;s records up to date.
@@ -137,7 +137,7 @@ export default function DashboardPage() {
         )}
 
         {!isAdmin && !isAuditor && stats && stats.total === 0 && (
-          <div className="rounded-xl border border-brand-200 bg-brand-50/70 p-5">
+          <div className="rounded-lg border border-brand-200 bg-brand-50/70 p-5">
             <h2 className="text-sm font-semibold text-brand-950">Your workspace is ready</h2>
             <p className="mt-1 max-w-xl text-sm leading-5 text-brand-800">
               There are no records yet. Use Register a document to add the first credential for review.
@@ -152,7 +152,7 @@ export default function DashboardPage() {
         )}
 
         {loadError && !stats && (
-          <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
+          <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-900">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <p className="font-semibold">Workspace data could not be loaded.</p>
@@ -242,7 +242,7 @@ export default function DashboardPage() {
                   <Link
                     key={item.href}
                     href={item.href}
-                    className="group relative flex min-h-24 items-center gap-4 rounded-xl border border-slate-200 bg-white p-4 transition-all duration-150 hover:border-brand-300 hover:bg-brand-50/40 hover:shadow-sm hover:-translate-y-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2"
+                    className="group relative flex min-h-24 items-center gap-4 rounded-lg border border-slate-200 bg-white p-4 transition-all duration-150 hover:border-brand-300 hover:bg-brand-50/40 hover:shadow-sm hover:-translate-y-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2"
                   >
                     <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600 transition-colors group-hover:bg-brand-100 group-hover:text-brand-700">
                       <Icon className="h-4 w-4" aria-hidden="true" />
@@ -253,7 +253,7 @@ export default function DashboardPage() {
                           {item.label}
                         </p>
                         {item.badge != null && item.badge > 0 && (
-                          <span className="inline-flex items-center rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                          <span className="inline-flex items-center rounded-full bg-blue-600 px-1.5 py-0.5 text-[11px] font-bold text-white">
                             {item.badge}
                           </span>
                         )}
@@ -269,7 +269,7 @@ export default function DashboardPage() {
         )}
 
         {loading ? (
-          <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+          <div className="rounded-lg border border-slate-200 bg-white p-5 sm:p-6">
             <div>
               <h2 className="font-sans text-lg font-semibold text-slate-900">Recent documents</h2>
               <p className="mt-1 text-sm text-slate-500">The latest credentials registered by your institution.</p>
@@ -277,7 +277,7 @@ export default function DashboardPage() {
             <div className="mt-4"><TableSkeleton rows={4} /></div>
           </div>
         ) : loadError ? null : (
-          <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+          <div className="rounded-lg border border-slate-200 bg-white p-5 sm:p-6">
             <div className="flex items-center justify-between gap-4">
               <div>
                 <h2 className="font-sans text-lg font-semibold text-slate-900">Recent documents</h2>
@@ -325,7 +325,7 @@ export default function DashboardPage() {
 
                 {/* Desktop table */}
                 <div className="mt-4 hidden overflow-x-auto sm:block">
-                  <table>
+                  <table className="table-stack">
                     <thead>
                       <tr>
                         <th>Document ID</th>
@@ -338,11 +338,11 @@ export default function DashboardPage() {
                     <tbody>
                       {recentDocuments.map((item) => (
                         <tr key={item.id}>
-                          <td className="font-mono text-xs">{item.public_document_id}</td>
-                          <td>{item.holder_name}</td>
-                          <td>{item.document_type}</td>
-                          <td>{item.grade_class ?? <span className="text-slate-400">—</span>}</td>
-                          <td>
+                          <td data-label="Document ID" className="font-mono text-xs">{item.public_document_id}</td>
+                          <td data-label="Holder">{item.holder_name}</td>
+                          <td data-label="Type">{item.document_type}</td>
+                          <td data-label="Grade">{item.grade_class ?? <span className="text-slate-400">—</span>}</td>
+                          <td data-label="Status">
                             <StatusBadge status={
                               item.status === "active" ? "VALID" :
                               item.status === "pending_approval" ? "PENDING_APPROVAL" :

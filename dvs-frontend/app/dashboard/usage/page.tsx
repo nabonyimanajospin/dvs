@@ -81,7 +81,7 @@ export default function UsagePage() {
           <section className="card space-y-5" aria-label="Documents">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <p className="text-xs font-bold uppercase tracking-widest text-brand-700">{allowance.kind === "trial" ? "Free trial" : "Current plan"}</p>
+                <p className="text-xs font-semibold uppercase tracking-[0.06em] text-brand-700">{allowance.kind === "trial" ? "Free trial" : "Current plan"}</p>
                 <h2 className="mt-1 text-xl font-bold text-slate-900">{planName}</h2>
                 {ends && (
                   <p className={`mt-1 text-sm ${nearEnd ? "font-semibold text-amber-700" : "text-slate-600"}`}>
@@ -97,15 +97,15 @@ export default function UsagePage() {
               <>
                 <Meter used={allowance.used} limit={allowance.limit} label="Documents issued" />
                 <div className="grid gap-3 sm:grid-cols-3">
-                  <div className="rounded-xl bg-slate-50 p-4">
+                  <div className="rounded-lg bg-slate-50 p-4">
                     <p className="text-xs text-slate-500">Left to issue</p>
                     <p className={`text-3xl font-bold ${(allowance.remaining ?? 0) === 0 ? "text-red-600" : "text-slate-900"}`}>{allowance.remaining}</p>
                   </div>
-                  <div className="rounded-xl bg-slate-50 p-4">
+                  <div className="rounded-lg bg-slate-50 p-4">
                     <p className="text-xs text-slate-500">Used</p>
                     <p className="text-3xl font-bold text-slate-900">{allowance.used}</p>
                   </div>
-                  <div className="rounded-xl bg-slate-50 p-4">
+                  <div className="rounded-lg bg-slate-50 p-4">
                     <p className="text-xs text-slate-500">Total allowed</p>
                     <p className="text-3xl font-bold text-slate-900">{allowance.limit}</p>
                   </div>

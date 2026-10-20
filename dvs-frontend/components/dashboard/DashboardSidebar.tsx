@@ -71,7 +71,7 @@ export default function DashboardSidebar() {
     >
       <div className="sticky top-[var(--ddvs-dash-top)] flex max-h-[calc(100vh-var(--ddvs-dash-top))] flex-col overflow-y-auto px-2 py-4">
         <div className={`mb-3 flex min-h-10 items-center ${isExpanded ? "justify-between px-1" : "justify-center"}`}>
-          <p className={`truncate px-2 text-[10px] font-bold uppercase tracking-widest text-slate-400 ${isExpanded ? "" : "sr-only"}`}>
+          <p className={`truncate px-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500 ${isExpanded ? "" : "sr-only"}`}>
             Institution Portal
           </p>
           <button
@@ -98,7 +98,7 @@ export default function DashboardSidebar() {
                 aria-label={item.label}
                 aria-current={active ? "page" : undefined}
                 title={isExpanded ? undefined : item.label}
-                className={`group flex min-h-10 items-center rounded-xl text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500 ${
+                className={`group flex min-h-10 items-center rounded-lg text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500 ${
                   isExpanded ? "gap-2.5 px-3" : "justify-center px-2"
                 } ${
                   active
@@ -124,7 +124,7 @@ export default function DashboardSidebar() {
             {isExpanded && (
               <div className="min-w-0">
                 <p className="truncate text-xs font-semibold text-slate-700">{user.email}</p>
-                <p className="text-[10px] capitalize text-slate-400">
+                <p className="text-[11px] capitalize text-slate-400">
                   {user.role.replace(/_/g, " ")}
                   {user.delegation ? " · temp admin" : ""}
                 </p>

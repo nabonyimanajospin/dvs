@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Phone, UserRound } from "lucide-react";
 
 import PageHeader from "@/components/PageHeader";
 import StatusBadge from "@/components/StatusBadge";
@@ -133,8 +134,8 @@ export default function AdminInstitutionsTab({
       {institutions.length === 0 ? (
         <EmptyState variant={variant} />
       ) : (
-        <div className="mt-4 overflow-x-auto">
-          <table className="min-w-full text-left text-sm">
+        <div className="mt-4">
+          <table className="table-stack min-w-full text-left text-sm">
             <thead>
               <tr>
                 <th className="pl-1">Institution</th>
@@ -147,7 +148,7 @@ export default function AdminInstitutionsTab({
               {institutions.map((item) => (
                 <tr key={item.id}>
                   {/* Avatar + name */}
-                  <td className="pl-1">
+                  <td data-label="Institution" className="pl-1">
                     <div className="flex items-center gap-3">
                       <InstitutionAvatar name={item.name} />
                       <div className="min-w-0">
@@ -157,27 +158,28 @@ export default function AdminInstitutionsTab({
                         >
                           {item.name}
                         </Link>
-                        <div className="font-mono text-[10px] text-slate-400">{item.code}</div>
+                        <div className="font-mono text-[11px] text-slate-400">{item.code}</div>
                       </div>
                     </div>
                   </td>
 
                   {/* Contact email & applicant details */}
-                  <td className="text-slate-600 text-xs">
+                  <td data-label="Contact" className="text-slate-600 text-xs">
                     <div>{item.official_email}</div>
                     {item.phone_number && (
-                      <div className="text-[11px] text-slate-500 font-mono mt-0.5">📞 {item.phone_number}</div>
+                      <div className="mt-0.5 flex items-center gap-1 font-mono text-[11px] text-slate-500"><Phone className="h-3 w-3 shrink-0" aria-hidden="true" />{item.phone_number}</div>
                     )}
                     {item.applicant_name && (
-                      <div className="text-[11px] text-slate-600 mt-0.5">
-                        👤 {item.applicant_name} {item.applicant_role ? `(${item.applicant_role})` : ""}
+                      <div className="mt-0.5 flex items-center gap-1 text-[11px] text-slate-600">
+                        <UserRound className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        {item.applicant_name} {item.applicant_role ? `(${item.applicant_role})` : ""}
                       </div>
                     )}
                   </td>
 
                   {/* Registration No. & Date */}
                   {variant === "pending" && (
-                    <td className="text-slate-600 text-xs">
+                    <td data-label="Applied" className="text-slate-600 text-xs">
                       {item.registration_number ? (
                         <div className="font-mono text-[11px] bg-slate-100 text-slate-800 px-1.5 py-0.5 rounded inline-block font-semibold">
                           {item.registration_number}
@@ -189,21 +191,21 @@ export default function AdminInstitutionsTab({
                         <div className="text-[11px] text-slate-600 mt-1">{item.institution_type}{item.accreditation_body ? ` · ${item.accreditation_body}` : ""}</div>
                       )}
                       <div className={`text-[11px] mt-1 font-semibold ${item.has_accreditation_file ? "text-emerald-700" : "text-amber-700"}`}>
-                        {item.has_accreditation_file ? "✓ Accreditation document attached" : "No accreditation document"}
+                        {item.has_accreditation_file ? "Accreditation document attached" : "No accreditation document"}
                       </div>
-                      <div className="text-[10px] text-slate-400 mt-1">
+                      <div className="text-[11px] text-slate-400 mt-1">
                         Submitted: {new Date(item.created_at).toLocaleDateString()}
                       </div>
                     </td>
                   )}
                   {variant === "approved" && (
-                    <td>
+                    <td data-label="Status">
                       <StatusBadge status="VALID" />
                     </td>
                   )}
 
                   {/* Action buttons */}
-                  <td>
+                  <td data-label="">
                     <div className="flex flex-wrap gap-2">
                       <Link href={`/admin/institutions/${item.id}?from=${from}`} className="btn btn-outline text-xs py-1.5 px-3">
                         View details

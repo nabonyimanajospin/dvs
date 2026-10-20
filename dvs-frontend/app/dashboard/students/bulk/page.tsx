@@ -66,7 +66,7 @@ export default function BulkImportStudentsPage() {
         </div>
 
         {/* How it works */}
-        <div className="rounded-xl border border-blue-100 bg-blue-50 p-4 text-sm text-blue-800 space-y-2">
+        <div className="rounded-lg border border-blue-100 bg-blue-50 p-4 text-sm text-blue-800 space-y-2">
           <p className="font-semibold">How this works</p>
           <ul className="list-disc pl-5 space-y-1 text-blue-700">
             <li>Download the template and fill it. Each row is one student + one course record.</li>
@@ -83,7 +83,7 @@ export default function BulkImportStudentsPage() {
         <div className="space-y-4">
           <label
             htmlFor="student-csv-input"
-            className="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-brand-300 rounded-xl bg-brand-50 cursor-pointer hover:bg-brand-100 transition-colors"
+            className="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-brand-300 rounded-lg bg-brand-50 cursor-pointer hover:bg-brand-100 transition-colors"
           >
             
             <span className="text-sm font-medium text-brand-700">
@@ -115,26 +115,26 @@ export default function BulkImportStudentsPage() {
           <div className="space-y-4">
             {/* Summary cards */}
             <div className="grid gap-4 sm:grid-cols-4">
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-center">
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-center">
                 <p className="text-2xl font-bold text-slate-800">{result.total}</p>
                 <p className="text-xs text-slate-500 mt-1">Total Rows</p>
               </div>
-              <div className="rounded-xl border border-green-200 bg-green-50 p-4 text-center">
+              <div className="rounded-lg border border-green-200 bg-green-50 p-4 text-center">
                 <p className="text-2xl font-bold text-green-800">{result.created_students}</p>
                 <p className="text-xs text-green-600 mt-1">Students Created</p>
               </div>
-              <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-center">
+              <div className="rounded-lg border border-blue-200 bg-blue-50 p-4 text-center">
                 <p className="text-2xl font-bold text-blue-800">{result.updated_students}</p>
                 <p className="text-xs text-blue-600 mt-1">Students Updated</p>
               </div>
-              <div className="rounded-xl border border-purple-200 bg-purple-50 p-4 text-center">
-                <p className="text-2xl font-bold text-purple-800">{result.records_added}</p>
-                <p className="text-xs text-purple-600 mt-1">Course Records Added</p>
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-center">
+                <p className="text-2xl font-bold text-slate-800">{result.records_added}</p>
+                <p className="text-xs text-slate-600 mt-1">Course Records Added</p>
               </div>
             </div>
 
             {result.failed.length === 0 && (
-              <div className="rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-800 font-medium">
+              <div className="rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-green-800 font-medium">
                 Import completed successfully with no errors.
               </div>
             )}
@@ -154,7 +154,7 @@ export default function BulkImportStudentsPage() {
                   </button>
                 </div>
                 <div className="overflow-x-auto rounded-lg border border-red-200">
-                  <table className="min-w-full text-sm">
+                  <table className="table-stack min-w-full text-sm">
                     <thead className="bg-red-50 text-red-700">
                       <tr>
                         <th className="px-4 py-2 text-left font-medium">Row</th>
@@ -164,8 +164,8 @@ export default function BulkImportStudentsPage() {
                     <tbody>
                       {result.failed.map((f, i) => (
                         <tr key={i} className="border-t border-red-100">
-                          <td className="px-4 py-2 text-slate-500">{f.row}</td>
-                          <td className="px-4 py-2 text-red-700">{f.error}</td>
+                          <td data-label="Row" className="px-4 py-2 text-slate-500">{f.row}</td>
+                          <td data-label="Error" className="px-4 py-2 text-red-700">{f.error}</td>
                         </tr>
                       ))}
                     </tbody>

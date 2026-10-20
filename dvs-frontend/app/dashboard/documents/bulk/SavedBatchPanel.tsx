@@ -603,7 +603,7 @@ export default function SavedBatchPanel({ initialBatchId = null }: { initialBatc
           </div>
 
           {registrationResult ? (
-            <div className="space-y-4 rounded-xl border border-emerald-200 bg-emerald-50/60 p-6">
+            <div className="space-y-4 rounded-lg border border-emerald-200 bg-emerald-50/60 p-6">
               <div className="flex items-center gap-3">
                 <span className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-600 text-white font-bold text-lg">✓</span>
                 <div>

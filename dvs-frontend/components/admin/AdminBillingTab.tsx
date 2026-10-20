@@ -194,21 +194,21 @@ export default function AdminBillingTab() {
 
       {/* Metric Summary Overview */}
       <div className="grid gap-3 sm:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
+        <div className="rounded-lg border border-slate-200 bg-white p-4">
           <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Total Institutions</p>
           <p className="mt-1 text-2xl font-bold text-slate-900">{institutions.length}</p>
         </div>
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+        <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
           <p className="text-xs font-semibold text-amber-700 uppercase tracking-wider">Claims Pending Verification</p>
           <p className="mt-1 text-2xl font-bold text-amber-900">{pendingClaims.length}</p>
         </div>
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4">
           <p className="text-xs font-semibold text-emerald-700 uppercase tracking-wider">Active Paid</p>
           <p className="mt-1 text-2xl font-bold text-emerald-900">
             {institutions.filter((i) => i.billing_status === "active_paid").length}
           </p>
         </div>
-        <div className="rounded-xl border border-blue-200 bg-blue-50 p-4">
+        <div className="rounded-lg border border-blue-200 bg-blue-50 p-4">
           <p className="text-xs font-semibold text-blue-700 uppercase tracking-wider">Trial / Expired</p>
           <p className="mt-1 text-2xl font-bold text-blue-900">
             {institutions.filter((i) => i.billing_status === "trial" || i.billing_status === "expired").length}
@@ -220,7 +220,7 @@ export default function AdminBillingTab() {
 
       {/* Awaiting Verification Queue Section */}
       {pendingClaims.length > 0 && (
-        <div className="rounded-2xl border-2 border-amber-400 bg-amber-50/40 p-5 space-y-4 shadow-sm">
+        <div className="rounded-lg border-2 border-amber-400 bg-amber-50/40 p-5 space-y-4 shadow-sm">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <span className="flex h-3 w-3 rounded-full bg-amber-500 animate-ping" />
@@ -233,11 +233,11 @@ export default function AdminBillingTab() {
 
           <div className="space-y-3">
             {pendingClaims.map((inst) => (
-              <div key={inst.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-amber-200 bg-white p-4">
+              <div key={inst.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-lg border border-amber-200 bg-white p-4">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
                     <span className="font-bold text-slate-900 text-sm">{inst.name}</span>
-                    <span className="rounded-full bg-brand-100 px-2 py-0.5 text-[10px] font-bold text-brand-800 uppercase">
+                    <span className="rounded-full bg-brand-100 px-2 py-0.5 text-[11px] font-bold text-brand-800 uppercase">
                       {inst.selected_tier} Tier
                     </span>
                   </div>
@@ -306,8 +306,8 @@ export default function AdminBillingTab() {
             No institution billing records found.
           </div>
         ) : (
-          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-xs">
-            <table className="min-w-full text-left text-xs">
+          <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white shadow-xs">
+            <table className="table-stack min-w-full text-left text-xs">
               <thead className="border-b border-slate-200 bg-slate-50 text-slate-600 font-semibold">
                 <tr>
                   <th className="py-3 px-3">Institution</th>
@@ -322,14 +322,14 @@ export default function AdminBillingTab() {
               <tbody className="divide-y divide-slate-100">
                 {filtered.map((inst) => (
                   <tr key={inst.id} className="hover:bg-slate-50/60 transition-colors">
-                    <td className="py-3 px-3">
+                    <td data-label="Institution" className="py-3 px-3">
                       <p className="font-bold text-slate-900">{inst.name}</p>
-                      <p className="font-mono text-[10px] text-slate-500">{inst.code} · {inst.official_email}</p>
+                      <p className="font-mono text-[11px] text-slate-500">{inst.code} · {inst.official_email}</p>
                     </td>
-                    <td className="py-3 px-3 font-semibold uppercase text-brand-700">{inst.selected_tier}</td>
-                    <td className="py-3 px-3">
+                    <td data-label="Selected tier" className="py-3 px-3 font-semibold uppercase text-brand-700">{inst.selected_tier}</td>
+                    <td data-label="Trial usage" className="py-3 px-3">
                       <div className="space-y-1">
-                        <div className="flex justify-between text-[10px]">
+                        <div className="flex justify-between text-[11px]">
                           <span>{inst.docs_issued_count} / {inst.trial_doc_quota} docs</span>
                           <span>{inst.days_remaining !== null ? `${inst.days_remaining} days left` : "Ended"}</span>
                         </div>
@@ -345,9 +345,9 @@ export default function AdminBillingTab() {
                         </div>
                       </div>
                     </td>
-                    <td className="py-3 px-3">
+                    <td data-label="Billing status" className="py-3 px-3">
                       <span
-                        className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                        className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-bold ${
                           inst.billing_status === "active_paid"
                             ? "bg-emerald-100 text-emerald-800"
                             : inst.billing_status === "paused"
@@ -360,9 +360,9 @@ export default function AdminBillingTab() {
                         {inst.billing_status.toUpperCase()}
                       </span>
                     </td>
-                    <td className="py-3 px-3 font-semibold">
+                    <td data-label="Paid status" className="py-3 px-3 font-semibold">
                       <span
-                        className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                        className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-bold ${
                           inst.paid_status === "paid"
                             ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                             : inst.paid_status === "payment_claimed"
@@ -373,12 +373,12 @@ export default function AdminBillingTab() {
                         {inst.paid_status.toUpperCase()}
                       </span>
                     </td>
-                    <td className="py-3 px-3 font-mono font-medium text-slate-700">
+                    <td data-label="MoMo reference" className="py-3 px-3 font-mono font-medium text-slate-700">
                       {inst.momo_transaction_reference || inst.payment_claim_reference || (
                         <span className="text-slate-400 font-sans italic">—</span>
                       )}
                     </td>
-                    <td className="py-3 px-3 space-x-2">
+                    <td data-label="" className="py-3 px-3 space-x-2">
                       <button
                         className="btn btn-outline text-[11px] py-1 px-2.5"
                         onClick={() =>
@@ -444,7 +444,7 @@ export default function AdminBillingTab() {
       {/* Confirm Payment Modal */}
       {confirmModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-4">
+          <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-lg space-y-4">
             <h3 className="text-base font-bold text-slate-900">
               Confirm Payment — {confirmModal.institution.name}
             </h3>
@@ -513,7 +513,7 @@ export default function AdminBillingTab() {
       {/* Reject Payment Claim Modal */}
       {rejectModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-4 border border-red-200">
+          <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-lg space-y-4 border border-red-200">
             <h3 className="text-base font-bold text-red-950">
               Reject Payment Claim — {rejectModal.institution.name}
             </h3>
@@ -557,7 +557,7 @@ export default function AdminBillingTab() {
       {/* Discretionary Trial Extension Modal */}
       {extendModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-4 border border-brand-200">
+          <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-lg space-y-4 border border-brand-200">
             <h3 className="text-base font-bold text-brand-950">
               Extend Free Trial — {extendModal.institution.name}
             </h3>

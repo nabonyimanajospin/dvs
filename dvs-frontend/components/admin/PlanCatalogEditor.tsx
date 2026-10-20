@@ -62,7 +62,7 @@ export default function PlanCatalogEditor() {
   }
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-4">
+    <section className="rounded-lg border border-slate-200 bg-white p-4">
       <h3 className="text-base font-bold text-slate-900">Plans and prices</h3>
       <p className="mt-1 text-xs text-slate-500">
         Changes apply to everyone straight away. A higher plan can never cost less or allow fewer documents than the one below it.

@@ -234,7 +234,7 @@ export default function ReportsPage() {
               aria-selected={tab === item.id}
               aria-controls="report-panel"
               onClick={() => setTab(item.id)}
-              className={`rounded-xl border p-3 text-left transition ${tab === item.id ? "border-brand-600 bg-brand-50 ring-2 ring-brand-600/20" : "border-slate-200 bg-white hover:border-brand-400"}`}
+              className={`rounded-lg border p-3 text-left transition ${tab === item.id ? "border-brand-600 bg-brand-50 ring-2 ring-brand-600/20" : "border-slate-200 bg-white hover:border-brand-400"}`}
             >
               <p className="text-sm font-bold text-slate-900">{item.label}</p>
               <p className="mt-0.5 text-xs text-slate-500">{item.hint}</p>
@@ -258,7 +258,7 @@ export default function ReportsPage() {
             </p>
             <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
               <div className="card">
-                <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Documents issued</p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Documents issued</p>
                 <p className="mt-2 text-3xl font-bold text-brand-900">{report.issued.total.toLocaleString()}</p>
                 {(report.issued.waiting_approval ?? 0) > 0 && (
                   <p className="mt-1 text-xs text-slate-500">
@@ -267,12 +267,12 @@ export default function ReportsPage() {
                 )}
               </div>
               <div className="card">
-                <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Times checked</p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Times checked</p>
                 <p className="mt-2 text-3xl font-bold text-brand-900">{report.verifications.total.toLocaleString()}</p>
                 {validShare !== null && <p className="mt-1 text-xs text-slate-500">{validShare}% came back valid</p>}
               </div>
               <div className={`card ${warningTotal > 0 ? "border-red-200 bg-red-50" : ""}`}>
-                <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Checks that raised a warning</p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Checks that raised a warning</p>
                 <p className={`mt-2 text-3xl font-bold ${warningTotal > 0 ? "text-red-700" : "text-brand-900"}`}>
                   {warningTotal.toLocaleString()}
                 </p>
@@ -283,7 +283,7 @@ export default function ReportsPage() {
                 )}
               </div>
               <div className="card">
-                <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Revoked in this period</p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Revoked in this period</p>
                 <p className={`mt-2 text-3xl font-bold ${revoked > 0 ? "text-red-700" : "text-brand-900"}`}>{revoked.toLocaleString()}</p>
               </div>
             </div>

@@ -170,7 +170,7 @@ function InstitutionDetailPageContent({ params }: { params: Promise<{ institutio
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex items-start gap-3.5 min-w-0">
               <div
-                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-white font-bold text-base shadow-sm"
+                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg text-white font-bold text-base shadow-sm"
                 style={{ backgroundColor: `hsl(${hue}, 55%, 42%)` }}
                 aria-hidden
               >
@@ -199,17 +199,17 @@ function InstitutionDetailPageContent({ params }: { params: Promise<{ institutio
           </div>
 
           {/* Details Grid */}
-          <div className="mt-6 grid grid-cols-2 gap-4 rounded-xl border border-slate-100 bg-slate-50 p-4 text-xs sm:grid-cols-4">
+          <div className="mt-6 grid grid-cols-2 gap-4 rounded-lg border border-slate-100 bg-slate-50 p-4 text-xs sm:grid-cols-4">
             <div>
-              <p className="font-bold uppercase tracking-wider text-[10px] text-slate-400">Holder Label</p>
+              <p className="font-semibold uppercase tracking-wider text-[11px] text-slate-500">Holder Label</p>
               <p className="mt-1 font-semibold text-slate-800">{detail.holder_label}</p>
             </div>
             <div>
-              <p className="font-bold uppercase tracking-wider text-[10px] text-slate-400">Registered</p>
+              <p className="font-semibold uppercase tracking-wider text-[11px] text-slate-500">Registered</p>
               <p className="mt-1 font-semibold text-slate-800">{new Date(detail.created_at).toLocaleDateString()}</p>
             </div>
             <div>
-              <p className="font-bold uppercase tracking-wider text-[10px] text-slate-400">Terms Agreed</p>
+              <p className="font-semibold uppercase tracking-wider text-[11px] text-slate-500">Terms Agreed</p>
               <p className="mt-1 font-semibold text-slate-800">
                 {detail.terms_agreed_at ? (
                   <span className="text-emerald-700">{new Date(detail.terms_agreed_at).toLocaleDateString()}</span>
@@ -219,7 +219,7 @@ function InstitutionDetailPageContent({ params }: { params: Promise<{ institutio
               </p>
             </div>
             <div>
-              <p className="font-bold uppercase tracking-wider text-[10px] text-slate-400">Signing Key</p>
+              <p className="font-semibold uppercase tracking-wider text-[11px] text-slate-500">Signing Key</p>
               <p className="mt-1 font-semibold text-slate-800">
                 {detail.signing_key_created_at ? (
                   <span className="text-emerald-700">Generated</span>
@@ -231,7 +231,7 @@ function InstitutionDetailPageContent({ params }: { params: Promise<{ institutio
           </div>
 
           {/* Original registration details (as submitted by the applicant) */}
-          <div className="mt-4 grid grid-cols-2 gap-4 rounded-xl border border-slate-100 bg-slate-50 p-4 text-xs sm:grid-cols-3">
+          <div className="mt-4 grid grid-cols-2 gap-4 rounded-lg border border-slate-100 bg-slate-50 p-4 text-xs sm:grid-cols-3">
             {(
               [
                 ["Institution Type", detail.institution_type],
@@ -244,14 +244,14 @@ function InstitutionDetailPageContent({ params }: { params: Promise<{ institutio
               ] as const
             ).map(([label, value]) => (
               <div key={label}>
-                <p className="font-bold uppercase tracking-wider text-[10px] text-slate-400">{label}</p>
+                <p className="font-semibold uppercase tracking-wider text-[11px] text-slate-500">{label}</p>
                 <p className="mt-1 font-semibold text-slate-800 break-words">
                   {value ? value : <span className="font-normal italic text-slate-400">Not provided</span>}
                 </p>
               </div>
             ))}
             <div>
-              <p className="font-bold uppercase tracking-wider text-[10px] text-slate-400">Accreditation Document</p>
+              <p className="font-semibold uppercase tracking-wider text-[11px] text-slate-500">Accreditation Document</p>
               <p className="mt-1 font-semibold text-slate-800 break-words">
                 {detail.has_accreditation_file ? (
                   <a
@@ -275,7 +275,7 @@ function InstitutionDetailPageContent({ params }: { params: Promise<{ institutio
         {/* Stats */}
         <div className="grid gap-4 sm:grid-cols-3">
           <div className="stat-card">
-            <p className="text-[0.65rem] font-bold uppercase tracking-widest text-slate-400">Total Documents</p>
+            <p className="text-[0.7rem] font-semibold uppercase tracking-[0.06em] text-slate-500">Total Documents</p>
             <p className="mt-2 text-3xl font-bold text-slate-900 tabular-nums">{detail.stats.documents}</p>
             <div className="mt-2 flex flex-wrap gap-2 text-xs">
               <span className="text-emerald-700 font-semibold">{detail.stats.active_documents} active</span>
@@ -288,12 +288,12 @@ function InstitutionDetailPageContent({ params }: { params: Promise<{ institutio
             </div>
           </div>
           <div className="stat-card">
-            <p className="text-[0.65rem] font-bold uppercase tracking-widest text-slate-400">Holders / Profiles</p>
+            <p className="text-[0.7rem] font-semibold uppercase tracking-[0.06em] text-slate-500">Holders / Profiles</p>
             <p className="mt-2 text-3xl font-bold text-slate-900 tabular-nums">{detail.stats.students}</p>
             <p className="mt-1 text-xs text-slate-400">registered in system</p>
           </div>
           <div className="stat-card">
-            <p className="text-[0.65rem] font-bold uppercase tracking-widest text-slate-400">User Accounts</p>
+            <p className="text-[0.7rem] font-semibold uppercase tracking-[0.06em] text-slate-500">User Accounts</p>
             <p className="mt-2 text-3xl font-bold text-slate-900 tabular-nums">{detail.stats.users}</p>
             <p className="mt-1 text-xs text-slate-400">staff access credentials</p>
           </div>
@@ -363,7 +363,7 @@ function InstitutionDetailPageContent({ params }: { params: Promise<{ institutio
 
               {/* Desktop table (sm+) */}
               <div className="mt-4 hidden overflow-x-auto sm:block">
-                <table className="min-w-full text-left text-sm">
+                <table className="table-stack min-w-full text-left text-sm">
                   <thead>
                     <tr>
                       <th>Email</th>
@@ -376,13 +376,13 @@ function InstitutionDetailPageContent({ params }: { params: Promise<{ institutio
                   <tbody>
                     {detail.users.map((u) => (
                       <tr key={u.id}>
-                        <td className="font-medium text-slate-800 max-w-[240px] truncate" title={u.email}>
+                        <td data-label="Email" className="font-medium text-slate-800 max-w-[240px] truncate" title={u.email}>
                           {u.email}
                         </td>
-                        <td>
+                        <td data-label="Role">
                           <span className={roleBadgeClass(u.role)}>{roleLabel(u.role)}</span>
                         </td>
-                        <td>
+                        <td data-label="Status">
                           <span
                             className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${
                               u.is_active
@@ -397,10 +397,10 @@ function InstitutionDetailPageContent({ params }: { params: Promise<{ institutio
                             {u.is_active ? "Active" : "Disabled"}
                           </span>
                         </td>
-                        <td className="text-slate-500 text-xs whitespace-nowrap">
+                        <td data-label="Joined" className="text-slate-500 text-xs whitespace-nowrap">
                           {new Date(u.created_at).toLocaleDateString()}
                         </td>
-                        <td>
+                        <td data-label="">
                           {togglingId === u.id ? (
                             <span className="inline-flex items-center gap-1.5 text-xs text-slate-400">
                               <svg className="h-3.5 w-3.5 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden>

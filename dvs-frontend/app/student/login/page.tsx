@@ -141,9 +141,6 @@ export default function StudentLoginPage() {
   return (
     <div className="flex min-h-[calc(100vh-120px)] items-center justify-center px-4">
       <div className="card w-full max-w-md relative overflow-hidden">
-        {/* Visual Top Highlight Bar */}
-        <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-blue-500 via-indigo-500 to-purple-500" />
-
         <div className="mb-4">
           {step === "email" ? (
             <Link
@@ -167,7 +164,7 @@ export default function StudentLoginPage() {
         </div>
 
         <div className="text-center mb-6">
-          <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-600 text-white text-xl font-bold mb-3 shadow-md">
+          <div className="inline-flex h-12 w-12 items-center justify-center rounded-lg bg-brand-700 text-white text-xl font-bold mb-3">
             S
           </div>
           <h1 className="text-2xl font-bold text-slate-800">Credential Holder Portal</h1>
@@ -201,7 +198,7 @@ export default function StudentLoginPage() {
               label="Send Verification Code"
               loadingLabel="Sending code..."
               isLoading={loading}
-              className="w-full bg-indigo-600 hover:bg-indigo-700 border-indigo-600 text-white"
+              className="w-full"
             />
           </form>
         ) : (
@@ -234,7 +231,7 @@ export default function StudentLoginPage() {
               label="Verify and Log In"
               loadingLabel="Verifying..."
               isLoading={loading || code.length === 6} // Shows loading during auto-submit
-              className="w-full bg-indigo-600 hover:bg-indigo-700 border-indigo-600 text-white"
+              className="w-full"
             />
             
             <div className="mt-4 text-center">

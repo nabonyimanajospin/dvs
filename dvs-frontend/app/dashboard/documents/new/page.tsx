@@ -500,9 +500,9 @@ function RegisterDocumentWizardPage() {
             </div>
 
             {/* Primary Registration Choice (One by One vs. Bulk) */}
-            <div className="flex rounded-xl bg-slate-100 p-1 text-sm font-medium border border-slate-200 shadow-inner max-w-md mx-auto mb-6">
+            <div className="flex rounded-lg bg-slate-100 p-1 text-sm font-medium border border-slate-200 shadow-inner max-w-md mx-auto mb-6">
               <div className="flex-1 py-2 text-center rounded-lg bg-white text-brand-700 shadow-sm font-semibold flex items-center justify-center gap-2">
-                <span>📄</span> Register One by One
+                Register One by One
               </div>
               <Link
                 href="/dashboard/documents/bulk"
@@ -520,7 +520,7 @@ function RegisterDocumentWizardPage() {
             <div className="mb-4 rounded-lg border border-brand-200 bg-brand-50 p-5">
               <div className="grid gap-4 lg:grid-cols-[1fr_320px] lg:items-center">
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-widest text-brand-700">Start here</p>
+                  <p className="text-xs font-semibold uppercase tracking-[0.06em] text-brand-700">Start here</p>
                   <h2 className="mt-2 text-lg font-bold text-slate-900">Upload the certificate or document PDF</h2>
                   <p className="mt-1 text-sm leading-6 text-slate-700">
                     Recommended path: DDVS uses this file to create the stamped, secure version after you confirm the holder and document details.
@@ -548,17 +548,17 @@ function RegisterDocumentWizardPage() {
 
             <div className="grid gap-3 md:grid-cols-3">
               <div className={`rounded-lg border p-4 ${step === 1 ? "border-brand-300 bg-brand-50" : "border-slate-200 bg-white"}`}>
-                <p className="text-xs font-bold uppercase tracking-widest text-brand-700">Step 1</p>
+                <p className="text-xs font-semibold uppercase tracking-[0.06em] text-brand-700">Step 1</p>
                 <p className="mt-2 text-sm font-semibold text-slate-900">Identify the holder</p>
                 <p className="mt-1 text-sm text-slate-600">Find an existing profile, create one inline, or issue without a profile.</p>
               </div>
               <div className={`rounded-lg border p-4 ${step === 2 ? "border-brand-300 bg-brand-50" : "border-slate-200 bg-white"}`}>
-                <p className="text-xs font-bold uppercase tracking-widest text-brand-700">Step 2</p>
+                <p className="text-xs font-semibold uppercase tracking-[0.06em] text-brand-700">Step 2</p>
                 <p className="mt-2 text-sm font-semibold text-slate-900">Describe the credential</p>
                 <p className="mt-1 text-sm text-slate-600">Type, programme, year, evidence, and validity.</p>
               </div>
               <div className={`rounded-lg border p-4 ${step === 3 ? "border-brand-300 bg-brand-50" : "border-slate-200 bg-white"}`}>
-                <p className="text-xs font-bold uppercase tracking-widest text-brand-700">Step 3</p>
+                <p className="text-xs font-semibold uppercase tracking-[0.06em] text-brand-700">Step 3</p>
                 <p className="mt-2 text-sm font-semibold text-slate-900">Upload or save</p>
                 <p className="mt-1 text-sm text-slate-600">Attach the final PDF for stamping, or save a pending record.</p>
               </div>
@@ -572,7 +572,7 @@ function RegisterDocumentWizardPage() {
             <h2 className="text-lg font-bold text-slate-800 mb-2">Who owns this credential?</h2>
             <p className="mb-4 text-sm text-slate-500">Start here so the document is connected to the right student or holder record.</p>
             
-            <div className="flex flex-col gap-2 rounded-xl bg-slate-100 p-1 sm:flex-row mb-6">
+            <div className="flex flex-col gap-2 rounded-lg bg-slate-100 p-1 sm:flex-row mb-6">
               <button
                 type="button"
                 className={`flex-1 py-2 text-sm font-medium rounded-lg transition-colors ${holderMode === "existing" ? "bg-white shadow-sm text-brand-700" : "text-slate-500 hover:text-slate-700"}`}
@@ -606,8 +606,8 @@ function RegisterDocumentWizardPage() {
                   autoComplete="off"
                 />
                 {selectedStudent && (
-                  <div className="rounded-xl border border-brand-200 bg-brand-50/60 px-4 py-3 text-sm">
-                    <p className="text-[10px] font-bold uppercase tracking-widest text-brand-600">Selected</p>
+                  <div className="rounded-lg border border-brand-200 bg-brand-50/60 px-4 py-3 text-sm">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-brand-600">Selected</p>
                     <p className="font-semibold text-slate-900">{selectedStudent.full_name}</p>
                     <p className="text-xs text-slate-600">
                       {selectedStudent.student_number}
@@ -615,7 +615,7 @@ function RegisterDocumentWizardPage() {
                     </p>
                   </div>
                 )}
-                <div className="max-h-60 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100">
+                <div className="max-h-60 overflow-y-auto border border-slate-200 rounded-lg divide-y divide-slate-100">
                   {studentsLoading && (
                     <div className="p-4 text-center text-sm text-slate-500">Searching…</div>
                   )}
@@ -713,14 +713,14 @@ function RegisterDocumentWizardPage() {
                 <button
                   type="button"
                   onClick={() => setShowAdvanced((v) => !v)}
-                  className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-medium text-slate-600 hover:bg-slate-100 transition-colors"
+                  className="flex w-full items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-medium text-slate-600 hover:bg-slate-100 transition-colors"
                 >
                   <span>Advanced options</span>
                   <span className="text-slate-400 text-xs">{showAdvanced ? "Hide ▲" : "Show ▼"} — grade, expiry, evidence, custom ID</span>
                 </button>
 
                 {showAdvanced && (
-                  <div className="mt-4 space-y-5 rounded-xl border border-slate-200 bg-slate-50/60 p-5">
+                  <div className="mt-4 space-y-5 rounded-lg border border-slate-200 bg-slate-50/60 p-5">
                     
                     <TextField label="Grade or Class" value={docDetails.grade_class} onChange={(v) => setDocDetails(p => ({...p, grade_class: v}))} placeholder="e.g. First Class Honours — leave blank if not applicable" />
 
@@ -771,7 +771,7 @@ function RegisterDocumentWizardPage() {
                     </div>
 
                     {/* Custom Document ID */}
-                    <div className="rounded-xl border border-blue-100 bg-blue-50 p-4 text-sm text-blue-800">
+                    <div className="rounded-lg border border-blue-100 bg-blue-50 p-4 text-sm text-blue-800">
                       {!customIdPanelOpen && !customIdAgreed && (
                         <>
                           <p className="font-semibold">DVS will automatically generate a secure Document ID.</p>
@@ -827,7 +827,7 @@ function RegisterDocumentWizardPage() {
               Review the summary. Attach the PDF to stamp and secure it now, or create a pending record if the file is not ready.
             </p>
 
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm space-y-2 mb-6">
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm space-y-2 mb-6">
               <p><span className="font-medium text-slate-600">{holderLabel}:</span> {holderSummary()}</p>
               <p><span className="font-medium text-slate-600">Type:</span> {docTypeLabel || "—"}</p>
               <p><span className="font-medium text-slate-600">Department:</span> {docDetails.department || "—"}</p>
@@ -894,7 +894,7 @@ function RegisterDocumentWizardPage() {
                 </div>
 
                 {registeredDoc.status === "pending_approval" ? (
-                  <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50 p-4 text-sm text-blue-700 space-y-2">
+                  <div className="mt-4 rounded-lg border border-blue-100 bg-blue-50 p-4 text-sm text-blue-700 space-y-2">
                     <p className="font-semibold">
                       {registeredDoc.hasSourceFile === false ? "Pending PDF Upload" : "Awaiting Institution Admin Approval"}
                     </p>
@@ -905,7 +905,7 @@ function RegisterDocumentWizardPage() {
                     </p>
                   </div>
                 ) : (
-                  <div className="mt-4 rounded-xl border border-green-100 bg-green-50 p-3 text-xs text-green-700">
+                  <div className="mt-4 rounded-lg border border-green-100 bg-green-50 p-3 text-xs text-green-700">
                     Active — print or attach the QR code to the certificate. Anyone can scan it to verify instantly.
                   </div>
                 )}
@@ -925,9 +925,9 @@ function RegisterDocumentWizardPage() {
               </div>
               
               {registeredDoc.status !== "pending_approval" && registeredDoc.qrUrl && (
-                <div className="shrink-0 text-center bg-slate-50 p-3 rounded-2xl border border-slate-100">
+                <div className="shrink-0 text-center bg-slate-50 p-3 rounded-lg border border-slate-100">
                   <p className="text-xs font-semibold text-slate-500 mb-2 uppercase tracking-wide">Verification QR</p>
-                  <img src={`${resolveBackendOrigin()}${registeredDoc.qrUrl}`} alt="QR Code" className="h-40 w-40 rounded-xl bg-white p-2 shadow-sm border border-slate-200" />
+                  <img src={`${resolveBackendOrigin()}${registeredDoc.qrUrl}`} alt="QR Code" className="h-40 w-40 rounded-lg bg-white p-2 shadow-sm border border-slate-200" />
                   <a href={`${resolveBackendOrigin()}${registeredDoc.qrUrl}`} download={`${registeredDoc.publicId}-qr.png`} className="mt-3 inline-block text-xs font-medium text-brand-700 hover:text-brand-800">↓ Download Image</a>
                 </div>
               )}

@@ -74,7 +74,7 @@ export default function MySupportMessagesPage() {
       <div className="grid min-w-0 gap-4 lg:grid-cols-2">
         <div className="card min-w-0 max-h-[560px] overflow-y-auto p-0">
           <div className="border-b border-slate-100 px-4 py-3 bg-slate-50/50">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
               History ({messages.length})
             </p>
           </div>
@@ -100,7 +100,7 @@ export default function MySupportMessagesPage() {
                         <p className={`text-sm break-words ${unread ? "font-bold text-slate-900" : "font-medium text-slate-700"}`}>
                           {msg.subject}
                         </p>
-                        {unread ? <span className="badge badge-amber text-[10px] shrink-0">REPLY</span> : null}
+                        {unread ? <span className="badge badge-amber text-[11px] shrink-0">REPLY</span> : null}
                       </div>
                       <p className="text-xs text-slate-500 mt-1">{new Date(msg.created_at).toLocaleString()}</p>
                     </button>
@@ -115,19 +115,19 @@ export default function MySupportMessagesPage() {
           {selected ? (
             <div className="space-y-4 text-sm">
               <div>
-                <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Subject</p>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">Subject</p>
                 <h3 className="text-base font-bold text-slate-900 mt-0.5 break-words">{selected.subject}</h3>
                 <p className="text-xs text-slate-500 mt-1">Status: {selected.status}</p>
               </div>
-              <div data-testid="my-support-message-body" className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 whitespace-pre-wrap break-words text-slate-700">
+              <div data-testid="my-support-message-body" className="rounded-lg border border-slate-200 bg-slate-50/50 p-4 whitespace-pre-wrap break-words text-slate-700">
                 {selected.body}
               </div>
               {(selected.replies ?? []).length > 0 ? (
                 <div className="space-y-2">
-                  <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Admin replies</p>
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">Admin replies</p>
                   {selected.replies!.map((reply) => (
-                    <div key={reply.id} className="rounded-xl border border-brand-100 bg-brand-50/40 p-3">
-                      <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                    <div key={reply.id} className="rounded-lg border border-brand-100 bg-brand-50/40 p-3">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                         {reply.created_at ? new Date(reply.created_at).toLocaleString() : "Reply"}
                       </p>
                       <p className="mt-1 whitespace-pre-wrap break-words text-slate-800">{reply.body}</p>

@@ -62,7 +62,7 @@ function TermsPageContent() {
           )}
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-slate-50 p-5 space-y-3 text-sm text-slate-700">
+        <div className="rounded-lg border border-slate-200 bg-slate-50 p-5 space-y-3 text-sm text-slate-700">
           <div className="flex gap-3">
             <span className="mt-0.5 text-brand-600 font-bold">1.</span>
             <p>DDVS is a document verification platform. Your institution is fully responsible for the accuracy of all documents you register. Only register documents that have been officially issued by your institution.</p>

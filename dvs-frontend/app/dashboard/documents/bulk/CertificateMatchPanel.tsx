@@ -410,7 +410,7 @@ export default function CertificateMatchPanel({ role }: Props) {
               setDragging(false);
               if (!loading) void addFiles(event.dataTransfer.files);
             }}
-            className={`cursor-pointer rounded-xl border-2 border-dashed px-6 py-12 text-center transition ${dragging ? "border-brand-600 bg-brand-50" : "border-slate-300 bg-slate-50 hover:border-brand-500"} ${loading ? "cursor-wait opacity-80" : ""}`}
+            className={`cursor-pointer rounded-lg border-2 border-dashed px-6 py-12 text-center transition ${dragging ? "border-brand-600 bg-brand-50" : "border-slate-300 bg-slate-50 hover:border-brand-500"} ${loading ? "cursor-wait opacity-80" : ""}`}
           >
             {loading ? (
               <div className="flex flex-col items-center gap-2">
@@ -609,7 +609,7 @@ export default function CertificateMatchPanel({ role }: Props) {
                 {result.failed.map((item) => {
                   const why = explainFailure(item.error);
                   return (
-                    <li key={`${item.row}-${item.error}`} className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm">
+                    <li key={`${item.row}-${item.error}`} className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm">
                       <p className="break-words font-semibold text-red-900">
                         {item.holder_name || item.student_number || "A document"}
                         {item.filename ? <span className="font-normal text-red-800"> · {item.filename}</span> : null}

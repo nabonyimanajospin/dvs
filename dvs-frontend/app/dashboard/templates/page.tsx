@@ -60,7 +60,7 @@ export default function TemplatesPage() {
     return (
       <div className="container-page py-8">
         <PageHeader title="Document Templates" subtitle="Bulk generate documents from a template" />
-        <div className="mt-6 rounded-xl border border-red-200 bg-red-50 p-5 text-sm text-red-800" role="alert">
+        <div className="mt-6 rounded-lg border border-red-200 bg-red-50 p-5 text-sm text-red-800" role="alert">
           <p>{loadError}</p>
           <button type="button" onClick={() => void loadTemplates()} className="mt-3 font-semibold underline">Try again</button>
         </div>

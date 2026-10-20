@@ -122,7 +122,7 @@ export default function InstitutionsDirectoryPage() {
               {filtered.map((inst) => (
                 <div
                   key={inst.code}
-                  className="group flex items-center gap-4 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm transition-all duration-200 hover:border-brand-400 hover:shadow-md hover:-translate-y-0.5"
+                  className="group flex items-center gap-4 rounded-lg border border-slate-200 bg-white px-5 py-4 shadow-sm transition-all duration-200 hover:border-brand-400 hover:shadow-md hover:-translate-y-0.5"
                 >
                   <InstitutionLogo
                     logoUrl={inst.logo_url}
@@ -147,10 +147,10 @@ export default function InstitutionsDirectoryPage() {
                     )}
                     <p className="font-mono text-xs text-slate-400 mt-0.5">{inst.code}</p>
                     <div className="mt-1 flex flex-wrap gap-1.5">
-                      <span className="inline-block rounded-full bg-green-50 border border-green-200 px-2 py-0.5 text-[10px] font-semibold text-green-700">
+                      <span className="inline-block rounded-full bg-green-50 border border-green-200 px-2 py-0.5 text-[11px] font-semibold text-green-700">
                         ✓ Approved Issuer
                       </span>
-                      <span className="inline-block rounded-full bg-brand-50 px-2 py-0.5 text-[10px] font-semibold text-brand-700">
+                      <span className="inline-block rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-semibold text-brand-700">
                         {inst.holder_label || "Student"}
                       </span>
                     </div>

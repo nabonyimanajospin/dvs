@@ -11,7 +11,7 @@ export default function NotFound() {
         </p>
 
         {/* Icon */}
-        <div className="mx-auto -mt-6 flex h-16 w-16 items-center justify-center rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="mx-auto -mt-6 flex h-16 w-16 items-center justify-center rounded-lg border border-slate-200 bg-white shadow-sm">
           <FileQuestion className="h-8 w-8 text-brand-600" aria-hidden="true" />
         </div>
 

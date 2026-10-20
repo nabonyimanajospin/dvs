@@ -55,7 +55,7 @@ export default function SupportContactPanel() {
             aria-label="Close"
             onClick={() => setOpen(false)}
           />
-          <div className="relative w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-xl">
+          <div className="relative w-full max-w-md rounded-lg border border-slate-200 bg-white p-5 shadow-lg">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-lg font-bold text-slate-900">Talk to DDVS Admin</h2>
@@ -74,7 +74,7 @@ export default function SupportContactPanel() {
             </div>
 
             {sent ? (
-              <div className="mt-5 rounded-xl bg-emerald-50 border border-emerald-200 p-4 text-sm text-emerald-800">
+              <div className="mt-5 rounded-lg bg-emerald-50 border border-emerald-200 p-4 text-sm text-emerald-800">
                 <p className="font-semibold">Message delivered</p>
                 <p className="mt-1">Our team will review it and follow up in the portal and on your institution email.</p>
                 <Link href="/dashboard/messages" className="btn btn-primary mt-4 w-full text-center">

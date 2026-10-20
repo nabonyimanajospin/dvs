@@ -125,7 +125,7 @@ export default function IntegrityPage() {
             <h2 className="text-lg font-bold text-slate-900">What the check found</h2>
             <ul className="space-y-3">
               {findings.map((item) => (
-                <li key={item.public_document_id} className="rounded-xl border border-slate-200 p-4">
+                <li key={item.public_document_id} className="rounded-lg border border-slate-200 p-4">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="break-words font-semibold text-slate-900">{item.holder_name}</p>
@@ -151,7 +151,7 @@ export default function IntegrityPage() {
 
 function Stat({ label, value, tone }: { label: string; value: string | number; tone?: string }) {
   return (
-    <div className="rounded-xl bg-slate-50 p-3">
+    <div className="rounded-lg bg-slate-50 p-3">
       <p className="text-xs text-slate-500">{label}</p>
       <p className={`text-xl font-bold ${tone ?? "text-slate-900"}`}>{value}</p>
     </div>

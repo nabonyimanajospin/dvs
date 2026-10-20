@@ -55,9 +55,9 @@ export default function VerificationQrModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm animate-fade-in">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 animate-fade-in">
       <div
-        className="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl border border-slate-200 text-center animate-ddvs-rise"
+        className="relative w-full max-w-md rounded-lg bg-white p-6 shadow-lg border border-slate-200 text-center animate-ddvs-rise"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Close Button */}
@@ -71,7 +71,7 @@ export default function VerificationQrModal({
         </button>
 
         {/* Modal Header */}
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 mb-3 border border-emerald-100 shadow-sm">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600 mb-3 border border-emerald-100 shadow-sm">
           <QrCode className="w-6 h-6" />
         </div>
         <h2 className="text-xl font-black text-slate-900 tracking-tight">
@@ -82,7 +82,7 @@ export default function VerificationQrModal({
         </p>
 
         {/* Document Quick Metadata */}
-        <div className="mt-4 p-2.5 rounded-xl bg-slate-50 border border-slate-100 text-xs">
+        <div className="mt-4 p-2.5 rounded-lg bg-slate-50 border border-slate-100 text-xs">
           <div className="font-mono font-bold text-slate-800">{documentId}</div>
           {(institutionName || holderName) && (
             <div className="text-[11px] text-slate-500 mt-0.5 truncate">
@@ -94,7 +94,7 @@ export default function VerificationQrModal({
 
         {/* QR Code Graphic Container */}
         <div className="my-5 flex justify-center">
-          <div className="p-3 bg-white rounded-2xl border-2 border-emerald-200/80 shadow-md inline-block">
+          <div className="p-3 bg-white rounded-lg border-2 border-emerald-200/80 shadow-md inline-block">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={qrImageUrl}
@@ -110,7 +110,7 @@ export default function VerificationQrModal({
           <button
             type="button"
             onClick={handleCopy}
-            className="w-full flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 px-4 text-xs shadow-sm transition active:scale-98"
+            className="w-full flex items-center justify-center gap-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 px-4 text-xs shadow-sm transition active:scale-98"
           >
             {copied ? (
               <>
@@ -128,7 +128,7 @@ export default function VerificationQrModal({
           <a
             href={qrImageUrl}
             download={`ddvs-qr-${documentId}.png`}
-            className="w-full flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold py-2 px-4 text-xs transition"
+            className="w-full flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold py-2 px-4 text-xs transition"
           >
             <Download className="w-4 h-4 text-slate-500" />
             <span>Download High-Res QR Image</span>

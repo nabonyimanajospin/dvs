@@ -123,10 +123,10 @@ export default function QrScanner({ onDetected }: QrScannerProps) {
         </button>
       ) : (
         <div className="space-y-2">
-          <div className="relative overflow-hidden rounded-xl bg-slate-900">
+          <div className="relative overflow-hidden rounded-lg bg-slate-900">
             <video ref={videoRef} playsInline muted className="aspect-[4/3] w-full object-cover" aria-label="Camera view" />
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center" aria-hidden="true">
-              <div className="h-1/2 w-1/2 rounded-xl border-2 border-white/80 shadow-[0_0_0_9999px_rgba(15,23,42,0.45)]" />
+              <div className="h-1/2 w-1/2 rounded-lg border-2 border-white/80 shadow-[0_0_0_9999px_rgba(15,23,42,0.45)]" />
             </div>
           </div>
           <p role="status" aria-live="polite" className="text-center text-sm text-slate-600">

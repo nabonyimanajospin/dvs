@@ -29,13 +29,13 @@ export default function PaymentSetupNotice() {
   if (!setup) return null;
   if (setup.missing.length === 0) {
     return (
-      <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+      <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
         Payments are set up: institutions can see how to pay{setup.card_payments_ready ? ", including by card" : ""}, and invoices are on.
       </p>
     );
   }
   return (
-    <section aria-label="Payment setup" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+    <section aria-label="Payment setup" className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
       <h3 className="font-bold">
         {setup.manual_payments_ready ? "Payments work; one more thing is needed for invoices" : "Institutions cannot be shown how to pay yet"}
       </h3>

@@ -200,7 +200,7 @@ function LoginPageContent() {
 
           <div className="relative my-5 flex items-center justify-center">
             <div className="w-full border-t border-slate-200" />
-            <span className="absolute bg-white px-3 text-xs font-medium uppercase tracking-wider text-slate-400">
+            <span className="absolute bg-white px-3 text-xs font-medium uppercase tracking-wider text-slate-500">
               or continue with email
             </span>
           </div>

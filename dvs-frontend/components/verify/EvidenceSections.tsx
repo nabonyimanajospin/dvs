@@ -19,19 +19,23 @@ export function documentTypeLabel(value?: string | null): string | undefined {
 export function Row({ label, value }: { label: string; value: React.ReactNode }) {
   if (value === null || value === undefined || value === "") return null;
   return (
-    <tr className="border-b border-slate-100 last:border-b-0 hover:bg-slate-50/60 transition-colors">
-      <td className="py-2.5 pr-4 text-xs font-semibold uppercase tracking-wide text-slate-400 w-36 sm:w-44 align-top shrink-0">{label}</td>
-      <td className="py-2.5 text-sm text-slate-800 break-words min-w-0">{value}</td>
+    <tr className="border-b border-slate-100 last:border-b-0">
+      <th
+        scope="row"
+        className="w-36 py-2.5 pr-4 text-left align-top text-xs font-semibold uppercase tracking-[0.04em] text-slate-500 sm:w-44"
+      >
+        {label}
+      </th>
+      <td className="min-w-0 break-words py-2.5 text-sm text-slate-900">{value}</td>
     </tr>
   );
 }
 
 export function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
-    <p className="mb-3 text-[0.65rem] font-bold uppercase tracking-[0.14em] text-slate-400 flex items-center gap-2">
-      <span className="inline-block h-px w-3 bg-slate-300" aria-hidden="true" />
+    <h2 className="mb-2 border-b border-slate-200 pb-2 text-xs font-semibold uppercase tracking-[0.08em] text-slate-600">
       {children}
-    </p>
+    </h2>
   );
 }
 

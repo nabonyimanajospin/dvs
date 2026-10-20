@@ -115,7 +115,7 @@ export default function PricingSelectionModal({ isOpen, onClose, defaultTier = "
     <dialog
       ref={dialogRef}
       aria-labelledby="payment-dialog-title"
-      className="m-auto w-[calc(100%-2rem)] max-w-3xl max-h-[90vh] rounded-2xl border border-slate-200 bg-white p-0 shadow-2xl backdrop:bg-slate-900/50"
+      className="m-auto w-[calc(100%-2rem)] max-w-3xl max-h-[90vh] rounded-lg border border-slate-200 bg-white p-0 shadow-lg backdrop:bg-slate-900/50"
       onCancel={(event) => { event.preventDefault(); if (!submitting) onClose(); }}
     >
       <div className="space-y-5 p-5 sm:p-6">
@@ -127,8 +127,8 @@ export default function PricingSelectionModal({ isOpen, onClose, defaultTier = "
           <button type="button" aria-label="Close payment dialog" disabled={submitting} onClick={onClose} className="btn btn-outline shrink-0 px-3">×</button>
         </div>
 
-        {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}{!tiers.length && <button type="button" onClick={() => setAttempt((value) => value + 1)} className="ml-3 underline">Retry</button>}</div>}
-        {pending && <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Your payment notice is awaiting verification. Reference: <strong>{billing?.institution?.payment_claim_reference}</strong>. There is no need to submit it again.</div>}
+        {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}{!tiers.length && <button type="button" onClick={() => setAttempt((value) => value + 1)} className="ml-3 underline">Retry</button>}</div>}
+        {pending && <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Your payment notice is awaiting verification. Reference: <strong>{billing?.institution?.payment_claim_reference}</strong>. There is no need to submit it again.</div>}
 
         {loading ? <div role="status" aria-label="Loading plan options"><CardSkeleton /></div> : tiers.length > 0 && (
           <fieldset disabled={submitting || pending} className="space-y-4 disabled:opacity-70">
@@ -138,7 +138,7 @@ export default function PricingSelectionModal({ isOpen, onClose, defaultTier = "
                 const price = selectedInterval === "annual" ? tier.price_rwf_annual : tier.price_rwf_monthly;
                 const quota = selectedInterval === "annual" ? tier.doc_quota_annual : tier.doc_quota_monthly;
                 return (
-                  <label key={tier.tier_key} className={`cursor-pointer rounded-xl border-2 p-4 ${selectedTier === tier.tier_key ? "border-brand-600 bg-brand-50/40" : "border-slate-200"}`}>
+                  <label key={tier.tier_key} className={`cursor-pointer rounded-lg border-2 p-4 ${selectedTier === tier.tier_key ? "border-brand-600 bg-brand-50/40" : "border-slate-200"}`}>
                     <span className="flex items-center justify-between gap-2 font-bold text-slate-900">{tier.name}<input type="radio" name="payment-plan" value={tier.tier_key} checked={selectedTier === tier.tier_key} disabled={price === undefined} onChange={() => setSelectedTier(tier.tier_key)} className="accent-brand-600" /></span>
                     <span className="mt-2 block text-xs text-slate-600">{tier.description}</span>
                     <span className="mt-4 block text-lg font-bold text-slate-900">{price === undefined ? "Unavailable" : `${price.toLocaleString()} RWF`}</span>
@@ -154,9 +154,9 @@ export default function PricingSelectionModal({ isOpen, onClose, defaultTier = "
         {!loading && tiers.length > 0 && !pending && (
           <div className="space-y-4 border-t border-slate-200 pt-4">
             {!billing?.manual_payments_ready ? (
-              <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Payment instructions are not available yet. Please contact support to request payment details before sending money.</div>
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Payment instructions are not available yet. Please contact support to request payment details before sending money.</div>
             ) : (
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-3">
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50/40 p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-bold text-slate-900">Payment details</h3><strong className="text-lg text-brand-700">{amount === undefined ? "Select an available billing period" : `${amount.toLocaleString()} RWF`}</strong></div>
                 <p className="text-xs text-slate-600">{selected?.name} · {selectedInterval === "annual" ? "Annual payment" : "Monthly payment"}</p>
                 {billing.manual_payment_recipient && <p className="text-sm text-slate-700">Recipient: <strong>{billing.manual_payment_recipient}</strong></p>}
@@ -167,7 +167,7 @@ export default function PricingSelectionModal({ isOpen, onClose, defaultTier = "
             )}
 
             {showClaimForm && paymentReady && (
-              <form onSubmit={(event) => void handleClaimSubmit(event)} className="rounded-xl border border-slate-200 p-4 space-y-4">
+              <form onSubmit={(event) => void handleClaimSubmit(event)} className="rounded-lg border border-slate-200 p-4 space-y-4">
                 <h3 className="font-bold text-slate-900">Report your completed payment</h3>
                 <fieldset disabled={submitting} className="space-y-3">
                   <div className="grid gap-3 sm:grid-cols-2">

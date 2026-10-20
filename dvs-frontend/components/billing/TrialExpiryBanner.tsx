@@ -21,7 +21,7 @@ export default function TrialExpiryBanner() {
 
   return (
     <>
-      <div role="status" className="mb-6 rounded-xl border border-amber-300 bg-amber-50 p-4">
+      <div role="status" className="mb-6 rounded-lg border border-amber-300 bg-amber-50 p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h3 className="text-sm font-bold text-slate-900">{title}</h3>

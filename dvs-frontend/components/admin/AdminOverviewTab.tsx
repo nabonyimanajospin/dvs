@@ -51,7 +51,7 @@ function StatCard({
   const nonZero = segments.filter((s) => s.value > 0);
   return (
     <div className="stat-card">
-      <p className="text-[0.65rem] font-bold uppercase tracking-[0.1em] text-slate-400">{label}</p>
+      <p className="text-[0.7rem] font-semibold uppercase tracking-[0.1em] text-slate-500">{label}</p>
       <p className="mt-2 text-3xl font-bold text-slate-900 tabular-nums">{total.toLocaleString()}</p>
 
       {/* Progress bar breakdown */}
@@ -245,7 +245,7 @@ export function AdminSecurityPanel({ alerts, verifyingChain, onVerifyChain }: Ad
                 : "border-slate-200 bg-slate-50"
             }`}
           >
-            <p className="text-[0.65rem] font-bold uppercase tracking-[0.1em] text-slate-400">{m.label}</p>
+            <p className="text-[0.7rem] font-semibold uppercase tracking-[0.1em] text-slate-500">{m.label}</p>
             <p
               className={`mt-2 text-2xl font-bold tabular-nums ${
                 m.urgent ? "text-red-700" : m.warn ? "text-amber-700" : "text-slate-900"
@@ -346,7 +346,7 @@ export default function AdminOverviewTab({
           onVerifyChain={onVerifyChain}
         />
       ) : (
-        <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4 flex items-center justify-between gap-4">
+        <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-4 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 text-amber-800 text-sm">
             <svg className="h-5 w-5 text-amber-600 shrink-0" viewBox="0 0 20 20" fill="currentColor">
               <path fillRule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495zM10 5a.75.75 0 01.75.75v3.5a.75.75 0 01-1.5 0v-3.5A.75.75 0 0110 5zm0 9a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd" />
@@ -369,7 +369,7 @@ export default function AdminOverviewTab({
         <div className="card">
           <PageHeader title="Recent Verifications" subtitle="Last 10 verification attempts on the platform." />
           <div className="mt-4 overflow-x-auto">
-            <table className="min-w-full text-sm">
+            <table className="table-stack min-w-full text-sm">
               <thead>
                 <tr>
                   <th>Document ID</th>
@@ -381,12 +381,12 @@ export default function AdminOverviewTab({
               <tbody>
                 {stats.recent_verifications.map((v, i) => (
                   <tr key={i}>
-                    <td className="font-mono text-xs text-slate-700">{v.document_id}</td>
-                    <td>
+                    <td data-label="Document ID" className="font-mono text-xs text-slate-700">{v.document_id}</td>
+                    <td data-label="Outcome">
                       <span className={outcomeClass(v.outcome)}>{v.outcome}</span>
                     </td>
-                    <td className="font-mono text-xs text-slate-500" title={v.ip}>{maskIp(v.ip)}</td>
-                    <td className="text-slate-500" title={new Date(v.checked_at).toLocaleString()}>
+                    <td data-label="IP" className="font-mono text-xs text-slate-500" title={v.ip}>{maskIp(v.ip)}</td>
+                    <td data-label="When" className="text-slate-500" title={new Date(v.checked_at).toLocaleString()}>
                       {relativeTime(v.checked_at)}
                     </td>
                   </tr>

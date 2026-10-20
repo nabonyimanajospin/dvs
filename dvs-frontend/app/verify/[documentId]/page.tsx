@@ -146,7 +146,7 @@ function VerifyDetailPageContent() {
     return (
       <div className="container-page">
         <div className="card mx-auto max-w-md text-center space-y-5 animate-fade-in">
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border border-amber-200 bg-amber-50">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-lg border border-amber-200 bg-amber-50">
             <WifiOff className="h-8 w-8 text-amber-600" aria-hidden="true" />
           </div>
           <div>
@@ -175,7 +175,7 @@ function VerifyDetailPageContent() {
     return (
       <div className="container-page">
         <div className="card mx-auto max-w-md text-center space-y-5 animate-fade-in">
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border border-slate-200 bg-slate-50">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-lg border border-slate-200 bg-slate-50">
             <WifiOff className="h-8 w-8 text-slate-500" aria-hidden="true" />
           </div>
           <div>
@@ -194,17 +194,17 @@ function VerifyDetailPageContent() {
   if (!data) {
     return (
       <div className="container-page" role="status" aria-live="polite" aria-label="Checking document">
-        <div className="mx-auto w-full max-w-2xl space-y-5 sm:rounded-lg sm:border sm:border-slate-200 sm:bg-white sm:p-6 sm:shadow-sm">
+        <div className="mx-auto w-full max-w-2xl space-y-5">
           {/* Skeleton header */}
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <div className="shimmer h-3 w-24 rounded" />
             <div className="shimmer h-5 w-32 rounded-md" />
           </div>
           {/* Skeleton result card */}
-          <div className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-6 space-y-4">
+          <div className="rounded-lg border border-slate-200 bg-white p-6 space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <div className="shimmer h-10 w-10 rounded-xl" />
+                <div className="shimmer h-10 w-10 rounded-md" />
                 <div className="space-y-1.5">
                   <div className="shimmer h-3 w-28 rounded" />
                   <div className="shimmer h-4 w-20 rounded" />
@@ -243,7 +243,7 @@ function VerifyDetailPageContent() {
 
   return (
     <div className="container-page">
-      <div className="mx-auto w-full max-w-2xl space-y-5 animate-fade-in sm:rounded-lg sm:border sm:border-slate-200 sm:bg-white sm:p-6 sm:shadow-sm">
+      <div className="mx-auto w-full max-w-2xl space-y-5 animate-fade-in">
         <Link
           href="/verify"
           className="inline-flex items-center gap-1 text-sm font-medium text-slate-500 transition-colors hover:text-brand-700 print:hidden"
@@ -267,106 +267,126 @@ function VerifyDetailPageContent() {
         )}
 
         {showDetails && (
-          <>
+          <div className="space-y-6 rounded-lg border border-slate-200 bg-white p-5 sm:p-6">
             {data.details_locked ? (
               <>
                 <EvidenceSections data={data} />
 
-                <div className="space-y-4">
-                  <div className="rounded-2xl border border-amber-200/90 bg-gradient-to-b from-amber-50 to-white p-5 text-center shadow-sm">
-                    <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-100 text-amber-700 shadow-sm border border-amber-200 mb-2">
-                      <Lock className="w-6 h-6" />
+                <section className="rounded-md border border-slate-200 bg-slate-50 p-4 sm:p-5" aria-labelledby="locked-heading">
+                  <div className="flex items-start gap-3">
+                    <Lock className="mt-0.5 h-5 w-5 shrink-0 text-slate-500" aria-hidden="true" />
+                    <div>
+                      <h2 id="locked-heading" className="text-base font-semibold text-slate-900">
+                        Full details are protected
+                      </h2>
+                      <p className="mt-1 text-sm leading-relaxed text-slate-600">
+                        This credential is valid. The holder&apos;s transcript and grades are only shown to someone with a
+                        one-time code or the verification PIN.
+                      </p>
                     </div>
-                    <h3 className="text-sm font-bold text-amber-950">Protected Document Details</h3>
-                    <p className="mt-1 text-xs text-amber-800/90 max-w-sm mx-auto">
-                      This record is active and verified, but detailed transcript and grade data are protected for student privacy. Enter a verification PIN or one-time code to reveal full evidence.
-                    </p>
                   </div>
 
-                  {data.otp_available && (
-                    <div className="rounded-2xl border border-amber-200/80 bg-white p-5 text-center shadow-sm">
-                      <div className="flex items-center justify-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-800 mb-1">
-                        <KeyRound className="w-4 h-4 text-amber-600" />
-                        <span>Instant Verification Code</span>
-                      </div>
-                      <p className="text-xs text-slate-600 max-w-xs mx-auto">
-                        Request a 6-digit one-time code dispatched directly to the registered institution or holder inbox.
+                  {data.otp_available ? (
+                    <div className="mt-4 border-t border-slate-200 pt-4">
+                      <h3 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+                        <KeyRound className="h-4 w-4 text-slate-500" aria-hidden="true" />
+                        Get a one-time code
+                      </h3>
+                      <p className="mt-1 text-sm text-slate-600">
+                        We email a 6-digit code to the address registered for this document. It is valid for 15 minutes.
                       </p>
                       <button
                         type="button"
                         disabled={isRequestingOtp}
                         onClick={handleRequestOtp}
-                        className="btn btn-primary mx-auto mt-4 text-xs font-semibold py-2 px-4 shadow-sm"
+                        className="btn btn-outline mt-3 px-3 py-2 text-xs"
                       >
-                        {isRequestingOtp ? "Sending code..." : otpRequested ? "Resend Code" : "Request Verification Code"}
+                        {isRequestingOtp ? "Sending code..." : otpRequested ? "Send the code again" : "Email me a code"}
                       </button>
                       {otpRequested && (
-                        <p className="mt-3 text-xs text-emerald-700 font-medium">
-                          ✓ A 6-digit code was sent to the registered email address. Valid for 15 minutes.
+                        <p className="mt-3 text-sm text-emerald-700" role="status">
+                          Code sent to the registered email address.
                         </p>
                       )}
-                      <form onSubmit={handleVerifyOtp} className="mx-auto mt-4 flex max-w-xs gap-2">
+                      <form onSubmit={handleVerifyOtp} className="mt-4 flex max-w-xs gap-2">
+                        <label htmlFor="otp-code" className="sr-only">
+                          6-digit code
+                        </label>
                         <input
+                          id="otp-code"
                           type="text"
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
                           maxLength={6}
                           pattern="[0-9]{6}"
                           placeholder="6-digit code"
                           value={otpInput}
                           onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, ""))}
-                          className="input text-center font-mono font-bold tracking-widest placeholder:tracking-normal w-full"
+                          className="input w-full text-center font-mono font-semibold tracking-[0.06em] placeholder:font-sans placeholder:tracking-normal"
                           required
                         />
-                        <button type="submit" disabled={isUnlocking} className="btn btn-primary px-4 whitespace-nowrap text-xs">
+                        <button type="submit" disabled={isUnlocking} className="btn btn-primary whitespace-nowrap px-4 text-xs">
                           {isUnlocking ? "Checking..." : "Unlock"}
                         </button>
                       </form>
-                      {unlockError && <p className="mt-3 text-xs font-semibold text-rose-600">{unlockError}</p>}
+                      {unlockError && (
+                        <p className="mt-3 text-sm font-medium text-rose-700" role="alert">
+                          {unlockError}
+                        </p>
+                      )}
                     </div>
-                  )}
-
-                  {!data.otp_available && data.details_locked && (
-                    <div className="rounded-2xl border border-amber-200/80 bg-white p-5 text-center shadow-sm">
-                      <div className="flex items-center justify-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-800 mb-1">
-                        <Lock className="w-4 h-4 text-amber-600" />
-                        <span>Unlock with 6-Digit PIN</span>
-                      </div>
-                      <p className="text-xs text-slate-600 max-w-xs mx-auto">
-                        Enter the official verification PIN issued on the recipient&apos;s physical credential letter.
+                  ) : (
+                    <div className="mt-4 border-t border-slate-200 pt-4">
+                      <h3 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+                        <Lock className="h-4 w-4 text-slate-500" aria-hidden="true" />
+                        Enter the 6-digit PIN
+                      </h3>
+                      <p className="mt-1 text-sm text-slate-600">
+                        Use the verification PIN printed on the holder&apos;s credential letter.
                       </p>
-                      <form onSubmit={handleUnlock} className="mx-auto mt-4 flex max-w-xs gap-2">
+                      <form onSubmit={handleUnlock} className="mt-3 flex max-w-xs gap-2">
+                        <label htmlFor="verification-pin" className="sr-only">
+                          6-digit PIN
+                        </label>
                         <input
+                          id="verification-pin"
                           type="text"
+                          inputMode="numeric"
                           maxLength={6}
                           pattern="[0-9]{6}"
                           placeholder="6-digit PIN"
                           value={pinInput}
                           onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ""))}
-                          className="input text-center font-mono font-bold tracking-widest placeholder:tracking-normal w-full"
+                          className="input w-full text-center font-mono font-semibold tracking-[0.06em] placeholder:font-sans placeholder:tracking-normal"
                           required
                         />
-                        <button type="submit" disabled={isUnlocking} className="btn btn-primary px-4 whitespace-nowrap text-xs">
+                        <button type="submit" disabled={isUnlocking} className="btn btn-primary whitespace-nowrap px-4 text-xs">
                           {isUnlocking ? "Unlocking..." : "Unlock"}
                         </button>
                       </form>
-                      {unlockError && <p className="mt-3 text-xs font-semibold text-rose-600">{unlockError}</p>}
+                      {unlockError && (
+                        <p className="mt-3 text-sm font-medium text-rose-700" role="alert">
+                          {unlockError}
+                        </p>
+                      )}
                       {data.institution_name && (
-                        <p className="mt-3 text-xs text-amber-700">
+                        <p className="mt-3 text-sm text-slate-600">
                           {data.institution_email ? (
                             <a
                               href={`mailto:${data.institution_email}?subject=Request Verification PIN for document ${data.public_document_id}&body=Hello,%0A%0AI need the verification PIN for document ID: ${data.public_document_id}%0A%0AThank you.`}
-                              className="underline font-semibold hover:text-amber-900"
+                              className="font-semibold text-brand-700 underline hover:text-brand-900"
                             >
                               Contact {data.institution_name}
                             </a>
                           ) : (
                             <span className="font-semibold">Contact {data.institution_name}</span>
                           )}{" "}
-                          to request verification access.
+                          to request access.
                         </p>
                       )}
                     </div>
                   )}
-                </div>
+                </section>
               </>
             ) : (
               <>
@@ -459,7 +479,7 @@ function VerifyDetailPageContent() {
                           Technical details (for auditors)
                         </summary>
                         <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
-                          <p className="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1">PDF Integrity Hash (SHA-256)</p>
+                          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1">PDF Integrity Hash (SHA-256)</p>
                           <p className="font-mono text-xs text-slate-600 break-all">{data.file_sha256}</p>
                           <p className="mt-1 text-xs text-slate-400">
                             Download the PDF and compute its SHA-256 hash to independently confirm the file has not been replaced.
@@ -471,23 +491,23 @@ function VerifyDetailPageContent() {
                 )}
               </>
             )}
-          </>
+          </div>
         )}
 
         {data.status === "VERIFIED" && <ConfirmPaperCard documentId={data.public_document_id} />}
 
         {/* Dispute option */}
         {data.status === "REVOKED" && (
-          <div className="rounded-xl border border-orange-200 bg-orange-50 p-4 text-sm text-orange-800">
-            <p className="font-semibold">Are you the document holder?</p>
+          <div className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-700">
+            <p className="font-semibold text-slate-900">Are you the document holder?</p>
             <p className="mt-1">
               If you believe this revocation is incorrect, you can flag it as disputed.
             </p>
             <Link
               href={`/verify/${encodeURIComponent(data.public_document_id)}/dispute`}
-              className="mt-3 inline-block btn btn-outline text-orange-700 border-orange-400 text-xs"
+              className="btn btn-outline mt-3 text-xs"
             >
-              Flag as Disputed
+              Flag as disputed
             </Link>
           </div>
         )}
@@ -514,15 +534,15 @@ function VerifyDetailPageContent() {
 function VerifyDetailFallback() {
   return (
     <div className="container-page">
-      <div className="mx-auto w-full max-w-2xl space-y-5 sm:rounded-lg sm:border sm:border-slate-200 sm:bg-white sm:p-6 sm:shadow-sm">
+      <div className="mx-auto w-full max-w-2xl space-y-5">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div className="shimmer h-3 w-20 rounded" />
           <div className="shimmer h-5 w-32 rounded-md" />
         </div>
-        <div className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-6 space-y-4">
+        <div className="rounded-lg border border-slate-200 bg-white p-6 space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="shimmer h-10 w-10 rounded-xl" />
+              <div className="shimmer h-10 w-10 rounded-md" />
               <div className="space-y-1.5">
                 <div className="shimmer h-3 w-28 rounded" />
                 <div className="shimmer h-4 w-20 rounded" />
