@@ -1,3 +1,4 @@
+import logging
 from datetime import date
 from uuid import UUID
 
@@ -31,6 +32,13 @@ from app.services.text_sanitizer import sanitize_text
 
 router = APIRouter()
 MAX_BULK_ROWS = 5000
+MAX_BULK_CSV_BYTES = 5 * 1024 * 1024
+# The longest a value can be before the database refuses it. Checked while the file is read, so a long value is
+# reported against its row instead of failing the save.
+_BULK_FIELD_LIMITS = {
+    "student_number": 80, "full_name": 200, "program": 200, "department": 120, "level": 80, "phone": 30,
+    "email": 200, "course_code": 30, "course_name": 200, "grade": 10, "semester": 30, "academic_year": 20,
+}
 
 
 def _get_student_or_404(db: Session, student_id: UUID, institution_id: UUID) -> Student:
@@ -41,6 +49,13 @@ def _get_student_or_404(db: Session, student_id: UUID, institution_id: UUID) -> 
     if not student:
         raise HTTPException(status_code=404, detail="Student not found")
     return student
+
+
+def _sees_sensitive_student_fields(db: Session, actor: User) -> bool:
+    """The read-only auditor does not need a student's national id, birth date or phone number."""
+    from app.services.user_access import get_effective_role
+
+    return get_effective_role(db, actor) != UserRole.auditor
 
 
 @router.get("", response_model=ApiResponse[dict])
@@ -154,8 +169,11 @@ def get_student(
     )),
 ):
     student = _get_student_or_404(db, student_id, actor.institution_id)
+    out = StudentOut.model_validate(student)
+    if not _sees_sensitive_student_fields(db, actor):
+        out.national_id = out.date_of_birth = out.phone = None
     return success_response(
-        data=StudentOut.model_validate(student),
+        data=out,
         request_id=getattr(request.state, "request_id", None),
     )
 
@@ -170,9 +188,10 @@ def get_student_workspace(
     )),
 ):
     student = _get_student_or_404(db, student_id, actor.institution_id)
-    
+    sees_sensitive = _sees_sensitive_student_fields(db, actor)
+
     from app.models.document import Document
-    from app.services.storage import stamped_asset_url
+    from urllib.parse import quote
     
     docs = db.query(Document).filter(
         Document.student_id == student.id,
@@ -189,7 +208,8 @@ def get_student_workspace(
             "issue_year": d.issue_year,
             "grade_class": d.grade_class,
             "registered_at": d.created_at,
-            "pdf_url": stamped_asset_url(d.stamped_pdf_key) if d.stamped_pdf_key else None,
+            # Stamped files are not served from a public folder; staff download them through the authenticated route.
+            "pdf_url": f"/api/v1/documents/{quote(d.public_document_id, safe='')}/download" if d.stamped_pdf_key else None,
             "department": d.department,
         })
     
@@ -199,10 +219,10 @@ def get_student_workspace(
                 "id": student.id,
                 "student_number": student.student_number,
                 "full_name": student.full_name,
-                "national_id": student.national_id,
+                "national_id": student.national_id if sees_sensitive else None,
                 "email": student.email,
-                "phone": student.phone,
-                "date_of_birth": student.date_of_birth,
+                "phone": student.phone if sees_sensitive else None,
+                "date_of_birth": student.date_of_birth if sees_sensitive else None,
                 "program": student.program,
                 "department": student.department,
                 "level": student.level,
@@ -240,6 +260,7 @@ def update_student(
                 detail=f"Student number '{payload.student_number}' is already taken.",
             )
 
+    previous_email = (student.email or "").strip().lower()
     student.student_number = payload.student_number.strip()
     student.full_name = sanitize_text(payload.full_name)
     student.national_id = payload.national_id.strip() if payload.national_id else None
@@ -261,6 +282,30 @@ def update_student(
         actor_role=actor.role.value,
         metadata={"full_name": student.full_name},
     )
+    new_email = (student.email or "").strip().lower()
+    if new_email != previous_email:
+        # The student's documents follow this address (it is what the holder portal signs in with), so a change
+        # is recorded with both values and the old address is warned, without being shown the new one.
+        write_audit_log(
+            db,
+            action="student.email_changed",
+            target_type="student",
+            target_id=str(student_id),
+            actor_user_id=actor.id,
+            actor_role=actor.role.value,
+            metadata={"student_number": student.student_number, "old_email": previous_email or None, "new_email": new_email or None},
+        )
+        if previous_email:
+            from app.models.institution import Institution
+            from app.services.email_service import student_email_changed_notice
+            from app.services.outbox_service import queue_transactional_email
+
+            inst = db.query(Institution).filter(Institution.id == actor.institution_id).first()
+            subject, body = student_email_changed_notice(student.full_name, inst.name if inst else "your institution")
+            queue_transactional_email(
+                db, recipient=previous_email, subject=subject, body=body,
+                metadata={"type": "student_email_changed", "student_id": str(student_id)},
+            )
     db.commit()
     db.refresh(student)
     return success_response(
@@ -311,7 +356,16 @@ def bulk_import_students(
     REQUIRED = {"student_number", "full_name"}
     request_id = getattr(request.state, "request_id", None)
 
-    content = csv_file.file.read().decode("utf-8-sig")
+    raw = csv_file.file.read(MAX_BULK_CSV_BYTES + 1)
+    if len(raw) > MAX_BULK_CSV_BYTES:
+        raise HTTPException(status_code=413, detail=f"The CSV file is larger than {MAX_BULK_CSV_BYTES // (1024 * 1024)} MB.")
+    try:
+        content = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise HTTPException(
+            status_code=400,
+            detail="The CSV file must be saved as UTF-8. In Excel choose 'CSV UTF-8 (Comma delimited)'.",
+        ) from None
     reader = _csv.DictReader(_io.StringIO(content))
 
     if not reader.fieldnames:
@@ -348,6 +402,9 @@ def bulk_import_students(
             failed.append({"row": row_num, "error": "student_number is required"}); continue
         if not full_name:
             failed.append({"row": row_num, "error": "full_name is required"}); continue
+        too_long = next((name for name, limit in _BULK_FIELD_LIMITS.items() if len(row.get(name, "")) > limit), None)
+        if too_long:
+            failed.append({"row": row_num, "error": f"{too_long} must be {_BULK_FIELD_LIMITS[too_long]} characters or fewer"}); continue
 
         email = None
         if row.get("email"):
@@ -440,82 +497,88 @@ def bulk_import_students(
 
     for student_number, rows in student_rows.items():
         first = rows[0]
-        db.begin_nested()
+        created = updated = added = 0
         try:
-            # Upsert student: create if not exists, update profile if exists
-            existing = db.query(Student).filter(
-                Student.institution_id == actor.institution_id,
-                Student.student_number == student_number,
-            ).first()
-
-            if not existing:
-                existing = Student(
-                    institution_id=actor.institution_id,
-                    student_number=student_number,
-                    full_name=sanitize_text(first["full_name"]),
-                    date_of_birth=first["date_of_birth"],
-                    email=first["email"],
-                    phone=first["phone"],
-                    program=sanitize_text(first["program"]) if first["program"] else None,
-                    department=sanitize_text(first["department"]) if first["department"] else None,
-                    level=sanitize_text(first["level"]) if first["level"] else None,
-                    enrollment_year=first["enrollment_year"],
-                    graduation_year=first["graduation_year"],
-                    created_by=actor.id,
-                )
-                db.add(existing)
-                db.flush()  # get the id without committing
-                created_students += 1
-            else:
-                # Update profile fields only if they were blank before
-                if first["program"] and not existing.program:
-                    existing.program = sanitize_text(first["program"])
-                if first["department"] and not existing.department:
-                    existing.department = sanitize_text(first["department"])
-                if first["level"] and not existing.level:
-                    existing.level = sanitize_text(first["level"])
-                if first["email"] and not existing.email:
-                    existing.email = first["email"]
-                if first["phone"] and not existing.phone:
-                    existing.phone = first["phone"]
-                if first["date_of_birth"] and not existing.date_of_birth:
-                    existing.date_of_birth = first["date_of_birth"]
-                if first["enrollment_year"] and not existing.enrollment_year:
-                    existing.enrollment_year = first["enrollment_year"]
-                if first["graduation_year"] and not existing.graduation_year:
-                    existing.graduation_year = first["graduation_year"]
-                updated_students += 1
-
-            # Add academic records — skip if course_name is blank
-            for row in rows:
-                if not row["course_name"]:
-                    continue
-                # Skip duplicates: same student + course_name + academic_year
-                already = db.query(AcademicRecord).filter(
-                    AcademicRecord.student_id == existing.id,
-                    AcademicRecord.course_name == row["course_name"],
-                    AcademicRecord.academic_year == row["academic_year"],
+            # A savepoint per student: if this one fails only this one is undone, never the students before it.
+            with db.begin_nested():
+                # Upsert student: create if not exists, update profile if exists
+                existing = db.query(Student).filter(
+                    Student.institution_id == actor.institution_id,
+                    Student.student_number == student_number,
                 ).first()
-                if already:
-                    continue
-                db.add(AcademicRecord(
-                    student_id=existing.id,
-                    institution_id=actor.institution_id,
-                    course_code=row["course_code"],
-                    course_name=sanitize_text(row["course_name"]),
-                    credits=row["credits"],
-                    grade=row["grade"].upper() if row["grade"] else None,
-                    score=row["score"],
-                    semester=row["semester"],
-                    academic_year=row["academic_year"],
-                    created_by=actor.id,
-                ))
-                records_added += 1
 
-        except Exception as exc:
-            db.rollback()
-            db_failed.append({"row": first["row"], "error": str(exc)})
+                if not existing:
+                    existing = Student(
+                        institution_id=actor.institution_id,
+                        student_number=student_number,
+                        full_name=sanitize_text(first["full_name"]),
+                        date_of_birth=first["date_of_birth"],
+                        email=first["email"],
+                        phone=first["phone"],
+                        program=sanitize_text(first["program"]) if first["program"] else None,
+                        department=sanitize_text(first["department"]) if first["department"] else None,
+                        level=sanitize_text(first["level"]) if first["level"] else None,
+                        enrollment_year=first["enrollment_year"],
+                        graduation_year=first["graduation_year"],
+                        created_by=actor.id,
+                    )
+                    db.add(existing)
+                    db.flush()  # get the id without committing
+                    created = 1
+                else:
+                    # Update profile fields only if they were blank before
+                    if first["program"] and not existing.program:
+                        existing.program = sanitize_text(first["program"])
+                    if first["department"] and not existing.department:
+                        existing.department = sanitize_text(first["department"])
+                    if first["level"] and not existing.level:
+                        existing.level = sanitize_text(first["level"])
+                    if first["email"] and not existing.email:
+                        existing.email = first["email"]
+                    if first["phone"] and not existing.phone:
+                        existing.phone = first["phone"]
+                    if first["date_of_birth"] and not existing.date_of_birth:
+                        existing.date_of_birth = first["date_of_birth"]
+                    if first["enrollment_year"] and not existing.enrollment_year:
+                        existing.enrollment_year = first["enrollment_year"]
+                    if first["graduation_year"] and not existing.graduation_year:
+                        existing.graduation_year = first["graduation_year"]
+                    updated = 1
+
+                # Add academic records — skip if course_name is blank
+                for row in rows:
+                    if not row["course_name"]:
+                        continue
+                    # Skip duplicates: same student + course_name + academic_year
+                    already = db.query(AcademicRecord).filter(
+                        AcademicRecord.student_id == existing.id,
+                        AcademicRecord.course_name == row["course_name"],
+                        AcademicRecord.academic_year == row["academic_year"],
+                    ).first()
+                    if already:
+                        continue
+                    db.add(AcademicRecord(
+                        student_id=existing.id,
+                        institution_id=actor.institution_id,
+                        course_code=row["course_code"],
+                        course_name=sanitize_text(row["course_name"]),
+                        credits=row["credits"],
+                        grade=row["grade"].upper() if row["grade"] else None,
+                        score=row["score"],
+                        semester=row["semester"],
+                        academic_year=row["academic_year"],
+                        created_by=actor.id,
+                    ))
+                    added += 1
+                db.flush()  # a value the database refuses fails here, inside the savepoint
+        except Exception:
+            logging.getLogger(__name__).exception("Student bulk import: row %s could not be saved", first["row"])
+            db_failed.append({"row": first["row"], "error": "This student could not be saved. Check the values in this row."})
             continue
+        # Counted only now, once the student is really saved.
+        created_students += created
+        updated_students += updated
+        records_added += added
 
     if created_students > 0 or updated_students > 0 or records_added > 0:
         try:
