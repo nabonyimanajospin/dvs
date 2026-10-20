@@ -30,6 +30,81 @@ PDF_SANDBOX_STARTUP_SECONDS = 60
 
 
 # ---------------------------------------------------------------------------
+# Active content
+# ---------------------------------------------------------------------------
+
+ACTIVE_CONTENT_MESSAGE = (
+    "This PDF contains scripts, embedded files or actions that run programs, which are not allowed on an "
+    "official document. Open it and save it again as a plain PDF (for example with Print to PDF), then upload that."
+)
+
+# Actions that run code, start programs, send data out or play media. Opening a page, a named place in the
+# document or a web link is ordinary and is not on this list.
+_DANGEROUS_ACTIONS = frozenset({"/JavaScript", "/Launch", "/SubmitForm", "/ImportData", "/Rendition", "/Sound", "/Movie", "/GoToE"})
+_DANGEROUS_ANNOTATIONS = frozenset({"/FileAttachment", "/RichMedia", "/Screen", "/Movie", "/Sound", "/3D"})
+
+
+def _object(value):
+    try:
+        return value.get_object() if value is not None else None
+    except Exception:
+        return None
+
+
+def _action_is_dangerous(action, depth: int = 0) -> bool:
+    """True when this action, or one chained after it with /Next, runs code or a program."""
+    action = _object(action)
+    if depth > 12 or action is None:
+        return False
+    if isinstance(action, list):
+        return any(_action_is_dangerous(item, depth + 1) for item in action)
+    if not hasattr(action, "get"):
+        return False
+    if str(action.get("/S")) in _DANGEROUS_ACTIONS:
+        return True
+    return _action_is_dangerous(action.get("/Next"), depth + 1)
+
+
+def _actions_dictionary_is_dangerous(additional) -> bool:
+    additional = _object(additional)
+    if additional is None or not hasattr(additional, "values"):
+        return False
+    return any(_action_is_dangerous(action) for action in additional.values())
+
+
+def find_active_content(reader) -> str | None:
+    """Return a plain reason when the PDF carries scripts, embedded files or program-launching actions."""
+    try:
+        root = _object(reader.trailer.get("/Root")) or {}
+        names = _object(root.get("/Names")) or {}
+        if names.get("/JavaScript") is not None:
+            return ACTIVE_CONTENT_MESSAGE
+        if names.get("/EmbeddedFiles") is not None:
+            return ACTIVE_CONTENT_MESSAGE
+        if _action_is_dangerous(root.get("/OpenAction")) or _actions_dictionary_is_dangerous(root.get("/AA")):
+            return ACTIVE_CONTENT_MESSAGE
+        acroform = _object(root.get("/AcroForm")) or {}
+        if acroform.get("/XFA") is not None:
+            return ACTIVE_CONTENT_MESSAGE
+        for page in reader.pages:
+            if _actions_dictionary_is_dangerous(page.get("/AA")):
+                return ACTIVE_CONTENT_MESSAGE
+            annotations = _object(page.get("/Annots")) or []
+            for reference in annotations:
+                annotation = _object(reference)
+                if annotation is None or not hasattr(annotation, "get"):
+                    continue
+                if str(annotation.get("/Subtype")) in _DANGEROUS_ANNOTATIONS:
+                    return ACTIVE_CONTENT_MESSAGE
+                if _action_is_dangerous(annotation.get("/A")) or _actions_dictionary_is_dangerous(annotation.get("/AA")):
+                    return ACTIVE_CONTENT_MESSAGE
+    except Exception:
+        # A file so odd that it cannot be inspected is not one to trust with an official stamp.
+        return ACTIVE_CONTENT_MESSAGE
+    return None
+
+
+# ---------------------------------------------------------------------------
 # Sandboxed PDF parse task (runs inside a worker process)
 # ---------------------------------------------------------------------------
 
@@ -43,6 +118,9 @@ def _pdf_parse_task(content: bytes) -> dict:  # pragma: no cover - runs in a wor
             return {"ok": False, "error": f"PDF exceeds maximum allowed pages ({PDF_MAX_PAGES})."}
         # Touch the first page to ensure it is parseable without decompression bomb.
         _ = reader.pages[0]
+        problem = find_active_content(reader)
+        if problem:
+            return {"ok": False, "error": problem, "active_content": True}
         return {"ok": True, "pages": page_count}
     except Exception as exc:
         return {"ok": False, "error": f"PDF parse failed: {exc}"}
@@ -230,6 +308,8 @@ def validate_pdf_content(content: bytes) -> None:
         error_msg = result.get("error", "Invalid PDF")
         if "maximum allowed pages" in error_msg:
             raise HTTPException(status_code=413, detail=error_msg)
+        if result.get("active_content"):
+            raise HTTPException(status_code=422, detail=error_msg)
         raise HTTPException(
             status_code=400,
             detail="Failed to safely parse PDF file. It may be corrupt or encrypted.",
@@ -274,6 +354,9 @@ def _validate_inline(content: bytes) -> None:
         if len(reader.pages) > PDF_MAX_PAGES:
             raise HTTPException(status_code=413, detail=f"PDF exceeds maximum allowed pages ({PDF_MAX_PAGES}).")
         _ = reader.pages[0]
+        problem = find_active_content(reader)
+        if problem:
+            raise HTTPException(status_code=422, detail=problem)
     except HTTPException:
         raise
     except Exception as e:
