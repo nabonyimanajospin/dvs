@@ -15,7 +15,7 @@ from fastapi import (
     Request,
     UploadFile,
 )
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -51,9 +51,10 @@ from app.services.batch_zip import inspect_loose_pdfs, inspect_zip
 from app.services.bulk_download import (
     MAX_DOCUMENTS,
     build_print_pdf,
-    build_zip,
+    build_zip_file,
     collect_stamped_pdfs,
     response_headers,
+    stream_file,
 )
 from app.services.pdf_embed import POSITIONS, render_stamp_preview
 from app.services.qr import generate_qr_bytes
@@ -390,6 +391,14 @@ def _batch_documents(db: Session, batch, actor: User) -> list[Document]:
     return docs
 
 
+def _audit_batch_download(db: Session, batch, actor: User, action: str, documents: int) -> None:
+    """Record a batch download and save it now, before the file streams out."""
+    from app.services.batch_service import _audit
+
+    _audit(db, action, batch, actor, {"documents": documents})
+    db.commit()
+
+
 def _safe_batch_name(batch) -> str:
     return re.sub(r"[^a-zA-Z0-9_-]", "_", batch.name or "batch")
 
@@ -404,11 +413,11 @@ def download_batch_stamped_zip(
     _gate(db, actor)
     batch = require_batch(db, batch_id, actor.institution_id)
     collected = collect_stamped_pdfs(db, _batch_documents(db, batch, actor), actor.institution_id)
-    return Response(
-        content=build_zip(collected),
-        media_type="application/zip",
-        headers=response_headers(collected, f"{_safe_batch_name(batch)}_stamped_documents.zip"),
-    )
+    _audit_batch_download(db, batch, actor, "batch.download_zip", len(collected))
+    archive, size = build_zip_file(collected)
+    headers = response_headers(collected, f"{_safe_batch_name(batch)}_stamped_documents.zip")
+    headers["Content-Length"] = str(size)
+    return StreamingResponse(stream_file(archive), media_type="application/zip", headers=headers)
 
 
 @router.get("/{batch_id}/download-print")
@@ -421,6 +430,7 @@ def download_batch_print_pdf(
     _gate(db, actor)
     batch = require_batch(db, batch_id, actor.institution_id)
     collected = collect_stamped_pdfs(db, _batch_documents(db, batch, actor), actor.institution_id)
+    _audit_batch_download(db, batch, actor, "batch.download_print", len(collected))
     return Response(
         content=build_print_pdf(collected),
         media_type="application/pdf",

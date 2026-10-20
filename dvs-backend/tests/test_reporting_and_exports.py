@@ -18,6 +18,14 @@ from app.models.student import Student
 from app.models.user import User
 
 
+@pytest.fixture(autouse=True)
+def _no_export_audit(monkeypatch):
+    """These tests use a stand-in database; the audit entry for an export is covered in test_s3_privacy_and_audit."""
+    from app.api.v1.endpoints import documents as document_endpoints
+
+    monkeypatch.setattr(document_endpoints, "_audit_data_access", lambda *args, **kwargs: None)
+
+
 @pytest.fixture
 def client():
     with TestClient(app) as c:
@@ -67,6 +75,7 @@ def test_export_institution_documents_csv(client):
     db = MagicMock()
     q = MagicMock()
     q.filter.return_value = q
+    q.options.return_value = q
     q.order_by.return_value = q
     q.limit.return_value = q
     q.all.return_value = [doc1]

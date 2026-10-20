@@ -10,6 +10,7 @@ from __future__ import annotations
 import io
 import logging
 import re
+import tempfile
 import unicodedata
 import zipfile
 from collections.abc import Iterable
@@ -24,7 +25,12 @@ from app.models.document import Document
 logger = logging.getLogger(__name__)
 
 MAX_DOCUMENTS = 200
-MAX_TOTAL_BYTES = 300 * 1024 * 1024
+MAX_TOTAL_BYTES = 150 * 1024 * 1024
+# Joining PDFs into one keeps every page of every file in memory, several times over, so this limit is much lower
+# than the ZIP's. A bigger set is still downloadable as a ZIP or in smaller groups.
+MAX_PRINT_BYTES = 60 * 1024 * 1024
+# A ZIP is built in a temporary file once it passes this size, then streamed, so it is never one big byte string.
+SPOOL_BYTES = 16 * 1024 * 1024
 NOTES_FILE = "NOT-INCLUDED.txt"
 
 
@@ -94,9 +100,13 @@ def collect_stamped_pdfs(
     return result
 
 
-def build_zip(collected: Collected) -> bytes:
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+def build_zip_file(collected: Collected):
+    """The ZIP as a file object (in memory when small, a temporary file when large) and its size in bytes.
+
+    The caller streams it with ``stream_file``, which also closes it."""
+    spool = tempfile.SpooledTemporaryFile(max_size=SPOOL_BYTES)  # noqa: SIM115 - handed to the caller, who closes it
+    # PDFs are already compressed, so a light level keeps the CPU time down without making the file bigger.
+    with zipfile.ZipFile(spool, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
         for item in collected.files:
             archive.writestr(item.file_name, item.data)
         if collected.missing:
@@ -106,13 +116,43 @@ def build_zip(collected: Collected) -> bytes:
                 + "\r\n"
             )
             archive.writestr(NOTES_FILE, note)
-    return buffer.getvalue()
+    size = spool.tell()
+    spool.seek(0)
+    return spool, size
+
+
+def stream_file(fileobj, chunk_size: int = 64 * 1024):
+    """Yield a file in chunks, then close it (it may be a temporary file that disappears on close)."""
+    try:
+        while True:
+            chunk = fileobj.read(chunk_size)
+            if not chunk:
+                break
+            yield chunk
+    finally:
+        fileobj.close()
+
+
+def build_zip(collected: Collected) -> bytes:
+    spool, _size = build_zip_file(collected)
+    try:
+        return spool.read()
+    finally:
+        spool.close()
 
 
 def build_print_pdf(collected: Collected) -> bytes:
     """Every document one after the other in a single PDF (sorted by holder name), ready to print."""
     if not collected.files:
         raise HTTPException(status_code=404, detail="There are no documents to print.")
+    if sum(len(item.data) for item in collected.files) > MAX_PRINT_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=(
+                "These documents are too large to combine into one PDF. Download them as a ZIP, "
+                "or print them in smaller groups."
+            ),
+        )
     writer = PdfWriter()
     for item in collected.files:
         writer.append(PdfReader(io.BytesIO(item.data)))
