@@ -27,7 +27,7 @@ _NAME_RE = re.compile(
     re.IGNORECASE,
 )
 _ID_LABEL_RE = re.compile(
-    r"(?:student\s*(?:id|number|no\.?)|registration\s*(?:no\.?|number)|reg\.?\s*no\.?)\s*[:\-]\s*([A-Za-z0-9][A-Za-z0-9\-]{2,40})",
+    r"(?:student\s*(?:id|number|no\.?)|registration\s*(?:no\.?|number)|reg\.?\s*no\.?)\s*[:\-]\s*([A-Za-z0-9][A-Za-z0-9\-/_]{2,40})",
     re.IGNORECASE,
 )
 
@@ -66,57 +66,18 @@ def extract_pdf_text(content: bytes) -> str:
     return "\n".join(chunks)[:200_000]
 
 
-def _extract_texts_worker(contents: list[bytes], result_queue) -> None:
-    texts: list[str] = []
-    for content in contents:
-        try:
-            texts.append(extract_pdf_text(content))
-        except Exception:
-            texts.append("")
-    result_queue.put({"ok": True, "texts": texts})
-
-
 def extract_pdf_texts(contents: list[bytes]) -> list[str]:
-    """Read text already stored in each PDF, in one sandboxed process.
+    """Read the text already stored in each PDF, in sandboxed worker processes.
 
-    A scan or a file with no text layer returns an empty string. That certificate
-    stays unassigned until a person chooses the recipient.
+    A scan or a file with no text layer returns an empty string, and so does a file that could not be read or took
+    too long: that certificate stays unassigned until a person chooses the recipient. One such file no longer
+    stops the others (the worker is restarted after it).
     """
     if not contents:
         return []
-    import multiprocessing
-    import queue as stdlib_queue
+    from app.services.batch_text import extract_pdf_batch
 
-    try:
-        ctx = multiprocessing.get_context("spawn")
-        result_queue = ctx.Queue()
-        worker = ctx.Process(target=_extract_texts_worker, args=(contents, result_queue), daemon=True)
-        worker.start()
-        timeout = min(120, 15 + 2 * len(contents))
-        try:
-            result = result_queue.get(timeout=timeout)
-        except stdlib_queue.Empty as exc:
-            worker.kill()
-            worker.join(timeout=2)
-            raise TimeoutError("Reading the certificates took too long.") from exc
-        finally:
-            if worker.is_alive():
-                worker.kill()
-            worker.join(timeout=2)
-        texts = result.get("texts") if isinstance(result, dict) else None
-        if not isinstance(texts, list) or len(texts) != len(contents):
-            return [""] * len(contents)
-        return [text if isinstance(text, str) else "" for text in texts]
-    except TimeoutError:
-        raise
-    except Exception:
-        texts = []
-        for content in contents:
-            try:
-                texts.append(extract_pdf_text(content))
-            except Exception:
-                texts.append("")
-        return texts
+    return [reading.get("text") or "" for reading in extract_pdf_batch(contents)]
 
 
 def fold_text(value: str) -> str:
@@ -150,19 +111,58 @@ def _levenshtein(left: str, right: str) -> int:
     return grid[len(left)][len(right)]
 
 
-def compare_names(left: str, right: str) -> tuple[str, int, str]:
-    folded_left = fold_text(left)
-    folded_right = fold_text(right)
-    if not folded_left or not folded_right:
+@dataclass(frozen=True)
+class _PreparedName:
+    folded: str
+    tokens: list[str]
+    sorted_tokens: list[str]
+    token_set: frozenset
+
+
+def _prepare_name(value: str) -> _PreparedName:
+    folded = fold_text(value)
+    tokens = [token for token in folded.split(" ") if len(token) > 1]
+    return _PreparedName(folded, tokens, sorted(tokens), frozenset(tokens))
+
+
+def _edit_distance_capped(left: str, right: str, cap: int) -> int:
+    """The edit distance when it is at most ``cap``, otherwise ``cap + 1``. Gives up early on rows that cannot recover."""
+    if left == right:
+        return 0
+    if abs(len(left) - len(right)) > cap:
+        return cap + 1
+    if len(left) > len(right):
+        left, right = right, left
+    previous = list(range(len(left) + 1))
+    for row, right_char in enumerate(right, start=1):
+        current = [row]
+        row_best = row
+        for column, left_char in enumerate(left, start=1):
+            value = min(previous[column] + 1, current[column - 1] + 1, previous[column - 1] + (left_char != right_char))
+            current.append(value)
+            if value < row_best:
+                row_best = value
+        if row_best > cap:
+            return cap + 1
+        previous = current
+    return previous[-1] if previous[-1] <= cap else cap + 1
+
+
+def _closeness(distance: int, left: str, right: str) -> int:
+    return max(0, round((1 - distance / max(len(left), len(right))) * 100))
+
+
+def _compare_prepared(left: _PreparedName, right: _PreparedName, *, exact: bool) -> tuple[str, int | None, str]:
+    """``compare_names`` on prepared names. With ``exact`` False a "different" verdict carries no confidence
+    (None): working it out needs the full edit distance, which is only worth computing for the closest name."""
+    if not left.folded or not right.folded:
         return "different", 0, "No name to compare."
-    if folded_left == folded_right:
+    if left.folded == right.folded:
         return "same", 100, "The names are the same after ignoring capitals, accents and punctuation."
-    left_tokens = _tokens(left)
-    right_tokens = _tokens(right)
-    if left_tokens and sorted(left_tokens) == sorted(right_tokens):
+    left_tokens, right_tokens = left.tokens, right.tokens
+    if left_tokens and left.sorted_tokens == right.sorted_tokens:
         return "same", 100, "The names use the same words in a different order."
-    left_set = set(left_tokens)
-    right_set = set(right_tokens)
+    left_set, right_set = left.token_set, right.token_set
     if left_tokens and all(token in right_set for token in left_tokens) and len(left_tokens) < len(right_tokens):
         missing = [token for token in right_tokens if token not in left_set]
         return "partial", round(len(left_tokens) / len(right_tokens) * 100), (
@@ -173,12 +173,38 @@ def compare_names(left: str, right: str) -> tuple[str, int, str]:
         return "partial", round(len(right_tokens) / len(left_tokens) * 100), (
             f"The certificate includes {' '.join(extra)}, which is not part of the registered name."
         )
-    distance = _levenshtein(folded_left, folded_right)
-    if left_tokens and len(left_tokens) == len(right_tokens) and 0 < distance <= 2:
-        confidence = min(94, round((1 - distance / max(len(folded_left), len(folded_right))) * 100))
-        return "typo", confidence, "The spelling is close, but it is not exact."
-    closeness = max(0, round((1 - distance / max(len(folded_left), len(folded_right))) * 100))
-    return "different", closeness, "The names do not agree."
+    if left_tokens and len(left_tokens) == len(right_tokens):
+        distance = _edit_distance_capped(left.folded, right.folded, 2)
+        if 0 < distance <= 2:
+            confidence = min(94, _closeness(distance, left.folded, right.folded))
+            return "typo", confidence, "The spelling is close, but it is not exact."
+    if not exact:
+        return "different", None, "The names do not agree."
+    distance = _levenshtein(left.folded, right.folded)
+    return "different", _closeness(distance, left.folded, right.folded), "The names do not agree."
+
+
+def compare_names(left: str, right: str) -> tuple[str, int, str]:
+    relation, confidence, reason = _compare_prepared(_prepare_name(left), _prepare_name(right), exact=True)
+    return relation, int(confidence or 0), reason
+
+
+def _best_closeness(extracted: _PreparedName, others: list[_PreparedName]) -> int:
+    """The confidence of the closest name when none of them is the same or close: the highest closeness of all.
+
+    Only a name that could beat the best so far is measured in full, which keeps this fast for a long register."""
+    best = -1
+    for other in others:
+        if not extracted.folded or not other.folded:
+            best = max(best, 0)
+            continue
+        longest = max(len(extracted.folded), len(other.folded))
+        cap = longest if best < 0 else int(longest * (100 - best + 1) / 100) + 1
+        distance = _edit_distance_capped(extracted.folded, other.folded, cap)
+        if distance > cap:
+            continue
+        best = max(best, _closeness(distance, extracted.folded, other.folded))
+    return max(best, 0)
 
 
 def guess_document_type(text: str, filename: str) -> str:
@@ -196,7 +222,37 @@ def guess_document_type(text: str, filename: str) -> str:
     return "CRT"
 
 
-def extract_fields(text: str, filename: str, people: list[RegisteredPerson]) -> dict:
+class _Register:
+    """The registered people prepared once for a whole upload, so each certificate is not re-reading all of them."""
+
+    def __init__(self, people: list[RegisteredPerson]) -> None:
+        self.people = people
+        self.names = [_prepare_name(person.full_name) for person in people]
+        self.first_by_number: dict[str, RegisteredPerson] = {}
+        self.by_length: dict[int, set[str]] = {}
+        for person in people:
+            self.first_by_number.setdefault(person.student_number.lower(), person)
+            number = person.student_number.strip()
+            if len(number) >= 4:
+                self.by_length.setdefault(len(number), set()).add(number.upper())
+
+    def numbers_in(self, haystack: str) -> set[str]:
+        """The (upper-case) registered numbers that appear anywhere inside ``haystack``."""
+        found: set[str] = set()
+        for length, numbers in self.by_length.items():
+            for start in range(len(haystack) - length + 1):
+                piece = haystack[start : start + length]
+                if piece in numbers:
+                    found.add(piece)
+        return found
+
+
+def _register_of(people) -> _Register:
+    return people if isinstance(people, _Register) else _Register(people)
+
+
+def extract_fields(text: str, filename: str, people) -> dict:
+    register = _register_of(people)
     names = []
     for match in _NAME_RE.finditer(text or ""):
         value = re.sub(r"\s+", " ", match.group(1)).strip(" .")
@@ -204,10 +260,10 @@ def extract_fields(text: str, filename: str, people: list[RegisteredPerson]) -> 
             names.append(value)
     extracted_name = names[0] if names else None
     distinct = {fold_text(name) for name in names if fold_text(name)}
-    student_number = _student_number_in_text(text, filename, people)
+    student_number = _student_number_in_text(text, filename, register)
     # What the DOCUMENT itself says, apart from its file name. A match that rests only on the
     # file name is never certain: anyone can name a file after a student.
-    in_document = bool(names) or bool(_student_number_in_text(text, "", people))
+    in_document = bool(names) or bool(_student_number_in_text(text, "", register))
     if not extracted_name:
         extracted_name = _name_from_filename(filename, student_number)
     return {
@@ -227,15 +283,16 @@ def _labeled_student_number(text: str) -> str | None:
     return match.group(1).strip()
 
 
-def _student_number_in_text(text: str, filename: str, people: list[RegisteredPerson]) -> str | None:
+def _student_number_in_text(text: str, filename: str, people) -> str | None:
     labeled = _labeled_student_number(text)
     if labeled:
         return labeled
-    haystack = f"{text}\n{filename}".upper()
+    register = _register_of(people)
+    found_upper = register.numbers_in(f"{text}\n{filename}".upper())
     found: list[str] = []
-    for person in people:
+    for person in register.people:
         number = person.student_number.strip()
-        if len(number) >= 4 and number.upper() in haystack:
+        if len(number) >= 4 and number.upper() in found_upper:
             found.append(number)
     found.sort(key=len, reverse=True)
     if len(found) == 1:
@@ -259,11 +316,12 @@ def _name_from_filename(filename: str, student_number: str | None) -> str | None
 
 
 def analyse_certificates(files: list[CertificateFile], people: list[RegisteredPerson]) -> list[dict]:
+    register = _Register(people)
     seen_hash: dict[str, str] = {}
     preliminary: list[dict] = []
     for item in files:
         digest = sha256_hex(item.content)
-        fields = extract_fields(item.text, item.filename, people)
+        fields = extract_fields(item.text, item.filename, register)
         if item.empty:
             preliminary.append(_row(
                 item, digest, fields, "empty-file", 0, None,
@@ -274,7 +332,7 @@ def analyse_certificates(files: list[CertificateFile], people: list[RegisteredPe
             preliminary.append(_row(item, digest, fields, "duplicate-file", 0, None, f"This file is identical to {seen_hash[digest]}.", []))
             continue
         seen_hash[digest] = item.filename
-        preliminary.append(_decide_checked(item, digest, fields, people))
+        preliminary.append(_decide_checked(item, digest, fields, register))
 
     taken: set[str] = set()
     decided: list[dict] = []
@@ -296,12 +354,12 @@ def analyse_certificates(files: list[CertificateFile], people: list[RegisteredPe
     return decided
 
 
-def _decide_checked(item: CertificateFile, digest: str, fields: dict, people: list[RegisteredPerson]) -> dict:
+def _decide_checked(item: CertificateFile, digest: str, fields: dict, register: _Register) -> dict:
     """Like ``_decide``, but a pairing supported only by the file name waits for a person to confirm."""
-    row = _decide(item, digest, fields, people)
+    row = _decide(item, digest, fields, register)
     if row["decision"] != "matched" or fields.get("in_document", True):
         return row
-    person = next((p for p in people if p.student_number == row["student_number"]), None)
+    person = next((p for p in register.people if p.student_number == row["student_number"]), None)
     if person is None:
         return row
     reason = (
@@ -312,13 +370,14 @@ def _decide_checked(item: CertificateFile, digest: str, fields: dict, people: li
             "alternatives": [_alternative(person, 60, reason)]}
 
 
-def _decide(item: CertificateFile, digest: str, fields: dict, people: list[RegisteredPerson]) -> dict:
+def _decide(item: CertificateFile, digest: str, fields: dict, register: _Register) -> dict:
+    people = register.people
     if fields["several_names"]:
         return _row(item, digest, fields, "review", 0, None, f"Several names were found: {', '.join(fields['names'])}. Choose the recipient.", [])
     if not fields["extracted_name"] and not fields["student_number"]:
         return _row(item, digest, fields, "blank", 0, None, "No name and no student ID could be read. Choose a registered person.", [])
 
-    by_id = next((person for person in people if person.student_number.lower() == (fields["student_number"] or "").lower()), None)
+    by_id = register.first_by_number.get((fields["student_number"] or "").lower())
     if by_id:
         if not fields["extracted_name"]:
             return _row(item, digest, fields, "matched", 100, by_id, f"Matched by student ID {by_id.student_number}.", [])
@@ -333,25 +392,30 @@ def _decide(item: CertificateFile, digest: str, fields: dict, people: list[Regis
     if fields["student_number"] and not by_id:
         return _row(item, digest, fields, "unmatched", 0, None, f"Student ID {fields['student_number']} is not on the register. A new person is not created from a certificate.", [])
 
-    ranked = []
+    same: list[dict] = []
+    possible: list[dict] = []
+    others: list[_PreparedName] = []
     if fields["extracted_name"]:
-        ranked = sorted(
-            ({"person": person, "relation": relation, "confidence": confidence, "reason": reason}
-             for person in people
-             for relation, confidence, reason in [compare_names(fields["extracted_name"], person.full_name)]),
-            key=lambda item: item["confidence"],
-            reverse=True,
-        )
-    same = [item for item in ranked if item["relation"] == "same"]
+        extracted = _prepare_name(fields["extracted_name"])
+        for person, prepared in zip(people, register.names):
+            relation, confidence, reason = _compare_prepared(extracted, prepared, exact=False)
+            entry = {"person": person, "relation": relation, "confidence": confidence, "reason": reason}
+            if relation == "same":
+                same.append(entry)
+            elif relation in {"typo", "partial"}:
+                possible.append(entry)
+            else:
+                others.append(prepared)
+        # Highest confidence first; people with equal confidence keep the register's order.
+        possible.sort(key=lambda entry: entry["confidence"], reverse=True)
     if len(same) == 1:
         return _row(item, digest, fields, "matched", 100, same[0]["person"], same[0]["reason"], [])
     if len(same) > 1:
         return _row(
             item, digest, fields, "ambiguous", 100, None,
             "More than one registered person has this name. Choose the student ID.",
-            [_alternative(item["person"], 100, item["reason"]) for item in same],
+            [_alternative(entry["person"], 100, entry["reason"]) for entry in same],
         )
-    possible = [item for item in ranked if item["relation"] in {"typo", "partial"}]
     if len(possible) == 1 or (len(possible) > 1 and possible[0]["confidence"] - possible[1]["confidence"] >= 15):
         best = possible[0]
         return _row(
@@ -363,9 +427,10 @@ def _decide(item: CertificateFile, digest: str, fields: dict, people: list[Regis
         return _row(
             item, digest, fields, "ambiguous", possible[0]["confidence"], None,
             "More than one registered name is close. Choose the person.",
-            [_alternative(item["person"], item["confidence"], item["reason"]) for item in possible[:3]],
+            [_alternative(entry["person"], entry["confidence"], entry["reason"]) for entry in possible[:3]],
         )
-    return _row(item, digest, fields, "unmatched", ranked[0]["confidence"] if ranked else 0, None, "This name is not on the register. A new person is not created from a certificate.", [])
+    closest = _best_closeness(extracted, others) if fields["extracted_name"] else 0
+    return _row(item, digest, fields, "unmatched", closest, None, "This name is not on the register. A new person is not created from a certificate.", [])
 
 
 def unreadable_row(filename: str, content: bytes, reason: str, people: list[RegisteredPerson]) -> dict:
