@@ -107,13 +107,18 @@ export default function InstitutionUsersPage() {
   async function handleResetPassword(userId: string, email: string) {
     setResettingId(userId);
     try {
-      const res = await apiFetchWithAuth<ApiEnvelope<{ status: string; message?: string }>>(
+      const res = await apiFetchWithAuth<ApiEnvelope<{ status: string; message?: string; email_sent?: boolean }>>(
         `/institutions/users/${userId}/reset-password`,
         { method: "POST" },
       );
       if (res.success) {
-        setResetEmailedTo(email);
-        showToast("A temporary password has been emailed to the user.", "success");
+        if (res.data.email_sent === false) {
+          // The password changed but the email did not go out: say so, and do not show the "emailed" confirmation.
+          showToast(res.data.message || "The password was reset but the email could not be sent.", "error");
+        } else {
+          setResetEmailedTo(email);
+          showToast("A temporary password has been emailed to the user.", "success");
+        }
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed.", "error");
@@ -126,13 +131,16 @@ export default function InstitutionUsersPage() {
     e.preventDefault();
     setCreating(true);
     try {
-      const res = await apiFetchWithAuth<ApiEnvelope<{ status: string; message?: string }>>("/institutions/users", {
+      const res = await apiFetchWithAuth<ApiEnvelope<{ status: string; message?: string; email_sent?: boolean }>>("/institutions/users", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: newEmail.trim(), role: newRole }),
       });
       if (res.success) {
-        showToast(res.data.message || "User created. Temporary password emailed.", "success");
+        showToast(
+          res.data.message || "User created. Temporary password emailed.",
+          res.data.email_sent === false ? "error" : "success",
+        );
         setNewEmail("");
         setNewRole("registrar");
         await loadUsers();
@@ -250,7 +258,7 @@ export default function InstitutionUsersPage() {
           <Link href="/dashboard" className="btn btn-outline">Back to Dashboard</Link>
         </div>
 
-        <form onSubmit={handleCreate} className="mt-4 space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+        <form onSubmit={handleCreate} className="mt-4 space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
           <p className="text-sm font-semibold text-slate-800">Create registrar or auditor</p>
           <p className="text-xs text-slate-600">
             Permanent institution admins are still created by the DVS Super Admin. A temporary password is emailed to the new user.
@@ -278,12 +286,12 @@ export default function InstitutionUsersPage() {
           </div>
         </form>
 
-        <div className="mt-2 rounded-xl border border-amber-100 bg-amber-50 p-3 text-xs text-amber-700">
+        <div className="mt-2 rounded-lg border border-amber-100 bg-amber-50 p-3 text-xs text-amber-700">
           When you reset a password, a temporary password is emailed to that user. It is never returned in this browser or stored in plaintext. Ask them to sign in and change it immediately.
         </div>
 
         {actorIsPrimary && (
-          <form onSubmit={handleGrantDelegation} className="mt-4 space-y-3 rounded-xl border border-slate-200 p-4">
+          <form onSubmit={handleGrantDelegation} className="mt-4 space-y-3 rounded-lg border border-slate-200 p-4">
             <div>
               <p className="text-sm font-semibold text-slate-800">Temporary admin access</p>
               <p className="mt-0.5 text-xs text-slate-600">
@@ -371,13 +379,13 @@ export default function InstitutionUsersPage() {
 
         {!loading && users.length > 0 && (
           <div className="mt-6 overflow-x-auto">
-            <table className="min-w-full text-left text-sm">
+            <table className="table-stack min-w-full text-left text-sm">
               <thead className="border-b border-slate-200 text-slate-500">
                 <tr>
                   <th className="py-3 pr-4 font-medium">Person</th>
                   <th className="py-3 pr-4 font-medium">Role</th>
                   <th className="py-3 pr-4 font-medium">Status</th>
-                  <th className="hidden py-3 pr-4 font-medium sm:table-cell">Joined</th>
+                  <th className="py-3 pr-4 font-medium">Joined</th>
                   <th className="relative py-3 text-right font-medium"><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
@@ -397,23 +405,23 @@ export default function InstitutionUsersPage() {
                   ];
                   return (
                     <tr key={u.id} className="border-b border-slate-100 last:border-b-0">
-                      <td className="py-3 pr-4 text-slate-800">
+                      <td data-label="Person" className="py-3 pr-4 text-slate-800">
                         <span className="break-all">{u.email}</span>
-                        {u.is_primary_admin && <span className="ml-2 whitespace-nowrap rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-slate-600">Primary</span>}
-                        {isYou && <span className="ml-2 whitespace-nowrap rounded-full bg-brand-50 px-2 py-0.5 text-[10px] font-semibold uppercase text-brand-700">You</span>}
+                        {u.is_primary_admin && <span className="ml-2 whitespace-nowrap rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold uppercase text-slate-600">Primary</span>}
+                        {isYou && <span className="ml-2 whitespace-nowrap rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-semibold uppercase text-brand-700">You</span>}
                       </td>
-                      <td className="py-3 pr-4">
+                      <td data-label="Role" className="py-3 pr-4">
                         <span className={`inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${ROLE_COLORS[u.role] ?? "bg-slate-100 text-slate-700"}`}>
                           {ROLE_LABEL[u.role] ?? u.role.replace("_", " ")}
                         </span>
                       </td>
-                      <td className="py-3 pr-4">
+                      <td data-label="Status" className="py-3 pr-4">
                         <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${u.is_active ? "bg-green-100 text-green-800" : "bg-red-100 text-red-700"}`}>
                           {u.is_active ? "Active" : "Disabled"}
                         </span>
                       </td>
-                      <td className="hidden py-3 pr-4 text-slate-500 sm:table-cell">{new Date(u.created_at).toLocaleDateString()}</td>
-                      <td className="py-3">
+                      <td data-label="Joined" className="py-3 pr-4 text-slate-500">{new Date(u.created_at).toLocaleDateString()}</td>
+                      <td data-label="" className="py-3">
                         <div className="flex items-center justify-end gap-2">
                           <button
                             type="button"
@@ -482,7 +490,7 @@ export default function InstitutionUsersPage() {
 
       {roleTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
-          <div className="card w-full max-w-sm space-y-4 shadow-2xl">
+          <div className="card w-full max-w-sm space-y-4 shadow-lg">
             <h3 className="text-lg font-bold text-slate-900">Change role</h3>
             <p className="text-sm text-slate-600">{roleTarget.email}</p>
             <select
@@ -514,7 +522,7 @@ export default function InstitutionUsersPage() {
 
       {resetEmailedTo && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
-          <div className="card w-full max-w-sm space-y-4 shadow-2xl text-center">
+          <div className="card w-full max-w-sm space-y-4 shadow-lg text-center">
             <h3 className="text-lg font-bold text-slate-900">Password reset emailed</h3>
             <p className="text-sm text-slate-600">
               A temporary password was sent to{" "}

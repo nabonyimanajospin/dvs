@@ -31,6 +31,7 @@ export default function AdminSecurityTab() {
   const [enrollData, setEnrollData] = useState<EnrollResponse | null>(null);
   const [confirmCode, setConfirmCode] = useState("");
   const [enrolling, setEnrolling] = useState(false);
+  const [enrollPassword, setEnrollPassword] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [copiedCodes, setCopiedCodes] = useState(false);
 
@@ -58,13 +59,20 @@ export default function AdminSecurityTab() {
     }
   }
 
-  async function handleStartEnroll() {
+  async function handleStartEnroll(e: React.FormEvent) {
+    e.preventDefault();
+    if (!enrollPassword) {
+      showToast("Enter your current password to continue", "error");
+      return;
+    }
     setEnrolling(true);
     try {
       const res = await apiFetchWithAuth<ApiEnvelope<EnrollResponse>>("/auth/mfa/enroll", {
         method: "POST",
+        body: JSON.stringify({ current_password: enrollPassword }),
       });
       if (res.success && res.data) {
+        setEnrollPassword("");
         setEnrollData(res.data);
         setConfirmCode("");
         setCopiedCodes(false);
@@ -165,7 +173,7 @@ export default function AdminSecurityTab() {
           <CardSkeleton />
         </div>
       ) : status?.mfa_enabled ? (
-        <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-6 space-y-4">
+        <div className="rounded-lg border border-emerald-300 bg-emerald-50 p-6 space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center space-x-3">
               <span className="flex h-3 w-3 relative">
@@ -199,7 +207,7 @@ export default function AdminSecurityTab() {
           </div>
         </div>
       ) : enrollData ? (
-        <div className="card space-y-6 border-indigo-200 bg-indigo-50/40 p-6">
+        <div className="card space-y-6 border-slate-200 bg-slate-50 p-6">
           <div className="space-y-1">
             <h3 className="text-base font-bold text-slate-900">Set Up Two-Factor Authentication</h3>
             <p className="text-sm text-slate-600">
@@ -208,7 +216,7 @@ export default function AdminSecurityTab() {
           </div>
 
           {/* Step 1 */}
-          <div className="space-y-3 bg-white p-4 rounded-xl border border-slate-200">
+          <div className="space-y-3 bg-white p-4 rounded-lg border border-slate-200">
             <h4 className="text-sm font-bold text-slate-900">Step 1: Add to your authenticator app</h4>
             <p className="text-xs text-slate-600">
               Copy this provisioning URI or paste it into your authenticator app:
@@ -235,7 +243,7 @@ export default function AdminSecurityTab() {
           </div>
 
           {/* Step 2 */}
-          <div className="space-y-3 bg-white p-4 rounded-xl border border-slate-200">
+          <div className="space-y-3 bg-white p-4 rounded-lg border border-slate-200">
             <div className="flex items-center justify-between">
               <h4 className="text-sm font-bold text-slate-900">Step 2: Save your emergency recovery codes</h4>
               <button
@@ -260,7 +268,7 @@ export default function AdminSecurityTab() {
           </div>
 
           {/* Step 3 */}
-          <form onSubmit={handleConfirmMfa} className="space-y-3 bg-white p-4 rounded-xl border border-slate-200">
+          <form onSubmit={handleConfirmMfa} className="space-y-3 bg-white p-4 rounded-lg border border-slate-200">
             <h4 className="text-sm font-bold text-slate-900">Step 3: Enter the 6-digit code to activate</h4>
             <p className="text-xs text-slate-600">
               Enter the verification code currently shown in your authenticator app to complete setup.
@@ -274,7 +282,7 @@ export default function AdminSecurityTab() {
                 placeholder="123456"
                 value={confirmCode}
                 onChange={(e) => setConfirmCode(e.target.value.replace(/\D/g, ""))}
-                className="input-field text-center font-mono text-lg tracking-widest w-36"
+                className="input-field text-center font-mono text-lg tracking-[0.06em] w-36"
                 autoFocus
               />
               <button
@@ -295,7 +303,7 @@ export default function AdminSecurityTab() {
           </form>
         </div>
       ) : (
-        <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-4 shadow-sm">
+        <div className="rounded-lg border border-slate-200 bg-white p-6 space-y-4 shadow-sm">
           <div className="flex items-start justify-between">
             <div className="space-y-1">
               <h3 className="font-semibold text-slate-900">Multi-Factor Authentication (TOTP)</h3>
@@ -307,23 +315,30 @@ export default function AdminSecurityTab() {
               Not Configured
             </span>
           </div>
-          <div>
-            <button
-              type="button"
-              onClick={handleStartEnroll}
-              disabled={enrolling}
-              className="btn btn-primary text-sm px-4 py-2"
-            >
+          <form onSubmit={handleStartEnroll} className="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <label className="block text-xs font-medium text-slate-700 sm:w-64">
+              Current password
+              <input
+                type="password"
+                required
+                autoComplete="current-password"
+                value={enrollPassword}
+                onChange={(e) => setEnrollPassword(e.target.value)}
+                className="input mt-1 w-full text-sm"
+                placeholder="Confirm it is you"
+              />
+            </label>
+            <button type="submit" disabled={enrolling || !enrollPassword} className="btn btn-primary text-sm px-4 py-2">
               {enrolling ? "Preparing Setup..." : "Set up Two-Factor Authentication"}
             </button>
-          </div>
+          </form>
         </div>
       )}
 
       {/* Disable Modal */}
       {showDisableModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md bg-white rounded-2xl p-6 space-y-4 shadow-xl border border-slate-200">
+          <div className="w-full max-w-md bg-white rounded-lg p-6 space-y-4 shadow-lg border border-slate-200">
             <h3 className="text-lg font-bold text-slate-900">Disable Multi-Factor Authentication</h3>
             <p className="text-sm text-slate-600">
               To disable Two-Factor Authentication, please enter your current account password to verify your identity.

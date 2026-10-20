@@ -85,8 +85,8 @@ def request_password_reset(db: Session, email: str) -> None:
 
 
 def reset_password_with_token(db: Session, token: str, new_password: str) -> None:
-    if len(new_password) < 8:
-        raise HTTPException(status_code=400, detail="Password must be at least 8 characters")
+    if len(new_password) < 10:
+        raise HTTPException(status_code=400, detail="Password must be at least 10 characters")
 
     token_hash = _hash_token(token.strip())
     row = (

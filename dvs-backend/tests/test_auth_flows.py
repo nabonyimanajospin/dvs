@@ -207,10 +207,14 @@ def test_login_blocks_needs_info_institution_with_403(client):
     Empirical Assertion: An institution in needs_info status attempting to log in
     MUST receive HTTP 403 Forbidden with a direct message explaining action required.
     """
+    from app.core.security import hash_password
+
     inst = SimpleNamespace(
         id=uuid4(),
         status=InstitutionStatus.needs_info,
         official_email="applicant@unapproved.ac.rw",
+        # The status is only shown to someone who knows the password chosen when applying.
+        pending_password_hash=hash_password("AnyPassword123!"),
     )
 
     class _FakeNoUserQuery:

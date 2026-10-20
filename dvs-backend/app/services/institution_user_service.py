@@ -4,7 +4,6 @@ from __future__ import annotations
 import logging
 import secrets
 import string
-import threading
 from datetime import datetime, timezone
 from uuid import UUID
 
@@ -34,6 +33,22 @@ def _temp_password(length: int = 12) -> str:
     return "".join(secrets.choice(alphabet) for _ in range(length))
 
 
+def _deliver_temp_password(*, to_email: str, institution_name: str, role: str, temp_password: str) -> bool:
+    """Email a temporary password and say whether it actually went out.
+
+    This used to run in a background thread, so a failed send was only logged while the admin was told the
+    password had been emailed. Sending inside the request lets the admin know and try again.
+    """
+    try:
+        send_new_user_welcome(
+            to_email=to_email, institution_name=institution_name, role=role, temp_password=temp_password,
+        )
+        return True
+    except Exception as exc:
+        logger.error("Failed to send temporary password email to %s: %s", to_email, exc)
+        return False
+
+
 def _active_institution_user(db: Session, user_id: UUID, institution_id: UUID) -> User:
     target = (
         db.query(User)
@@ -55,8 +70,10 @@ def create_institution_staff_user(
     actor: User,
     email: str,
     role: UserRole,
-) -> User:
-    """Institution admin creates registrar/auditor only (admins remain super-admin-only)."""
+) -> tuple[User, bool]:
+    """Institution admin creates registrar/auditor only (admins remain super-admin-only).
+
+    Returns the new user and whether the temporary-password email was sent."""
     if not actor.institution_id:
         raise HTTPException(status_code=403, detail="Institution required")
     if role not in STAFF_CREATE_ROLES:
@@ -99,23 +116,62 @@ def create_institution_staff_user(
     db.refresh(user)
     invalidate_admin_stats()  # active-user count changed
 
-    def _send_welcome(**kwargs):
-        try:
-            send_new_user_welcome(**kwargs)
-        except Exception as exc:
-            logger.error("Failed to send welcome email to %s: %s", kwargs.get("to_email"), exc)
+    email_sent = _deliver_temp_password(
+        to_email=normalized_email, institution_name=inst.name, role=role.value, temp_password=temp,
+    )
+    return user, email_sent
 
-    threading.Thread(
-        target=_send_welcome,
-        kwargs={
-            "to_email": normalized_email,
-            "institution_name": inst.name,
-            "role": role.value,
-            "temp_password": temp,
-        },
-        daemon=True,
-    ).start()
-    return user
+
+def reset_staff_password(db: Session, *, actor: User, user_id: UUID) -> tuple[User, bool]:
+    """An institution admin gives a colleague a new temporary password.
+
+    Everything the person had open is ended, as for a super-admin reset: sessions are revoked and the cut-off
+    time is set so tokens issued before the reset stop working. The primary administrator is the one account
+    colleagues cannot reset; that stays with a super admin.
+    """
+    from app.models.refresh_session import RefreshSession
+    from app.models.support import PasswordResetToken
+
+    if not actor.institution_id:
+        raise HTTPException(status_code=403, detail="Institution required")
+    target = _active_institution_user(db, user_id, actor.institution_id)
+    if target.id == actor.id:
+        raise HTTPException(status_code=400, detail="Use the Change Password page to update your own password")
+    if getattr(target, "is_primary_admin", False):
+        raise HTTPException(
+            status_code=403,
+            detail="Only a super admin can reset the primary administrator's password",
+        )
+
+    now = _now()
+    temp = _temp_password()
+    target.password_hash = hash_password(temp)
+    target.password_changed_at = now
+    target.must_change_password = True
+    db.query(RefreshSession).filter(
+        RefreshSession.user_id == target.id, RefreshSession.revoked_at.is_(None),
+    ).update({RefreshSession.revoked_at: now}, synchronize_session=False)
+    db.query(PasswordResetToken).filter(
+        PasswordResetToken.user_id == target.id, PasswordResetToken.used_at.is_(None),
+    ).update({PasswordResetToken.used_at: now}, synchronize_session=False)
+    write_audit_log(
+        db,
+        action="user.password_reset",
+        target_type="user",
+        target_id=target.email,
+        actor_user_id=actor.id,
+        actor_role=actor.role.value,
+    )
+    db.commit()
+
+    inst = db.query(Institution).filter(Institution.id == actor.institution_id).first()
+    email_sent = _deliver_temp_password(
+        to_email=target.email,
+        institution_name=inst.name if inst else "your institution",
+        role=target.role.value,
+        temp_password=temp,
+    )
+    return target, email_sent
 
 
 def change_institution_user_role(

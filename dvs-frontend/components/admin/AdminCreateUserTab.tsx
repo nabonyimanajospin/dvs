@@ -32,7 +32,7 @@ type AdminCreateUserTabProps = {
 function passwordStrength(pw: string): 0 | 1 | 2 | 3 | 4 {
   if (pw.length === 0) return 0;
   let score = 0;
-  if (pw.length >= 8) score++;
+  if (pw.length >= 10) score++;
   if (pw.length >= 12) score++;
   if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) score++;
   if (/[0-9]/.test(pw)) score++;
@@ -142,7 +142,7 @@ export default function AdminCreateUserTab({
               value={password}
               onChange={(e) => onPasswordChange(e.target.value)}
               required
-              minLength={8}
+              minLength={10}
               autoComplete="new-password"
             />
             <button
@@ -188,7 +188,7 @@ export default function AdminCreateUserTab({
           )}
           {!password && (
             <p className="mt-1 text-xs text-slate-400">
-              Minimum 8 characters. Share this with the institution securely — never by email.
+              Minimum 10 characters. Share this with the institution securely — never by email.
             </p>
           )}
         </div>

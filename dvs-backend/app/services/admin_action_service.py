@@ -17,8 +17,8 @@ from app.services.audit import write_audit_log
 def reset_institution_user_password(db: Session, actor: User, user_id: UUID, new_password: str) -> User:
     if actor.role != UserRole.super_admin:
         raise HTTPException(status_code=403, detail="Insufficient permissions")
-    if not 8 <= len(new_password) <= 128 or not new_password.strip():
-        raise HTTPException(status_code=400, detail="Password must contain 8 to 128 characters and cannot be blank")
+    if not 10 <= len(new_password) <= 128 or not new_password.strip():
+        raise HTTPException(status_code=400, detail="Password must contain 10 to 128 characters and cannot be blank")
 
     target = db.query(User).filter(User.id == user_id).with_for_update().first()
     if not target:

@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_active_roles, require_compliant_roles
@@ -276,7 +276,7 @@ def list_institution_users(
 
 
 class CreateInstitutionStaffPayload(BaseModel):
-    email: str = Field(..., min_length=3, max_length=200)
+    email: EmailStr = Field(..., max_length=200)
     role: str = Field(..., description="registrar or auditor")
 
 
@@ -294,10 +294,10 @@ def create_institution_staff(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Invalid role") from exc
 
-    user = create_institution_staff_user(
+    user, email_sent = create_institution_staff_user(
         db,
         actor=actor,
-        email=payload.email,
+        email=str(payload.email),
         role=role,
     )
     return success_response(
@@ -305,7 +305,12 @@ def create_institution_staff(
             "status": "created",
             "email": user.email,
             "role": user.role.value,
-            "message": "A temporary password has been emailed to the new user.",
+            "email_sent": email_sent,
+            "message": (
+                "A temporary password has been emailed to the new user."
+                if email_sent
+                else "The account was created but the email could not be sent. Use Reset password to send a new one."
+            ),
         },
         request_id=getattr(request.state, "request_id", None),
     )
@@ -410,58 +415,20 @@ def reset_institution_user_password(
     db: Session = Depends(get_db),
     actor: User = Depends(require_compliant_roles(UserRole.institution_admin)),
 ):
-    import secrets
-    import string
+    from app.services.institution_user_service import reset_staff_password
 
-    from app.core.security import hash_password
-    from app.models.user import User as UserModel
-    target = db.query(UserModel).filter(
-        UserModel.id == user_id,
-        UserModel.institution_id == actor.institution_id,
-        UserModel.deleted_at.is_(None),
-    ).first()
-    if not target:
-        raise HTTPException(status_code=404, detail="User not found in your institution")
-    if target.id == actor.id:
-        raise HTTPException(status_code=400, detail="Use the Change Password page to update your own password")
-    alphabet = string.ascii_letters + string.digits
-    temp_password = "".join(secrets.choice(alphabet) for _ in range(12))
-    target.password_hash = hash_password(temp_password)
-    target.password_changed_at = None
-    target.must_change_password = True
-    write_audit_log(
-        db,
-        action="user.password_reset",
-        target_type="user",
-        target_id=target.email,
-        actor_user_id=actor.id,
-        actor_role=actor.role.value,
-    )
-    db.commit()
-    # Send the temp password directly to the user's email — never return it in the response
-    import threading
-
-    from app.models.institution import Institution as _Institution
-    from app.services.email_service import send_new_user_welcome
-    inst = db.query(_Institution).filter(_Institution.id == actor.institution_id).first()
-    def _send_reset_email(**kwargs):
-        try:
-            send_new_user_welcome(**kwargs)
-        except Exception as exc:
-            import logging
-            logging.getLogger(__name__).error("Failed to send password reset email to %s: %s", kwargs.get('to_email'), exc)
-    threading.Thread(
-        target=_send_reset_email,
-        kwargs={
-            "to_email": target.email,
-            "institution_name": inst.name if inst else "your institution",
-            "role": target.role.value,
-            "temp_password": temp_password,
-        },
-        daemon=True,
-    ).start()
+    target, email_sent = reset_staff_password(db, actor=actor, user_id=user_id)
+    # The temporary password goes only to the person's own email address; it is never returned here.
     return success_response(
-        data={"status": "password_reset", "message": "A temporary password has been sent to the user's email."},
+        data={
+            "status": "password_reset",
+            "email_sent": email_sent,
+            "message": (
+                "A temporary password has been sent to the user's email."
+                if email_sent
+                else "The password was reset but the email could not be sent. Try Reset password again."
+            ),
+        },
         request_id=getattr(request.state, "request_id", None),
     )
 
