@@ -29,10 +29,18 @@ from app.services.rate_limit_redis import RedisRateLimiter
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
+# Per email address: strict, so nobody can be flooded with codes.
 _otp_request_limiter = (
     RedisRateLimiter(max_requests=5, window_seconds=600)
     if settings.REDIS_URL
     else InMemoryRateLimiter(max_requests=5, window_seconds=600)
+)
+
+# Per network address: generous, because a campus or a computer lab is many students behind one address.
+_otp_request_ip_limiter = (
+    RedisRateLimiter(max_requests=60, window_seconds=600)
+    if settings.REDIS_URL
+    else InMemoryRateLimiter(max_requests=60, window_seconds=600)
 )
 
 _otp_verify_limiter = (
@@ -73,7 +81,7 @@ def request_student_login_otp(
     email = payload.email.strip().lower()
     client_ip = request.client.host if request.client else "unknown"
 
-    if not _otp_request_limiter.allow_request(f"student_otp_ip:{client_ip}"):
+    if not _otp_request_ip_limiter.allow_request(f"student_otp_ip:{client_ip}"):
         raise HTTPException(status_code=429, detail="Too many OTP requests from this IP. Try again later.")
 
     if not _otp_request_limiter.allow_request(f"student_otp_req:{email}"):
