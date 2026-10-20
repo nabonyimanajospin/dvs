@@ -75,7 +75,7 @@ from app.services.billing_service import (
     record_manual_institution_payment,
 )
 from app.services.bulk_document_service import sanitize_csv_cell
-from app.services.document_service import resolve_dispute_record
+from app.services.document_service import decide_dispute_record
 from app.services.search_text import LIKE_ESCAPE, like_contains
 from app.services.stats_cache import invalidate_admin_stats
 from app.services.support_service import (
@@ -96,7 +96,7 @@ def _today_start_utc() -> datetime:
 class CreateInstitutionUserRequest(BaseModel):
     institution_id: UUID
     email: EmailStr
-    password: str = Field(min_length=8, max_length=128)
+    password: str = Field(min_length=10, max_length=128)
     role: Literal["institution_admin", "registrar", "auditor"]
 
 
@@ -549,18 +549,18 @@ def toggle_platform_user_active(
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.super_admin)),
 ):
-    """Enable or disable any platform user account."""
-    target_user = db.query(User).filter(User.id == user_id).first()
+    """Enable or disable a staff account. Same protections as /users/{id}/toggle."""
+    target_user = db.query(User).filter(User.id == user_id, User.deleted_at.is_(None)).first()
     if not target_user:
         raise HTTPException(status_code=404, detail="User not found")
 
     if target_user.id == actor.id:
         raise HTTPException(status_code=400, detail="Cannot deactivate your own super-admin account")
+    if target_user.role == UserRole.super_admin:
+        raise HTTPException(status_code=400, detail="Cannot disable a super admin account")
 
     target_user.is_active = not target_user.is_active
-    db.commit()
-    invalidate_admin_stats()  # active-user count changed
-
+    # The audit row and the change are one transaction; a row written after the commit is rolled back at request end.
     write_audit_log(
         db=db,
         action=f"admin.user.{'activated' if target_user.is_active else 'deactivated'}",
@@ -570,6 +570,8 @@ def toggle_platform_user_active(
         actor_role=actor.role.value,
         metadata={"email": target_user.email, "new_status": target_user.is_active},
     )
+    db.commit()
+    invalidate_admin_stats()  # active-user count changed
 
     return success_response(
         data={"id": str(target_user.id), "email": target_user.email, "is_active": target_user.is_active},
@@ -682,17 +684,22 @@ def resolve_dispute(
     public_document_id: str,
     request: Request,
     resolution_note: str = "",
+    outcome: str = "reinstate",
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.super_admin)),
 ):
-    resolve_dispute_record(
+    """Decide a dispute on the platform's behalf: ``reinstate`` (default) the document or ``uphold`` the revocation."""
+    if outcome not in {"reinstate", "uphold"}:
+        raise HTTPException(status_code=400, detail="outcome must be 'reinstate' or 'uphold'")
+    row = decide_dispute_record(
         db=db,
-        public_document_id=public_document_id,
         actor=actor,
-        resolution_note=resolution_note,
+        public_document_id=public_document_id,
+        uphold=outcome == "uphold",
+        note=resolution_note,
     )
     return success_response(
-        data={"status": "resolved", "public_document_id": public_document_id},
+        data={"status": "resolved", "outcome": outcome, "document_status": row.status.value, "public_document_id": public_document_id},
         request_id=getattr(request.state, "request_id", None),
     )
 
@@ -1201,7 +1208,7 @@ def delete_institution(
 
 
 class AdminResetPasswordPayload(BaseModel):
-    new_password: str = Field(..., min_length=8, max_length=128)
+    new_password: str = Field(..., min_length=10, max_length=128)
 
 
 @router.post("/users/{user_id}/reset-password")

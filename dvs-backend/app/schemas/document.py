@@ -69,6 +69,8 @@ class DocumentListItem(BaseModel):
     created_at: datetime
     stamped_pdf_key: str | None = None
     has_source_file: bool | None = None
+    revoke_requested: bool = False
+    created_by_me: bool = False
 
 
 class DocumentListPage(BaseModel):

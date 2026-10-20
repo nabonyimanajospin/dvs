@@ -128,6 +128,42 @@ def _stamp_pdf_or_raise(
         ) from exc
 
 
+# Words the document routes use after an id. An id that contains one as a whole path segment would be read as that
+# action ("ACME/pdf" would be taken for the PDF of "ACME"), so it could never be verified or managed.
+RESERVED_ID_SEGMENTS = frozenset({
+    "pdf", "qr", "pin", "otp", "request", "verify", "confirm-holder", "history", "download", "revoke",
+    "approve", "reissue", "dispute", "source-file", "student", "revoke-decision", "dispute-decision", "reject",
+    "withdraw", "bulk", "stats", "export", "allowance", "verifications", "audit-logs", "reports",
+})
+
+
+def _check_custom_document_id(db: Session, actor: User, public_id: str) -> None:
+    segments = public_id.split("/")
+    if any(segment in {"", ".", ".."} for segment in segments):
+        raise HTTPException(
+            status_code=422,
+            detail="Custom Document ID cannot start or end with a slash, or contain empty parts",
+        )
+    reserved = sorted({seg for seg in segments if seg.lower() in RESERVED_ID_SEGMENTS})
+    if reserved:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Custom Document ID cannot contain the reserved word '{reserved[0]}'. Choose a different ID.",
+        )
+    # An id that opens with a different institution's code reads as that institution's document.
+    from app.models.institution import Institution
+
+    lead = re.split(r"[-_/]", public_id, maxsplit=1)[0].upper()
+    own_code = (getattr(actor.institution, "code", "") or "").upper()
+    if lead and lead != own_code and db.query(Institution.id).filter(
+        func.upper(Institution.code) == lead, Institution.id != actor.institution_id,
+    ).first():
+        raise HTTPException(
+            status_code=422,
+            detail="This Document ID starts with another institution's code. Use your own code or a different ID.",
+        )
+
+
 def _resolve_public_document_id(db: Session, actor: User, document_type: str, issue_year: int, custom_document_id: str | None) -> str:
     if not custom_document_id or not custom_document_id.strip():
         return generate_public_document_id(actor.institution.code, document_type, issue_year)
@@ -140,6 +176,7 @@ def _resolve_public_document_id(db: Session, actor: User, document_type: str, is
             status_code=422,
             detail="Custom Document ID may contain only letters, numbers, hyphens, underscores, or slashes",
         )
+    _check_custom_document_id(db, actor, public_id)
     if db.query(Document).filter(Document.public_document_id == public_id).first():
         raise HTTPException(
             status_code=409,
@@ -222,6 +259,7 @@ def create_document_record(
             Document.document_type == document_type,
             Document.department.ilike(department),
             Document.issue_year == issue_year,
+            Document.deleted_at.is_(None),
             Document.status.in_([DocumentStatus.active, DocumentStatus.pending_approval]),
         ).first()
     elif holder_email:
@@ -231,6 +269,7 @@ def create_document_record(
             Document.document_type == document_type,
             Document.department.ilike(department),
             Document.issue_year == issue_year,
+            Document.deleted_at.is_(None),
             Document.status.in_([DocumentStatus.active, DocumentStatus.pending_approval]),
         ).first()
 
@@ -244,6 +283,7 @@ def create_document_record(
             Document.document_type == document_type,
             func.lower(func.trim(Document.department)) == normalized_department,
             Document.issue_year == issue_year,
+            Document.deleted_at.is_(None),
             Document.status.in_([DocumentStatus.active, DocumentStatus.pending_approval]),
         ).first()
 
@@ -303,12 +343,14 @@ def create_document_record(
         existing_pdf = db.query(Document).filter(
             Document.institution_id == actor.institution_id,
             Document.file_sha256 == file_hash,
+            Document.deleted_at.is_(None),
         ).first()
         if existing_pdf and existing_pdf.public_document_id in (shared_source_of or ()):
             # Only a sibling from this same batch matched: look for any other copy.
             existing_pdf = db.query(Document).filter(
                 Document.institution_id == actor.institution_id,
                 Document.file_sha256 == file_hash,
+                Document.deleted_at.is_(None),
                 Document.public_document_id.notin_(shared_source_of),
             ).first()
         if existing_pdf:
@@ -728,6 +770,7 @@ def attach_source_pdf_to_pending_document(
         Document.institution_id == actor.institution_id,
         Document.file_sha256 == file_hash,
         Document.id != row.id,
+        Document.deleted_at.is_(None),
     ).first()
     if existing_pdf:
         raise HTTPException(
@@ -904,6 +947,14 @@ def approve_documents_bulk(
 
 def revoke_document_record(db: Session, actor: User, public_document_id: str, reason: str) -> Document:
     require_operational_institution(actor)
+    from app.services.user_access import get_effective_role
+
+    if get_effective_role(db, actor) == UserRole.registrar:
+        # Issuing needs a second person; withdrawing a live credential does too.
+        raise HTTPException(
+            status_code=403,
+            detail="Registrars request a revocation and an institution admin approves it.",
+        )
     row = db.query(Document).filter(
         Document.public_document_id == public_document_id,
         Document.deleted_at.is_(None),
@@ -926,6 +977,10 @@ def revoke_document_record(db: Session, actor: User, public_document_id: str, re
     row.revoked_at = now
     row.last_modified_at = now
     row.last_modified_by = actor.id
+    # Whoever revoked it, any open request is now answered.
+    row.revoke_requested_at = None
+    row.revoke_requested_by = None
+    row.revoke_request_reason = None
     write_audit_log(
         db,
         action="admin.document.revoke" if actor.role == UserRole.super_admin else "document.revoke",
@@ -962,6 +1017,210 @@ def revoke_document_record(db: Session, actor: User, public_document_id: str, re
     return row
 
 
+def _institution_document_for_update(db: Session, actor: User, public_document_id: str) -> Document:
+    """Lock one of the actor's own institution's documents; anything else looks like a missing document."""
+    row = db.query(Document).filter(
+        Document.public_document_id == public_document_id,
+        Document.institution_id == actor.institution_id,
+        Document.deleted_at.is_(None),
+    ).with_for_update().first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Document not found")
+    return row
+
+
+def reject_pending_document_record(db: Session, actor: User, public_document_id: str, reason: str) -> tuple[Document, str]:
+    """Take a submission that is waiting for approval out of the queue.
+
+    An institution admin rejects any waiting submission (the registrar is told why); a registrar withdraws their
+    own. The record is removed rather than approved, so nothing is stamped, signed or counted against the plan.
+    It stays in the database, marked deleted, so the audit trail still has the whole story. Returns the record
+    and "rejected" or "withdrawn".
+    """
+    from app.services.user_access import get_effective_role
+
+    require_operational_institution(actor)
+    clean_reason = sanitize_text(reason or "").strip()
+    if len(clean_reason) < 3:
+        raise HTTPException(status_code=400, detail="A reason is required")
+    row = _institution_document_for_update(db, actor, public_document_id)
+    if row.status != DocumentStatus.pending_approval:
+        raise HTTPException(status_code=400, detail="Only a document waiting for approval can be rejected or withdrawn")
+
+    is_admin = get_effective_role(db, actor) == UserRole.institution_admin
+    if not is_admin and row.created_by != actor.id:
+        raise HTTPException(status_code=403, detail="You can only withdraw your own submissions")
+
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    outcome = "rejected" if is_admin else "withdrawn"
+    row.deleted_at = now
+    row.deleted_by = str(actor.id)
+    row.modification_reason = clean_reason
+    row.last_modified_at = now
+    row.last_modified_by = actor.id
+    write_audit_log(
+        db,
+        action=f"document.{outcome}",
+        target_type="document",
+        target_id=public_document_id,
+        actor_user_id=actor.id,
+        actor_role=actor.role.value,
+        metadata={"reason": clean_reason, "institution_id": str(row.institution_id), "created_by": str(row.created_by)},
+    )
+    if is_admin and row.created_by != actor.id:
+        creator = db.query(User).filter(User.id == row.created_by).first()
+        if creator is not None and getattr(creator, "email", None):
+            from app.services.email_service import document_rejected_notice
+            from app.services.outbox_service import queue_transactional_email
+
+            subject, body = document_rejected_notice(public_document_id, row.holder_name, clean_reason)
+            queue_transactional_email(
+                db, recipient=creator.email, subject=subject, body=body,
+                metadata={"type": "document_rejected", "public_document_id": public_document_id},
+            )
+    db.commit()
+    _invalidate_document_read_caches(public_document_id, _document_institution_id(row))
+    return row, outcome
+
+
+def institution_admin_recipients(db: Session, institution) -> list[str]:
+    """Where to send something an institution admin must act on: the institution's own mailbox and every
+    active admin account, once each. The mailbox alone can go unread, and a second admin never saw it."""
+    addresses: dict[str, None] = {}
+    official = (getattr(institution, "official_email", None) or "").strip().lower()
+    if official:
+        addresses[official] = None
+    admins = (
+        db.query(User.email)
+        .filter(
+            User.institution_id == institution.id,
+            User.role == UserRole.institution_admin,
+            User.is_active.is_(True),
+            User.deleted_at.is_(None),
+        )
+        .all()
+    )
+    for (email,) in admins:
+        if email and email.strip():
+            addresses[email.strip().lower()] = None
+    return list(addresses)
+
+
+def request_revoke_document_record(db: Session, actor: User, public_document_id: str, reason: str) -> Document:
+    """A registrar asks for a revocation. The credential is left untouched until an admin decides."""
+    require_operational_institution(actor)
+    clean_reason = sanitize_text(reason or "").strip()
+    if not clean_reason:
+        raise HTTPException(status_code=400, detail="Revocation reason is required")
+    row = _institution_document_for_update(db, actor, public_document_id)
+    if row.revoke_requested_at is not None:
+        raise HTTPException(status_code=409, detail="A revocation request for this document is already waiting for an admin")
+    if row.status == DocumentStatus.revoked:
+        raise HTTPException(status_code=400, detail="Document is already revoked")
+    _check_state_transition(row.status, DocumentStatus.revoked)
+
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    row.revoke_requested_at = now
+    row.revoke_requested_by = actor.id
+    row.revoke_request_reason = clean_reason
+    write_audit_log(
+        db,
+        action="document.revoke_requested",
+        target_type="document",
+        target_id=public_document_id,
+        actor_user_id=actor.id,
+        actor_role=actor.role.value,
+        metadata={"reason": clean_reason, "institution_id": str(row.institution_id)},
+    )
+    inst = getattr(actor, "institution", None)
+    if inst is not None:
+        from app.services.email_service import revoke_request_admin_notice
+        from app.services.outbox_service import queue_transactional_email
+
+        subject, body = revoke_request_admin_notice(
+            institution_name=inst.name,
+            public_document_id=public_document_id,
+            holder_name=row.holder_name,
+            requested_by_email=getattr(actor, "email", "a registrar"),
+            reason=clean_reason,
+            dashboard_url=f"{settings.VERIFY_BASE_URL.replace('/verify', '')}/dashboard/documents/pending",
+        )
+        for recipient in institution_admin_recipients(db, inst):
+            queue_transactional_email(
+                db,
+                recipient=recipient,
+                subject=subject,
+                body=body,
+                metadata={"type": "revoke_request", "public_document_id": public_document_id},
+            )
+    db.commit()
+    return row
+
+
+def decide_revoke_request_record(
+    db: Session,
+    actor: User,
+    public_document_id: str,
+    approve: bool,
+    note: str | None = None,
+) -> Document:
+    """An institution admin approves (the credential is revoked) or declines (it stays valid) a registrar's request."""
+    require_operational_institution(actor)
+    from app.services.user_access import get_effective_role
+
+    if get_effective_role(db, actor) != UserRole.institution_admin:
+        raise HTTPException(status_code=403, detail="Only an institution admin can decide a revocation request")
+    row = _institution_document_for_update(db, actor, public_document_id)
+    if row.revoke_requested_at is None:
+        raise HTTPException(status_code=400, detail="There is no open revocation request for this document")
+
+    clean_note = sanitize_text(note or "").strip() or None
+    requester_id = row.revoke_requested_by
+    holder_name = row.holder_name
+    if approve:
+        reason = row.revoke_request_reason or clean_note or "Revocation approved"
+        write_audit_log(
+            db,
+            action="document.revoke_request_approved",
+            target_type="document",
+            target_id=public_document_id,
+            actor_user_id=actor.id,
+            actor_role=actor.role.value,
+            metadata={"note": clean_note, "requested_by": str(requester_id)},
+        )
+        row = revoke_document_record(db, actor, public_document_id, reason)
+    else:
+        row.revoke_requested_at = None
+        row.revoke_requested_by = None
+        row.revoke_request_reason = None
+        write_audit_log(
+            db,
+            action="document.revoke_request_declined",
+            target_type="document",
+            target_id=public_document_id,
+            actor_user_id=actor.id,
+            actor_role=actor.role.value,
+            metadata={"note": clean_note, "requested_by": str(requester_id)},
+        )
+        db.commit()
+
+    requester = db.query(User).filter(User.id == requester_id).first() if requester_id else None
+    if requester is not None and getattr(requester, "email", None):
+        from app.services.email_service import revoke_request_decision_notice
+        from app.services.outbox_service import queue_transactional_email
+
+        subject, body = revoke_request_decision_notice(public_document_id, holder_name, approve, clean_note)
+        queue_transactional_email(
+            db,
+            recipient=requester.email,
+            subject=subject,
+            body=body,
+            metadata={"type": "revoke_request_decision", "public_document_id": public_document_id},
+        )
+        db.commit()
+    return row
+
+
 def resolve_dispute_record(
     db: Session,
     public_document_id: str,
@@ -994,6 +1253,72 @@ def resolve_dispute_record(
         actor_role=actor.role.value,
         metadata={"resolution_note": resolution_note.strip() or "Resolved by super admin"},
     )
+    db.commit()
+    _invalidate_document_read_caches(public_document_id, _document_institution_id(row))
+    return row
+
+
+def decide_dispute_record(
+    db: Session,
+    actor: User,
+    public_document_id: str,
+    uphold: bool,
+    note: str | None = None,
+) -> Document:
+    """Decide a holder's dispute of a revocation: reinstate the document, or uphold the revocation.
+
+    The institution that revoked the document is the one that can judge the dispute, so an institution admin
+    decides their own. A super admin can decide any dispute. The holder is told the outcome by email.
+    """
+    from app.services.user_access import get_effective_role
+
+    is_platform_admin = actor.role == UserRole.super_admin
+    if not is_platform_admin:
+        require_operational_institution(actor)
+        if get_effective_role(db, actor) != UserRole.institution_admin:
+            raise HTTPException(status_code=403, detail="Only an institution admin can decide a dispute")
+
+    query = db.query(Document).filter(Document.public_document_id == public_document_id, Document.deleted_at.is_(None))
+    if not is_platform_admin:
+        query = query.filter(Document.institution_id == actor.institution_id)
+    row = query.with_for_update().first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Document not found")
+    if row.status != DocumentStatus.disputed:
+        raise HTTPException(status_code=400, detail="This document is not under dispute")
+
+    target = DocumentStatus.revoked if uphold else DocumentStatus.active
+    _check_state_transition(row.status, target)
+    clean_note = sanitize_text(note or "").strip() or None
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    row.status = target
+    if not uphold:
+        row.revoke_reason = None
+        row.revoked_at = None
+    row.last_modified_at = now
+    row.last_modified_by = actor.id
+    write_audit_log(
+        db,
+        action="document.dispute_upheld" if uphold else "document.dispute_reinstated",
+        target_type="document",
+        target_id=public_document_id,
+        actor_user_id=actor.id,
+        actor_role=actor.role.value,
+        metadata={"note": clean_note, "institution_id": str(row.institution_id)},
+    )
+    holder_emails = _holder_emails_for_document(row)
+    if holder_emails:
+        from app.services.email_service import dispute_outcome_holder_notice
+        from app.services.outbox_service import queue_transactional_email
+
+        subject, body = dispute_outcome_holder_notice(
+            public_document_id, row.holder_name, row.institution.name, reinstated=not uphold, note=clean_note,
+        )
+        for address in sorted(holder_emails):
+            queue_transactional_email(
+                db, recipient=address, subject=subject, body=body,
+                metadata={"type": "dispute_outcome", "public_document_id": public_document_id},
+            )
     db.commit()
     _invalidate_document_read_caches(public_document_id, _document_institution_id(row))
     return row
