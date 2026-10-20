@@ -1,4 +1,5 @@
 import logging
+import secrets
 import time
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
@@ -65,6 +66,18 @@ def get_device_fingerprint(request: Request) -> str:
     return hashlib.sha256(user_agent.encode()).hexdigest()
 
 
+_DECOY_HASH: str | None = None
+
+
+def _spend_password_check(password: str) -> bool:
+    """Run a full password hash comparison against a throwaway hash and always report no match."""
+    global _DECOY_HASH
+    if _DECOY_HASH is None:
+        _DECOY_HASH = hash_password(secrets.token_urlsafe(16))
+    verify_password(password, _DECOY_HASH)
+    return False
+
+
 def _check_db_lockout(user: User) -> None:
     """Raise 401 if the account is currently locked at the DB level."""
     locked_until = getattr(user, "locked_until", None)
@@ -95,7 +108,7 @@ def _clear_db_login_failure(db: Session, user: User) -> None:
 
 class ChangePasswordRequest(BaseModel):
     current_password: str
-    new_password: str = Field(min_length=8, max_length=128)
+    new_password: str = Field(min_length=10, max_length=128)
 
 
 class RefreshRequest(BaseModel):
@@ -142,19 +155,25 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     if not user:
         institution = db.query(Institution).filter(Institution.official_email == normalized_email).first()
         if institution and institution.status in (InstitutionStatus.pending, InstitutionStatus.needs_info):
-            detail_msg = (
-                "Your application requires additional information. Please check your email for administrative notes."
-                if institution.status == InstitutionStatus.needs_info
-                else "Your submission to join is under review. Our admin team will contact you once approval is complete."
-            )
-            raise HTTPException(status_code=403, detail=detail_msg)
+            # An applicant who has no account yet is told where the application stands, but only after proving
+            # they know the password they chose when applying. Otherwise this would list who has applied.
+            pending_hash = getattr(institution, "pending_password_hash", None)
+            if pending_hash and verify_password(payload.password, pending_hash):
+                detail_msg = (
+                    "Your application requires additional information. Please check your email for administrative notes."
+                    if institution.status == InstitutionStatus.needs_info
+                    else "Your submission to join is under review. Our admin team will contact you once approval is complete."
+                )
+                raise HTTPException(status_code=403, detail=detail_msg)
 
     # DB-level lockout check before password verify to avoid timing oracle
     if user:
         _check_db_lockout(user)
 
     verify_start = time.monotonic()
-    password_matches = user and verify_password(payload.password, user.password_hash)
+    # An unknown email still pays for one password check, so response time does not tell the two cases apart.
+    password_matches = verify_password(payload.password, user.password_hash) if user else _spend_password_check(payload.password)
+    password_matches = bool(user) and password_matches
     logger.debug("auth.login: password verify took %.3fms", (time.monotonic() - verify_start) * 1000)
 
     if not user or not password_matches:
@@ -245,6 +264,10 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
 
 
 async def _verify_google_token(id_token: str) -> dict:
+    # Without our own client id we cannot tell a token made for DDVS from one made for any other website,
+    # so a stranger's site could replay a visitor's token here. No client id means no Google sign-in.
+    if not settings.GOOGLE_CLIENT_ID:
+        raise HTTPException(status_code=503, detail="Google sign-in is not set up on this server.")
     token_info_url = "https://oauth2.googleapis.com/tokeninfo"
     async with httpx.AsyncClient(timeout=8.0) as client:
         try:
@@ -259,7 +282,7 @@ async def _verify_google_token(id_token: str) -> dict:
         logger.warning("Google token verification failed: status=%d body=%s", resp.status_code, resp.text)
         raise HTTPException(status_code=401, detail="Invalid or expired Google token.")
     data = resp.json()
-    if settings.GOOGLE_CLIENT_ID and data.get("aud") != settings.GOOGLE_CLIENT_ID:
+    if data.get("aud") != settings.GOOGLE_CLIENT_ID:
         logger.warning("Google token audience mismatch: expected %s, got %s", settings.GOOGLE_CLIENT_ID, data.get("aud"))
         raise HTTPException(status_code=401, detail="Google token was not issued for this application.")
     email = data.get("email")
@@ -414,8 +437,9 @@ def logout(request: Request, db: Session = Depends(get_db)):
             from app.core.security import decode_session_token
             data = decode_session_token(presented_refresh, "refresh")
             if data.get("type") == "refresh":
-                from app.services.refresh_session_service import revoke_user_sessions
-                revoke_user_sessions(db, UUID(data.get("sub")))
+                # Only this device's session. A password change or reset is what ends every session.
+                from app.services.refresh_session_service import revoke_presented_refresh
+                revoke_presented_refresh(db, data.get("jti"))
         except (JWTError, ValueError, TypeError):
             pass
 
@@ -501,7 +525,7 @@ class ForgotPasswordRequest(BaseModel):
 
 class ResetPasswordRequest(BaseModel):
     token: str = Field(min_length=10, max_length=512)
-    new_password: str = Field(min_length=8, max_length=128)
+    new_password: str = Field(min_length=10, max_length=128)
 
 
 @router.post("/forgot-password")
@@ -550,6 +574,10 @@ class MFADisableRequest(BaseModel):
     current_password: str = Field(min_length=1)
 
 
+class MFAEnrollRequest(BaseModel):
+    current_password: str = Field(min_length=1)
+
+
 @router.post("/mfa/verify")
 def verify_mfa_login(
     payload: MFAVerifyRequest,
@@ -563,6 +591,8 @@ def verify_mfa_login(
     )
     from app.services.refresh_session_service import issue_refresh_token
 
+    from app.models.refresh_session import RevokedToken
+
     try:
         token_data = decode_mfa_challenge_token(payload.mfa_challenge_token)
         user_id_str = token_data.get("sub")
@@ -570,6 +600,16 @@ def verify_mfa_login(
     except Exception as e:
         import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
         raise HTTPException(status_code=401, detail="Invalid or expired MFA challenge token") from e
+
+    # A challenge is good for one successful sign-in only.
+    challenge_jti = token_data.get("jti")
+    if challenge_jti and db.query(RevokedToken).filter(RevokedToken.jti == challenge_jti).first():
+        raise HTTPException(status_code=401, detail="Invalid or expired MFA challenge token")
+
+    # Six digits are guessable given enough tries, so wrong codes are counted per account.
+    mfa_limiter_key = f"mfa:{user_id}"
+    if _login_limiter.is_blocked(mfa_limiter_key):
+        raise HTTPException(status_code=429, detail="Too many incorrect codes. Try again in a few minutes.")
 
     user = db.query(User).filter(User.id == user_id).first()
     if not user or not user.is_active or getattr(user, "deleted_at", None) is not None:
@@ -586,7 +626,27 @@ def verify_mfa_login(
             db.commit()
 
     if not totp_valid and not recovery_valid:
+        _login_limiter.record_failure(mfa_limiter_key)
+        write_audit_log(
+            db,
+            action="auth.mfa.failed",
+            target_type="user",
+            target_id=user.email,
+            actor_user_id=None,
+            actor_role="anonymous",
+            metadata={"ip": request.client.host if request.client else "unknown"},
+        )
+        db.commit()
         raise HTTPException(status_code=401, detail="Invalid verification code or recovery code")
+
+    _login_limiter.record_success(mfa_limiter_key)
+    if challenge_jti:
+        challenge_exp = token_data.get("exp")
+        db.add(RevokedToken(
+            jti=challenge_jti,
+            expires_at=datetime.fromtimestamp(challenge_exp, tz=timezone.utc).replace(tzinfo=None)
+            if challenge_exp else datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(minutes=10),
+        ))
 
     access_token = create_access_token(str(user.id))
     refresh_token = issue_refresh_token(db, user.id, fingerprint=get_device_fingerprint(request))
@@ -621,11 +681,26 @@ def verify_mfa_login(
 
 @router.post("/mfa/enroll")
 def enroll_mfa(
+    payload: MFAEnrollRequest,
     request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
     from app.services.mfa_service import enroll_totp, generate_recovery_codes
+
+    # A stolen session must not be able to start, replace or switch off two-factor sign-in.
+    limiter_key = f"mfa-enroll:{user.id}"
+    if _login_limiter.is_blocked(limiter_key):
+        raise HTTPException(status_code=429, detail="Too many attempts. Try again in a few minutes.")
+    if not verify_password(payload.current_password, user.password_hash):
+        _login_limiter.record_failure(limiter_key)
+        raise HTTPException(status_code=400, detail="Current password is incorrect")
+    _login_limiter.record_success(limiter_key)
+    if getattr(user, "mfa_enabled", False):
+        raise HTTPException(
+            status_code=409,
+            detail="Two-factor sign-in is already on. Turn it off first if you want to set it up again.",
+        )
 
     plain_codes, hashed_codes = generate_recovery_codes()
     uri, encrypted_secret = enroll_totp(str(user.id))

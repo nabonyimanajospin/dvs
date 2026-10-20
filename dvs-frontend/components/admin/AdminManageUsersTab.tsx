@@ -184,7 +184,7 @@ export default function AdminManageUsersTab({
           {/* Table */}
           {filtered.length > 0 && (
             <div className="mt-4 overflow-x-auto">
-              <table className="min-w-full text-left text-sm">
+              <table className="table-stack min-w-full text-left text-sm">
                 <thead>
                   <tr>
                     <th>Email</th>
@@ -198,18 +198,18 @@ export default function AdminManageUsersTab({
                 <tbody>
                   {filtered.map((u) => (
                     <tr key={u.id}>
-                      <td className="font-medium text-slate-800 max-w-[220px] truncate" title={u.email}>
+                      <td data-label="Email" className="font-medium text-slate-800 max-w-[220px] truncate" title={u.email}>
                         {u.email}
                       </td>
-                      <td>
+                      <td data-label="Role">
                         <span className={roleBadgeClass(u.role)}>
                           {roleLabel(u.role)}
                         </span>
                       </td>
-                      <td className="text-slate-600 text-xs">
+                      <td data-label="Institution" className="text-slate-600 text-xs">
                         {u.institution_name ?? <span className="text-slate-400">—</span>}
                       </td>
-                      <td>
+                      <td data-label="Status">
                         <span
                           className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${
                             u.is_active
@@ -224,10 +224,10 @@ export default function AdminManageUsersTab({
                           {u.is_active ? "Active" : "Disabled"}
                         </span>
                       </td>
-                      <td className="text-slate-500 text-xs whitespace-nowrap">
+                      <td data-label="Joined" className="text-slate-500 text-xs whitespace-nowrap">
                         {new Date(u.created_at).toLocaleDateString()}
                       </td>
-                      <td>
+                      <td data-label="">
                         {u.role !== "super_admin" && (
                           <div className="flex items-center gap-2">
                             {togglingUserId === u.id ? (
@@ -282,14 +282,14 @@ export default function AdminManageUsersTab({
         >
           <label className="block text-sm font-medium text-slate-700">
             Temporary password
-            <input type="password" autoComplete="new-password" required minLength={8} maxLength={128} autoFocus
-              className="input mt-1 w-full" placeholder="8 to 128 characters"
+            <input type="password" autoComplete="new-password" required minLength={10} maxLength={128} autoFocus
+              className="input mt-1 w-full" placeholder="10 to 128 characters"
               value={resetModal.newPassword}
               onChange={(event) => setResetModal({ ...resetModal, newPassword: event.target.value, error: undefined })} />
           </label>
           <label className="block text-sm font-medium text-slate-700">
             Confirm temporary password
-            <input type="password" autoComplete="new-password" required minLength={8} maxLength={128}
+            <input type="password" autoComplete="new-password" required minLength={10} maxLength={128}
               className="input mt-1 w-full" value={confirmPassword}
               onChange={(event) => setConfirmPassword(event.target.value)} />
           </label>

@@ -45,7 +45,7 @@ def test_mfa_enrollment_and_confirm(client: TestClient, db):
     assert status_resp.json()["data"]["mfa_enabled"] is False
 
     # 2. Enroll
-    enroll_resp = client.post("/api/v1/auth/mfa/enroll", headers=headers)
+    enroll_resp = client.post("/api/v1/auth/mfa/enroll", json={"current_password": "Password123!"}, headers=headers)
     assert enroll_resp.status_code == 200
     enroll_data = enroll_resp.json()["data"]
     assert "provisioning_uri" in enroll_data
@@ -79,7 +79,7 @@ def test_mfa_login_gate_and_verify(client: TestClient, db):
     headers = {"Authorization": f"Bearer {token}"}
 
     # Enroll and confirm
-    enroll_resp = client.post("/api/v1/auth/mfa/enroll", headers=headers)
+    enroll_resp = client.post("/api/v1/auth/mfa/enroll", json={"current_password": "SecretPass123!"}, headers=headers)
     recovery_codes = enroll_resp.json()["data"]["recovery_codes"]
     db.refresh(user)
     raw_secret = _decrypt_totp_secret(user.mfa_secret_encrypted, str(user.id))
@@ -121,7 +121,7 @@ def test_mfa_recovery_code_single_use(client: TestClient, db):
     headers = {"Authorization": f"Bearer {token}"}
 
     # Enroll and confirm
-    enroll_resp = client.post("/api/v1/auth/mfa/enroll", headers=headers)
+    enroll_resp = client.post("/api/v1/auth/mfa/enroll", json={"current_password": "SecretPass123!"}, headers=headers)
     recovery_codes = enroll_resp.json()["data"]["recovery_codes"]
     db.refresh(user)
     raw_secret = _decrypt_totp_secret(user.mfa_secret_encrypted, str(user.id))
@@ -172,7 +172,7 @@ def test_mfa_disable_with_password(client: TestClient, db):
     headers = {"Authorization": f"Bearer {token}"}
 
     # Enroll and confirm
-    enroll_resp = client.post("/api/v1/auth/mfa/enroll", headers=headers)
+    enroll_resp = client.post("/api/v1/auth/mfa/enroll", json={"current_password": "SecretPass123!"}, headers=headers)
     db.refresh(user)
     raw_secret = _decrypt_totp_secret(user.mfa_secret_encrypted, str(user.id))
     valid_code = f"{_totp(raw_secret):06d}"
@@ -209,7 +209,7 @@ def test_mfa_expired_challenge(client: TestClient, db):
     headers = {"Authorization": f"Bearer {token}"}
 
     # Enroll and confirm
-    client.post("/api/v1/auth/mfa/enroll", headers=headers)
+    client.post("/api/v1/auth/mfa/enroll", json={"current_password": "SecretPass123!"}, headers=headers)
     db.refresh(user)
     raw_secret = _decrypt_totp_secret(user.mfa_secret_encrypted, str(user.id))
     valid_code = f"{_totp(raw_secret):06d}"
@@ -237,3 +237,90 @@ def test_mfa_expired_challenge(client: TestClient, db):
         json={"mfa_challenge_token": expired_token, "code": valid_code},
     )
     assert verify_resp.status_code == 401
+
+
+# -- Enrolling must not be a way round the password or switch MFA off -----------------------------------------
+
+def _headers_for(user):
+    from app.core.security import create_access_token
+
+    return {"Authorization": f"Bearer {create_access_token(str(user.id))}"}
+
+
+def _turn_on_mfa(client, db, user, password):
+    headers = _headers_for(user)
+    client.post("/api/v1/auth/mfa/enroll", json={"current_password": password}, headers=headers)
+    db.refresh(user)
+    raw_secret = _decrypt_totp_secret(user.mfa_secret_encrypted, str(user.id))
+    client.post("/api/v1/auth/mfa/confirm", json={"code": f"{_totp(raw_secret):06d}"}, headers=headers)
+    db.refresh(user)
+    return headers, raw_secret
+
+
+def test_enrolling_needs_the_account_password(client: TestClient, db):
+    user = _create_user(db, "mfa_needs_pw@test.ac.rw", "SecretPass123!")
+    headers = _headers_for(user)
+
+    assert client.post("/api/v1/auth/mfa/enroll", headers=headers).status_code == 422
+    wrong = client.post("/api/v1/auth/mfa/enroll", json={"current_password": "not-it"}, headers=headers)
+    assert wrong.status_code == 400
+    db.refresh(user)
+    assert user.mfa_secret_encrypted is None  # nothing was started
+
+
+def test_a_hijacked_session_cannot_switch_mfa_off_by_enrolling_again(client: TestClient, db):
+    user = _create_user(db, "mfa_hijack@test.ac.rw", "SecretPass123!")
+    headers, raw_secret = _turn_on_mfa(client, db, user, "SecretPass123!")
+    assert user.mfa_enabled is True
+    original_secret = user.mfa_secret_encrypted
+
+    # Even with the right password, enrolling over an active setup is refused: turn it off first.
+    again = client.post("/api/v1/auth/mfa/enroll", json={"current_password": "SecretPass123!"}, headers=headers)
+    assert again.status_code == 409
+    db.refresh(user)
+    assert user.mfa_enabled is True and user.mfa_secret_encrypted == original_secret
+
+    # Login still asks for the second factor.
+    login = client.post("/api/v1/auth/login", json={"email": "mfa_hijack@test.ac.rw", "password": "SecretPass123!"})
+    assert login.status_code == 202 and login.json()["data"]["mfa_required"] is True
+
+
+# -- The second step cannot be guessed at ---------------------------------------------------------------------
+
+def test_second_step_locks_after_repeated_wrong_codes(client: TestClient, db):
+    from app.api.v1.endpoints import auth as auth_endpoints
+
+    user = _create_user(db, "mfa_lockout@test.ac.rw", "SecretPass123!")
+    _headers, raw_secret = _turn_on_mfa(client, db, user, "SecretPass123!")
+    auth_endpoints._login_limiter.record_success(f"mfa:{user.id}")
+    challenge = client.post(
+        "/api/v1/auth/login", json={"email": "mfa_lockout@test.ac.rw", "password": "SecretPass123!"}
+    ).json()["data"]["mfa_challenge_token"]
+
+    statuses = [
+        client.post("/api/v1/auth/mfa/verify", json={"mfa_challenge_token": challenge, "code": "000000"}).status_code
+        for _ in range(6)
+    ]
+    assert statuses[:5] == [401] * 5
+    assert statuses[5] == 429
+
+    # Even the right code is refused while locked.
+    right = client.post(
+        "/api/v1/auth/mfa/verify", json={"mfa_challenge_token": challenge, "code": f"{_totp(raw_secret):06d}"}
+    )
+    assert right.status_code == 429
+    auth_endpoints._login_limiter.record_success(f"mfa:{user.id}")
+
+
+def test_a_challenge_can_only_be_used_once(client: TestClient, db):
+    user = _create_user(db, "mfa_once@test.ac.rw", "SecretPass123!")
+    _headers, raw_secret = _turn_on_mfa(client, db, user, "SecretPass123!")
+    challenge = client.post(
+        "/api/v1/auth/login", json={"email": "mfa_once@test.ac.rw", "password": "SecretPass123!"}
+    ).json()["data"]["mfa_challenge_token"]
+
+    code = f"{_totp(raw_secret):06d}"
+    first = client.post("/api/v1/auth/mfa/verify", json={"mfa_challenge_token": challenge, "code": code})
+    assert first.status_code == 200
+    replay = client.post("/api/v1/auth/mfa/verify", json={"mfa_challenge_token": challenge, "code": code})
+    assert replay.status_code == 401

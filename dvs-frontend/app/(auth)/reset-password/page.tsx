@@ -25,8 +25,8 @@ function ResetPasswordContent() {
       showToast("Invalid reset link. Request a new one from the login page.", "error");
       return;
     }
-    if (password.length < 8) {
-      showToast("Password must be at least 8 characters.", "error");
+    if (password.length < 10) {
+      showToast("Password must be at least 10 characters.", "error");
       return;
     }
     if (password !== confirm) {
