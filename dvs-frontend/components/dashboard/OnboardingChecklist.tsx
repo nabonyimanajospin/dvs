@@ -97,7 +97,7 @@ export default function OnboardingChecklist({
   }
 
   return (
-    <section aria-labelledby="institution-setup-title" className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+    <section aria-labelledby="institution-setup-title" className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.12em] text-brand-700">

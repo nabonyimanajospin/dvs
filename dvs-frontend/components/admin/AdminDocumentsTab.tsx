@@ -165,7 +165,7 @@ export default function AdminDocumentsTab() {
         </div>
       ) : (
         <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-          <table className="min-w-full text-left text-xs">
+          <table className="table-stack min-w-full text-left text-xs">
             <thead className="border-b border-slate-200 bg-slate-50 text-slate-600 font-semibold">
               <tr>
                 <th className="py-3 px-3">Document ID</th>
@@ -181,23 +181,23 @@ export default function AdminDocumentsTab() {
             <tbody className="divide-y divide-slate-100">
               {documents.map((doc) => (
                 <tr key={doc.id} className="hover:bg-slate-50/60 transition-colors">
-                  <td className="py-2.5 px-3 font-mono font-bold text-slate-900">{doc.public_document_id}</td>
-                  <td className="py-2.5 px-3">
+                  <td data-label="Document ID" className="py-2.5 px-3 font-mono font-bold text-slate-900">{doc.public_document_id}</td>
+                  <td data-label="Institution" className="py-2.5 px-3">
                     <Link href={`/admin/institutions/${doc.institution_id}`} className="font-semibold text-brand-700 hover:underline">
                       {doc.institution_name}
                     </Link>
                   </td>
-                  <td className="py-2.5 px-3 font-medium text-slate-800">{doc.holder_name}</td>
-                  <td className="py-2.5 px-3 text-slate-600">
+                  <td data-label="Holder" className="py-2.5 px-3 font-medium text-slate-800">{doc.holder_name}</td>
+                  <td data-label="Type and department" className="py-2.5 px-3 text-slate-600">
                     {doc.document_type} <span className="text-slate-400">({doc.department})</span>
                   </td>
-                  <td className="py-2.5 px-3 text-slate-600">{doc.issue_year}</td>
-                  <td className="py-2.5 px-3">
+                  <td data-label="Year" className="py-2.5 px-3 text-slate-600">{doc.issue_year}</td>
+                  <td data-label="Status" className="py-2.5 px-3">
                     <StatusBadge status={statusFor(doc.status)} />
                     {doc.revoke_reason && <p className="mt-1 max-w-48 text-xs text-slate-500" title={doc.revoke_reason}>{doc.revoke_reason}</p>}
                   </td>
-                  <td className="py-2.5 px-3 text-slate-500">{new Date(doc.created_at).toLocaleDateString()}</td>
-                  <td className="py-2.5 px-3">
+                  <td data-label="Registered" className="py-2.5 px-3 text-slate-500">{new Date(doc.created_at).toLocaleDateString()}</td>
+                  <td data-label="" className="py-2.5 px-3">
                     <Link
                       href={`/verify/${encodeURIComponent(doc.public_document_id)}`}
                       target="_blank"

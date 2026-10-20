@@ -74,7 +74,7 @@ export default function AdminAnnouncementsTab() {
             </select></div>
         </div>
         <div><label className="label" htmlFor="announcement-expiry">Expires at (optional, your local time)</label><input id="announcement-expiry" type="datetime-local" className="input max-w-sm" value={expires} onChange={e => setExpires(e.target.value)} disabled={busy} /></div>
-        <div aria-label="Preview" className="space-y-2 rounded-xl border border-dashed border-slate-300 p-3">
+        <div aria-label="Preview" className="space-y-2 rounded-lg border border-dashed border-slate-300 p-3">
           <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Preview: this is how it will look</p>
           <AnnouncementBanner title={title.trim() || "Your title appears here"} body={body.trim() || "Your message appears here."} severity={severity} onDismiss={severity === "critical" ? undefined : () => undefined} />
           <p className="text-sm text-slate-700">{reachSentence(audience, expires ? new Date(expires).toISOString() : null)}</p>

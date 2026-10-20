@@ -67,13 +67,13 @@ export function IssuanceTable({ period }: { period: Period }) {
   return (
     <div className={loading ? "opacity-50" : ""} aria-busy={loading}>
       <div className="overflow-x-auto">
-        <table className="min-w-full text-left text-sm">
+        <table className="table-stack min-w-full text-left text-sm">
           <thead className="border-b border-slate-200 text-slate-500">
             <tr>
               <th className="py-2 pr-4 font-medium">Document ID</th>
               <th className="py-2 pr-4 font-medium">Holder</th>
               <th className="py-2 pr-4 font-medium">Type</th>
-              <th className="hidden py-2 pr-4 font-medium sm:table-cell">Department</th>
+              <th className="py-2 pr-4 font-medium">Department</th>
               <th className="py-2 pr-4 font-medium">Registered</th>
               <th className="py-2 font-medium">Status</th>
             </tr>
@@ -81,12 +81,12 @@ export function IssuanceTable({ period }: { period: Period }) {
           <tbody>
             {rows.map((row) => (
               <tr key={row.id} className="border-b border-slate-100 last:border-b-0">
-                <td className="py-2 pr-4 font-mono text-xs"><Link className="underline" href={`/dashboard/documents/view?id=${encodeURIComponent(row.public_document_id)}`}>{row.public_document_id}</Link></td>
-                <td className="py-2 pr-4 text-slate-800">{row.holder_name}</td>
-                <td className="py-2 pr-4 text-slate-600">{DOCUMENT_TYPE_LABELS[row.document_type.toUpperCase()] ?? row.document_type}</td>
-                <td className="hidden py-2 pr-4 text-slate-600 sm:table-cell">{row.department}</td>
-                <td className="py-2 pr-4 whitespace-nowrap text-xs text-slate-500">{when(row.created_at)}</td>
-                <td className="py-2"><StatusBadge status={row.status.toUpperCase() as "ACTIVE" | "REVOKED" | "PENDING_APPROVAL" | "DISPUTED" | "EXPIRED"} /></td>
+                <td data-label="Document ID" className="py-2 pr-4 font-mono text-xs"><Link className="underline" href={`/dashboard/documents/view?id=${encodeURIComponent(row.public_document_id)}`}>{row.public_document_id}</Link></td>
+                <td data-label="Holder" className="py-2 pr-4 text-slate-800">{row.holder_name}</td>
+                <td data-label="Type" className="py-2 pr-4 text-slate-600">{DOCUMENT_TYPE_LABELS[row.document_type.toUpperCase()] ?? row.document_type}</td>
+                <td data-label="Department" className="py-2 pr-4 text-slate-600">{row.department}</td>
+                <td data-label="Registered" className="py-2 pr-4 whitespace-nowrap text-xs text-slate-500">{when(row.created_at)}</td>
+                <td data-label="Status" className="py-2"><StatusBadge status={row.status.toUpperCase() as "ACTIVE" | "REVOKED" | "PENDING_APPROVAL" | "DISPUTED" | "EXPIRED"} /></td>
               </tr>
             ))}
           </tbody>
@@ -108,7 +108,7 @@ export function ChecksTable({ period }: { period: Period }) {
   return (
     <div className={loading ? "opacity-50" : ""} aria-busy={loading}>
       <div className="overflow-x-auto">
-        <table className="min-w-full text-left text-sm">
+        <table className="table-stack min-w-full text-left text-sm">
           <thead className="border-b border-slate-200 text-slate-500">
             <tr>
               <th className="py-2 pr-4 font-medium">When</th>
@@ -119,9 +119,9 @@ export function ChecksTable({ period }: { period: Period }) {
           <tbody>
             {rows.map((row, index) => (
               <tr key={`${row.document_id}-${row.checked_at}-${index}`} className="border-b border-slate-100 last:border-b-0">
-                <td className="py-2 pr-4 whitespace-nowrap text-xs text-slate-500">{when(row.checked_at)}</td>
-                <td className="py-2 pr-4 font-mono text-xs"><Link className="underline" href={`/dashboard/documents/view?id=${encodeURIComponent(row.document_id)}`}>{row.document_id}</Link></td>
-                <td className="py-2">
+                <td data-label="When" className="py-2 pr-4 whitespace-nowrap text-xs text-slate-500">{when(row.checked_at)}</td>
+                <td data-label="Document" className="py-2 pr-4 font-mono text-xs"><Link className="underline" href={`/dashboard/documents/view?id=${encodeURIComponent(row.document_id)}`}>{row.document_id}</Link></td>
+                <td data-label="Result" className="py-2">
                   <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${OUTCOME_STYLE[row.outcome] ?? "bg-slate-100 text-slate-700"}`}>{outcomeLabel(row.outcome)}</span>
                 </td>
               </tr>
@@ -145,7 +145,7 @@ export function AuditTable({ period }: { period: Period }) {
   return (
     <div className={loading ? "opacity-50" : ""} aria-busy={loading}>
       <div className="overflow-x-auto">
-        <table className="min-w-full text-left text-sm">
+        <table className="table-stack min-w-full text-left text-sm">
           <thead className="border-b border-slate-200 text-slate-500">
             <tr>
               <th className="py-2 pr-4 font-medium">When</th>
@@ -157,10 +157,10 @@ export function AuditTable({ period }: { period: Period }) {
           <tbody>
             {rows.map((row) => (
               <tr key={row.id} className="border-b border-slate-100 last:border-b-0">
-                <td className="py-2 pr-4 whitespace-nowrap text-xs text-slate-500">{when(row.created_at)}</td>
-                <td className="py-2 pr-4 capitalize text-slate-700">{(row.actor_role ?? "system").replaceAll("_", " ")}</td>
-                <td className="py-2 pr-4 text-slate-800">{row.action.replaceAll(".", " · ").replaceAll("_", " ")}</td>
-                <td className="py-2 break-all font-mono text-xs text-slate-600">{row.target_id ?? "—"}</td>
+                <td data-label="When" className="py-2 pr-4 whitespace-nowrap text-xs text-slate-500">{when(row.created_at)}</td>
+                <td data-label="Who" className="py-2 pr-4 capitalize text-slate-700">{(row.actor_role ?? "system").replaceAll("_", " ")}</td>
+                <td data-label="What happened" className="py-2 pr-4 text-slate-800">{row.action.replaceAll(".", " · ").replaceAll("_", " ")}</td>
+                <td data-label="About" className="py-2 break-all font-mono text-xs text-slate-600">{row.target_id ?? "—"}</td>
               </tr>
             ))}
           </tbody>

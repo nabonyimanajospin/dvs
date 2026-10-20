@@ -71,7 +71,7 @@ export default function SystemHealthPage() {
       )}
 
       {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+        <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
           <p className="font-semibold">Unable to connect to system health service</p>
           <p className="mt-1 text-xs">{error}</p>
         </div>
@@ -88,9 +88,9 @@ export default function SystemHealthPage() {
 
       {data && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">Overall System</span>
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Overall System</span>
               <span
                 className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold ${
                   data.status === "ok"
@@ -105,9 +105,9 @@ export default function SystemHealthPage() {
             <p className="mt-1 text-xs text-slate-500">Application service status</p>
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">PostgreSQL DB</span>
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">PostgreSQL DB</span>
               <span
                 className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold ${
                   data.checks.database === "ok"
@@ -124,9 +124,9 @@ export default function SystemHealthPage() {
             <p className="mt-1 text-xs text-slate-500">Primary SQL database engine</p>
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">File Storage</span>
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">File Storage</span>
               <span
                 className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold ${
                   data.checks.storage === "ok"
@@ -143,9 +143,9 @@ export default function SystemHealthPage() {
             <p className="mt-1 text-xs text-slate-500">PDF document store</p>
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">Redis Cache</span>
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Redis Cache</span>
               <span
                 className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold ${
                   data.checks.redis === "ok"

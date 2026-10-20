@@ -228,15 +228,15 @@ export default function StudentDetailPage({ params }: { params: Promise<{ studen
           {/* Quick Metrics Bar */}
           <div className="mt-4 grid gap-3 sm:grid-cols-3">
             <div className="rounded-lg border border-brand-100 bg-brand-50/60 p-3">
-              <span className="text-xs font-bold uppercase tracking-widest text-brand-700">Level & Program</span>
+              <span className="text-xs font-semibold uppercase tracking-[0.06em] text-brand-700">Level & Program</span>
               <p className="mt-1 text-sm font-semibold text-slate-900">{profile.level || "Standard"} — {profile.program || "Unassigned"}</p>
             </div>
             <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-              <span className="text-xs font-bold uppercase tracking-widest text-slate-500">Academic Records</span>
+              <span className="text-xs font-semibold uppercase tracking-[0.06em] text-slate-500">Academic Records</span>
               <p className="mt-1 text-sm font-semibold text-slate-900">{records.length} courses logged</p>
             </div>
             <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-              <span className="text-xs font-bold uppercase tracking-widest text-slate-500">Issued Credentials</span>
+              <span className="text-xs font-semibold uppercase tracking-[0.06em] text-slate-500">Issued Credentials</span>
               <p className="mt-1 text-sm font-semibold text-slate-900">{docs.length} verified documents</p>
             </div>
           </div>
@@ -297,7 +297,7 @@ export default function StudentDetailPage({ params }: { params: Promise<{ studen
                 ].map(([label, value]) =>
                   value ? (
                     <div key={String(label)} className="rounded border border-slate-100 p-3 bg-slate-50/50">
-                      <dt className="text-xs font-semibold uppercase tracking-wider text-slate-400">{label}</dt>
+                      <dt className="text-xs font-semibold uppercase tracking-wider text-slate-500">{label}</dt>
                       <dd className="mt-1 font-medium text-slate-800">{String(value)}</dd>
                     </div>
                   ) : null
@@ -362,7 +362,7 @@ export default function StudentDetailPage({ params }: { params: Promise<{ studen
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="min-w-full text-left text-sm">
+                <table className="table-stack min-w-full text-left text-sm">
                   <thead className="border-b border-slate-200 text-slate-500 bg-slate-50">
                     <tr>
                       <th className="py-2.5 px-3 font-semibold">Document ID</th>
@@ -377,11 +377,11 @@ export default function StudentDetailPage({ params }: { params: Promise<{ studen
                     {docs.map((doc) => (
 
                       <tr key={doc.id} className="border-b border-slate-100 hover:bg-slate-50/50">
-                        <td className="py-2.5 px-3 font-mono text-xs font-semibold text-slate-900">{doc.public_document_id}</td>
-                        <td className="py-2.5 px-3 text-slate-800">{doc.document_type}</td>
-                        <td className="py-2.5 px-3 text-slate-600">{doc.department}</td>
-                        <td className="py-2.5 px-3 text-slate-600">{doc.issue_year}</td>
-                        <td className="py-2.5 px-3">
+                        <td data-label="Document ID" className="py-2.5 px-3 font-mono text-xs font-semibold text-slate-900">{doc.public_document_id}</td>
+                        <td data-label="Type" className="py-2.5 px-3 text-slate-800">{doc.document_type}</td>
+                        <td data-label="Department" className="py-2.5 px-3 text-slate-600">{doc.department}</td>
+                        <td data-label="Issue year" className="py-2.5 px-3 text-slate-600">{doc.issue_year}</td>
+                        <td data-label="Status" className="py-2.5 px-3">
                           <StatusBadge status={
                             doc.status === "active" ? "VERIFIED" :
                             doc.status === "revoked" ? "REVOKED" :
@@ -390,7 +390,7 @@ export default function StudentDetailPage({ params }: { params: Promise<{ studen
                             doc.status === "expired" ? "EXPIRED" : "NOT_FOUND"
                           } />
                         </td>
-                        <td className="py-2.5 px-3">
+                        <td data-label="" className="py-2.5 px-3">
                           <div className="flex items-center gap-3">
                             <Link
                               href={`/verify?id=${doc.public_document_id}`}

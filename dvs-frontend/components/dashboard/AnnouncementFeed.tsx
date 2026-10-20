@@ -35,7 +35,7 @@ export default function AnnouncementFeed() {
   return (
     <aside aria-label="Platform announcements" className="mx-4 mt-4 space-y-2 sm:mx-6">
       {error ? (
-        <p className="rounded-xl border border-brand-200 bg-brand-50 p-4 text-sm text-slate-700">
+        <p className="rounded-lg border border-brand-200 bg-brand-50 p-4 text-sm text-slate-700">
           Platform announcements could not be refreshed. <button className="underline" disabled={loading} onClick={() => void load()}>Retry</button>
         </p>
       ) : (

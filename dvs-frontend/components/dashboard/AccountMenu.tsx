@@ -71,7 +71,7 @@ export default function AccountMenu({ user, onSignOut, variant = "dropdown", onN
         <ChevronDown className={`h-4 w-4 text-slate-400 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />
       </button>
       {open && (
-        <div role="menu" className="absolute right-0 top-full z-50 mt-2 w-72 rounded-xl border border-slate-200 bg-white py-1 shadow-lg">
+        <div role="menu" className="absolute right-0 top-full z-50 mt-2 w-72 rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
           <div className="border-b border-slate-100 px-4 py-3">
             <p className="truncate text-sm font-semibold text-slate-900">{user.email}</p>
             <p className="text-xs capitalize text-slate-500">

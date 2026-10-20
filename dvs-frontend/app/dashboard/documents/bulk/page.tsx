@@ -167,12 +167,12 @@ export default function BulkDocumentIssuancePage() {
     <div className="container-page">
       <div className={mode === "csv" ? "mx-auto max-w-4xl space-y-6" : "mx-auto max-w-6xl space-y-6"}>
         {/* Primary Registration Choice (One by One vs. Bulk) */}
-        <div className="flex rounded-xl bg-slate-100 p-1 text-sm font-medium border border-slate-200 shadow-inner max-w-md mx-auto">
+        <div className="flex rounded-lg bg-slate-100 p-1 text-sm font-medium border border-slate-200 shadow-inner max-w-md mx-auto">
           <Link
             href="/dashboard/documents/new"
             className="flex-1 py-2 text-center rounded-lg text-slate-600 hover:text-slate-900 transition-colors flex items-center justify-center gap-2"
           >
-            <span>📄</span> Register One by One
+            Register One by One
           </Link>
           <div className="flex-1 py-2 text-center rounded-lg bg-white text-brand-700 shadow-sm font-semibold flex items-center justify-center gap-2">
             <span>📦</span> Bulk Register
@@ -252,10 +252,10 @@ export default function BulkDocumentIssuancePage() {
 
         {/* Upload Card */}
         <form className="card space-y-6" onSubmit={handlePreview}>
-          <div className="rounded-xl border border-brand-200 bg-brand-50/60 p-5 space-y-4">
+          <div className="rounded-lg border border-brand-200 bg-brand-50/60 p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-bold text-brand-950 flex items-center gap-2">
-                <span>📋</span> CSV Spreadsheet Column Requirements
+                CSV Spreadsheet Column Requirements
               </h3>
               <a
                 href={getBulkTemplateUrl()}
@@ -268,7 +268,7 @@ export default function BulkDocumentIssuancePage() {
 
             <div className="grid gap-3 sm:grid-cols-2 text-xs">
               <div className="rounded-lg border border-emerald-200 bg-white p-3 space-y-2">
-                <span className="inline-flex items-center gap-1 rounded bg-emerald-100 px-2 py-0.5 font-bold text-emerald-800 uppercase tracking-wide text-[10px]">
+                <span className="inline-flex items-center gap-1 rounded bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-800 uppercase tracking-wide text-[11px]">
                   ✓ Mandatory Columns (Required)
                 </span>
                 <ul className="space-y-1.5 text-slate-700">
@@ -281,7 +281,7 @@ export default function BulkDocumentIssuancePage() {
               </div>
 
               <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
-                <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-0.5 font-bold text-slate-700 uppercase tracking-wide text-[10px]">
+                <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 uppercase tracking-wide text-[11px]">
                   ○ Optional Columns (Smart Defaults)
                 </span>
                 <ul className="space-y-1.5 text-slate-700">
@@ -343,12 +343,12 @@ export default function BulkDocumentIssuancePage() {
           {!previewResult && !finalResult && (
             <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-2">
               <p className="text-xs text-slate-500 flex items-center gap-1.5">
-                <span className="text-brand-600 font-bold">ℹ️ Non-destructive:</span> Preview simulates full verification and matching without modifying database records.
+                <span className="text-brand-600 font-bold">Non-destructive:</span> Preview simulates full verification and matching without modifying database records.
               </p>
               <button
                 type="submit"
                 disabled={loading || !csvFile || !zipFile}
-                className="btn btn-primary bg-gradient-to-r from-brand-700 via-brand-600 to-indigo-700 hover:from-brand-800 hover:to-indigo-800 text-white font-semibold shadow-md hover:shadow-lg flex items-center gap-2 px-6 py-2.5 transition-all active:scale-[0.98] disabled:opacity-50"
+                className="btn btn-primary gap-2 px-6"
               >
                 {loading ? (
                   <>
@@ -456,8 +456,8 @@ export default function BulkDocumentIssuancePage() {
                 Import Results {!finalResult && <span className="text-xs text-amber-600 font-normal bg-amber-50 px-2 py-0.5 rounded border border-amber-200 ml-2">Preview Mode</span>}
               </h2>
               <div className="flex items-center gap-3 text-sm">
-                <span className="font-medium text-emerald-700">✅ {activeResult.registered_count} Success</span>
-                <span className="font-medium text-red-700">❌ {activeResult.failed_count} Failed</span>
+                <span className="font-medium text-emerald-700">{activeResult.registered_count} succeeded</span>
+                <span className="font-medium text-red-700">{activeResult.failed_count} failed</span>
                 <span className="text-slate-500">Total: {activeResult.total}</span>
               </div>
             </div>
@@ -467,7 +467,7 @@ export default function BulkDocumentIssuancePage() {
               <div>
                 <h3 className="text-sm font-semibold text-red-800 mb-2">Errors & Issues ({activeResult.failed.length})</h3>
                 <div className="overflow-x-auto rounded-lg border border-red-200 bg-red-50/50">
-                  <table className="min-w-full text-left text-xs">
+                  <table className="table-stack min-w-full text-left text-xs">
                     <thead className="border-b border-red-200 bg-red-100/50 text-red-900">
                       <tr>
                         <th className="py-2 px-3 font-semibold w-16">Row #</th>
@@ -477,8 +477,8 @@ export default function BulkDocumentIssuancePage() {
                     <tbody>
                       {activeResult.failed.map((f, i) => (
                         <tr key={i} className="border-b border-red-100 last:border-0">
-                          <td className="py-2 px-3 font-mono font-bold text-red-800">#{f.row}</td>
-                          <td className="py-2 px-3 text-red-700">{f.error}</td>
+                          <td data-label="Row" className="py-2 px-3 font-mono font-bold text-red-800">#{f.row}</td>
+                          <td data-label="Error" className="py-2 px-3 text-red-700">{f.error}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -512,7 +512,7 @@ export default function BulkDocumentIssuancePage() {
                   </div>
                 </div>
                 <div className="overflow-x-auto rounded-lg border border-slate-200">
-                  <table className="min-w-full text-left text-xs">
+                  <table className="table-stack min-w-full text-left text-xs">
                     <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
                       <tr>
                         <th className="py-2 px-3 font-semibold">Row</th>
@@ -532,14 +532,14 @@ export default function BulkDocumentIssuancePage() {
                         )
                         .map((item) => (
                         <tr key={item.public_document_id || item.row} className="border-b border-slate-100 last:border-0">
-                          <td className="py-2 px-3 text-slate-500 font-mono">#{item.row}</td>
-                          <td className="py-2 px-3 font-mono font-semibold text-slate-900">{item.public_document_id || "N/A"}</td>
-                          <td className="py-2 px-3 font-medium text-slate-800">{item.holder_name}</td>
-                          <td className="py-2 px-3 text-slate-600">{item.document_type}</td>
-                          <td className="py-2 px-3">
+                          <td data-label="Row" className="py-2 px-3 text-slate-500 font-mono">#{item.row}</td>
+                          <td data-label="Document ID" className="py-2 px-3 font-mono font-semibold text-slate-900">{item.public_document_id || "N/A"}</td>
+                          <td data-label="Holder" className="py-2 px-3 font-medium text-slate-800">{item.holder_name}</td>
+                          <td data-label="Type" className="py-2 px-3 text-slate-600">{item.document_type}</td>
+                          <td data-label="Status" className="py-2 px-3">
                             <StatusBadge status={item.status === "active" ? "ACTIVE" : "PENDING_APPROVAL"} />
                           </td>
-                          <td className="py-2 px-3">
+                          <td data-label="" className="py-2 px-3">
                             <div className="flex items-center gap-2">
                               {/* Preview Mode: View File Button */}
                               {!finalResult && item.pdf_filename && (
@@ -584,12 +584,12 @@ export default function BulkDocumentIssuancePage() {
 
         {/* Live Document Inspector Modal */}
         {inspectingDoc && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-            <div className="flex flex-col w-full max-w-4xl max-h-[90vh] bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 animate-in fade-in duration-200">
+            <div className="flex flex-col w-full max-w-4xl max-h-[90vh] bg-white rounded-lg shadow-lg border border-slate-200 overflow-hidden">
               <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4 bg-slate-50">
                 <div>
                   <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                    <span>📄</span> {inspectingDoc.filename}
+                    {inspectingDoc.filename}
                   </h3>
                   <p className="text-xs text-slate-500">
                     Candidate: <span className="font-semibold text-slate-800">{inspectingDoc.holderName}</span> · Pre-issuance file verification

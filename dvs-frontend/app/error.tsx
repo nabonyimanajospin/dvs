@@ -18,7 +18,7 @@ export default function GlobalError({
   return (
     <div className="flex min-h-[calc(100vh-120px)] items-center justify-center px-4">
       <div className="mx-auto max-w-md text-center animate-fade-in space-y-5">
-        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border border-amber-200 bg-amber-50">
+        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-lg border border-amber-200 bg-amber-50">
           <AlertTriangle className="h-8 w-8 text-amber-600" aria-hidden="true" />
         </div>
 

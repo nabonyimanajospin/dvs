@@ -74,7 +74,7 @@ function ReplyDropdown({ email, subject }: { email: string; subject: string }) {
       </div>
 
       {open && (
-        <div className="absolute right-0 top-full mt-1 z-50 w-56 rounded-xl border border-slate-200 bg-white py-1 shadow-lg text-xs">
+        <div className="absolute right-0 top-full mt-1 z-50 w-56 rounded-lg border border-slate-200 bg-white py-1 shadow-lg text-xs">
           <a
             href={gmailUrl}
             target="_blank"
@@ -203,7 +203,7 @@ export default function AdminSupportTab() {
         {/* Messages List */}
         <div className="card min-w-0 max-h-[560px] overflow-y-auto p-0">
           <div className="border-b border-slate-100 px-4 py-3 bg-slate-50/50">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
               Inbox ({messages.length})
             </p>
           </div>
@@ -240,7 +240,7 @@ export default function AdminSupportTab() {
                           {msg.subject}
                         </p>
                         {isUnread && (
-                          <span className="shrink-0 badge badge-amber text-[10px]">
+                          <span className="shrink-0 badge badge-amber text-[11px]">
                             UNREAD
                           </span>
                         )}
@@ -263,7 +263,7 @@ export default function AdminSupportTab() {
             <div className="space-y-4 text-sm">
               <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3">
                 <div className="min-w-0">
-                  <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Subject</p>
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">Subject</p>
                   <h3 className="text-base font-bold text-slate-900 mt-0.5 break-words">{selected.subject}</h3>
                 </div>
                 <ReplyDropdown email={selected.sender_email} subject={selected.subject} />
@@ -271,14 +271,14 @@ export default function AdminSupportTab() {
 
               <div className="grid grid-cols-2 gap-3 rounded-lg border border-slate-100 bg-slate-50 p-3 text-xs">
                 <div className="min-w-0">
-                  <p className="font-bold uppercase tracking-widest text-[10px] text-slate-400">Institution</p>
+                  <p className="font-semibold uppercase tracking-[0.06em] text-[11px] text-slate-500">Institution</p>
                   <p className="font-semibold text-slate-800 mt-0.5 break-words">
                     {selected.institution_name}
                     {selected.institution_code ? ` (${selected.institution_code})` : ""}
                   </p>
                 </div>
                 <div className="min-w-0">
-                  <p className="font-bold uppercase tracking-widest text-[10px] text-slate-400">From</p>
+                  <p className="font-semibold uppercase tracking-[0.06em] text-[11px] text-slate-500">From</p>
                   <p className="font-semibold text-slate-800 mt-0.5 break-words">{selected.sender_email}</p>
                   {selected.sender_role ? (
                     <span className="badge badge-slate mt-1">{selected.sender_role.replace(/_/g, " ")}</span>
@@ -287,18 +287,18 @@ export default function AdminSupportTab() {
               </div>
 
               <div>
-                <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1.5">Message Body</p>
-                <div data-testid="support-message-body" className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 text-slate-700 whitespace-pre-wrap break-words leading-relaxed text-sm">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500 mb-1.5">Message Body</p>
+                <div data-testid="support-message-body" className="rounded-lg border border-slate-200 bg-slate-50/50 p-4 text-slate-700 whitespace-pre-wrap break-words leading-relaxed text-sm">
                   {selected.body}
                 </div>
               </div>
 
               {(selected.replies ?? []).length > 0 && (
                 <div className="space-y-2">
-                  <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Replies</p>
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">Replies</p>
                   {selected.replies!.map((reply) => (
-                    <div key={reply.id} className="rounded-xl border border-brand-100 bg-brand-50/40 p-3">
-                      <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                    <div key={reply.id} className="rounded-lg border border-brand-100 bg-brand-50/40 p-3">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                         {reply.author_role.replace(/_/g, " ")}
                         {reply.created_at ? ` · ${new Date(reply.created_at).toLocaleString()}` : ""}
                       </p>

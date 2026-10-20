@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
+import { TriangleAlert } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import SubmitButton from "@/components/form/SubmitButton";
 import TextField from "@/components/form/TextField";
@@ -165,7 +166,7 @@ export default function RegisterInstitutionPage() {
           </div>
           <h1 className="text-2xl font-bold text-slate-900">Registration Request Submitted</h1>
           
-          <div className="rounded-xl border border-slate-200 bg-white p-4 text-left text-xs text-slate-700 space-y-2">
+          <div className="rounded-lg border border-slate-200 bg-white p-4 text-left text-xs text-slate-700 space-y-2">
             <p><strong>Institution:</strong> {name.trim()} ({code.trim().toUpperCase()})</p>
             <p><strong>Registration No.:</strong> {registrationNumber.trim()}</p>
             <p><strong>Accreditation document:</strong> {accreditationFile && !fileNotice ? "Uploaded" : "Not attached"}</p>
@@ -195,8 +196,8 @@ export default function RegisterInstitutionPage() {
     return (
       <div className="container-page py-12">
         <div className="card mx-auto max-w-lg text-center space-y-4 p-8 border border-amber-200 bg-amber-50/30">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 text-xl text-amber-800">
-            ⚠️
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 text-amber-800">
+            <TriangleAlert className="h-6 w-6" aria-hidden="true" />
           </div>
           <h1 className="text-xl font-bold text-amber-950">Registration Cannot Proceed</h1>
           <p className="text-xs text-slate-700">
@@ -234,8 +235,7 @@ export default function RegisterInstitutionPage() {
         </div>
 
         {/* Free Trial Highlight Badge */}
-        <div className="rounded-xl border border-brand-200 bg-brand-50/60 p-3 flex items-center gap-3">
-          <span className="text-lg">🎓</span>
+        <div className="rounded-lg border border-brand-200 bg-brand-50/60 p-3 flex items-center gap-3">
           <p className="text-xs text-brand-950">
             Once approved by administrative review, your institution receives a <strong>90-day or 150-document free trial</strong> with full Ed25519 signing and verification features. The trial clock begins strictly upon official approval.
           </p>
@@ -343,7 +343,7 @@ export default function RegisterInstitutionPage() {
                         style={{ width: `${(strengthScore / 3) * 100}%` }}
                       />
                     </div>
-                    <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-slate-500 pt-1">
+                    <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-500 pt-1">
                       <span className={hasMinLength ? "text-emerald-700 font-bold" : "text-slate-400"}>{hasMinLength ? "✓" : "○"} 10+ characters</span>
                       <span className={hasUpper ? "text-emerald-700 font-bold" : "text-slate-400"}>{hasUpper ? "✓" : "○"} Uppercase letter</span>
                       <span className={hasNumberOrSymbol ? "text-emerald-700 font-bold" : "text-slate-400"}>{hasNumberOrSymbol ? "✓" : "○"} Number or symbol</span>
@@ -381,8 +381,8 @@ export default function RegisterInstitutionPage() {
                 <p className="mt-1 text-[11px] text-slate-500">Your accreditation certificate or licence (PDF, PNG or JPEG, up to 5 MB). Applications with a document are approved faster.</p>
               </div>
 
-              <div className="rounded-xl border border-slate-200 bg-white">
-                <p className="border-b border-slate-100 px-3 py-2 text-xs font-bold uppercase tracking-wider text-slate-500">Check your details</p>
+              <div className="rounded-lg border border-slate-200 bg-white">
+                <p className="border-b border-slate-100 px-3 py-2 text-xs font-semibold uppercase tracking-wider text-slate-500">Check your details</p>
                 {[
                   ["Institution", `${name.trim()} (${code.trim().toUpperCase()})`],
                   ["Type", institutionType],

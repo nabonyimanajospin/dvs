@@ -110,7 +110,7 @@ export default function AuditLogsPage() {
         ) : (
           <div className={`transition-opacity ${loading ? "opacity-50" : ""}`} aria-busy={loading}>
             <div className="mt-6 overflow-x-auto">
-              <table className="min-w-full text-left text-sm">
+              <table className="table-stack min-w-full text-left text-sm">
                 <thead className="border-b border-slate-200 text-slate-500">
                   <tr>
                     <th className="py-3 pr-4 font-medium">Timestamp</th>
@@ -122,10 +122,10 @@ export default function AuditLogsPage() {
                 <tbody>
                   {logs.map((log) => (
                     <tr key={log.id} className="border-b border-slate-100 last:border-b-0">
-                      <td className="py-3 pr-4 text-slate-600">{new Date(log.created_at).toLocaleString()}</td>
-                      <td className="py-3 pr-4 font-mono text-xs text-slate-800">{log.action}</td>
-                      <td className="py-3 pr-4 text-slate-800">{log.target_id ?? log.target_type}</td>
-                      <td className="py-3 pr-4 text-slate-600">{log.actor_role}</td>
+                      <td data-label="Time" className="py-3 pr-4 text-slate-600">{new Date(log.created_at).toLocaleString()}</td>
+                      <td data-label="Action" className="py-3 pr-4 font-mono text-xs text-slate-800">{log.action}</td>
+                      <td data-label="Target" className="py-3 pr-4 text-slate-800">{log.target_id ?? log.target_type}</td>
+                      <td data-label="Actor" className="py-3 pr-4 text-slate-600">{log.actor_role}</td>
                     </tr>
                   ))}
                 </tbody>

@@ -53,7 +53,7 @@ export class ErrorBoundary extends Component<Props, State> {
       if (this.props.fallback) return this.props.fallback;
       return (
         <div className="flex flex-col items-center justify-center p-8 text-center min-h-[400px] animate-fade-in">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-red-100 text-red-600 mb-4">
+          <div className="flex h-14 w-14 items-center justify-center rounded-lg bg-red-100 text-red-600 mb-4">
             <AlertCircle className="w-7 h-7" />
           </div>
           <h2 className="text-xl font-bold text-slate-900 mb-1">
@@ -121,7 +121,7 @@ export class AdminTabErrorBoundary extends Component<AdminTabErrorBoundaryProps,
       return (
         <div className="card border-red-200 bg-red-50/40 p-6 sm:p-8">
           <div className="flex items-start gap-4">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-100 text-red-600">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-red-100 text-red-600">
               <AlertCircle className="h-5 w-5" />
             </div>
             <div className="flex-1">

@@ -32,7 +32,7 @@ export default function ConfirmPaperCard({ documentId }: ConfirmPaperCardProps) 
   }
 
   return (
-    <section aria-label="Check the paper" className="rounded-xl border border-brand-200 bg-brand-50 p-4 print:hidden">
+    <section aria-label="Check the paper" className="rounded-lg border border-brand-200 bg-brand-50 p-4 print:hidden">
       <h2 className="text-sm font-bold text-brand-900">Holding a printed copy? Check it matches</h2>
       <p className="mt-1 text-sm text-slate-700">
         Anyone can copy a QR code onto another paper. Type the holder&apos;s name exactly as it is printed on your paper. We will tell you

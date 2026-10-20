@@ -55,7 +55,7 @@ export default function Toast() {
         return (
           <div
             key={toast.id}
-            className={`flex items-start gap-3 rounded-2xl border px-4 py-3.5 shadow-lg animate-fade-in ${s.wrapper}`}
+            className={`flex items-start gap-3 rounded-lg border px-4 py-3.5 shadow-lg animate-fade-in ${s.wrapper}`}
             role="status"
           >
             <span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${s.icon}`}>

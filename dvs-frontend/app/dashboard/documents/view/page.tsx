@@ -23,7 +23,7 @@ const BADGE: Record<string, "ACTIVE" | "REVOKED" | "PENDING_APPROVAL" | "DISPUTE
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div>
-      <dt className="text-xs font-semibold uppercase tracking-wide text-slate-400">{label}</dt>
+      <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</dt>
       <dd className="mt-1 break-words text-sm text-slate-900">{children}</dd>
     </div>
   );

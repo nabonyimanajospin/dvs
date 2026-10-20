@@ -81,15 +81,15 @@ function PlanCard({
 
   return (
     <div
-      className={`flex h-full flex-col rounded-2xl border bg-white p-4 shadow-sm transition-shadow hover:shadow-md ${
+      className={`flex h-full flex-col rounded-lg border bg-white p-4 shadow-sm transition-shadow hover:shadow-md ${
         isCurrent ? "border-brand-400 ring-2 ring-brand-100" : "border-slate-200"
       }`}
     >
       <div className="min-h-[1.25rem]">
         {plan.badge ? (
-          <p className="text-[10px] font-bold uppercase tracking-widest text-brand-600">{plan.badge}</p>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-brand-600">{plan.badge}</p>
         ) : (
-          <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">{plan.name}</p>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">{plan.name}</p>
         )}
       </div>
       <h3 className="mt-1 text-lg font-bold text-slate-900">{plan.name}</h3>
@@ -144,7 +144,7 @@ function PlanCard({
           type="button"
           disabled={!canSelect}
           onClick={() => canSelect && onSelect?.(plan.slug)}
-          className="mt-4 w-full rounded-xl border-2 border-emerald-500 bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-60 transition-colors"
+          className="mt-4 w-full rounded-lg border-2 border-emerald-500 bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-60 transition-colors"
         >
           {paymentPending ? "Payment under review" : isCurrent ? "Renew this plan" : `Choose ${plan.name}`}
         </button>
@@ -258,13 +258,13 @@ function InstitutionBillingPageContent() {
           subtitle="Review your access, payment notices, usage, and renewal options."
         />
 
-        {(error || confirmationError) && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error || confirmationError}{data && " Your last loaded billing details are shown below."}</div>}
-        {state.pending && <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><strong>Payment awaiting verification</strong><p className="mt-1">Reference: {data.institution?.payment_claim_reference}. We check for updates automatically. Please wait for review before submitting another payment notice.</p></div>}
-        {state.rejection && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"><strong>Payment notice declined</strong><p className="mt-1">{state.rejection}</p><p className="mt-1">Review your transaction details and choose a plan below to submit a corrected notice.</p></div>}
+        {(error || confirmationError) && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error || confirmationError}{data && " Your last loaded billing details are shown below."}</div>}
+        {state.pending && <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><strong>Payment awaiting verification</strong><p className="mt-1">Reference: {data.institution?.payment_claim_reference}. We check for updates automatically. Please wait for review before submitting another payment notice.</p></div>}
+        {state.rejection && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800"><strong>Payment notice declined</strong><p className="mt-1">{state.rejection}</p><p className="mt-1">Review your transaction details and choose a plan below to submit a corrected notice.</p></div>}
 
         {/* Plan Status Card */}
         <div
-          className={`rounded-2xl border p-5 ${
+          className={`rounded-lg border p-5 ${
             isCompedPaid
               ? "border-brand-200 bg-gradient-to-br from-brand-50 to-white"
               : isActivePaid
@@ -275,7 +275,7 @@ function InstitutionBillingPageContent() {
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex items-center gap-3">
               <div
-                className={`rounded-xl p-2.5 ${
+                className={`rounded-lg p-2.5 ${
                   isCompedPaid
                     ? "bg-brand-100 text-brand-700"
                     : isActivePaid
@@ -294,18 +294,18 @@ function InstitutionBillingPageContent() {
               </div>
             </div>
             {data.subscription.expires && data.subscription.days_remaining !== null && (
-              <div className="rounded-xl border border-amber-200 bg-white px-3 py-2 text-center">
+              <div className="rounded-lg border border-amber-200 bg-white px-3 py-2 text-center">
                 <p className="text-2xl font-black text-amber-700">{Math.max(0, data.subscription.days_remaining)}</p>
-                <p className="text-[10px] font-bold uppercase tracking-wider text-amber-600">days left</p>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-600">days left</p>
               </div>
             )}
           </div>
         </div>
 
         {/* Usage */}
-        <div className="grid gap-5 rounded-2xl border border-slate-200 bg-white p-5 sm:grid-cols-2">
+        <div className="grid gap-5 rounded-lg border border-slate-200 bg-white p-5 sm:grid-cols-2">
           <div className="space-y-1">
-            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Current plan</p>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">Current plan</p>
             <p className="text-xl font-bold text-slate-900">{data.plan.name}</p>
             <p className="text-sm text-slate-500">
               Status:{" "}
@@ -366,7 +366,7 @@ function InstitutionBillingPageContent() {
         )}
 
         {data.billing_history.length > 0 && (
-          <div className="rounded-2xl border border-slate-200 bg-white p-5">
+          <div className="rounded-lg border border-slate-200 bg-white p-5">
             <p className="text-sm font-semibold text-slate-700 mb-3">Billing history</p>
             <ul className="divide-y divide-slate-100 text-sm">
               {data.billing_history.map((row) => (

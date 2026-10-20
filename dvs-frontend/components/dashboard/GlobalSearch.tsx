@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useId, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useDebounce } from "use-debounce";
 import { apiFetchWithAuth } from "@/lib/api";
@@ -33,6 +33,10 @@ export default function GlobalSearch() {
   const [isOpen, setIsOpen] = useState(false);
   const router = useRouter();
   const dropdownRef = useRef<HTMLDivElement>(null);
+  // The search appears in the desktop header and in the phone layout, so its element ids must be unique per copy.
+  const uid = useId();
+  const inputId = `${uid}-input`;
+  const listboxId = `${uid}-listbox`;
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
@@ -71,17 +75,17 @@ export default function GlobalSearch() {
   return (
     <div className="relative w-full max-w-md" ref={dropdownRef}>
       {/* U03: combobox ARIA pattern for accessible search */}
-      <div role="combobox" aria-expanded={isOpen} aria-haspopup="listbox" aria-owns="global-search-listbox">
-        <label htmlFor="global-search-input" className="sr-only">
+      <div role="combobox" aria-expanded={isOpen} aria-haspopup="listbox" aria-owns={listboxId}>
+        <label htmlFor={inputId} className="sr-only">
           Search students or credentials
         </label>
         <input
-          id="global-search-input"
+          id={inputId}
           type="search"
           role="searchbox"
           autoComplete="off"
           aria-autocomplete="list"
-          aria-controls="global-search-listbox"
+          aria-controls={listboxId}
           aria-label="Search students or credentials"
           placeholder="Search students or credentials..."
           value={query}
@@ -93,11 +97,11 @@ export default function GlobalSearch() {
           onKeyDown={(e) => {
             if (e.key === "Escape") { setIsOpen(false); setQuery(""); }
           }}
-          className="w-full rounded-md border border-slate-300 px-4 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 pr-8"
+          className="min-h-[44px] w-full rounded-md border border-slate-300 py-2 pl-4 pr-9 text-base focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 lg:min-h-0 lg:text-sm"
         />
         {/* U04: Accessible loading indicator */}
         {loading && (
-          <div className="absolute right-3 top-2.5" aria-live="polite" aria-label="Searching...">
+          <div className="absolute right-3 top-3 lg:top-2.5" aria-live="polite" aria-label="Searching...">
             <svg className="animate-spin h-4 w-4 text-slate-400" fill="none" viewBox="0 0 24 24" aria-hidden="true">
               <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/>
               <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
@@ -115,7 +119,7 @@ export default function GlobalSearch() {
 
       {isOpen && results && (
         <ul
-          id="global-search-listbox"
+          id={listboxId}
           role="listbox"
           aria-label="Search results"
           className="absolute top-full mt-1 w-full rounded-md border border-slate-200 bg-white shadow-lg z-50 max-h-96 overflow-y-auto"
@@ -128,7 +132,7 @@ export default function GlobalSearch() {
             <div className="py-2">
               {results.students.length > 0 && (
                 <div>
-                  <div className="px-3 py-1 text-xs font-bold uppercase tracking-wider text-slate-400 bg-slate-50" aria-hidden="true">
+                  <div className="px-3 py-1 text-xs font-semibold uppercase tracking-wider text-slate-500 bg-slate-50" aria-hidden="true">
                     Students
                   </div>
                   {results.students.map((s) => (
@@ -154,7 +158,7 @@ export default function GlobalSearch() {
               )}
               {results.documents.length > 0 && (
                 <div>
-                  <div className="px-3 py-1 text-xs font-bold uppercase tracking-wider text-slate-400 bg-slate-50" aria-hidden="true">
+                  <div className="px-3 py-1 text-xs font-semibold uppercase tracking-wider text-slate-500 bg-slate-50" aria-hidden="true">
                     Credentials
                   </div>
                   {results.documents.map((d) => (

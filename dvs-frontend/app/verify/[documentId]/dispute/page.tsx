@@ -227,7 +227,7 @@ export default function DisputePage({
 
         {data.details_locked ? (
           <div className="space-y-4">
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-center space-y-4">
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-6 text-center space-y-4">
               <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 text-amber-600 text-xl font-bold">
                 
               </div>
@@ -262,7 +262,7 @@ export default function DisputePage({
                       aria-label="Verification code"
                       value={otpInput}
                       onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, ""))}
-                      className="input text-center font-mono font-bold tracking-widest placeholder:tracking-normal w-full"
+                      className="input text-center font-mono font-bold tracking-[0.06em] placeholder:tracking-normal w-full"
                       required
                     />
                     <button type="submit" disabled={isUnlocking} className="btn btn-primary px-4 whitespace-nowrap">
@@ -280,7 +280,7 @@ export default function DisputePage({
                     aria-label="Verification PIN"
                     value={pinInput}
                     onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ""))}
-                    className="input text-center font-mono font-bold tracking-widest placeholder:tracking-normal w-full"
+                    className="input text-center font-mono font-bold tracking-[0.06em] placeholder:tracking-normal w-full"
                     required
                   />
                   <button type="submit" disabled={isUnlocking} className="btn btn-primary px-4 whitespace-nowrap">

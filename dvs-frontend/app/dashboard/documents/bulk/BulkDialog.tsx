@@ -26,7 +26,7 @@ export default function BulkDialog({ title, onClose, actions, children, wide = f
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`flex max-h-[90vh] w-full flex-col rounded-2xl bg-white shadow-xl ${wide ? "max-w-3xl" : "max-w-lg"}`}
+        className={`flex max-h-[90vh] w-full flex-col rounded-lg bg-white shadow-lg ${wide ? "max-w-3xl" : "max-w-lg"}`}
         onClick={(event) => event.stopPropagation()}
       >
         <div className="border-b border-slate-200 px-5 py-4">

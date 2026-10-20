@@ -53,7 +53,7 @@ export default function InstitutionLogo({
     if (showImage) {
       return (
         <div
-          className={`${box} shrink-0 overflow-hidden rounded-xl border border-slate-100 bg-white p-1.5 ${className}`}
+          className={`${box} shrink-0 overflow-hidden rounded-lg border border-slate-100 bg-white p-1.5 ${className}`}
         >
           <img
             src={resolvedUrl}
@@ -67,7 +67,7 @@ export default function InstitutionLogo({
     }
     return (
       <div
-        className={`${box} flex shrink-0 items-center justify-center rounded-xl border border-slate-100 bg-brand-50 text-sm font-extrabold text-brand-700 ${className}`}
+        className={`${box} flex shrink-0 items-center justify-center rounded-lg border border-slate-100 bg-brand-50 text-sm font-extrabold text-brand-700 ${className}`}
         aria-label={`${name} logo`}
       >
         {initials || "?"}
@@ -88,7 +88,7 @@ export default function InstitutionLogo({
 
   return (
     <div
-      className={`mx-auto flex min-w-[2.5rem] items-center justify-center rounded-xl border border-slate-200 bg-white px-2 font-bold text-brand-700 aspect-square ${MAX_HEIGHT[size]} ${className}`}
+      className={`mx-auto flex min-w-[2.5rem] items-center justify-center rounded-lg border border-slate-200 bg-white px-2 font-bold text-brand-700 aspect-square ${MAX_HEIGHT[size]} ${className}`}
       aria-label={`${name} logo placeholder`}
     >
       {initials || "?"}

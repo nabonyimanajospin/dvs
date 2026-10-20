@@ -254,7 +254,7 @@ export default function InstitutionSettingsPage() {
                       key={pos.id}
                       type="button"
                       onClick={() => setDefaultQrPosition(pos.id)}
-                      className={`relative flex flex-col items-center justify-center p-3 rounded-xl border text-center transition-all ${
+                      className={`relative flex flex-col items-center justify-center p-3 rounded-lg border text-center transition-all ${
                         active
                           ? "border-brand-600 bg-brand-50/70 text-brand-900 shadow-sm ring-2 ring-brand-500/20"
                           : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
@@ -262,7 +262,7 @@ export default function InstitutionSettingsPage() {
                     >
                       <span className="text-xl mb-1">{pos.icon}</span>
                       <span className="text-xs font-semibold">{pos.label}</span>
-                      <span className="text-[10px] text-slate-400">{pos.sub}</span>
+                      <span className="text-[11px] text-slate-400">{pos.sub}</span>
                       {active && (
                         <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-brand-600 ring-2 ring-white" />
                       )}
@@ -276,7 +276,7 @@ export default function InstitutionSettingsPage() {
             <div>
               <p className="text-sm font-semibold text-slate-700 mb-3">Institution Branding</p>
               <div className="space-y-4">
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
                   <label className="mb-2 block text-sm font-medium text-slate-700">
                     Upload logo (recommended)
                   </label>
@@ -285,14 +285,14 @@ export default function InstitutionSettingsPage() {
                     accept="image/png,image/jpeg,image/webp"
                     disabled={uploadingLogo}
                     onChange={(e) => void onLogoFileSelected(e.target.files?.[0] || null)}
-                    className="block w-full text-sm text-slate-700 file:mr-4 file:rounded-xl file:border-0 file:bg-brand-50 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-brand-700 hover:file:bg-brand-100"
+                    className="block w-full text-sm text-slate-700 file:mr-4 file:rounded-lg file:border-0 file:bg-brand-50 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-brand-700 hover:file:bg-brand-100"
                   />
                   <p className="mt-2 text-xs text-slate-500">
                     PNG, JPEG, or WebP — max 2 MB. Stored on DDVS and shown on verification results.
                   </p>
                   {(logoUrl.trim() || settings?.name) && (
-                    <div className="mt-4 rounded-xl border border-slate-200 bg-white p-4 text-center">
-                      <p className="mb-2 text-[10px] font-bold uppercase tracking-widest text-slate-400">Preview</p>
+                    <div className="mt-4 rounded-lg border border-slate-200 bg-white p-4 text-center">
+                      <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">Preview</p>
                       <InstitutionLogo
                         logoUrl={logoUrl}
                         name={settings?.name ?? "Institution"}

@@ -73,7 +73,7 @@ export default function ShareDialog({ fileName, students, initialType, isTaken, 
         </label>
         <span className="text-xs text-slate-500">{chosen.length} selected</span>
       </div>
-      <div className="max-h-72 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
+      <div className="max-h-72 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200">
         {shown.map((student) => {
           const taken = isTaken(student.student_number, type);
           return (

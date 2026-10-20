@@ -24,7 +24,7 @@ export default function FileDropZone({ file, onFile, accept, hint, disabled = fa
 
   if (file) {
     return (
-      <div className="flex items-center gap-3 rounded-xl border border-emerald-300 bg-emerald-50 p-4">
+      <div className="flex items-center gap-3 rounded-lg border border-emerald-300 bg-emerald-50 p-4">
         <span aria-hidden="true" className="text-xl">✓</span>
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold text-emerald-900">{file.name}</p>
@@ -64,7 +64,7 @@ export default function FileDropZone({ file, onFile, accept, hint, disabled = fa
         const dropped = event.dataTransfer.files?.[0];
         if (dropped) onFile(dropped);
       }}
-      className={`cursor-pointer rounded-xl border-2 border-dashed text-center transition ${compact ? "px-4 py-5" : "px-6 py-9"} ${dragging ? "border-brand-600 bg-brand-50" : "border-slate-300 bg-slate-50 hover:border-brand-500"} ${disabled ? "cursor-not-allowed opacity-60" : ""}`}
+      className={`cursor-pointer rounded-lg border-2 border-dashed text-center transition ${compact ? "px-4 py-5" : "px-6 py-9"} ${dragging ? "border-brand-600 bg-brand-50" : "border-slate-300 bg-slate-50 hover:border-brand-500"} ${disabled ? "cursor-not-allowed opacity-60" : ""}`}
     >
       <p className="text-sm font-semibold text-slate-900">Drop the file here, or click to choose</p>
       {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}

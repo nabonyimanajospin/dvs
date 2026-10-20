@@ -21,7 +21,7 @@ export default function ConfidenceIndicators({ data }: { data: VerifyData }) {
   const confirmedCount = indicators.filter((i) => i.ok).length;
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+    <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
       {/* Header bar */}
       <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-4 py-2.5">
         <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">

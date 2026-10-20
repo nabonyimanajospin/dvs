@@ -121,7 +121,7 @@ export default function VerificationAnalyticsPage() {
                 onClick={() => setFilters({ ...filters, outcome: filters.outcome === outcome ? "" : outcome })}
                 className={`card text-left transition ${outcome ? "hover:border-brand-300" : "cursor-default"} ${outcome && filters.outcome === outcome ? "ring-2 ring-brand-500" : ""}`}
               >
-                <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">{label}</p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</p>
                 <p className={`mt-2 text-3xl font-bold ${tone}`}>{value}</p>
               </button>
             ))}
@@ -153,26 +153,26 @@ export default function VerificationAnalyticsPage() {
           {data && data.items.length > 0 && (
             <div className={`mt-4 transition-opacity ${loading ? "opacity-50" : ""}`} aria-busy={loading}>
               <div className="overflow-x-auto">
-                <table className="min-w-full text-left text-sm">
+                <table className="table-stack min-w-full text-left text-sm">
                   <thead className="border-b border-slate-200 text-slate-500">
                     <tr>
                       <th className="py-3 pr-4 font-medium">Document ID</th>
                       <th className="py-3 pr-4 font-medium">Outcome</th>
-                      <th className="hidden py-3 pr-4 font-medium sm:table-cell">IP Address</th>
+                      <th className="py-3 pr-4 font-medium">IP Address</th>
                       <th className="py-3 pr-4 font-medium">Time</th>
                     </tr>
                   </thead>
                   <tbody>
                     {data.items.map((v, i) => (
                       <tr key={i} className="border-b border-slate-100 last:border-b-0">
-                        <td className="py-3 pr-4 font-mono text-xs text-slate-700">{v.document_id}</td>
-                        <td className="py-3 pr-4">
+                        <td data-label="Document ID" className="py-3 pr-4 font-mono text-xs text-slate-700">{v.document_id}</td>
+                        <td data-label="Outcome" className="py-3 pr-4">
                           <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${OUTCOME_STYLE[v.outcome] ?? "bg-slate-100 text-slate-700"}`}>
                             {OUTCOME_LABELS[v.outcome] ?? v.outcome}
                           </span>
                         </td>
-                        <td className="hidden py-3 pr-4 text-slate-500 sm:table-cell">{v.ip ?? "—"}</td>
-                        <td className="py-3 pr-4 text-slate-500">{new Date(v.checked_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</td>
+                        <td data-label="IP address" className="py-3 pr-4 text-slate-500">{v.ip ?? "—"}</td>
+                        <td data-label="Time" className="py-3 pr-4 text-slate-500">{new Date(v.checked_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</td>
                       </tr>
                     ))}
                   </tbody>

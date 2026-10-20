@@ -60,7 +60,7 @@ export default function QrStep({ items, students, filesByName, qrPosition, onQrP
           </div>
         </div>
         <div className="space-y-4">
-          <div role="radiogroup" aria-label="How to place the stamp" className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 text-sm font-medium">
+          <div role="radiogroup" aria-label="How to place the stamp" className="grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1 text-sm font-medium">
             <button type="button" role="radio" aria-checked={!free} onClick={chooseCorner} className={`rounded-lg py-2 ${!free ? "bg-white text-brand-700 shadow-sm" : "text-slate-600 hover:text-slate-900"}`}>
               Pick a corner
             </button>

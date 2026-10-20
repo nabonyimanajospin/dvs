@@ -53,7 +53,7 @@ function ForgotPasswordContent() {
         </div>
 
         {sent ? (
-          <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-4 text-sm text-emerald-800 text-center">
+          <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-4 text-sm text-emerald-800 text-center">
             <p className="font-semibold">Check your email</p>
             <p className="mt-1">If an account exists for that address, a reset link has been sent.</p>
             <Link href="/login" className="btn btn-outline mt-4 inline-block">

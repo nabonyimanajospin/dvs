@@ -51,7 +51,7 @@ export default function ActionMenu({ label, items }: ActionMenuProps) {
         ⋯
       </button>
       {open && (
-        <div role="menu" className="absolute right-0 z-30 mt-1 w-44 rounded-xl border border-slate-200 bg-white py-1 shadow-lg">
+        <div role="menu" className="absolute right-0 z-30 mt-1 w-44 rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
           {items.map((item) => (
             <button
               key={item.label}

@@ -65,7 +65,7 @@ export default function QrPlacer({ value, onChange }: QrPlacerProps) {
   }
 
   return (
-    <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+    <div className="space-y-3 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
       <div>
         <p className="text-sm font-semibold text-slate-800">Drag the stamp where you want it</p>
         <p className="mt-0.5 text-xs text-slate-500">

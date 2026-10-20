@@ -58,7 +58,7 @@ export default function TrustPage() {
     <div className="bg-[var(--ddvs-paper)]">
       <section className="border-b border-slate-200 bg-[var(--ddvs-ink)] text-white">
         <div className="mx-auto max-w-6xl px-6 py-16 sm:px-8 lg:px-10">
-          <p className="text-[0.65rem] font-semibold uppercase tracking-[0.22em] text-brand-200">
+          <p className="text-[0.7rem] font-semibold uppercase tracking-[0.08em] text-brand-200">
             Platform assurance
           </p>
           <div className="mt-5 h-px w-24 bg-brand-400" />
@@ -75,7 +75,7 @@ export default function TrustPage() {
       </section>
 
       <section className="mx-auto max-w-6xl px-6 py-16 sm:px-8 lg:px-10">
-        <p className="text-[0.65rem] font-semibold uppercase tracking-[0.18em] text-brand-700">
+        <p className="text-[0.7rem] font-semibold uppercase tracking-[0.08em] text-brand-700">
           Controls
         </p>
         <h2 className="font-display mt-3 text-3xl font-semibold text-[var(--ddvs-ink)]">
@@ -95,7 +95,7 @@ export default function TrustPage() {
 
       <section className="border-y border-slate-200 bg-white">
         <div className="mx-auto max-w-6xl px-6 py-16 sm:px-8 lg:px-10">
-          <p className="text-[0.65rem] font-semibold uppercase tracking-[0.18em] text-brand-700">
+          <p className="text-[0.7rem] font-semibold uppercase tracking-[0.08em] text-brand-700">
             Verification flow
           </p>
           <h2 className="font-display mt-3 text-3xl font-semibold text-[var(--ddvs-ink)]">
@@ -145,7 +145,7 @@ export default function TrustPage() {
       </section>
 
       <section className="mx-auto max-w-6xl px-6 py-16 sm:px-8 lg:px-10">
-        <p className="text-[0.65rem] font-semibold uppercase tracking-[0.18em] text-brand-700">
+        <p className="text-[0.7rem] font-semibold uppercase tracking-[0.08em] text-brand-700">
           Outcomes
         </p>
         <h2 className="font-display mt-3 text-3xl font-semibold text-[var(--ddvs-ink)]">
@@ -182,7 +182,7 @@ export default function TrustPage() {
       <section className="border-y border-slate-200 bg-white">
         <div className="mx-auto grid max-w-6xl gap-12 px-6 py-16 sm:px-8 lg:grid-cols-2 lg:px-10">
           <div>
-            <p className="text-[0.65rem] font-semibold uppercase tracking-[0.18em] text-brand-700">
+            <p className="text-[0.7rem] font-semibold uppercase tracking-[0.08em] text-brand-700">
               Scope
             </p>
             <h2 className="font-display mt-3 text-2xl font-semibold text-[var(--ddvs-ink)]">
@@ -208,7 +208,7 @@ export default function TrustPage() {
             </ul>
           </div>
           <div>
-            <p className="text-[0.65rem] font-semibold uppercase tracking-[0.18em] text-brand-700">
+            <p className="text-[0.7rem] font-semibold uppercase tracking-[0.08em] text-brand-700">
               Limits
             </p>
             <h2 className="font-display mt-3 text-2xl font-semibold text-[var(--ddvs-ink)]">
@@ -238,7 +238,7 @@ export default function TrustPage() {
       </section>
 
       <section className="mx-auto max-w-6xl px-6 py-16 sm:px-8 lg:px-10">
-        <p className="text-[0.65rem] font-semibold uppercase tracking-[0.18em] text-brand-700">
+        <p className="text-[0.7rem] font-semibold uppercase tracking-[0.08em] text-brand-700">
           Operations
         </p>
         <h2 className="font-display mt-3 text-3xl font-semibold text-[var(--ddvs-ink)]">
@@ -291,7 +291,7 @@ export default function TrustPage() {
       <section className="bg-[var(--ddvs-ink)] text-white">
         <div className="mx-auto flex max-w-6xl flex-col gap-8 px-6 py-14 sm:flex-row sm:items-end sm:justify-between sm:px-8 lg:px-10">
           <div className="max-w-xl">
-            <p className="text-[0.65rem] font-semibold uppercase tracking-[0.18em] text-brand-200">
+            <p className="text-[0.7rem] font-semibold uppercase tracking-[0.08em] text-brand-200">
               Next step
             </p>
             <h2 className="font-display mt-3 text-3xl font-semibold">

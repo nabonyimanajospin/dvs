@@ -149,7 +149,7 @@ function VerifyIndexContent() {
         </div>
 
         <div className="text-center">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-50 text-brand-700 border border-brand-100">
+          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-lg bg-brand-50 text-brand-700 border border-brand-100">
             <FileSearch className="h-6 w-6" aria-hidden="true" />
           </div>
           <h1 className="text-2xl font-bold text-brand-900">Verify a Document</h1>
@@ -224,7 +224,7 @@ function VerifyIndexContent() {
             className="space-y-4"
             noValidate
           >
-            <div className="rounded-xl border border-brand-100 bg-brand-50/70 px-4 py-3 text-xs leading-relaxed text-brand-900">
+            <div className="rounded-lg border border-brand-100 bg-brand-50/70 px-4 py-3 text-xs leading-relaxed text-brand-900">
               <strong className="font-semibold">Have the paper certificate?</strong> Scan the QR
               code on it — it opens DDVS with the Document ID ready. You can also type the ID below.
             </div>
@@ -320,7 +320,7 @@ function VerifyIndexContent() {
                 onDrop={handleDrop}
                 role="region"
                 aria-label="PDF upload area"
-                className={`relative flex flex-col items-center justify-center rounded-2xl border-2 border-dashed p-8 text-center transition-all duration-200 ${
+                className={`relative flex flex-col items-center justify-center rounded-lg border-2 border-dashed p-8 text-center transition-all duration-200 ${
                   dragActive
                     ? "border-brand-600 bg-brand-50/50"
                     : "border-slate-300 hover:border-brand-400 bg-slate-50/50"
@@ -360,7 +360,7 @@ function VerifyIndexContent() {
                 ) : (
                   <label htmlFor="file-upload" className="cursor-pointer space-y-3 block w-full">
                     <div
-                      className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-50 text-brand-700 border border-brand-100"
+                      className="mx-auto flex h-14 w-14 items-center justify-center rounded-lg bg-brand-50 text-brand-700 border border-brand-100"
                       aria-hidden="true"
                     >
                       <Upload className="h-6 w-6" />
@@ -379,9 +379,9 @@ function VerifyIndexContent() {
               {fileError && (
                 <div
                   role="alert"
-                  className="rounded-xl border border-red-200 bg-red-50 p-4 text-center"
+                  className="rounded-lg border border-red-200 bg-red-50 p-4 text-center"
                 >
-                  <p className="text-xs font-bold uppercase tracking-wide text-red-700">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-red-700">
                     Verification Failed
                   </p>
                   <p className="mt-2 text-sm font-medium text-red-800">{fileError}</p>
@@ -401,8 +401,8 @@ function VerifyIndexContent() {
         {/* Recent Verifications */}
         {recent.length > 0 && (
           <nav aria-label="Recent verifications">
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
-              <p className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5">
+              <p className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
                 <span className="inline-block h-1 w-1 rounded-full bg-slate-300" aria-hidden="true" />
                 Recent Verifications
               </p>

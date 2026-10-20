@@ -187,10 +187,10 @@ export default function HomePage() {
                 className="h-14 w-14 sm:h-16 sm:w-16 object-contain drop-shadow-sm"
               />
               <div>
-                <p className="text-[0.7rem] font-semibold uppercase tracking-[0.22em] text-brand-200/90">
+                <p className="text-[0.7rem] font-semibold uppercase tracking-[0.08em] text-brand-200/90">
                   Digital Trust Platform
                 </p>
-                <p className="mt-1 text-[0.65rem] uppercase tracking-[0.14em] text-white/45">
+                <p className="mt-1 text-[0.7rem] uppercase tracking-[0.08em] text-white/45">
                   Digital Document Verification System
                 </p>
               </div>
@@ -240,7 +240,7 @@ export default function HomePage() {
               key={item.title}
               className={`py-10 sm:py-12 ${i < ASSURANCES.length - 1 ? "sm:border-r sm:border-slate-200 sm:pr-8" : ""} ${i > 0 ? "sm:pl-8 border-t border-slate-200 sm:border-t-0" : ""}`}
             >
-              <p className="text-[0.65rem] font-semibold uppercase tracking-[0.18em] text-brand-700">
+              <p className="text-[0.7rem] font-semibold uppercase tracking-[0.08em] text-brand-700">
                 {String(i + 1).padStart(2, "0")}
               </p>
               <h2 className="font-display mt-3 text-xl font-semibold text-[var(--ddvs-ink)]">
@@ -255,7 +255,7 @@ export default function HomePage() {
       {/* ── HOW IT WORKS ─────────────────────────────────────────────────── */}
       <section className="mx-auto max-w-6xl px-6 py-20 sm:px-8 lg:px-10">
           <div className="max-w-2xl">
-            <p className="text-[0.65rem] font-semibold uppercase tracking-[0.18em] text-brand-700">
+            <p className="text-[0.7rem] font-semibold uppercase tracking-[0.08em] text-brand-700">
               Process
             </p>
             <h2 className="font-display mt-3 text-3xl font-semibold text-[var(--ddvs-ink)] sm:text-4xl">
@@ -287,7 +287,7 @@ export default function HomePage() {
       <section className="border-y border-slate-200 bg-white">
         <div className="mx-auto grid max-w-6xl gap-12 px-6 py-20 sm:px-8 lg:grid-cols-2 lg:gap-16 lg:px-10">
           <div>
-            <p className="text-[0.65rem] font-semibold uppercase tracking-[0.18em] text-brand-700">
+            <p className="text-[0.7rem] font-semibold uppercase tracking-[0.08em] text-brand-700">
               Scope
             </p>
             <h2 className="font-display mt-3 text-3xl font-semibold text-[var(--ddvs-ink)]">
@@ -310,8 +310,8 @@ export default function HomePage() {
             </ul>
           </div>
 
-          <div ref={statsSection.ref} className="flex flex-col justify-center rounded-xl border border-slate-200 bg-[var(--ddvs-paper)] p-8 sm:p-10 shadow-sm">
-            <p className="text-[0.65rem] font-semibold uppercase tracking-[0.18em] text-brand-700">
+          <div ref={statsSection.ref} className="flex flex-col justify-center rounded-lg border border-slate-200 bg-[var(--ddvs-paper)] p-8 sm:p-10 shadow-sm">
+            <p className="text-[0.7rem] font-semibold uppercase tracking-[0.08em] text-brand-700">
               Platform activity
             </p>
             <p className="mt-3 text-sm leading-relaxed text-slate-600">
@@ -350,7 +350,7 @@ export default function HomePage() {
       {/* ── WHO USES IT ──────────────────────────────────────────────────── */}
       <section className="mx-auto max-w-6xl px-6 py-20 sm:px-8 lg:px-10">
         <div className="max-w-2xl">
-          <p className="text-[0.65rem] font-semibold uppercase tracking-[0.18em] text-brand-700">
+          <p className="text-[0.7rem] font-semibold uppercase tracking-[0.08em] text-brand-700">
             Stakeholders
           </p>
           <h2 className="font-display mt-3 text-3xl font-semibold text-[var(--ddvs-ink)]">
@@ -414,7 +414,7 @@ export default function HomePage() {
           <div className="mx-auto max-w-6xl px-6 sm:px-8 lg:px-10">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
               <div>
-                <p className="text-[0.65rem] font-semibold uppercase tracking-[0.18em] text-brand-700">
+                <p className="text-[0.7rem] font-semibold uppercase tracking-[0.08em] text-brand-700">
                   Registry
                 </p>
                 <h2 className="font-display mt-1 text-2xl font-semibold text-[var(--ddvs-ink)] sm:text-3xl">
@@ -444,7 +444,7 @@ export default function HomePage() {
               {[...liveInstitutions, ...liveInstitutions].map((inst, idx) => (
                 <div
                   key={`${inst.code}-${idx}`}
-                  className="flex min-w-[260px] max-w-[300px] shrink-0 items-center gap-3 rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm transition-all hover:border-brand-300 hover:shadow-md"
+                  className="flex min-w-[260px] max-w-[300px] shrink-0 items-center gap-3 rounded-lg border border-slate-200 bg-white p-3.5 shadow-sm transition-all hover:border-brand-300 hover:shadow-md"
                 >
                   <InstitutionLogo
                     logoUrl={inst.logo_url}
@@ -468,7 +468,7 @@ export default function HomePage() {
                       <p className="truncate text-xs font-bold text-slate-900" title={inst.name}>{inst.name}</p>
                     )}
                     <div className="mt-1 flex items-center justify-between gap-1">
-                      <span className="font-mono text-[10px] text-slate-400">{inst.code}</span>
+                      <span className="font-mono text-[11px] text-slate-400">{inst.code}</span>
                       <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[9px] font-semibold text-slate-600 uppercase tracking-wide">
                         {inst.holder_label}
                       </span>
@@ -485,7 +485,7 @@ export default function HomePage() {
       <section className="bg-[var(--ddvs-ink)] text-white">
         <div className="mx-auto flex max-w-6xl flex-col gap-8 px-6 py-16 sm:flex-row sm:items-end sm:justify-between sm:px-8 lg:px-10">
           <div className="max-w-xl">
-            <p className="text-[0.65rem] font-semibold uppercase tracking-[0.18em] text-brand-200">
+            <p className="text-[0.7rem] font-semibold uppercase tracking-[0.08em] text-brand-200">
               For issuers
             </p>
             <h2 className="font-display mt-3 text-3xl font-semibold sm:text-4xl">
@@ -526,7 +526,7 @@ export default function HomePage() {
               </p>
             </div>
             <div>
-              <p className="text-[0.65rem] font-semibold uppercase tracking-[0.18em] text-white/40">
+              <p className="text-[0.7rem] font-semibold uppercase tracking-[0.08em] text-white/40">
                 Platform
               </p>
               <div className="mt-4 space-y-2.5">
@@ -548,7 +548,7 @@ export default function HomePage() {
               </div>
             </div>
             <div>
-              <p className="text-[0.65rem] font-semibold uppercase tracking-[0.18em] text-white/40">
+              <p className="text-[0.7rem] font-semibold uppercase tracking-[0.08em] text-white/40">
                 Contact
               </p>
               <div className="mt-4 space-y-2.5 text-sm text-white/70">

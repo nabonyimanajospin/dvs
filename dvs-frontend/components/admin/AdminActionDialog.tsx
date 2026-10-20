@@ -35,7 +35,7 @@ export default function AdminActionDialog({
       ref={dialogRef}
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
-      className="m-auto w-[calc(100%-2rem)] max-w-lg rounded-2xl border border-slate-200 bg-white p-0 shadow-xl backdrop:bg-slate-900/40"
+      className="m-auto w-[calc(100%-2rem)] max-w-lg rounded-lg border border-slate-200 bg-white p-0 shadow-lg backdrop:bg-slate-900/40"
       onCancel={(event) => { event.preventDefault(); if (!busy) onCancel(); }}
     >
       <form onSubmit={submit} className="space-y-4 p-6" aria-busy={busy}>

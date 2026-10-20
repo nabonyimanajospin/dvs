@@ -57,8 +57,8 @@ export default function PreviewStep(props: PreviewStepProps) {
         <button type="button" className="text-xs font-semibold text-brand-700 hover:underline" onClick={props.onChangeQr}>Change</button>
       </div>
 
-      <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm">
+      <div>
+        <table className="table-stack w-full text-left text-sm">
           <thead className="bg-slate-50 text-xs text-slate-500">
             <tr>
               <th className="px-4 py-2 font-semibold">Person</th>
@@ -75,15 +75,15 @@ export default function PreviewStep(props: PreviewStepProps) {
               const isReviewed = reviewed.includes(item.key);
               return (
                 <tr key={item.key} onClick={() => setIndex(row)} className={`cursor-pointer border-t border-slate-100 ${row === safeIndex ? "bg-brand-50" : "hover:bg-slate-50"}`}>
-                  <td className="px-4 py-3 font-semibold text-slate-900">
+                  <td data-label="Person" className="px-4 py-3 font-semibold text-slate-900">
                     {person?.full_name}
                     {isReviewed && <span className="ml-2 text-xs font-semibold text-emerald-700">Reviewed</span>}
                   </td>
-                  <td className="px-4 py-3 text-slate-600">{item.studentNumber}</td>
-                  <td className="px-4 py-3 text-slate-600">{person?.email || "—"}</td>
-                  <td className="px-4 py-3 text-slate-600">{typeLabel(item.documentType).split(" — ")[0]}</td>
-                  <td className="px-4 py-3 text-slate-500">{item.filename}</td>
-                  <td className="px-4 py-3">
+                  <td data-label="Student ID" className="px-4 py-3 text-slate-600">{item.studentNumber}</td>
+                  <td data-label="Email" className="px-4 py-3 text-slate-600">{person?.email || "—"}</td>
+                  <td data-label="Document" className="px-4 py-3 text-slate-600">{typeLabel(item.documentType).split(" — ")[0]}</td>
+                  <td data-label="File" className="px-4 py-3 text-slate-500">{item.filename}</td>
+                  <td data-label="" className="px-4 py-3">
                     <button type="button" className="btn btn-outline text-xs" onClick={(event) => { event.stopPropagation(); props.onEdit(item.key); }}>Edit</button>
                   </td>
                 </tr>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { FileText } from "lucide-react";
 
 /**
  * A short looping example of how verification works, for the home page. It is plainly labelled as an example (nothing
@@ -80,7 +81,7 @@ export default function VerifyDemo() {
   return (
     <aside
       aria-label="An example of how verification works"
-      className="w-full max-w-sm rounded-2xl border border-white/15 bg-[#082F4D]/80 p-5 shadow-2xl backdrop-blur"
+      className="w-full max-w-sm rounded-lg border border-white/15 bg-[#082F4D]/80 p-5 shadow-lg backdrop-blur"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onFocusCapture={() => setPaused(true)}
@@ -88,8 +89,8 @@ export default function VerifyDemo() {
     >
       <div className="mb-3 flex items-start justify-between gap-3">
         <div>
-          <p className="text-[0.65rem] font-semibold uppercase tracking-[0.18em] text-brand-200">See how verification works</p>
-          <p className="mt-1 inline-block rounded bg-white/10 px-2 py-0.5 text-[0.65rem] font-medium text-white/70">
+          <p className="text-[0.7rem] font-semibold uppercase tracking-[0.08em] text-brand-200">See how verification works</p>
+          <p className="mt-1 inline-block rounded bg-white/10 px-2 py-0.5 text-[0.7rem] font-medium text-white/70">
             Example only · not a real document
           </p>
         </div>
@@ -114,7 +115,7 @@ export default function VerifyDemo() {
         )}
         {(step.id === "upload" || step.id === "scan" || step.id === "valid2") && (
           <div className="flex items-center gap-2 rounded-lg border border-dashed border-white/30 bg-white/5 px-3 py-2 text-sm text-white/80">
-            <span className="text-base">📄</span> example-certificate.pdf
+            <FileText className="h-4 w-4" aria-hidden="true" /> example-certificate.pdf
           </div>
         )}
         {checking && (
@@ -123,7 +124,7 @@ export default function VerifyDemo() {
           </div>
         )}
         {showResult && (
-          <div className="rounded-xl border border-emerald-300/40 bg-emerald-400/15 p-3">
+          <div className="rounded-lg border border-emerald-300/40 bg-emerald-400/15 p-3">
             <p className="text-sm font-bold text-emerald-200">✓ Valid — document is authentic</p>
             <dl className="mt-2 space-y-1 text-xs text-white/75">
               <div className="flex justify-between gap-3"><dt>Issued by</dt><dd className="text-right text-white">Example Institute</dd></div>

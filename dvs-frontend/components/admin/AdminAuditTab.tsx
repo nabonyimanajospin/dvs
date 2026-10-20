@@ -169,7 +169,7 @@ export default function AdminAuditTab({
                   }`}>
                     {chainView.title}
                   </p>
-                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                  <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider ${
                     tone === "protected"
                       ? "bg-emerald-200 text-emerald-800"
                       : tone === "legacy"
@@ -267,7 +267,7 @@ export default function AdminAuditTab({
         ) : (
           <>
             <div className="overflow-x-auto">
-              <table className="min-w-full text-left text-sm">
+              <table className="table-stack min-w-full text-left text-sm">
                 <thead>
                   <tr>
                     <th>Time</th>
@@ -280,34 +280,34 @@ export default function AdminAuditTab({
                 <tbody>
                   {filtered.map((log) => (
                     <tr key={log.id}>
-                      <td
+                      <td data-label="Time"
                         className="whitespace-nowrap text-slate-500"
                         title={new Date(log.created_at).toLocaleString()}
                       >
                         {relativeTime(log.created_at)}
                       </td>
-                      <td>
+                      <td data-label="Action">
                         <span className={auditActionClass(log?.action)}>{log?.action || "ACTION"}</span>
                       </td>
-                      <td className="text-slate-700">
+                      <td data-label="Actor" className="text-slate-700">
                         {log.actor_role ? (
                           <span className="text-xs capitalize">{log.actor_role.replace(/_/g, " ")}</span>
                         ) : (
                           <span className="text-slate-400 text-xs">system</span>
                         )}
                       </td>
-                      <td>
+                      <td data-label="Target">
                         <div className="text-slate-700">{log.target_type}</div>
                         {log.target_id && (
-                          <div className="mt-0.5 font-mono text-[10px] text-slate-400 max-w-[140px] truncate" title={log.target_id}>
+                          <div className="mt-0.5 font-mono text-[11px] text-slate-400 max-w-[140px] truncate" title={log.target_id}>
                             {log.target_id}
                           </div>
                         )}
                       </td>
-                      <td>
+                      <td data-label="Fingerprint">
                         {log.chain_hash ? (
                           <code
-                            className="font-mono text-[10px] text-slate-400 select-all"
+                            className="font-mono text-[11px] text-slate-400 select-all"
                             title={log.chain_hash}
                           >
                             {log.chain_hash.slice(0, 8)}…{log.chain_hash.slice(-6)}
