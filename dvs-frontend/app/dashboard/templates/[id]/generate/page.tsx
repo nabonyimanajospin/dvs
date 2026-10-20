@@ -10,6 +10,29 @@ import { ApiError, apiFetchWithAuth } from "@/lib/api";
 import type { ApiEnvelope } from "@/lib/api-types";
 import { showToast } from "@/lib/toast";
 
+type RowError = { row: number; error: string };
+
+/** Which rows of the CSV did not become documents, and why. Row 1 is the first row under the headings. */
+function FailedRows({ errors }: { errors?: RowError[] }) {
+  if (!errors || errors.length === 0) return null;
+  return (
+    <section className="mx-auto mt-6 max-w-2xl text-left" aria-labelledby="failed-rows-heading">
+      <h4 id="failed-rows-heading" className="text-sm font-semibold text-slate-900">
+        Rows that were not created ({errors.length})
+      </h4>
+      <p className="mt-1 text-xs text-slate-500">Fix these rows in your CSV and upload them again. Row 1 is the first row under the headings.</p>
+      <ul className="mt-2 max-h-64 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200 bg-white text-sm">
+        {errors.map((item) => (
+          <li key={`${item.row}-${item.error}`} className="flex gap-3 px-3 py-2">
+            <span className="w-14 shrink-0 font-mono text-xs font-semibold text-slate-700">Row {item.row}</span>
+            <span className="text-slate-700">{item.error}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export default function TemplateGeneratePage() {
   const { id } = useParams() as { id: string };
   const router = useRouter();
@@ -190,13 +213,14 @@ export default function TemplateGeneratePage() {
                 <div className="flex justify-center gap-6 mt-4">
                   <div className="text-center">
                     <p className="text-3xl font-bold text-green-600">{jobStatus.success ?? 0}</p>
-                    <p className="text-sm font-medium text-slate-500 uppercase tracking-widest">Saved</p>
+                    <p className="text-sm font-medium text-slate-500 uppercase tracking-[0.06em]">Saved</p>
                   </div>
                   <div className="text-center">
                     <p className="text-3xl font-bold text-red-600">{jobStatus.failed ?? 0}</p>
-                    <p className="text-sm font-medium text-slate-500 uppercase tracking-widest">Failed</p>
+                    <p className="text-sm font-medium text-slate-500 uppercase tracking-[0.06em]">Failed</p>
                   </div>
                 </div>
+                <FailedRows errors={jobStatus.row_errors} />
                 <div className="mt-8">
                   <button onClick={() => { setJobId(null); setJobStatus(null); }} className="btn btn-outline">Run the remaining rows</button>
                 </div>
@@ -208,13 +232,14 @@ export default function TemplateGeneratePage() {
                 <div className="flex justify-center gap-6 mt-4">
                   <div className="text-center">
                     <p className="text-3xl font-bold text-green-600">{jobStatus.success}</p>
-                    <p className="text-sm font-medium text-slate-500 uppercase tracking-widest">Successful</p>
+                    <p className="text-sm font-medium text-slate-500 uppercase tracking-[0.06em]">Successful</p>
                   </div>
                   <div className="text-center">
                     <p className="text-3xl font-bold text-red-600">{jobStatus.failed}</p>
-                    <p className="text-sm font-medium text-slate-500 uppercase tracking-widest">Failed</p>
+                    <p className="text-sm font-medium text-slate-500 uppercase tracking-[0.06em]">Failed</p>
                   </div>
                 </div>
+                <FailedRows errors={jobStatus.row_errors} />
                 <div className="mt-8">
                   <button onClick={() => router.push("/dashboard/documents")} className="btn btn-primary">View Documents</button>
                 </div>
