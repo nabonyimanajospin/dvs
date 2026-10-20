@@ -167,6 +167,17 @@ def generate_from_template(
     get_template(db, user.institution_id, template_id)
 
     content = read_template_csv(file)
+
+    # Refuse up front what cannot fit, like a saved batch does, so nothing is half-issued and then fails row by row.
+    from app.services.billing_service import assert_batch_fits_plan
+    from app.services.trial_service import check_batch_fits
+    from app.services.user_access import get_effective_role
+
+    if get_effective_role(db, user) == UserRole.institution_admin and user.institution is not None:
+        row_count = sum(1 for _ in csv.DictReader(io.StringIO(content)))
+        check_batch_fits(user.institution, row_count)
+        assert_batch_fits_plan(db, user.institution_id, row_count)
+
     job_id = uuid.uuid4()
     job = TemplateGenerationJob(
         id=job_id,
@@ -220,4 +231,7 @@ def get_job_status(
     }
     if job.error:
         public_result["error"] = job.error
+    row_errors = getattr(job, "row_errors", None)
+    if row_errors:
+        public_result["row_errors"] = row_errors
     return success_response(data=public_result)
