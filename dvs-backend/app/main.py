@@ -127,6 +127,10 @@ async def lifespan(app: FastAPI):
 
         maintain_batches_on_startup(db)
 
+        from app.services.document_expiry import expire_due_documents
+
+        expire_due_documents(db)  # catch up on anything that expired while the server was down
+
         # SECURITY (T02): _backfill_stamped_pdf_hashes has been intentionally removed
         # from this startup block. That function read the current bytes from object
         # storage and wrote their SHA-256 as the official canonical hash — meaning a
@@ -272,25 +276,9 @@ def detailed_health() -> dict:
     status = "ok" if all(value in {"ok", "not_configured"} for value in checks.values()) else "degraded"
     from fastapi import Response
 
-    pool_stats = {}
-    try:
-        from app.core.database import engine
-        pool = engine.pool
-        if hasattr(pool, "size"):
-            pool_stats = {
-                "size": pool.size(),
-                "checked_in": pool.checkedin(),
-                "checked_out": pool.checkedout(),
-                "overflow": pool.overflow(),
-            }
-    except Exception as e:
-        import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
-        pass
-
     payload = {
         "status": status,
         "checks": checks,
-        "db_pool": pool_stats if pool_stats else "single_connection",
         "app": settings.APP_NAME,
     }
     return Response(

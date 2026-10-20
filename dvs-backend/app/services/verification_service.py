@@ -454,6 +454,30 @@ def _issued_authenticity(row: Document, checked_at: datetime) -> dict | None:
     return None
 
 
+NOT_FOUND_REASON = (
+    "This Document ID was not found on DDVS. "
+    "This document has not been registered or saved on this platform."
+)
+
+# One notice per document and outcome per hour. Verification is public, so without this a busy page (or a
+# script) would turn every visit into an email to the institution or to support.
+NOTICE_COOLDOWN = timedelta(hours=1)
+
+
+def _notice_already_sent_recently(db: Session, public_document_id: str, outcome: str, checked_at: datetime) -> bool:
+    since = (checked_at - NOTICE_COOLDOWN).replace(tzinfo=None)
+    return (
+        db.query(VerificationLog.id)
+        .filter(
+            VerificationLog.public_document_id == public_document_id,
+            VerificationLog.outcome == outcome,
+            VerificationLog.checked_at >= since,
+        )
+        .first()
+        is not None
+    )
+
+
 def verify_document_and_log(
     db: Session,
     public_document_id: str,
@@ -490,10 +514,7 @@ def verify_document_and_log(
         db.commit()
         return {
             "status": OUTCOME_NOT_FOUND,
-            "reason": (
-                "This Document ID was not found on DDVS. "
-                "This document has not been registered or saved on this platform."
-            ),
+            "reason": NOT_FOUND_REASON,
             "public_document_id": public_document_id,
         }
 
@@ -510,12 +531,10 @@ def verify_document_and_log(
             user_agent=user_agent,
         ))
         db.commit()
+        # Same answer as an unknown id, so the public cannot find out which ids exist before release.
         return {
             "status": OUTCOME_NOT_FOUND,
-            "reason": (
-                "This document is currently pending administrative approval by the issuing institution "
-                "and has not yet been officially released or signed."
-            ),
+            "reason": NOT_FOUND_REASON,
             "public_document_id": public_document_id,
         }
 
@@ -645,7 +664,9 @@ def verify_document_and_log(
         db.commit()
         return result
 
-    if outcome == OUTCOME_TAMPERED:
+    notify = not _notice_already_sent_recently(db, public_document_id, outcome, checked_at)
+
+    if outcome == OUTCOME_TAMPERED and notify:
         # Q34: Use transactional outbox instead of fire-and-forget daemon thread.
         # The outbox entry is committed atomically with the verification log so the
         # alert cannot be silently lost if the process restarts mid-request.
@@ -677,7 +698,9 @@ def verify_document_and_log(
 
     # Q34: Queue the institution verification notice via transactional outbox.
     # Previously this used a daemon thread which would be silently lost on restart.
-    if row.institution.official_email:
+    # A good check is the normal case and the institution can see it in its verification log; only a result it
+    # may need to act on (revoked, tampered, expired, disputed...) is emailed.
+    if notify and outcome != OUTCOME_VERIFIED and row.institution.official_email:
         from app.services.outbox_service import queue_transactional_email
         notice_body = (
             f"<p>A public verification was performed on document <strong>{row.public_document_id}</strong>.</p>"

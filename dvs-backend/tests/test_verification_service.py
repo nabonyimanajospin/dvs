@@ -30,6 +30,7 @@ pytest.importorskip("sqlalchemy")
 from app.models.document import Document
 from app.models.enums import DocumentStatus, InstitutionStatus
 from app.models.logs import VerificationLog
+from app.services import verification_service
 from app.services.verification_service import (
     OUTCOME_DISPUTED,
     OUTCOME_EXPIRED,
@@ -140,7 +141,9 @@ def test_verify_pending_approval_returns_not_found():
     db = _make_db(doc)
     result = verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA)
     assert result["status"] == OUTCOME_NOT_FOUND
-    assert "pending" in result["reason"].lower()
+    # An unfinished document must look exactly like an unknown id, so ids cannot be probed before release.
+    assert "pending" not in result["reason"].lower()
+    assert result["reason"] == verification_service.NOT_FOUND_REASON
 
 
 # ─── VERIFIED (no PIN, no signature) ─────────────────────────────────────────
@@ -417,7 +420,8 @@ def test_repeated_verification_requests_within_short_window_are_deduped():
     log_entries = [x for x in db._recent_logs if isinstance(x, VLog)]
     outbox_entries = [x for x in db._recent_logs if isinstance(x, EmailOutbox)]
     assert len(log_entries) == 1
-    assert len(outbox_entries) >= 1, "Q34: verification notice must be queued in EmailOutbox"
+    # A good check is not emailed to the institution (it sees it in its verification log).
+    assert outbox_entries == []
 
 
 

@@ -58,7 +58,7 @@ def test_detailed_health_ok_when_database_and_storage_available(monkeypatch, tmp
     assert body["checks"]["database"] == "ok"
     assert body["checks"]["storage"] == "ok"
     assert body["checks"]["redis"] in {"ok", "not_configured"}
-    assert body["db_pool"]["size"] == 5
+    assert "db_pool" not in body  # pool numbers are not published on the public page
 
 
 def test_detailed_health_returns_503_when_database_unavailable(monkeypatch, tmp_path):

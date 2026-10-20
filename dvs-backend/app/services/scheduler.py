@@ -9,6 +9,7 @@ Runs periodic tasks that keep the system healthy and reliable:
                                          and transitions institution billing states.
   3. Subscription cron   — every 6 h   — sends billing reminders and processes
                                          subscription renewals/expirations.
+  4. Document expiry     — every 15 m  — marks documents past their end date as expired.
 
 Design decisions
 ----------------
@@ -142,6 +143,17 @@ def _job_expire_delegations() -> None:
         logger.exception("Delegation expiry job failed")
 
 
+def _job_expire_documents() -> None:
+    """Mark documents past their end date as expired (every 15 minutes)."""
+    try:
+        from app.services.document_expiry import expire_due_documents
+
+        with _job_session() as db:
+            expire_due_documents(db)
+    except Exception as e:
+        logger.exception("Document expiry job failed: %s", e)
+
+
 # ---------------------------------------------------------------------------
 # Lifecycle
 # ---------------------------------------------------------------------------
@@ -215,6 +227,15 @@ def start_scheduler() -> None:
         trigger=IntervalTrigger(hours=1),
         id="delegation_expire",
         name="Role Delegation Expiry",
+        replace_existing=True,
+    )
+
+    # 6. Documents past their end date — every 15 minutes
+    _scheduler.add_job(
+        _job_expire_documents,
+        trigger=IntervalTrigger(minutes=15),
+        id="document_expire",
+        name="Document Expiry",
         replace_existing=True,
     )
 
