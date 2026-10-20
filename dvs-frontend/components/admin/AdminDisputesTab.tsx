@@ -24,7 +24,7 @@ type AdminDisputesTabProps = {
   disputesLimit: number;
   loading: boolean;
   resolvingId: string | null;
-  onResolve: (publicDocumentId: string) => void;
+  onResolve: (publicDocumentId: string, outcome: "reinstate" | "uphold") => void;
   onPageChange: (offset: number) => void;
 };
 
@@ -40,9 +40,15 @@ function relativeTime(iso: string): string {
 function ResolveButton({
   resolving,
   onConfirm,
+  label,
+  question,
+  tone = "primary",
 }: {
   resolving: boolean;
   onConfirm: () => void;
+  label: string;
+  question: string;
+  tone?: "primary" | "danger";
 }) {
   const [confirming, setConfirming] = useState(false);
 
@@ -61,17 +67,17 @@ function ResolveButton({
   if (confirming) {
     return (
       <div className="flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
-        <span className="text-xs font-medium text-amber-800">Confirm resolve?</span>
+        <span className="text-xs font-medium text-amber-800">{question}</span>
         <button
           type="button"
-          className="rounded bg-amber-600 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-amber-700"
+          className="rounded bg-amber-600 px-2 py-0.5 text-[11px] font-bold text-white hover:bg-amber-700"
           onClick={() => { setConfirming(false); onConfirm(); }}
         >
           Yes
         </button>
         <button
           type="button"
-          className="text-[10px] text-amber-700 underline hover:text-amber-900"
+          className="text-[11px] text-amber-700 underline hover:text-amber-900"
           onClick={() => setConfirming(false)}
         >
           No
@@ -83,10 +89,10 @@ function ResolveButton({
   return (
     <button
       type="button"
-      className="btn btn-primary text-xs py-1.5 px-3"
+      className={`btn ${tone === "danger" ? "btn-outline" : "btn-primary"} text-xs py-1.5 px-3`}
       onClick={() => setConfirming(true)}
     >
-      Resolve
+      {label}
     </button>
   );
 }
@@ -104,7 +110,7 @@ function ExpandableReason({ reason }: { reason: string | null }) {
       {isLong && (
         <button
           type="button"
-          className="mt-0.5 text-[10px] text-brand-600 underline hover:text-brand-800"
+          className="mt-0.5 text-[11px] text-brand-600 underline hover:text-brand-800"
           onClick={() => setExpanded((v) => !v)}
         >
           {expanded ? "Show less" : "Show more"}
@@ -132,7 +138,7 @@ export default function AdminDisputesTab({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <PageHeader
           title="Disputed Documents"
-          subtitle="Documents flagged as disputed by holders or verifiers. Review and resolve each case."
+          subtitle="Documents flagged as disputed by holders or verifiers. Reinstate the document, or uphold the revocation, for each case."
         />
         {disputesTotal > 0 && (
           <span className="badge badge-orange shrink-0">{disputesTotal} open</span>
@@ -163,7 +169,7 @@ export default function AdminDisputesTab({
       {!loading && disputes.length > 0 && (
         <>
           <div className="mt-4 overflow-x-auto">
-            <table className="min-w-full text-left text-sm">
+            <table className="table-stack min-w-full text-left text-sm">
               <thead>
                 <tr>
                   <th>Document ID</th>
@@ -178,10 +184,10 @@ export default function AdminDisputesTab({
               <tbody>
                 {disputes.map((d) => (
                   <tr key={d.public_document_id} className="align-top">
-                    <td className="font-mono text-xs text-slate-700 whitespace-nowrap">{d.public_document_id}</td>
-                    <td className="font-medium text-slate-800">{d.holder_name}</td>
-                    <td className="text-slate-600 text-xs whitespace-nowrap">{d.document_type}</td>
-                    <td>
+                    <td data-label="Document ID" className="font-mono text-xs text-slate-700 whitespace-nowrap">{d.public_document_id}</td>
+                    <td data-label="Holder" className="font-medium text-slate-800">{d.holder_name}</td>
+                    <td data-label="Type" className="text-slate-600 text-xs whitespace-nowrap">{d.document_type}</td>
+                    <td data-label="Institution">
                       <Link
                         href={`/admin/institutions/${d.institution_id}`}
                         className="text-xs text-brand-700 underline hover:text-brand-900"
@@ -189,13 +195,13 @@ export default function AdminDisputesTab({
                         {d.institution_name}
                       </Link>
                     </td>
-                    <td>
+                    <td data-label="Reason">
                       <ExpandableReason reason={d.revoke_reason} />
                     </td>
-                    <td className="text-slate-500 text-xs whitespace-nowrap" title={d.created_at ? new Date(d.created_at).toLocaleString() : undefined}>
+                    <td data-label="Flagged" className="text-slate-500 text-xs whitespace-nowrap" title={d.created_at ? new Date(d.created_at).toLocaleString() : undefined}>
                       {d.created_at ? relativeTime(d.created_at) : "—"}
                     </td>
-                    <td>
+                    <td data-label="">
                       <div className="flex flex-wrap gap-2">
                         <Link
                           href={`/verify/${encodeURIComponent(d.public_document_id)}`}
@@ -207,7 +213,16 @@ export default function AdminDisputesTab({
                         </Link>
                         <ResolveButton
                           resolving={resolvingId === d.public_document_id}
-                          onConfirm={() => onResolve(d.public_document_id)}
+                          onConfirm={() => onResolve(d.public_document_id, "reinstate")}
+                          label="Reinstate"
+                          question="Make it valid again?"
+                        />
+                        <ResolveButton
+                          resolving={resolvingId === d.public_document_id}
+                          onConfirm={() => onResolve(d.public_document_id, "uphold")}
+                          label="Uphold revocation"
+                          question="Keep it revoked?"
+                          tone="danger"
                         />
                       </div>
                     </td>

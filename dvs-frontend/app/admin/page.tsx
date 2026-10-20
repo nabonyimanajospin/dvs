@@ -394,15 +394,18 @@ function AdminPageContent() {
     }
   }
 
-  async function handleResolveDispute(publicDocumentId: string) {
+  async function handleResolveDispute(publicDocumentId: string, outcome: "reinstate" | "uphold") {
     setResolvingId(publicDocumentId);
     try {
       const res = await apiFetchWithAuth<ApiEnvelope<{ status: string }>>(
-        `/admin/disputes/${encodeURIComponent(publicDocumentId)}/resolve`,
+        `/admin/disputes/${encodeURIComponent(publicDocumentId)}/resolve?outcome=${outcome}`,
         { method: "POST" },
       );
       if (res.success) {
-        showToast("Dispute resolved. Document is active again.", "success");
+        showToast(
+          outcome === "reinstate" ? "Dispute resolved. Document is active again." : "Dispute resolved. The revocation stands.",
+          "success",
+        );
         await loadDisputes(disputesOffset);
       }
     } catch (err) {
@@ -525,8 +528,8 @@ function AdminPageContent() {
   async function handleCreateUser(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setCreatingUser(true);
-    if (newUserPassword.length < 8) {
-      showToast("Password must be at least 8 characters.", "error");
+    if (newUserPassword.length < 10) {
+      showToast("Password must be at least 10 characters.", "error");
       setCreatingUser(false);
       return;
     }
@@ -674,7 +677,7 @@ function AdminPageContent() {
                   disputesLimit={DISPUTES_LIMIT}
                   loading={disputesLoading}
                   resolvingId={resolvingId}
-                  onResolve={(id) => void handleResolveDispute(id)}
+                  onResolve={(id, outcome) => void handleResolveDispute(id, outcome)}
                   onPageChange={(offset) => void loadDisputes(offset)}
                 />
               </AdminTabErrorBoundary>
@@ -772,7 +775,7 @@ function AdminPageContent() {
     {/* Verification Checklist Modal */}
     {approvalModal && (
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-        <form onSubmit={(e) => void handleApproveSubmit(e)} className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl space-y-4 border border-slate-200">
+        <form onSubmit={(e) => void handleApproveSubmit(e)} className="w-full max-w-lg rounded-lg bg-white p-6 shadow-lg space-y-4 border border-slate-200">
           <div className="flex items-start justify-between border-b border-slate-100 pb-3">
             <div>
               <h3 className="text-lg font-bold text-slate-900">Administrative Verification Checklist</h3>
@@ -783,7 +786,7 @@ function AdminPageContent() {
             <button type="button" onClick={() => setApprovalModal(null)} className="text-slate-400 hover:text-slate-600 font-bold">✕</button>
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-3 text-xs text-slate-700 space-y-1">
+          <div className="rounded-lg border border-slate-200 bg-white p-3 text-xs text-slate-700 space-y-1">
             <p className="font-semibold text-slate-900">What the applicant told us</p>
             <p>Type: <strong>{approvalModal.institution_type || "not given"}</strong> · Accreditation: <strong>{approvalModal.accreditation_body || "not given"}</strong></p>
             <p>Registration no.: <strong className="font-mono">{approvalModal.registration_number || "not given"}</strong> · Phone: <strong>{approvalModal.phone_number || "not given"}</strong></p>
@@ -807,7 +810,7 @@ function AdminPageContent() {
             </p>
           </div>
 
-          <div className="space-y-3.5 text-xs text-slate-700 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+          <div className="space-y-3.5 text-xs text-slate-700 bg-slate-50 p-3.5 rounded-lg border border-slate-200">
             <p className="font-semibold text-slate-900">Verify and check off all four requirements before approving:</p>
 
             <label className="flex items-start gap-2.5 cursor-pointer">
@@ -879,7 +882,7 @@ function AdminPageContent() {
     {/* Request Additional Information Modal */}
     {requestInfoModal && (
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-        <form onSubmit={(e) => void handleRequestInfoSubmit(e)} className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-4 border border-slate-200">
+        <form onSubmit={(e) => void handleRequestInfoSubmit(e)} className="w-full max-w-md rounded-lg bg-white p-6 shadow-lg space-y-4 border border-slate-200">
           <div className="flex items-start justify-between border-b border-slate-100 pb-3">
             <div>
               <h3 className="text-lg font-bold text-slate-900">Request Additional Information</h3>

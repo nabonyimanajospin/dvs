@@ -24,6 +24,10 @@ export type DocumentListItem = {
   stamped_pdf_key: string | null;
   student_id?: string | null;
   has_source_file?: boolean;
+  /** A registrar has asked for this document to be revoked and an admin has not decided yet. */
+  revoke_requested?: boolean;
+  /** True when the signed-in user submitted this document (a registrar may withdraw their own). */
+  created_by_me?: boolean;
 };
 
 export async function linkDocumentStudent(publicDocumentId: string, studentId: string | null): Promise<DocumentListItem> {
@@ -302,6 +306,10 @@ export async function approveDocumentsBulk(publicDocumentIds: string[]): Promise
   return res.data;
 }
 
+/**
+ * Revoke a document. An institution admin revokes it straight away (`status: "revoked"`); a registrar's call is
+ * recorded as a request for an admin to decide (`status: "revoke_requested"`) and the document stays valid.
+ */
 export async function revokeDocument(publicDocumentId: string, reason: string): Promise<{ status: string }> {
   const form = new FormData();
   form.append("reason", reason.trim());
@@ -310,6 +318,71 @@ export async function revokeDocument(publicDocumentId: string, reason: string): 
     { method: "POST", body: form },
   );
   if (!res.success) throw new Error(res.error?.message || "Revoke failed");
+  return res.data;
+}
+
+/** An admin rejects a submission waiting for approval; a registrar withdraws their own. Nothing is issued. */
+export async function rejectPendingDocument(publicDocumentId: string, reason: string): Promise<{ status: string }> {
+  const form = new FormData();
+  form.append("reason", reason.trim());
+  const res = await apiFetchWithAuth<ApiEnvelope<{ status: string }>>(
+    `/documents/${encodeURIComponent(publicDocumentId)}/reject`,
+    { method: "POST", body: form },
+  );
+  if (!res.success) throw new Error(res.error?.message || "Could not remove this submission");
+  return res.data;
+}
+
+/** The institution decides a holder's dispute: put the document back in force, or keep the revocation. */
+export async function decideDispute(
+  publicDocumentId: string,
+  decision: "reinstate" | "uphold",
+  note?: string,
+): Promise<{ status: string }> {
+  const res = await apiFetchWithAuth<ApiEnvelope<{ status: string }>>(
+    `/documents/${encodeURIComponent(publicDocumentId)}/dispute-decision`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ decision, note: note?.trim() || null }),
+    },
+  );
+  if (!res.success) throw new Error(res.error?.message || "Could not record your decision");
+  return res.data;
+}
+
+export type RevokeRequest = {
+  public_document_id: string;
+  holder_name: string;
+  document_type: string;
+  department: string;
+  issue_year: number;
+  status: string;
+  reason: string | null;
+  requested_at: string;
+  requested_by_email: string | null;
+};
+
+export async function listRevokeRequests(): Promise<RevokeRequest[]> {
+  const res = await apiFetchWithAuth<ApiEnvelope<{ total: number; items: RevokeRequest[] }>>("/documents/revoke-requests");
+  if (!res.success) throw new Error(res.error?.message || "Could not load revocation requests");
+  return res.data.items;
+}
+
+export async function decideRevokeRequest(
+  publicDocumentId: string,
+  decision: "approve" | "decline",
+  note?: string,
+): Promise<{ status: string }> {
+  const res = await apiFetchWithAuth<ApiEnvelope<{ status: string }>>(
+    `/documents/${encodeURIComponent(publicDocumentId)}/revoke-decision`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ decision, note: note?.trim() || null }),
+    },
+  );
+  if (!res.success) throw new Error(res.error?.message || "Could not record your decision");
   return res.data;
 }
 
