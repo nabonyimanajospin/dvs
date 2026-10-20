@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
 import { TableSkeleton } from "@/components/Skeleton";
 import EmptyState from "@/components/EmptyState";
+import RevokeRequestsPanel from "./RevokeRequestsPanel";
+import RejectDocumentDialog from "@/components/dashboard/RejectDocumentDialog";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
 import { getEffectiveRole } from "@/lib/services/auth";
 import {
@@ -38,6 +40,9 @@ export default function PendingDocumentsPage() {
   const latestRequest = useRef(0);
 
   const canApprove = getEffectiveRole(currentUser) === "institution_admin";
+  // An admin may reject anything in the queue; a registrar may withdraw only what they submitted themselves.
+  const [rejectTarget, setRejectTarget] = useState<{ id: string; mode: "reject" | "withdraw" } | null>(null);
+  const showActions = canApprove || docs.some((d) => d.created_by_me);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -177,42 +182,23 @@ export default function PendingDocumentsPage() {
         </div>
 
         {canApprove && (
-          <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50 p-3 text-xs text-blue-700">
+          <div className="alert alert-info mt-4 text-xs">
             When you approve, DDVS stamps the official PDF with a QR code and signs it. Records without a PDF must
             have the PDF attached from All Documents before approval.
           </div>
         )}
 
-        <div className="mt-4 grid gap-3 md:grid-cols-3">
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400">Queue</p>
-            <p className="mt-2 text-lg font-semibold text-slate-900">{pendingCount}</p>
-            <p className="text-xs text-slate-500">
-              {debouncedSearch ? "documents match your search" : "documents waiting to be reviewed"}
-            </p>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400">Newest</p>
-            <p className="mt-2 text-sm font-semibold text-slate-900">
-              {newestDoc ? newestDoc.public_document_id : "—"}
-            </p>
-            <p className="text-xs text-slate-500">most recent submission in the queue</p>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400">Review flow</p>
-            <p className="mt-2 text-sm font-semibold text-slate-900">
-              {canApprove ? "Approve one or many" : "Waiting on admin"}
-            </p>
-            <p className="text-xs text-slate-500">
-              {canApprove
-                ? `bulk approve up to ${BULK_APPROVE_MAX} at a time`
-                : "the document becomes active after approval"}
-            </p>
-          </div>
-        </div>
+        <p className="mt-4 text-sm text-slate-600" role="status">
+          <strong className="text-slate-900">{pendingCount}</strong>{" "}
+          {pendingCount === 1 ? "document" : "documents"} {debouncedSearch ? "match your search" : "waiting to be reviewed"}
+          {canApprove ? `. You can approve up to ${BULK_APPROVE_MAX} at a time.` : "."}
+          {newestDoc && !debouncedSearch ? <> Most recent: <span className="font-mono text-xs">{newestDoc.public_document_id}</span>.</> : null}
+        </p>
+
+        {canApprove && <RevokeRequestsPanel />}
 
         {!canApprove && (
-          <div className="mt-4 rounded-xl border border-amber-100 bg-amber-50 p-3 text-xs text-amber-700">
+          <div className="alert alert-warning mt-4 text-xs">
             These documents are waiting for your Institution Admin to review and approve them.
           </div>
         )}
@@ -229,7 +215,7 @@ export default function PendingDocumentsPage() {
         </div>
 
         {canApprove && docs.length > 0 && (
-          <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-3">
+          <div className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-white p-3">
             <label className="flex items-center gap-2 text-sm text-slate-700">
               <input type="checkbox" checked={allSelected} onChange={toggleAll} disabled={bulkWorking} />
               Select all approvable on this page
@@ -249,7 +235,7 @@ export default function PendingDocumentsPage() {
         )}
 
         {bulkWorking && bulkProgress && (
-          <div className="mt-3 rounded-xl border border-brand-200 bg-brand-50 p-3 text-sm text-brand-900">
+          <div className="mt-3 rounded-lg border border-brand-200 bg-brand-50 p-3 text-sm text-brand-900">
             Stamping and signing documents… {bulkProgress.done}/{bulkProgress.total}
             <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white">
               <div
@@ -263,7 +249,7 @@ export default function PendingDocumentsPage() {
         )}
 
         {bulkResult && (
-          <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
+          <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
             Last bulk run: approved {bulkResult.approved_count}, failed {bulkResult.failed_count}
             {bulkResult.failed.length > 0 && (
               <ul className="mt-2 space-y-1 text-xs text-red-700">
@@ -297,62 +283,81 @@ export default function PendingDocumentsPage() {
         )}
 
         {!loading && docs.length > 0 && (
-          <div className="mt-6 overflow-x-auto">
-            <table className="min-w-full text-left text-sm">
-              <thead className="border-b border-slate-200 text-slate-500">
+          <div className="mt-6">
+            <table className="table-stack min-w-full text-left text-sm">
+              <thead>
                 <tr>
-                  {canApprove && <th className="py-3 pr-2 font-medium w-8" />}
-                  <th className="py-3 pr-4 font-medium">Document ID</th>
-                  <th className="py-3 pr-4 font-medium">Holder</th>
-                  <th className="py-3 pr-4 font-medium">Type</th>
-                  <th className="py-3 pr-4 font-medium">Department</th>
-                  <th className="py-3 pr-4 font-medium">Year</th>
-                  <th className="py-3 pr-4 font-medium">Grade</th>
-                  <th className="py-3 pr-4 font-medium">Submitted</th>
-                  {canApprove && <th className="py-3 pr-4 font-medium">Action</th>}
+                  {canApprove && (
+                    <th scope="col" className="w-8">
+                      <span className="sr-only">Select</span>
+                    </th>
+                  )}
+                  <th scope="col">Document ID</th>
+                  <th scope="col">Holder</th>
+                  <th scope="col">Type</th>
+                  <th scope="col">Department</th>
+                  <th scope="col">Year</th>
+                  <th scope="col">Grade</th>
+                  <th scope="col">Submitted</th>
+                  {showActions && <th scope="col">Action</th>}
                 </tr>
               </thead>
               <tbody>
                 {docs.map((doc) => (
-                  <tr key={doc.id} className="border-b border-slate-100 last:border-b-0">
+                  <tr key={doc.id}>
                     {canApprove && (
-                      <td className="py-3 pr-2">
+                      <td data-label="Select">
                         <input
                           type="checkbox"
+                          aria-label={`Select ${doc.public_document_id}`}
                           checked={selected.has(doc.public_document_id)}
                           disabled={bulkWorking || doc.has_source_file === false}
                           onChange={() => toggleOne(doc.public_document_id)}
                         />
                       </td>
                     )}
-                    <td className="py-3 pr-4 font-mono text-xs text-slate-700">{doc.public_document_id}</td>
-                    <td className="py-3 pr-4 font-medium text-slate-800">{doc.holder_name}</td>
-                    <td className="py-3 pr-4 text-slate-600">{doc.document_type}</td>
-                    <td className="py-3 pr-4 text-slate-600">{doc.department}</td>
-                    <td className="py-3 pr-4 text-slate-600">{doc.issue_year}</td>
-                    <td className="py-3 pr-4 text-slate-500">
+                    <td data-label="Document ID" className="break-all font-mono text-xs text-slate-700">{doc.public_document_id}</td>
+                    <td data-label="Holder" className="font-medium text-slate-800">{doc.holder_name}</td>
+                    <td data-label="Type" className="text-slate-600">{doc.document_type}</td>
+                    <td data-label="Department" className="text-slate-600">{doc.department}</td>
+                    <td data-label="Year" className="text-slate-600">{doc.issue_year}</td>
+                    <td data-label="Grade" className="text-slate-500">
                       {doc.grade_class ?? <span className="text-slate-400">—</span>}
                     </td>
-                    <td className="py-3 pr-4 text-slate-500">
+                    <td data-label="Submitted" className="text-slate-500">
                       {new Date(doc.created_at).toLocaleDateString()}
                     </td>
-                    {canApprove && (
-                      <td className="py-3 pr-4">
-                        <button
-                          type="button"
-                          className="btn btn-primary text-xs"
-                          disabled={
-                            bulkWorking ||
-                            doc.has_source_file === false ||
-                            approvingId === doc.public_document_id ||
-                            approvingId !== null
-                          }
-                          onClick={() => void handleApprove(doc.public_document_id)}
-                        >
-                          {doc.has_source_file === false
-                            ? "Needs PDF"
-                            : approvingId === doc.public_document_id ? "Approving..." : "Approve"}
-                        </button>
+                    {showActions && (
+                      <td data-label="">
+                        <div className="flex flex-wrap gap-2">
+                          {canApprove && (
+                            <button
+                              type="button"
+                              className="btn btn-primary text-xs"
+                              disabled={
+                                bulkWorking ||
+                                doc.has_source_file === false ||
+                                approvingId === doc.public_document_id ||
+                                approvingId !== null
+                              }
+                              onClick={() => void handleApprove(doc.public_document_id)}
+                            >
+                              {doc.has_source_file === false
+                                ? "Needs PDF"
+                                : approvingId === doc.public_document_id ? "Approving..." : "Approve"}
+                            </button>
+                          )}
+                          {(canApprove || doc.created_by_me) && (
+                            <button
+                              type="button"
+                              className="btn btn-outline text-xs"
+                              disabled={bulkWorking}
+                              onClick={() => setRejectTarget({ id: doc.public_document_id, mode: canApprove ? "reject" : "withdraw" })}
+                            >
+                              {canApprove ? "Reject" : "Withdraw"}
+                            </button>
+                          )}
+                        </div>
                       </td>
                     )}
                   </tr>
@@ -388,6 +393,13 @@ export default function PendingDocumentsPage() {
           </div>
         )}
       </div>
+
+      <RejectDocumentDialog
+        publicDocumentId={rejectTarget?.id ?? null}
+        mode={rejectTarget?.mode ?? "reject"}
+        onClose={() => setRejectTarget(null)}
+        onDone={() => void loadPending()}
+      />
     </div>
   );
 }
