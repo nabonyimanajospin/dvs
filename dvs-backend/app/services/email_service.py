@@ -1,5 +1,6 @@
 import logging
 import smtplib
+import time
 from concurrent.futures import ThreadPoolExecutor
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -12,10 +13,39 @@ logger = logging.getLogger(__name__)
 # Bounded background worker pool for email dispatch (prevents unbound thread exhaustion)
 _email_executor = ThreadPoolExecutor(max_workers=5, thread_name_prefix="email-sender")
 
+# A mail server that accepts the connection but never answers must not hold a worker or a
+# request forever.
+_SMTP_TIMEOUT_SECONDS = 15
+
+
+# Waits before the second and third tries when a background send fails.
+_ASYNC_RETRY_DELAYS_SECONDS = (2, 10)
+
+
+def _run_with_retry(func, args, kwargs) -> None:
+    attempts = len(_ASYNC_RETRY_DELAYS_SECONDS) + 1
+    for attempt in range(1, attempts + 1):
+        try:
+            func(*args, **kwargs)
+            return
+        except Exception:
+            if attempt == attempts:
+                logger.exception("Background email failed after %d attempts: %s", attempts, getattr(func, "__name__", func))
+                return
+            logger.warning(
+                "Background email failed (attempt %d/%d), retrying: %s",
+                attempt, attempts, getattr(func, "__name__", func), exc_info=True,
+            )
+            time.sleep(_ASYNC_RETRY_DELAYS_SECONDS[attempt - 1])
+
 
 def dispatch_email_async(func, *args, **kwargs) -> None:
-    """Submit an email task to the bounded thread pool."""
-    _email_executor.submit(func, *args, **kwargs)
+    """Submit an email task to the bounded thread pool, retrying briefly if it fails.
+
+    This is for short-lived messages such as one-time codes. Anything that must not be lost
+    across a restart belongs in the outbox (``queue_transactional_email``) instead.
+    """
+    _email_executor.submit(_run_with_retry, func, args, kwargs)
 
 
 def _smtp_configured() -> bool:
@@ -47,7 +77,7 @@ def _send_email(to: str, subject: str, body: str) -> None:
     msg.attach(MIMEText(body, "html"))
 
     try:
-        with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT) as server:
+        with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=_SMTP_TIMEOUT_SECONDS) as server:
             server.starttls()
             server.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
             server.sendmail(settings.SMTP_FROM, to, msg.as_string())
@@ -57,58 +87,74 @@ def _send_email(to: str, subject: str, body: str) -> None:
         raise
 
 
-def send_institution_approved(institution_name: str, to_email: str) -> None:
+def build_institution_approved(institution_name: str) -> tuple[str, str]:
     subject = "Your institution has been approved on DDVS"
     body = f"""
-    <p>Dear {institution_name} team,</p>
+    <p>Dear {escape(institution_name)} team,</p>
     <p>Your institution has been <strong>approved</strong> on the Digital Document Verification System (DDVS).</p>
     <p>You can now log in and start registering documents for verification.</p>
     <p>If you have any questions, contact us at <a href="mailto:{settings.SUPPORT_EMAIL}">{settings.SUPPORT_EMAIL}</a>.</p>
     <br>
     <p>DDVS Team</p>
     """
-    _send_email(to_email, subject, body)
+    return subject, body
 
 
-def send_institution_more_info_requested(institution_name: str, to_email: str, message: str) -> None:
+def send_institution_approved(institution_name: str, to_email: str) -> None:
+    _send_email(to_email, *build_institution_approved(institution_name))
+
+
+def build_institution_more_info_requested(institution_name: str, message: str) -> tuple[str, str]:
     subject = "DDVS Registration Update: Action Required"
     body = f"""
-    <p>Dear {institution_name} team,</p>
+    <p>Dear {escape(institution_name)} team,</p>
     <p>Our platform administrators have reviewed your registration request for the Digital Document Verification System (DDVS) and require additional information:</p>
     <blockquote style="background-color: #f8fafc; border-left: 4px solid #0284c7; padding: 12px; margin: 16px 0;">
-      {message}
+      {escape(message)}
     </blockquote>
     <p>Please reply to this email or contact support at <a href="mailto:{settings.SUPPORT_EMAIL}">{settings.SUPPORT_EMAIL}</a> to update your application.</p>
     <br>
     <p>DDVS Team</p>
     """
-    _send_email(to_email, subject, body)
+    return subject, body
 
 
-def send_institution_suspended(institution_name: str, to_email: str) -> None:
+def send_institution_more_info_requested(institution_name: str, to_email: str, message: str) -> None:
+    _send_email(to_email, *build_institution_more_info_requested(institution_name, message))
+
+
+def build_institution_suspended(institution_name: str) -> tuple[str, str]:
     subject = "Your institution account has been suspended on DDVS"
     body = f"""
-    <p>Dear {institution_name} team,</p>
+    <p>Dear {escape(institution_name)} team,</p>
     <p>Your institution account on the Digital Document Verification System (DDVS) has been <strong>suspended</strong>.</p>
     <p>Your users will not be able to log in or register documents until the suspension is lifted.</p>
     <p>To appeal or get more information, please contact us at <a href="mailto:{settings.SUPPORT_EMAIL}">{settings.SUPPORT_EMAIL}</a>.</p>
     <br>
     <p>DDVS Team</p>
     """
-    _send_email(to_email, subject, body)
+    return subject, body
 
 
-def send_institution_reactivated(institution_name: str, to_email: str) -> None:
+def send_institution_suspended(institution_name: str, to_email: str) -> None:
+    _send_email(to_email, *build_institution_suspended(institution_name))
+
+
+def build_institution_reactivated(institution_name: str) -> tuple[str, str]:
     subject = "Your institution account has been reactivated on DDVS"
     body = f"""
-    <p>Dear {institution_name} team,</p>
+    <p>Dear {escape(institution_name)} team,</p>
     <p>Your institution account on the Digital Document Verification System (DDVS) has been <strong>reactivated</strong>.</p>
     <p>You can now log in and continue registering documents.</p>
     <p>If you have any questions, contact us at <a href="mailto:{settings.SUPPORT_EMAIL}">{settings.SUPPORT_EMAIL}</a>.</p>
     <br>
     <p>DDVS Team</p>
     """
-    _send_email(to_email, subject, body)
+    return subject, body
+
+
+def send_institution_reactivated(institution_name: str, to_email: str) -> None:
+    _send_email(to_email, *build_institution_reactivated(institution_name))
 
 
 def send_institution_registration_received(institution_name: str, to_email: str) -> None:
@@ -124,18 +170,22 @@ def send_institution_registration_received(institution_name: str, to_email: str)
     _send_email(to_email, subject, body)
 
 
-def send_institution_rejected(institution_name: str, to_email: str, reason: str = "") -> None:
+def build_institution_rejected(institution_name: str, reason: str = "") -> tuple[str, str]:
     subject = "Your DDVS registration request was not approved"
-    reason_line = f"<p><strong>Reason:</strong> {reason}</p>" if reason else ""
+    reason_line = f"<p><strong>Reason:</strong> {escape(reason)}</p>" if reason else ""
     body = f"""
-    <p>Dear {institution_name} team,</p>
+    <p>Dear {escape(institution_name)} team,</p>
     <p>After review, your registration request to the Digital Document Verification System (DDVS) could not be approved at this time.</p>
     {reason_line}
     <p>If you believe this is a mistake or would like to appeal, please contact us at <a href="mailto:{settings.SUPPORT_EMAIL}">{settings.SUPPORT_EMAIL}</a>.</p>
     <br>
     <p>DDVS Team</p>
     """
-    _send_email(to_email, subject, body)
+    return subject, body
+
+
+def send_institution_rejected(institution_name: str, to_email: str, reason: str = "") -> None:
+    _send_email(to_email, *build_institution_rejected(institution_name, reason))
 
 
 def send_document_revoked_holder_notice(
