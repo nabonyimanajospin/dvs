@@ -49,10 +49,10 @@ def world(db):
 
     day = lambda days_ago: NOW - timedelta(days=days_ago)
     db.add_all([
-        VerificationLog(public_document_id=doc_a, outcome="VERIFIED", requester_ip="1.1.1.1", checked_at=day(1)),
-        VerificationLog(public_document_id=doc_a, outcome="NOT_FOUND", requester_ip="1.1.1.2", checked_at=day(10)),
-        VerificationLog(public_document_id=doc_a2, outcome="VERIFIED", requester_ip="1.1.1.3", checked_at=day(20)),
-        VerificationLog(public_document_id=doc_b, outcome="VERIFIED", requester_ip="9.9.9.9", checked_at=day(1)),
+        VerificationLog(public_document_id=doc_a, institution_id=a.id, outcome="VERIFIED", requester_ip="1.1.1.1", checked_at=day(1)),
+        VerificationLog(public_document_id=doc_a, institution_id=a.id, outcome="NOT_FOUND", requester_ip="1.1.1.2", checked_at=day(10)),
+        VerificationLog(public_document_id=doc_a2, institution_id=a.id, outcome="VERIFIED", requester_ip="1.1.1.3", checked_at=day(20)),
+        VerificationLog(public_document_id=doc_b, institution_id=b.id, outcome="VERIFIED", requester_ip="9.9.9.9", checked_at=day(1)),
     ])
     db.add_all([
         AuditLog(actor_user_id=admin_a.id, actor_role="institution_admin", action="document.approve",

@@ -230,8 +230,8 @@ def list_institution_verification_logs(
     from app.models.logs import VerificationLog
     safe_limit = max(1, min(limit, 200))
     safe_offset = max(0, offset)
-    institution_doc_ids = select(Document.public_document_id).where(Document.institution_id == actor.institution_id)
-    base_query = db.query(VerificationLog).filter(VerificationLog.public_document_id.in_(institution_doc_ids))
+    # Filtered on the institution recorded with each check: a short index range scan, however large the log is.
+    base_query = db.query(VerificationLog).filter(VerificationLog.institution_id == actor.institution_id)
 
     # Optional filters narrow the list. The summary cards below always show the overall picture.
     from app.services import verification_service as _vs
@@ -259,7 +259,7 @@ def list_institution_verification_logs(
     # Single query to fetch outcome counts
     summary_q = (
         db.query(VerificationLog.outcome, func.count(VerificationLog.id))
-        .filter(VerificationLog.public_document_id.in_(institution_doc_ids))
+        .filter(VerificationLog.institution_id == actor.institution_id)
         .group_by(VerificationLog.outcome)
         .all()
     )
@@ -401,8 +401,7 @@ def export_institution_verifications_csv(
     inst = db.query(Institution).filter(Institution.id == actor.institution_id).first()
     inst_code = inst.code if inst else "institution"
 
-    institution_doc_ids = select(Document.public_document_id).where(Document.institution_id == actor.institution_id)
-    query = db.query(VerificationLog).filter(VerificationLog.public_document_id.in_(institution_doc_ids))
+    query = db.query(VerificationLog).filter(VerificationLog.institution_id == actor.institution_id)
 
     if outcome:
         query = query.filter(VerificationLog.outcome == outcome)
@@ -555,9 +554,8 @@ def institution_report_summary(
         .all()
     ]
 
-    institution_doc_ids = select(Document.public_document_id).where(Document.institution_id == actor.institution_id)
     checks = db.query(VerificationLog).filter(
-        VerificationLog.public_document_id.in_(institution_doc_ids),
+        VerificationLog.institution_id == actor.institution_id,
         VerificationLog.checked_at >= start,
         VerificationLog.checked_at < end,
     )

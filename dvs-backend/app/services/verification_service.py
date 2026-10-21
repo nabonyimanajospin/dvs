@@ -478,6 +478,15 @@ def _notice_already_sent_recently(db: Session, public_document_id: str, outcome:
     )
 
 
+MAX_DOCUMENT_ID_LENGTH = 80  # the width of the database column
+
+
+def is_plausible_document_id(value: str) -> bool:
+    """A real ID is short and printable. Anything else cannot match a document and must never reach the database
+    (a NUL character or a 5,000-character ID made the database refuse the query, which showed up as a server error)."""
+    return 0 < len(value) <= MAX_DOCUMENT_ID_LENGTH and value.isprintable()
+
+
 def verify_document_and_log(
     db: Session,
     public_document_id: str,
@@ -488,6 +497,11 @@ def verify_document_and_log(
 ) -> dict:
     # Individual verdicts depend on live issuer, privacy, expiry and claim state.
     # Do not serve cached proof until every relevant mutation has a version key.
+
+    if not is_plausible_document_id(public_document_id):
+        # The same answer as an unknown ID, with no database work and no log entry for junk.
+        shown = "".join(ch for ch in public_document_id[:MAX_DOCUMENT_ID_LENGTH] if ch.isprintable())
+        return {"status": OUTCOME_NOT_FOUND, "reason": NOT_FOUND_REASON, "public_document_id": shown}
 
     checked_at = _now_utc()
     from sqlalchemy.orm import joinedload
@@ -526,6 +540,7 @@ def verify_document_and_log(
     if row.status == DocumentStatus.pending_approval:
         db.add(VerificationLog(
             public_document_id=public_document_id,
+            institution_id=row.institution_id,
             outcome=OUTCOME_NOT_FOUND,
             requester_ip=requester_ip,
             user_agent=user_agent,
@@ -690,6 +705,7 @@ def verify_document_and_log(
 
     db.add(VerificationLog(
         public_document_id=public_document_id,
+        institution_id=row.institution_id,
         outcome=outcome,
         requester_ip=requester_ip,
         user_agent=user_agent,

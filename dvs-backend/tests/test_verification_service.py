@@ -100,6 +100,7 @@ def _make_document(
         stamped_file_sha256=None,
         student=None,
         institution=institution,
+        institution_id=institution.id,
         holder_email=holder_email,
     )
 

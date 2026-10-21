@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, Index, Integer, String, Text, Uuid
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -12,11 +12,17 @@ class VerificationLog(Base):
     __table_args__ = (
         Index("ix_verification_logs_checked_at", "checked_at"),
         Index("ix_verification_logs_outcome_checked_at", "outcome", "checked_at"),
+        # An institution's verification history is a short range scan on this, however large the log grows.
+        Index("ix_verification_logs_institution_id_checked_at", "institution_id", "checked_at"),
         {"sqlite_autoincrement": True},
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     public_document_id: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
+    # The institution the checked document belongs to (empty when the ID matched no document).
+    institution_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("institutions.id", ondelete="SET NULL", name="fk_verification_logs_institution_id"), nullable=True
+    )
     outcome: Mapped[str] = mapped_column(String(20), nullable=False)
     requester_ip: Mapped[str | None] = mapped_column(String(80), nullable=True)
     user_agent: Mapped[str | None] = mapped_column(String(255), nullable=True)
