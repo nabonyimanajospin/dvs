@@ -9,6 +9,7 @@ export type AdminStats = {
   documents: { total: number; active: number; revoked: number; disputed: number; pending_approval: number };
   verifications: { total: number; verified: number; not_found: number };
   recent_verifications: { document_id: string; outcome: string; ip: string; checked_at: string }[];
+  emails?: { pending: number; failed: number };
 };
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
@@ -336,6 +337,18 @@ export default function AdminOverviewTab({
               Retry Statistics
             </button>
           )}
+        </div>
+      )}
+
+      {stats?.emails && stats.emails.failed > 0 && (
+        <div role="alert" className="rounded-lg border border-red-200 bg-red-50/70 p-4 text-sm text-red-800">
+          <p className="font-semibold">
+            {stats.emails.failed} {stats.emails.failed === 1 ? "email" : "emails"} could not be delivered
+          </p>
+          <p className="mt-1 text-xs text-red-700">
+            Each was tried three times. Check the mail settings (SMTP host, user and password) and contact the
+            affected people another way.
+          </p>
         </div>
       )}
 
