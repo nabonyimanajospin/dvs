@@ -1,4 +1,4 @@
-# DDVS — run backend + frontend in THIS terminal (no extra windows).
+# DDVS - run backend + frontend in THIS terminal (no extra windows).
 # Use when start-all.ps1 does not open separate windows on your PC.
 $ErrorActionPreference = "Stop"
 

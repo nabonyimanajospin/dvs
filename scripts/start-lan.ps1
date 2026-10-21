@@ -1,4 +1,4 @@
-# DDVS — start for phone testing on same Wi-Fi (optional; PC dev uses start-all.ps1)
+# DDVS - start for phone testing on same Wi-Fi (optional; PC dev uses start-all.ps1)
 $ErrorActionPreference = "Stop"
 
 $ip = (
@@ -17,7 +17,7 @@ $Project = Split-Path -Parent $Root
 $FrontendEnv = Join-Path $Project "dvs-frontend\.env.local"
 $BackendEnv = Join-Path $Project "dvs-backend\.env"
 
-Write-Host "LAN mode — phone testing on $ip" -ForegroundColor Cyan
+Write-Host "LAN mode - phone testing on $ip" -ForegroundColor Cyan
 Write-Host "Updating dvs-frontend\.env.local and dvs-backend\.env VERIFY_BASE_URL / CORS..." -ForegroundColor Gray
 
 Set-Content -Path $FrontendEnv -Value "NEXT_PUBLIC_API_BASE_URL=http://${ip}:8000/api/v1`n"

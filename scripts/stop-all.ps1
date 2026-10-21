@@ -1,4 +1,4 @@
-# DDVS — stop backend (8000) and frontend (3000) on Windows
+# DDVS - stop backend (8000) and frontend (3000) on Windows
 $ErrorActionPreference = "SilentlyContinue"
 
 function Stop-DdvsProcesses {

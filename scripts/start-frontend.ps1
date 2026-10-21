@@ -1,4 +1,4 @@
-# DDVS — start frontend
+# DDVS - start frontend
 $ErrorActionPreference = "Stop"
 
 $Frontend = Join-Path $PSScriptRoot "..\dvs-frontend"

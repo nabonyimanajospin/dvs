@@ -1,4 +1,4 @@
-# DDVS — frontend for LAN / phone testing
+# DDVS - frontend for LAN / phone testing
 $ErrorActionPreference = "Stop"
 $Frontend = Join-Path $PSScriptRoot "..\dvs-frontend"
 Push-Location $Frontend

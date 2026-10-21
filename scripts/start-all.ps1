@@ -1,4 +1,4 @@
-# DDVS — start backend + frontend in two visible PowerShell windows
+# DDVS - start backend + frontend in two visible PowerShell windows
 $ErrorActionPreference = "Stop"
 
 $Root = $PSScriptRoot
@@ -13,7 +13,7 @@ function Test-PortListening([int]$Port) {
 function Test-DdvsBackend() {
     try {
         $res = Invoke-RestMethod -Uri "http://127.0.0.1:8000/health" -TimeoutSec 2 -ErrorAction Stop
-        # Must be DDVS JSON — not another app that merely listens on 8000.
+        # Must be DDVS JSON - not another app that merely listens on 8000.
         return $res.status -eq "ok" -and ("$($res.app)" -match "DVS|DDVS")
     } catch {
         return $false
