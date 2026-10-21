@@ -12,7 +12,9 @@ class GoogleLoginRequest(BaseModel):
 
 class LoginUserOut(BaseModel):
     id: str
-    email: EmailStr
+    # Plain text on the way OUT: it was checked when it came in, and a strict re-check here would turn one
+    # odd stored address (for example a .test or .local one) into a server error for the whole response.
+    email: str
     role: str
     effective_role: str | None = None
     is_primary_admin: bool = False
@@ -34,7 +36,9 @@ class TokenResponse(BaseModel):
 
 class CurrentUserOut(BaseModel):
     id: str
-    email: EmailStr
+    # Plain text on the way OUT: it was checked when it came in, and a strict re-check here would turn one
+    # odd stored address (for example a .test or .local one) into a server error for the whole response.
+    email: str
     role: str
     effective_role: str | None = None
     is_primary_admin: bool = False
