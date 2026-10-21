@@ -12,6 +12,7 @@ import SavedBatchPanel, { ContinueBatches } from "./SavedBatchPanel";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
 import { canRegisterDocuments } from "@/lib/services/auth";
 import { showToast } from "@/lib/toast";
+import PdfFrame from "@/components/pdf/PdfFrame";
 
 export default function BulkDocumentIssuancePage() {
   const { user: currentUser } = useDashboardAuth();
@@ -24,7 +25,7 @@ export default function BulkDocumentIssuancePage() {
   const [loading, setLoading] = useState(false);
   const [previewResult, setPreviewResult] = useState<BulkResult | null>(null);
   const [finalResult, setFinalResult] = useState<BulkResult | null>(null);
-  const [inspectingDoc, setInspectingDoc] = useState<{ filename: string; url: string; holderName: string } | null>(null);
+  const [inspectingDoc, setInspectingDoc] = useState<{ filename: string; url: string; blob: Blob; holderName: string } | null>(null);
   const [previewFilter, setPreviewFilter] = useState("");
   
   // Options for Match Preview
@@ -84,7 +85,7 @@ export default function BulkDocumentIssuancePage() {
       const mime = lowerKey.endsWith(".png") ? "image/png" : isImg ? "image/jpeg" : "application/pdf";
       const blob = new Blob([bytes], { type: mime });
       const url = URL.createObjectURL(blob);
-      setInspectingDoc({ filename, url, holderName });
+      setInspectingDoc({ filename, url, blob, holderName });
     } catch {
       showToast("Could not extract document file for preview.", "error");
     }
@@ -612,11 +613,7 @@ export default function BulkDocumentIssuancePage() {
                     className="max-h-[70vh] mx-auto object-contain rounded shadow"
                   />
                 ) : (
-                  <iframe
-                    title={inspectingDoc.filename}
-                    src={inspectingDoc.url}
-                    className="w-full h-[65vh] rounded border border-slate-300 bg-white"
-                  />
+                  <PdfFrame title={inspectingDoc.filename} blob={inspectingDoc.blob} url={inspectingDoc.url} height={480} />
                 )}
               </div>
               <div className="flex items-center justify-between border-t border-slate-200 px-6 py-3 bg-white text-xs text-slate-600">
