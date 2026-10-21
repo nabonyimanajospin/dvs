@@ -298,6 +298,9 @@ jobs:
     - name: Check that it works
       run: python3 scripts/stack_smoke_test.py --production --admin-email admin@dvs.rw --admin-password "$CI_ADMIN_PASSWORD"
 
+    - name: Walk the whole business journey (apply, approve, issue, verify, tamper, revoke, audit)
+      run: python3 scripts/e2e_business_flow.py --admin-email admin@dvs.rw --admin-password "$CI_ADMIN_PASSWORD"
+
     - name: The break-glass tool is inside the backend image
       run: $COMPOSE exec -T backend python scripts/reset_super_admin_password.py --list
 
