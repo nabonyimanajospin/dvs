@@ -1,4 +1,4 @@
-# DDVS — backend for LAN / phone testing
+# DDVS - backend for LAN / phone testing
 $ErrorActionPreference = "Stop"
 $Backend = Join-Path $PSScriptRoot "..\dvs-backend"
 $VenvPython = Join-Path $Backend "venv\Scripts\python.exe"

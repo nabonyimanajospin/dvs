@@ -1,4 +1,4 @@
-# DDVS — apply database migrations on Windows (local PostgreSQL)
+# DDVS - apply database migrations on Windows (local PostgreSQL)
 $ErrorActionPreference = "Stop"
 
 $Root = Split-Path -Parent $PSScriptRoot

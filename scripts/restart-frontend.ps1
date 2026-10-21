@@ -1,4 +1,4 @@
-# DDVS — clean restart frontend (fixes "Internal Server Error" / missing error components)
+# DDVS - clean restart frontend (fixes "Internal Server Error" / missing error components)
 param(
     [switch]$SkipClean
 )

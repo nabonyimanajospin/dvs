@@ -1,5 +1,5 @@
 @echo off
-REM DDVS — start backend + frontend (works when .ps1 Start-Process fails)
+REM DDVS - start backend + frontend (works when .ps1 Start-Process fails)
 cd /d "%~dp0.."
 
 echo Opening DDVS backend window...

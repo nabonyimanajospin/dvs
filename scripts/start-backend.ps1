@@ -1,4 +1,4 @@
-# DDVS — start backend (activates venv automatically)
+# DDVS - start backend (activates venv automatically)
 $ErrorActionPreference = "Stop"
 
 $Backend = Join-Path $PSScriptRoot "..\dvs-backend"

@@ -16,7 +16,7 @@ if (-not (Test-Path $ScriptPath)) {
     exit 1
 }
 
-# Single argument string — required when the script path contains spaces.
+# Single argument string - required when the script path contains spaces.
 $argLine = "-NoExit -ExecutionPolicy Bypass -File `"$ScriptPath`""
 
 Start-Process `

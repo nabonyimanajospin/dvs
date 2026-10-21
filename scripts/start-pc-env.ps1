@@ -1,4 +1,4 @@
-# DDVS — reset env files for PC development (localhost)
+# DDVS - reset env files for PC development (localhost)
 $ErrorActionPreference = "Stop"
 
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
