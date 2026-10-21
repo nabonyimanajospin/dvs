@@ -13,12 +13,14 @@ from app.models.user import User
 from app.services.audit import write_audit_log
 from app.services.billing_service import ensure_institution_subscription
 from app.services.email_service import (
-    send_institution_approved,
-    send_institution_reactivated,
-    send_institution_rejected,
-    send_institution_suspended,
+    build_institution_approved,
+    build_institution_more_info_requested,
+    build_institution_reactivated,
+    build_institution_rejected,
+    build_institution_suspended,
     send_new_user_welcome,
 )
+from app.services.outbox_service import queue_transactional_email
 from app.services.signing import ensure_institution_signing_keys
 from app.services.stats_cache import (
     invalidate_admin_stats,
@@ -77,12 +79,12 @@ def reject_institution(db: Session, institution_id: UUID, actor: User, reason: s
             storage.delete(doc.stamped_pdf_key)
 
     db.delete(row)
+    # Queued in the same transaction as the decision: the email exists if and only if the
+    # rejection was saved, and the outbox retries delivery if the mail server is down.
+    subject, body = build_institution_rejected(name, reason.strip())
+    queue_transactional_email(db, email, subject, body, {"kind": "institution_rejected"})
     db.commit()
     _bump_institution_directory_caches()
-    try:
-        send_institution_rejected(name, email, reason.strip())
-    except Exception as exc:
-        logger.error("Failed to send institution rejected email to %s: %s", email, exc)
 
 
 def approve_institution(
@@ -162,12 +164,10 @@ def approve_institution(
             "notes": verification_notes.strip() if verification_notes else "",
         },
     )
+    subject, body = build_institution_approved(row.name)
+    queue_transactional_email(db, row.official_email, subject, body, {"kind": "institution_approved"})
     db.commit()
     _bump_institution_directory_caches()
-    try:
-        send_institution_approved(row.name, row.official_email)
-    except Exception as exc:
-        logger.error("Failed to send institution approved email to %s: %s", row.official_email, exc)
     return row
 
 
@@ -197,13 +197,10 @@ def request_more_info_institution(
         actor_role=actor.role.value,
         metadata={"message": message.strip()},
     )
+    subject, body = build_institution_more_info_requested(row.name, message.strip())
+    queue_transactional_email(db, row.official_email, subject, body, {"kind": "institution_more_info"})
     db.commit()
     _bump_institution_directory_caches()
-    try:
-        from app.services.email_service import send_institution_more_info_requested
-        send_institution_more_info_requested(row.name, row.official_email, message.strip())
-    except Exception as exc:
-        logger.error("Failed to send institution more info requested email to %s: %s", row.official_email, exc)
     return row
 
 
@@ -301,12 +298,10 @@ def suspend_institution(db: Session, institution_id: UUID, actor: User) -> Insti
         actor_user_id=actor.id,
         actor_role=actor.role.value,
     )
+    subject, body = build_institution_suspended(row.name)
+    queue_transactional_email(db, row.official_email, subject, body, {"kind": "institution_suspended"})
     db.commit()
     _bump_institution_directory_caches()
-    try:
-        send_institution_suspended(row.name, row.official_email)
-    except Exception as exc:
-        logger.error("Failed to send institution suspended email to %s: %s", row.official_email, exc)
     return row
 
 
@@ -326,12 +321,10 @@ def reactivate_institution(db: Session, institution_id: UUID, actor: User) -> In
         actor_user_id=actor.id,
         actor_role=actor.role.value,
     )
+    subject, body = build_institution_reactivated(row.name)
+    queue_transactional_email(db, row.official_email, subject, body, {"kind": "institution_reactivated"})
     db.commit()
     _bump_institution_directory_caches()
-    try:
-        send_institution_reactivated(row.name, row.official_email)
-    except Exception as exc:
-        logger.error("Failed to send institution reactivated email to %s: %s", row.official_email, exc)
     return row
 
 
