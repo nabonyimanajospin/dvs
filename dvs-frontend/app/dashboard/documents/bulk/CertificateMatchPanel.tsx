@@ -305,7 +305,7 @@ export default function CertificateMatchPanel({ role }: Props) {
 
   return (
     <div className="space-y-6">
-      <ol aria-label="Document registration steps" className="grid grid-cols-5 gap-2 text-xs sm:text-sm">
+      <ol aria-label="Document registration steps" className="grid grid-cols-5 gap-1.5 text-[11px] leading-tight sm:gap-2 sm:text-sm sm:leading-normal">
         {STEPS.map((label, number) => {
           const activeStep = PHASE_STEP[phase];
           const active = number === activeStep;
@@ -314,10 +314,10 @@ export default function CertificateMatchPanel({ role }: Props) {
             <li
               key={label}
               aria-current={active ? "step" : undefined}
-              className={`rounded-lg border px-2 py-2 text-center sm:px-3 ${active ? "border-brand-300 bg-brand-50 font-semibold text-brand-800" : complete ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-slate-200 bg-white text-slate-500"}`}
+              className={`min-w-0 rounded-lg border px-1 py-2 text-center sm:px-3 ${active ? "border-brand-300 bg-brand-50 font-semibold text-brand-800" : complete ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-slate-200 bg-white text-slate-500"}`}
             >
-              <span className="mr-1">{complete ? "✓" : number + 1}.</span>
-              {label}
+              <span className="mb-0.5 block text-sm font-semibold sm:mb-0 sm:mr-1 sm:inline sm:text-inherit">{complete ? "✓" : number + 1}<span className="hidden sm:inline">.</span></span>
+              <span className="block break-words sm:inline">{label}</span>
             </li>
           );
         })}

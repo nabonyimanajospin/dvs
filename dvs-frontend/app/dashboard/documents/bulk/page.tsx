@@ -189,7 +189,7 @@ export default function BulkDocumentIssuancePage() {
               : "Import many documents at once from a spreadsheet (CSV) and a ZIP file of PDFs."
           }
           action={
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Link href="/dashboard/documents" className="btn btn-outline text-sm">← Back to Documents</Link>
               {mode === "csv" && (
                 <a
@@ -215,24 +215,24 @@ export default function BulkDocumentIssuancePage() {
         )}
 
         {/* Mode Selector Tabs */}
-        <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
+        <div className="grid gap-2 border-b border-slate-200 pb-3 sm:flex sm:flex-wrap sm:items-center">
           <button
             type="button"
-            className={mode === "match" ? "btn btn-primary text-sm" : "btn btn-outline text-sm"}
+            className={mode === "match" ? "btn btn-primary w-full text-sm sm:w-auto" : "btn btn-outline w-full text-sm sm:w-auto"}
             onClick={() => setMode("match")}
           >
             Match certificates <span className="font-normal opacity-80">(not saved)</span>
           </button>
           <button
             type="button"
-            className={mode === "csv" ? "btn btn-primary text-sm" : "btn btn-outline text-sm"}
+            className={mode === "csv" ? "btn btn-primary w-full text-sm sm:w-auto" : "btn btn-outline w-full text-sm sm:w-auto"}
             onClick={() => setMode("csv")}
           >
             Spreadsheet import (CSV + ZIP)
           </button>
           <button
             type="button"
-            className={mode === "saved" ? "btn btn-primary text-sm" : "btn btn-outline text-sm"}
+            className={mode === "saved" ? "btn btn-primary w-full text-sm sm:w-auto" : "btn btn-outline w-full text-sm sm:w-auto"}
             onClick={() => setMode("saved")}
           >
             Saved batch <span className="font-normal opacity-80">(new)</span>
