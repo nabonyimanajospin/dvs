@@ -324,7 +324,8 @@ export default function AdminBillingTab() {
                   <tr key={inst.id} className="hover:bg-slate-50/60 transition-colors">
                     <td data-label="Institution" className="py-3 px-3">
                       <p className="font-bold text-slate-900">{inst.name}</p>
-                      <p className="font-mono text-[11px] text-slate-500">{inst.code} · {inst.official_email}</p>
+                      <p className="font-mono text-[11px] text-slate-500">{inst.code}</p>
+                      <p className="break-all font-mono text-[11px] text-slate-500">{inst.official_email}</p>
                     </td>
                     <td data-label="Selected tier" className="py-3 px-3 font-semibold uppercase text-brand-700">{inst.selected_tier}</td>
                     <td data-label="Trial usage" className="py-3 px-3">
@@ -378,49 +379,60 @@ export default function AdminBillingTab() {
                         <span className="text-slate-400 font-sans italic">—</span>
                       )}
                     </td>
-                    <td data-label="" className="py-3 px-3 space-x-2">
-                      <button
-                        className="btn btn-outline text-[11px] py-1 px-2.5"
-                        onClick={() =>
-                          setConfirmModal({
-                            institution: inst,
-                            momoReference: inst.momo_transaction_reference || inst.payment_claim_reference || "",
-                            paymentMethod: inst.payment_method || "momo_personal",
-                            notes: inst.payment_claim_note || "",
-                          })
-                        }
-                      >
-                        {inst.paid_status === "payment_claimed" ? "Verify & Confirm" : "Mark Paid"}
-                      </button>
-                      <button
-                        className="btn btn-outline text-[11px] py-1 px-2 text-slate-600"
-                        disabled={submitting || inst.billing_status === "active_paid"}
-                        onClick={() => void handleTogglePause(inst)}
-                      >
-                        {inst.trial_paused ? "Resume" : "Pause"}
-                      </button>
-                      <button
-                        className="btn btn-outline text-[11px] py-1 px-2 text-brand-700 border-brand-200 hover:bg-brand-50"
-                        disabled={submitting || inst.billing_status === "active_paid"}
-                        onClick={() => setExtendModal({ institution: inst, extraDays: 14, reason: "" })}
-                      >
-                        Extend (+Days)
-                      </button>
-                      <button
-                        className="btn btn-outline text-[11px] py-1 px-2 text-slate-600"
-                        disabled={submitting}
-                        onClick={() => setAssignFor(inst)}
-                      >
-                        Change plan
-                      </button>
-                      <a
-                        href={`/api/v1/admin/payments/institutions/${inst.id}/invoice`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="tap shrink-0 whitespace-nowrap font-semibold text-brand-700 underline hover:text-brand-900 text-xs"
-                      >
-                        Invoice ↗
-                      </a>
+                    <td data-label="" className="py-3 px-3 align-top">
+                      {/* One clear main action, then the rest in an even grid, so nothing wraps into a staircase. */}
+                      <div className="flex w-full flex-col gap-2 md:min-w-[15rem]">
+                        <button
+                          className={`btn w-full whitespace-nowrap px-3 py-2 text-xs ${
+                            inst.paid_status === "paid" ? "btn-outline" : "btn-primary"
+                          }`}
+                          onClick={() =>
+                            setConfirmModal({
+                              institution: inst,
+                              momoReference: inst.momo_transaction_reference || inst.payment_claim_reference || "",
+                              paymentMethod: inst.payment_method || "momo_personal",
+                              notes: inst.payment_claim_note || "",
+                            })
+                          }
+                        >
+                          {inst.paid_status === "payment_claimed"
+                            ? "Verify & confirm payment"
+                            : inst.paid_status === "paid"
+                            ? "Update payment"
+                            : "Mark as paid"}
+                        </button>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            className="btn btn-outline whitespace-nowrap px-2 py-1.5 text-xs text-slate-700"
+                            disabled={submitting || inst.billing_status === "active_paid"}
+                            onClick={() => void handleTogglePause(inst)}
+                          >
+                            {inst.trial_paused ? "Resume" : "Pause"}
+                          </button>
+                          <button
+                            className="btn btn-outline whitespace-nowrap px-2 py-1.5 text-xs text-brand-700"
+                            disabled={submitting || inst.billing_status === "active_paid"}
+                            onClick={() => setExtendModal({ institution: inst, extraDays: 14, reason: "" })}
+                          >
+                            Extend trial
+                          </button>
+                          <button
+                            className="btn btn-outline whitespace-nowrap px-2 py-1.5 text-xs text-slate-700"
+                            disabled={submitting}
+                            onClick={() => setAssignFor(inst)}
+                          >
+                            Change plan
+                          </button>
+                          <a
+                            href={`/api/v1/admin/payments/institutions/${inst.id}/invoice`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="btn btn-outline whitespace-nowrap px-2 py-1.5 text-xs text-slate-700"
+                          >
+                            Invoice ↗
+                          </a>
+                        </div>
+                      </div>
                     </td>
                   </tr>
                 ))}
