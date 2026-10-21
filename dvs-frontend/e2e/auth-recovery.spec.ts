@@ -36,7 +36,7 @@ test("admin MFA accepts recovery step and reports invalid codes", async ({ page 
 
 test("refresh-only cookie renews access before rendering the admin console", async ({ page, context }) => {
   let refreshed = false;
-  await context.addCookies([{ name: "refresh_token", value: "test.refresh.token", url: "http://localhost:3100" }]);
+  await context.addCookies([{ name: "refresh_token", value: "test.refresh.token", url: "http://localhost:3000" }]);
   await page.route("**/api/v1/**", async route => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/auth/refresh")) {
@@ -54,7 +54,7 @@ test("refresh-only cookie renews access before rendering the admin console", asy
 
 test("temporary server failure offers retry without redirecting to login", async ({ page, context }) => {
   let unavailable = true;
-  await context.addCookies([{ name: "access_token", value: "test.access.token", url: "http://localhost:3100" }]);
+  await context.addCookies([{ name: "access_token", value: "test.access.token", url: "http://localhost:3000" }]);
   await page.route("**/api/v1/**", async route => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/auth/me") && !unavailable) return route.fulfill({ json: envelope(user) });
