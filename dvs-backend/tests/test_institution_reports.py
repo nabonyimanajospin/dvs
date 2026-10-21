@@ -55,12 +55,12 @@ def world(db):
     db.flush()
     day = lambda n: NOW - timedelta(days=n)
     db.add_all([
-        VerificationLog(public_document_id=ids[1], outcome="VERIFIED", requester_ip="1.1.1.1", checked_at=day(1)),
-        VerificationLog(public_document_id=ids[1], outcome="VERIFIED", requester_ip="1.1.1.2", checked_at=day(1)),
-        VerificationLog(public_document_id=ids[2], outcome="TAMPERED", requester_ip="1.1.1.3", checked_at=day(4)),
-        VerificationLog(public_document_id=ids[3], outcome="REVOKED", requester_ip="1.1.1.4", checked_at=day(6)),
-        VerificationLog(public_document_id=ids[1], outcome="VERIFIED", requester_ip="1.1.1.5", checked_at=day(90)),
-        VerificationLog(public_document_id=ids[6], outcome="VERIFIED", requester_ip="9.9.9.9", checked_at=day(1)),
+        VerificationLog(public_document_id=ids[1], institution_id=a.id, outcome="VERIFIED", requester_ip="1.1.1.1", checked_at=day(1)),
+        VerificationLog(public_document_id=ids[1], institution_id=a.id, outcome="VERIFIED", requester_ip="1.1.1.2", checked_at=day(1)),
+        VerificationLog(public_document_id=ids[2], institution_id=a.id, outcome="TAMPERED", requester_ip="1.1.1.3", checked_at=day(4)),
+        VerificationLog(public_document_id=ids[3], institution_id=a.id, outcome="REVOKED", requester_ip="1.1.1.4", checked_at=day(6)),
+        VerificationLog(public_document_id=ids[1], institution_id=a.id, outcome="VERIFIED", requester_ip="1.1.1.5", checked_at=day(90)),
+        VerificationLog(public_document_id=ids[6], institution_id=b.id, outcome="VERIFIED", requester_ip="9.9.9.9", checked_at=day(1)),
     ])
     db.flush()
     app.dependency_overrides[deps.get_db] = lambda: db

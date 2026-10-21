@@ -11,7 +11,7 @@ APP = Path(__file__).resolve().parents[1] / "app"
 # (file, start of the normalised statement) -> reason it intentionally includes deleted rows
 ALLOWED = {
     ("api/v1/endpoints/admin.py", "inst_doc_ids = select(Document.public_document_id).where("): "audit-log scope keeps history of deleted documents",
-    ("api/v1/endpoints/documents.py", "institution_doc_ids = select(Document.public_document_id).where("): "verification history keeps deleted documents",
+    ("api/v1/endpoints/verification.py", "owner = db.query(Document.institution_id).filter(Document.public_document_id == public_document_id).scalar()"): "a tampered-file check is logged against the owning institution even if the document was later deleted",
     ("api/v1/endpoints/documents.py", "doc_ids = select(Document.public_document_id).where("): "verification export keeps deleted documents",
     ("api/v1/endpoints/student_portal.py", "student_doc_ids_subq = ( select(Document.public_document_id)"): "holder's verification history keeps deleted documents",
     ("services/admin_service.py", "docs = db.query(Document).filter(Document.institution_id == institution_id).all()"): "institution removal must clean files of every row",
