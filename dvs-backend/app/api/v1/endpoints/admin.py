@@ -296,7 +296,10 @@ def get_stats(
 
     cached = get_admin_stats()
     if cached is not None:
-        return success_response(data=cached, request_id=getattr(request.state, "request_id", None))
+        return success_response(
+            data={**cached, "emails": _email_delivery_counts(db)},
+            request_id=getattr(request.state, "request_id", None),
+        )
 
     inst_row = (
         db.query(
@@ -372,7 +375,24 @@ def get_stats(
         ],
     }
     set_admin_stats(data)
-    return success_response(data=data, request_id=getattr(request.state, "request_id", None))
+    return success_response(
+        data={**data, "emails": _email_delivery_counts(db)},
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+def _email_delivery_counts(db: Session) -> dict:
+    """Live (never cached) outbox counts, so a mail problem shows up the moment it happens."""
+    from app.models.outbox import EmailOutbox
+
+    rows = (
+        db.query(EmailOutbox.status, func.count(EmailOutbox.id))
+        .filter(EmailOutbox.status.in_(("pending", "failed")))
+        .group_by(EmailOutbox.status)
+        .all()
+    )
+    counts = {status: int(n) for status, n in rows}
+    return {"pending": counts.get("pending", 0), "failed": counts.get("failed", 0)}
 
 
 @router.get("/institutions/analytics")
