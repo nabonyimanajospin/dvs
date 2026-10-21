@@ -1,4 +1,4 @@
-# Everything an operator is likely to change is a ${VARIABLE} taken from the .env file next to this one.
+# Everything an operator is likely to change is read from the .env file next to this one.
 # The comments say why each non-obvious setting is there.
 
 # Container logs are capped, otherwise a busy day can fill the server's disk.
