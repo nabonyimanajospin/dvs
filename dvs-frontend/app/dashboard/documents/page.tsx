@@ -183,7 +183,7 @@ export default function DocumentsPage() {
         <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
           <input
             className="input sm:max-w-sm"
-            placeholder="Search name, department, type or ID"
+            placeholder="Search documents"
             aria-label="Search documents"
             value={search}
             onChange={(e) => setSearch(e.target.value)}

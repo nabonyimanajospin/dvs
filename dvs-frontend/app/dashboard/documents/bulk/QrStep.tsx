@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import QrPositionPicker, { loadSavedQrPosition } from "@/components/dashboard/QrPositionPicker";
+import QrPositionPicker from "@/components/dashboard/QrPositionPicker";
 import { formatCustomPosition, parseCustomPosition, placeOfCorner } from "@/lib/qr-placement";
 import { typeLabel, type MatchItem } from "@/lib/bulk-match";
 import type { CertificateStudent } from "@/lib/services/documents";
@@ -30,7 +30,7 @@ export default function QrStep({ items, students, filesByName, qrPosition, onQrP
   }
 
   function chooseCorner() {
-    if (free) onQrPosition(loadSavedQrPosition() ?? "bottom_right");
+    if (free) onQrPosition("bottom_right");
   }
 
   return (
