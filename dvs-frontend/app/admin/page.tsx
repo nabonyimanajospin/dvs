@@ -126,9 +126,12 @@ function AdminPageContent() {
   // After a break-glass reset the account has a temporary password. Take the administrator straight to the place
   // where they choose their own, instead of letting them work on a password that was shared with someone.
   const mustChangePassword = Boolean(currentUser?.must_change_password);
+  // The same applies when the operator requires two-step sign-in and this account has not set it up yet: the server
+  // refuses every other administrator action until it is on, so show only the page where it is set up.
+  const mustEnrollMfa = Boolean(currentUser?.must_enroll_mfa);
   useEffect(() => {
-    if (mustChangePassword && activeTab !== "security") router.replace("/admin?tab=security");
-  }, [mustChangePassword, activeTab, router]);
+    if ((mustChangePassword || mustEnrollMfa) && activeTab !== "security") router.replace("/admin?tab=security");
+  }, [mustChangePassword, mustEnrollMfa, activeTab, router]);
   const [pendingInstitutions, setPendingInstitutions] = useState<InstitutionRecord[]>([]);
   const [approvedInstitutions, setApprovedInstitutions] = useState<InstitutionRecord[]>([]);
   const [suspendedInstitutions, setSuspendedInstitutions] = useState<InstitutionRecord[]>([]);
@@ -248,11 +251,17 @@ function AdminPageContent() {
 
   useEffect(() => {
     if (!currentUser) return; // Wait until auth provider confirms super_admin
+    if (mustEnrollMfa) {
+      // The server would refuse these requests, and the Security page needs none of this data: show it now and
+      // load everything once two-step sign-in is on.
+      setLoading(false);
+      return;
+    }
     if (hasFetchedRef.current) return; // Prevent re-load on background user re-verify
     hasFetchedRef.current = true;
     void loadAdminData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentUser]);
+  }, [currentUser, mustEnrollMfa]);
 
   useEffect(() => {
     const missing = (TAB_SECTIONS[activeTab] ?? []).filter((section) => !loadedRef.current.has(section));

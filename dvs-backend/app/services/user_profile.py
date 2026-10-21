@@ -4,6 +4,7 @@ from app.models.billing import InstitutionSubscription
 from app.models.enums import UserRole
 from app.models.institution import Institution
 from app.models.user import User
+from app.services.mfa_policy import mfa_enrollment_required
 from app.services.user_access import get_active_delegation, get_effective_role
 
 
@@ -60,4 +61,5 @@ def build_current_user_payload(db: Session, user: User) -> dict:
         "terms_agreed": terms_agreed,
         "must_change_password": must_change_password,
         "mfa_enabled": bool(getattr(user, "mfa_enabled", False)),
+        "must_enroll_mfa": mfa_enrollment_required(user),
     }

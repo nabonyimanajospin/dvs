@@ -11,6 +11,7 @@ from app.core.security import decode_session_token
 from app.models.enums import InstitutionStatus, UserRole
 from app.models.institution import Institution
 from app.models.user import User
+from app.services.mfa_policy import MFA_REQUIRED_MESSAGE, mfa_enrollment_required
 
 
 def extract_bearer_or_cookie(request: Request, cookie_name: str) -> str | None:
@@ -90,6 +91,8 @@ def require_roles(*roles: UserRole):
 
         if get_effective_role(db, user) not in roles:
             raise HTTPException(status_code=403, detail="Insufficient permissions")
+        if mfa_enrollment_required(user):
+            raise HTTPException(status_code=403, detail=MFA_REQUIRED_MESSAGE)
         return user
 
     return role_checker
@@ -110,6 +113,8 @@ def require_active_institution_user(
         raise HTTPException(status_code=403, detail="User account is inactive")
 
     if user.role == UserRole.super_admin:
+        if mfa_enrollment_required(user):
+            raise HTTPException(status_code=403, detail=MFA_REQUIRED_MESSAGE)
         return user
 
     if getattr(user, "must_change_password", False):

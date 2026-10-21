@@ -213,6 +213,9 @@ class Settings(BaseSettings):
     ENABLE_PAYMENT_TRIAL_MODULE: bool = True
     # When true, restart overwrites the super-admin password from SUPER_ADMIN_PASSWORD.
     FORCE_SUPER_ADMIN_PASSWORD_RESET: bool = False
+    # Platform administrators must set up two-step sign-in before doing anything else (see services/mfa_policy.py).
+    # Off by default (laptops, tests); the production Docker stack turns it on.
+    REQUIRE_SUPER_ADMIN_MFA: bool = False
 
     # -------------------------------------------------------------------------
     # Google OAuth

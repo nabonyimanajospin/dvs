@@ -28,7 +28,10 @@ mailbox. The only way back is through the server itself, which proves the person
 4. The screen shows a **temporary password once**. Copy it. It is not stored anywhere in plain text.
 5. Sign in to the console with it. The console takes you straight to **Security**, where you must choose your own
    password before doing anything else. Other devices are signed out.
-6. If two-factor sign-in was switched off with `--reset-mfa`, turn it on again in **Security**.
+6. If two-factor sign-in was switched off with `--reset-mfa`, turn it on again in **Security**. When the platform requires
+   two-step sign-in (`REQUIRE_SUPER_ADMIN_MFA`, on by default in the production stack), the console does this for you: until it is
+   on, you can only reach **Security**, and every other administrator action is refused. Keep the 10 recovery codes it shows
+   you somewhere safe, away from your phone; each works once if the authenticator is ever lost.
 
 ## What the tool does, and what it does not do
 
