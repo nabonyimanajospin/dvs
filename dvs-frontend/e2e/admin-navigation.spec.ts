@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 test("admin sections remain reachable and follow browser history", async ({ page, context, isMobile }) => {
-  await context.addCookies([{ name: "access_token", value: "test.access.token", url: "http://localhost:3100" }]);
+  await context.addCookies([{ name: "access_token", value: "test.access.token", url: "http://localhost:3000" }]);
   await page.route("**/api/v1/**", async route => {
     const path = new URL(route.request().url()).pathname;
     const data = path.endsWith("/auth/me")
@@ -33,7 +33,7 @@ test("admin sections remain reachable and follow browser history", async ({ page
 });
 
 test("archived institutions tab is in the admin nav and renders", async ({ page, context, isMobile }) => {
-  await context.addCookies([{ name: "access_token", value: "test.access.token", url: "http://localhost:3100" }]);
+  await context.addCookies([{ name: "access_token", value: "test.access.token", url: "http://localhost:3000" }]);
   await page.route("**/api/v1/**", async route => {
     const path = new URL(route.request().url()).pathname;
     const data = path.endsWith("/auth/me")
@@ -53,7 +53,7 @@ test("archived institutions tab is in the admin nav and renders", async ({ page,
 });
 
 test("archived institution row offers Restore with a confirmation", async ({ page, context }) => {
-  await context.addCookies([{ name: "access_token", value: "test.access.token", url: "http://localhost:3100" }]);
+  await context.addCookies([{ name: "access_token", value: "test.access.token", url: "http://localhost:3000" }]);
   const row = { id: "arch-1", name: "Archived Test College", code: "ARCH1", official_email: "a@example.org", status: "archived", created_at: "2026-01-01T00:00:00" };
   await page.route("**/api/v1/**", async route => {
     const path = new URL(route.request().url()).pathname;
@@ -73,7 +73,7 @@ test("archived institution row offers Restore with a confirmation", async ({ pag
 });
 
 test("audit filters are applied by the API and the CSV export follows them", async ({ page, context }) => {
-  await context.addCookies([{ name: "access_token", value: "test.access.token", url: "http://localhost:3100" }]);
+  await context.addCookies([{ name: "access_token", value: "test.access.token", url: "http://localhost:3000" }]);
   const log = (id: number, action: string) => ({
     id, actor_user_id: null, actor_role: "super_admin", action, target_type: "institution",
     target_id: "inst-2", metadata_json: null, created_at: "2026-10-06T10:00:00", chain_hash: null,

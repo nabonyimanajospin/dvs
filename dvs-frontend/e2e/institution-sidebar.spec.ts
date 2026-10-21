@@ -162,7 +162,7 @@ test("auditors cannot reach template management from a direct URL", async ({ pag
 
   await page.goto("/dashboard/templates");
 
-  await expect(page).toHaveURL("http://localhost:3000/dashboard");
+  await expect(page).toHaveURL(/\/dashboard$/);
   await expect(page.getByRole("navigation", { name: "Dashboard sections" }).getByRole("link", { name: "Templates" })).toHaveCount(0);
 });
 
