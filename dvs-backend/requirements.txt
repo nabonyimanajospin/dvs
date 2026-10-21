@@ -12,17 +12,16 @@ argon2-cffi==25.1.0
 bcrypt==4.0.1
 python-multipart==0.0.31
 qrcode[pil]==7.4.2
-Pillow>=10.3,<13  # photo and scan intake (also needed by qrcode)
-pypdf==6.16.1
+Pillow==13.0.0  # photo and scan intake (also needed by qrcode)
+pypdf==6.19.0
 reportlab==4.4.5
 email-validator==2.2.0
 httpx==0.28.1
-pytest==9.0.3
 redis==5.0.1
 minio==7.2.7
 sentry-sdk[fastapi]==2.19.2
 python-json-logger==2.0.7
 stripe==11.4.0
 psutil==6.0.0
-boto3>=1.34.0
-apscheduler>=3.10.4
+boto3==1.43.98
+apscheduler==3.11.3

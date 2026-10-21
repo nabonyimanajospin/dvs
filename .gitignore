@@ -37,6 +37,7 @@ Running.txt
 *secrets*
 *.txt
 !requirements.txt
+!requirements-dev.txt
 !Running.txt.example
 
 # TypeScript build cache
