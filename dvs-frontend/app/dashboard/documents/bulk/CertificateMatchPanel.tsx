@@ -458,7 +458,7 @@ export default function CertificateMatchPanel({ role }: Props) {
             </div>
           )}
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <Link href="/dashboard/students" className="text-sm font-medium text-brand-700 underline">Open the student register</Link>
+            <Link href="/dashboard/students" className="tap text-sm font-medium text-brand-700 underline">Open the student register</Link>
             {recipientCount > 0 && (
               <span className="text-sm text-slate-600">Matching against {recipientCount} selected student{recipientCount === 1 ? "" : "s"}</span>
             )}

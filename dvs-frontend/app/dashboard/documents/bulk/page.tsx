@@ -267,7 +267,7 @@ export default function BulkDocumentIssuancePage() {
               </a>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2 text-xs">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 text-xs">
               <div className="rounded-lg border border-emerald-200 bg-white p-3 space-y-2">
                 <span className="inline-flex items-center gap-1 rounded bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-800 uppercase tracking-wide text-[11px]">
                   ✓ Mandatory Columns (Required)
@@ -298,7 +298,7 @@ export default function BulkDocumentIssuancePage() {
             </p>
           </div>
 
-          <div className="grid gap-6 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-sm font-medium text-slate-900">CSV File *</label>
               <input

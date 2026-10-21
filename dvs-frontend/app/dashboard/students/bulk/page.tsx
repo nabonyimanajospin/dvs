@@ -114,7 +114,7 @@ export default function BulkImportStudentsPage() {
         {result && (
           <div className="space-y-4">
             {/* Summary cards */}
-            <div className="grid gap-4 sm:grid-cols-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-center">
                 <p className="text-2xl font-bold text-slate-800">{result.total}</p>
                 <p className="text-xs text-slate-500 mt-1">Total Rows</p>

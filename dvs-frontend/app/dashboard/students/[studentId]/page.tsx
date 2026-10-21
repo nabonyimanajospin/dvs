@@ -226,7 +226,7 @@ export default function StudentDetailPage({ params }: { params: Promise<{ studen
           />
 
           {/* Quick Metrics Bar */}
-          <div className="mt-4 grid gap-3 sm:grid-cols-3">
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="rounded-lg border border-brand-100 bg-brand-50/60 p-3">
               <span className="text-xs font-semibold uppercase tracking-[0.06em] text-brand-700">Level & Program</span>
               <p className="mt-1 text-sm font-semibold text-slate-900">{profile.level || "Standard"} — {profile.program || "Unassigned"}</p>
@@ -248,15 +248,15 @@ export default function StudentDetailPage({ params }: { params: Promise<{ studen
             <h2 className="text-base font-semibold text-slate-900 mb-4">Student Profile & Personal Metadata</h2>
             {canWrite ? (
               <form className="grid gap-4" onSubmit={handleSave}>
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <TextField label="Student Number *" value={form.student_number} onChange={(v) => setF("student_number", v)} required />
                   <TextField label="Full Name *" value={form.full_name} onChange={(v) => setF("full_name", v)} required />
                 </div>
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <TextField label="Program / Course" value={form.program} onChange={(v) => setF("program", v)} placeholder="e.g. BSc Computer Science" />
                   <TextField label="Department" value={form.department} onChange={(v) => setF("department", v)} placeholder="e.g. School of Computing" />
                 </div>
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
                     <label className="mb-1 block text-sm font-medium text-slate-900">Level</label>
                     <select className="input" value={form.level} onChange={(e) => setF("level", e.target.value)}>
@@ -266,11 +266,11 @@ export default function StudentDetailPage({ params }: { params: Promise<{ studen
                   </div>
                   <TextField label="National ID" value={form.national_id} onChange={(v) => setF("national_id", v)} placeholder="Optional" />
                 </div>
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <TextField label="Enrollment Year" value={form.enrollment_year} onChange={(v) => setF("enrollment_year", v)} type="number" min={1900} max={new Date().getFullYear() + 1} />
                   <TextField label="Graduation Year" value={form.graduation_year} onChange={(v) => setF("graduation_year", v)} type="number" placeholder="e.g. 2026" />
                 </div>
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <TextField label="Email" value={form.email} onChange={(v) => setF("email", v)} type="email" placeholder="Optional" />
                   <TextField label="Phone" value={form.phone} onChange={(v) => setF("phone", v)} placeholder="Optional" />
                 </div>
@@ -283,7 +283,7 @@ export default function StudentDetailPage({ params }: { params: Promise<{ studen
                 </div>
               </form>
             ) : (
-              <dl className="grid gap-4 text-sm sm:grid-cols-2">
+              <dl className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
                 {[
                   ["Student Number", profile.student_number],
                   ["Program", profile.program],

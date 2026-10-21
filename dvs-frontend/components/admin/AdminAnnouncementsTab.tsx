@@ -59,7 +59,7 @@ export default function AdminAnnouncementsTab() {
       <form onSubmit={preparePublish} className="mt-5 space-y-4">
         <div><label className="label" htmlFor="announcement-title">Title</label><input id="announcement-title" className="input" value={title} onChange={e => setTitle(e.target.value)} required minLength={3} maxLength={160} disabled={busy} /></div>
         <div><label className="label" htmlFor="announcement-body">Message</label><textarea id="announcement-body" className="input min-h-28" value={body} onChange={e => setBody(e.target.value)} required minLength={10} maxLength={5000} disabled={busy} /></div>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div><label className="label" htmlFor="announcement-severity">How serious is it?</label>
             <select id="announcement-severity" className="input bg-white" value={severity} onChange={e => setSeverity(e.target.value as AnnouncementSeverity)} disabled={busy}>
               <option value="info">Information: news or a small change</option>

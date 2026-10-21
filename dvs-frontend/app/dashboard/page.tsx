@@ -167,11 +167,11 @@ export default function DashboardPage() {
 
         <h2 className="font-sans text-lg font-semibold text-slate-900">Document overview</h2>
         {loading ? (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 stagger-children">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 stagger-children">
             <StatCardSkeleton /><StatCardSkeleton /><StatCardSkeleton /><StatCardSkeleton />
           </div>
         ) : stats ? (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 stagger-children">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 stagger-children">
             {/* Total */}
             <div className="stat-card animate-slide-up">
               <div className="absolute inset-x-0 top-0 h-0.5 rounded-t-lg bg-brand-400" />
@@ -235,7 +235,7 @@ export default function DashboardPage() {
         {!loading && (
           <div>
             <h2 className="mb-3 text-sm font-semibold text-slate-700">Common tasks</h2>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {quickLinks.map((item) => {
                 const Icon = item.icon;
                 return (
@@ -285,7 +285,7 @@ export default function DashboardPage() {
               </div>
               <Link
                 href="/dashboard/documents"
-                className="shrink-0 text-xs font-semibold text-brand-700 hover:text-brand-900 transition-colors"
+                className="tap shrink-0 text-xs font-semibold text-brand-700 hover:text-brand-900 transition-colors"
               >
                 View all →
               </Link>

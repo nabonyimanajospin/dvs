@@ -268,7 +268,7 @@ export default function VerificationResultCard({
       </header>
 
       {/* The record: what was looked up and who issued it */}
-      <dl className="grid gap-x-8 gap-y-4 border-b border-slate-200 px-5 py-5 sm:grid-cols-2 sm:px-6">
+      <dl className="grid grid-cols-1 gap-x-8 gap-y-4 border-b border-slate-200 px-5 py-5 sm:grid-cols-2 sm:px-6">
         <div className="min-w-0">
           <dt className="text-xs font-semibold uppercase tracking-[0.06em] text-slate-500">Document ID</dt>
           <dd className="mt-1 break-all font-mono text-sm font-semibold text-slate-900">{data.public_document_id}</dd>

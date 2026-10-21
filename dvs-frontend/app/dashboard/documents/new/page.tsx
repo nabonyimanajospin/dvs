@@ -495,8 +495,8 @@ function RegisterDocumentWizardPage() {
         {!registeredDoc && (
           <div className="mb-8">
             <div className="flex items-center justify-between mb-4">
-              <Link href="/dashboard" className="text-sm text-slate-400 hover:text-brand-700 transition-colors">← Dashboard</Link>
-              <Link href="/dashboard/documents" className="text-sm text-slate-400 hover:text-brand-700 transition-colors">All Documents →</Link>
+              <Link href="/dashboard" className="tap text-sm text-slate-400 hover:text-brand-700 transition-colors">← Dashboard</Link>
+              <Link href="/dashboard/documents" className="tap text-sm text-slate-400 hover:text-brand-700 transition-colors">All Documents →</Link>
             </div>
 
             {/* Primary Registration Choice (One by One vs. Bulk) */}
@@ -518,7 +518,7 @@ function RegisterDocumentWizardPage() {
             />
 
             <div className="mb-4 rounded-lg border border-brand-200 bg-brand-50 p-5">
-              <div className="grid gap-4 lg:grid-cols-[1fr_320px] lg:items-center">
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_320px] lg:items-center">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-[0.06em] text-brand-700">Start here</p>
                   <h2 className="mt-2 text-lg font-bold text-slate-900">Upload the certificate or document PDF</h2>
@@ -546,7 +546,7 @@ function RegisterDocumentWizardPage() {
               </div>
             </div>
 
-            <div className="grid gap-3 md:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
               <div className={`rounded-lg border p-4 ${step === 1 ? "border-brand-300 bg-brand-50" : "border-slate-200 bg-white"}`}>
                 <p className="text-xs font-semibold uppercase tracking-[0.06em] text-brand-700">Step 1</p>
                 <p className="mt-2 text-sm font-semibold text-slate-900">Identify the holder</p>
@@ -655,7 +655,7 @@ function RegisterDocumentWizardPage() {
               <div className="space-y-4">
                 <p className="text-sm text-slate-500 mb-2">This will create a new student profile and link it to the document.</p>
                 <TextField label="Full Name *" value={newStudent.full_name} onChange={(v) => setNewStudent(p => ({...p, full_name: v}))} placeholder="e.g. Jean Pierre Habimana" />
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <TextField label="Student Number *" value={newStudent.student_number} onChange={(v) => setNewStudent(p => ({...p, student_number: v}))} placeholder="e.g. 2300123" />
                   <TextField label="Email (Optional)" type="email" value={newStudent.email} onChange={(v) => setNewStudent(p => ({...p, email: v}))} placeholder="For OTP verification" />
                 </div>
@@ -686,7 +686,7 @@ function RegisterDocumentWizardPage() {
             <p className="mb-4 text-sm text-slate-500">Enter the information a verifier should see when they scan or search this document.</p>
             <div className="space-y-4">
               
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-sm font-medium text-slate-800">Document Type *</label>
                   <select

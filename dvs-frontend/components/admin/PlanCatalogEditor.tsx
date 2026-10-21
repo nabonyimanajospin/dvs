@@ -68,7 +68,7 @@ export default function PlanCatalogEditor() {
         Changes apply to everyone straight away. A higher plan can never cost less or allow fewer documents than the one below it.
       </p>
       {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
-      <div className="mt-3 grid gap-3 md:grid-cols-3">
+      <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
         {plans.map((plan) => {
           const draft = drafts[plan.slug];
           if (!draft) return null;

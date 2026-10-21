@@ -84,7 +84,7 @@ export default function TemplatesPage() {
             <Link href="/dashboard/templates/new" className="btn btn-primary">Create Template</Link>
           </div>
         ) : (
-          <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
             {templates.map(t => (
               <div key={t.id} className="card flex flex-col justify-between">
                 <div>

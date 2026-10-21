@@ -66,7 +66,7 @@ export default function StudentsPage() {
             }
           />
 
-          <div className="grid gap-3 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
             <div className="rounded-lg border border-brand-100 bg-brand-50 p-4">
               <p className="text-xs font-semibold uppercase tracking-[0.06em] text-brand-700">Best path</p>
               <p className="mt-2 text-sm font-semibold text-slate-900">Register holder first</p>

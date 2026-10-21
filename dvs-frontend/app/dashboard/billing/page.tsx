@@ -303,7 +303,7 @@ function InstitutionBillingPageContent() {
         </div>
 
         {/* Usage */}
-        <div className="grid gap-5 rounded-lg border border-slate-200 bg-white p-5 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-5 rounded-lg border border-slate-200 bg-white p-5 sm:grid-cols-2">
           <div className="space-y-1">
             <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">Current plan</p>
             <p className="text-xl font-bold text-slate-900">{data.plan.name}</p>
@@ -341,7 +341,7 @@ function InstitutionBillingPageContent() {
               MoMo&quot; to report your payment — your account will be unlocked after admin confirms.
             </p>
           </div>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {data.available_plans.map((plan) => (
               <PlanCard
                 key={plan.slug}

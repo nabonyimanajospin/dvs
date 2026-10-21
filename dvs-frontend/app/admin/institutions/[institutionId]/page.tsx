@@ -273,7 +273,7 @@ function InstitutionDetailPageContent({ params }: { params: Promise<{ institutio
         <InstitutionSupportView key={institutionId} institutionId={institutionId} />
 
         {/* Stats */}
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div className="stat-card">
             <p className="text-[0.7rem] font-semibold uppercase tracking-[0.06em] text-slate-500">Total Documents</p>
             <p className="mt-2 text-3xl font-bold text-slate-900 tabular-nums">{detail.stats.documents}</p>

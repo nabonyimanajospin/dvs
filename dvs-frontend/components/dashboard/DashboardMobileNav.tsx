@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
 import { useDashboardAuth } from "@/lib/dashboard-auth";
 import { useInstitutionSettings } from "@/lib/hooks/useInstitutionSettings";
@@ -15,6 +15,7 @@ export default function DashboardMobileNav() {
   const { user } = useDashboardAuth();
   const { holderLabelPlural } = useInstitutionSettings();
   const effectiveRole = getEffectiveRole(user);
+  const navRef = useRef<HTMLElement>(null);
   const items = useMemo(
     () => getDashboardNavItems(effectiveRole, holderLabelPlural),
     [effectiveRole, holderLabelPlural],
@@ -26,8 +27,15 @@ export default function DashboardMobileNav() {
     }
   }, [items, router]);
 
+  // The strip scrolls sideways on a phone; bring the current section into view so it is never hidden off the edge.
+  useEffect(() => {
+    const current = navRef.current?.querySelector<HTMLElement>('[aria-current="page"]');
+    current?.scrollIntoView({ inline: "center", block: "nearest" });
+  }, [pathname, items]);
+
   return (
     <nav
+      ref={navRef}
       aria-label="Dashboard sections"
       className="scroll-fade-x flex gap-2 border-b border-slate-200 bg-white px-3 py-2 lg:hidden"
     >

@@ -81,7 +81,7 @@ export default function TrustPage() {
         <h2 className="font-display mt-3 text-3xl font-semibold text-[var(--ddvs-ink)]">
           How credentials are protected
         </h2>
-        <div className="mt-12 grid gap-px bg-slate-200 sm:grid-cols-2">
+        <div className="mt-12 grid grid-cols-1 gap-px bg-slate-200 sm:grid-cols-2">
           {CONTROLS.map((item) => (
             <div key={item.title} className="bg-[var(--ddvs-paper)] p-8">
               <h3 className="font-display text-lg font-semibold text-[var(--ddvs-ink)]">
@@ -180,7 +180,7 @@ export default function TrustPage() {
       </section>
 
       <section className="border-y border-slate-200 bg-white">
-        <div className="mx-auto grid max-w-6xl gap-12 px-6 py-16 sm:px-8 lg:grid-cols-2 lg:px-10">
+        <div className="mx-auto grid grid-cols-1 max-w-6xl gap-12 px-6 py-16 sm:px-8 lg:grid-cols-2 lg:px-10">
           <div>
             <p className="text-[0.7rem] font-semibold uppercase tracking-[0.08em] text-brand-700">
               Scope
@@ -244,7 +244,7 @@ export default function TrustPage() {
         <h2 className="font-display mt-3 text-3xl font-semibold text-[var(--ddvs-ink)]">
           Additional safeguards
         </h2>
-        <div className="mt-10 grid gap-8 sm:grid-cols-3">
+        <div className="mt-10 grid grid-cols-1 gap-8 sm:grid-cols-3">
           <div>
             <h3 className="font-display text-base font-semibold text-[var(--ddvs-ink)]">
               Maker–checker issuance

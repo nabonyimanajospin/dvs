@@ -104,7 +104,7 @@ function DocumentView() {
             </p>
           )}
 
-          <dl className="grid gap-4 sm:grid-cols-3">
+          <dl className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <Fact label="Department">{doc.department}</Fact>
             <Fact label="Year">{doc.issue_year}</Fact>
             <Fact label="Grade or class">{doc.grade_class ?? "—"}</Fact>

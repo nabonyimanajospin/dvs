@@ -56,7 +56,7 @@ export default function AdminPasswordCard() {
       ) : (
         <p className="text-sm text-slate-600">Change the password you use to sign in to the platform console. Other devices are signed out when you do.</p>
       )}
-      <form onSubmit={submit} className="grid gap-3 sm:grid-cols-3">
+      <form onSubmit={submit} className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div>
           <label htmlFor="admin-current-password" className="mb-1 block text-xs font-semibold text-slate-700">{temporary ? "Temporary password" : "Current password"}</label>
           <input id="admin-current-password" type="password" autoComplete="current-password" className="input w-full" value={current} onChange={(e) => setCurrent(e.target.value)} required />

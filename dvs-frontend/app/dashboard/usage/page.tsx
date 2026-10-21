@@ -96,7 +96,7 @@ export default function UsagePage() {
             {limited ? (
               <>
                 <Meter used={allowance.used} limit={allowance.limit} label="Documents issued" />
-                <div className="grid gap-3 sm:grid-cols-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div className="rounded-lg bg-slate-50 p-4">
                     <p className="text-xs text-slate-500">Left to issue</p>
                     <p className={`text-3xl font-bold ${(allowance.remaining ?? 0) === 0 ? "text-red-600" : "text-slate-900"}`}>{allowance.remaining}</p>

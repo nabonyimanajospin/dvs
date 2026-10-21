@@ -91,7 +91,7 @@ export default function RegisterStudentPage() {
         </div>
 
         <form className="mt-6 grid gap-4" onSubmit={onSubmit}>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <TextField
               label="Full Name *"
               value={form.full_name}
@@ -108,7 +108,7 @@ export default function RegisterStudentPage() {
             />
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-sm font-medium">Level *</label>
               <select
@@ -135,7 +135,7 @@ export default function RegisterStudentPage() {
             Everything below is optional. If you leave the student number empty, the system gives the next one itself (for example the second student gets number 00002).
           </p>
 
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <TextField
               label="Student Number"
               value={form.student_number}
@@ -150,7 +150,7 @@ export default function RegisterStudentPage() {
             />
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <TextField
               label="National ID"
               value={form.national_id}
@@ -165,7 +165,7 @@ export default function RegisterStudentPage() {
             />
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <TextField
               label="Enrollment Year"
               value={form.enrollment_year}

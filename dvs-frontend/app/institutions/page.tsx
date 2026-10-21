@@ -55,7 +55,7 @@ export default function InstitutionsDirectoryPage() {
     <div className="container-page">
       <div className="mx-auto max-w-4xl space-y-6">
         <div className="mb-2">
-          <Link href="/" className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-brand-700 transition-colors">
+          <Link href="/" className="tap inline-flex items-center gap-1 text-sm text-slate-500 hover:text-brand-700 transition-colors">
             ← Back to Home
           </Link>
         </div>
@@ -71,14 +71,14 @@ export default function InstitutionsDirectoryPage() {
           <input
             type="text"
             className="input w-full"
-            placeholder="Search institution by name or code (e.g. RTB, UR)..."
+            placeholder="Search by name or code (e.g. RTB)"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
 
         {loading && (
-          <div className="grid gap-4 sm:grid-cols-2" role="status" aria-label="Loading institutions">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2" role="status" aria-label="Loading institutions">
             {[...Array(4)].map((_, i) => (
               <CardSkeleton key={i} />
             ))}
@@ -118,11 +118,11 @@ export default function InstitutionsDirectoryPage() {
               <span>{filtered.length} approved institution{filtered.length !== 1 ? "s" : ""}</span>
               <span>Registry Status: Active</span>
             </div>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {filtered.map((inst) => (
                 <div
                   key={inst.code}
-                  className="group flex items-center gap-4 rounded-lg border border-slate-200 bg-white px-5 py-4 shadow-sm transition-all duration-200 hover:border-brand-400 hover:shadow-md hover:-translate-y-0.5"
+                  className="group flex min-w-0 items-center gap-4 rounded-lg border border-slate-200 bg-white px-5 py-4 shadow-sm transition-all duration-200 hover:border-brand-400 hover:shadow-md hover:-translate-y-0.5"
                 >
                   <InstitutionLogo
                     logoUrl={inst.logo_url}
@@ -138,12 +138,12 @@ export default function InstitutionsDirectoryPage() {
                         href={inst.website}
                         target="_blank"
                         rel="noreferrer"
-                        className="text-sm font-bold text-brand-700 hover:underline truncate block"
+                        className="tap block break-words text-sm font-bold text-brand-700 hover:underline"
                       >
                         {inst.name}
                       </a>
                     ) : (
-                      <p className="text-sm font-bold text-slate-900 truncate">{inst.name}</p>
+                      <p className="break-words text-sm font-bold text-slate-900">{inst.name}</p>
                     )}
                     <p className="font-mono text-xs text-slate-400 mt-0.5">{inst.code}</p>
                     <div className="mt-1 flex flex-wrap gap-1.5">

@@ -246,7 +246,7 @@ function VerifyDetailPageContent() {
       <div className="mx-auto w-full max-w-2xl space-y-5 animate-fade-in">
         <Link
           href="/verify"
-          className="inline-flex items-center gap-1 text-sm font-medium text-slate-500 transition-colors hover:text-brand-700 print:hidden"
+          className="tap inline-flex items-center gap-1 text-sm font-medium text-slate-500 transition-colors hover:text-brand-700 print:hidden"
         >
           ← Verify another
         </Link>

@@ -133,7 +133,7 @@ export default function PricingSelectionModal({ isOpen, onClose, defaultTier = "
         {loading ? <div role="status" aria-label="Loading plan options"><CardSkeleton /></div> : tiers.length > 0 && (
           <fieldset disabled={submitting || pending} className="space-y-4 disabled:opacity-70">
             <legend className="sr-only">Plan and billing period</legend>
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               {tiers.map((tier) => {
                 const price = selectedInterval === "annual" ? tier.price_rwf_annual : tier.price_rwf_monthly;
                 const quota = selectedInterval === "annual" ? tier.doc_quota_annual : tier.doc_quota_monthly;
@@ -170,7 +170,7 @@ export default function PricingSelectionModal({ isOpen, onClose, defaultTier = "
               <form onSubmit={(event) => void handleClaimSubmit(event)} className="rounded-lg border border-slate-200 p-4 space-y-4">
                 <h3 className="font-bold text-slate-900">Report your completed payment</h3>
                 <fieldset disabled={submitting} className="space-y-3">
-                  <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <label className="block text-xs font-semibold text-slate-700">Transaction reference <input autoFocus required minLength={2} maxLength={100} value={momoReference} onChange={(event) => setMomoReference(event.target.value)} className="input mt-1 w-full font-mono" /></label>
                     <label className="block text-xs font-semibold text-slate-700">Payer name <input required maxLength={150} value={payerName} onChange={(event) => setPayerName(event.target.value)} className="input mt-1 w-full" /></label>
                   </div>

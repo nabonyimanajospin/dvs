@@ -234,7 +234,7 @@ export default function HomePage() {
 
       {/* ── TRUST PILLARS ────────────────────────────────────────────────── */}
       <section className="border-b border-slate-200 bg-white">
-        <div className="mx-auto grid max-w-6xl gap-0 px-6 sm:grid-cols-3 sm:px-8 lg:px-10">
+        <div className="mx-auto grid grid-cols-1 max-w-6xl gap-0 px-6 sm:grid-cols-3 sm:px-8 lg:px-10">
           {ASSURANCES.map((item, i) => (
             <div
               key={item.title}
@@ -270,7 +270,7 @@ export default function HomePage() {
             </p>
           </div>
 
-        <ol className="mt-14 grid gap-10 sm:grid-cols-3 sm:gap-8">
+        <ol className="mt-14 grid grid-cols-1 gap-10 sm:grid-cols-3 sm:gap-8">
           {STEPS.map((step) => (
             <li key={step.n} className="relative">
               <span className="font-display text-4xl font-semibold text-brand-700/25">{step.n}</span>
@@ -285,7 +285,7 @@ export default function HomePage() {
 
       {/* ── COVERAGE + STATS ─────────────────────────────────────────────── */}
       <section className="border-y border-slate-200 bg-white">
-        <div className="mx-auto grid max-w-6xl gap-12 px-6 py-20 sm:px-8 lg:grid-cols-2 lg:gap-16 lg:px-10">
+        <div className="mx-auto grid grid-cols-1 max-w-6xl gap-12 px-6 py-20 sm:px-8 lg:grid-cols-2 lg:gap-16 lg:px-10">
           <div>
             <p className="text-[0.7rem] font-semibold uppercase tracking-[0.08em] text-brand-700">
               Scope
@@ -358,7 +358,7 @@ export default function HomePage() {
           </h2>
         </div>
 
-        <div className="mt-12 grid gap-px bg-slate-200 sm:grid-cols-3">
+        <div className="mt-12 grid grid-cols-1 gap-px bg-slate-200 sm:grid-cols-3">
           <div className="bg-[var(--ddvs-paper)] p-8">
             <h3 className="font-display text-lg font-semibold text-[var(--ddvs-ink)]">
               Issuing institutions
@@ -370,7 +370,7 @@ export default function HomePage() {
             </p>
             <Link
               href="/register"
-              className="mt-6 inline-flex text-sm font-semibold text-brand-800 underline-offset-4 hover:underline"
+              className="tap mt-6 inline-flex text-sm font-semibold text-brand-800 underline-offset-4 hover:underline"
             >
               Apply to join the registry
             </Link>
@@ -385,7 +385,7 @@ export default function HomePage() {
             </p>
             <Link
               href="/verify"
-              className="mt-6 inline-flex text-sm font-semibold text-brand-800 underline-offset-4 hover:underline"
+              className="tap mt-6 inline-flex text-sm font-semibold text-brand-800 underline-offset-4 hover:underline"
             >
               Open public verification
             </Link>
@@ -400,7 +400,7 @@ export default function HomePage() {
             </p>
             <Link
               href="/verify"
-              className="mt-6 inline-flex text-sm font-semibold text-brand-800 underline-offset-4 hover:underline"
+              className="tap mt-6 inline-flex text-sm font-semibold text-brand-800 underline-offset-4 hover:underline"
             >
               Check a document
             </Link>
@@ -426,7 +426,7 @@ export default function HomePage() {
               </div>
               <Link
                 href="/institutions"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700 hover:text-brand-900 transition-colors shrink-0"
+                className="tap inline-flex items-center gap-1 text-xs font-semibold text-brand-700 hover:text-brand-900 transition-colors shrink-0"
               >
                 View all approved institutions ↗
               </Link>
@@ -517,7 +517,7 @@ export default function HomePage() {
       {/* ── FOOTER ───────────────────────────────────────────────────────── */}
       <footer className="border-t border-slate-800 bg-[var(--ddvs-ink)] px-6 py-14 text-white sm:px-8">
         <div className="mx-auto max-w-6xl">
-          <div className="grid gap-10 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-10 sm:grid-cols-3">
             <div>
               <BrandLogo href="/" variant="onDark" />
               <p className="mt-4 max-w-xs text-sm leading-relaxed text-white/55">

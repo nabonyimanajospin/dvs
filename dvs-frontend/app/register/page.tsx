@@ -225,7 +225,7 @@ export default function RegisterInstitutionPage() {
     <div className="container-page py-8">
       <div className="card mx-auto max-w-lg space-y-6 shadow-lg border border-slate-200">
         <div>
-          <Link href="/" className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-brand-700 transition-colors mb-3">
+          <Link href="/" className="tap inline-flex items-center gap-1 text-xs text-slate-500 hover:text-brand-700 transition-colors mb-3">
             ← Back to Home
           </Link>
           <PageHeader

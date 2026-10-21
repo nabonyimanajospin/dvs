@@ -145,7 +145,7 @@ export default function StudentLoginPage() {
           {step === "email" ? (
             <Link
               href="/"
-              className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-brand-700 transition-colors"
+              className="tap inline-flex items-center gap-1 text-sm text-slate-500 hover:text-brand-700 transition-colors"
             >
               ← Back to Home
             </Link>
@@ -156,7 +156,7 @@ export default function StudentLoginPage() {
                 setCode("");
                 setResendTimer(0);
               }}
-              className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-brand-700 transition-colors"
+              className="tap inline-flex items-center gap-1 text-sm text-slate-500 hover:text-brand-700 transition-colors"
             >
               ← Change Email
             </button>

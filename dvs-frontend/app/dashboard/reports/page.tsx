@@ -243,7 +243,7 @@ export default function ReportsPage() {
         </div>
 
         {loading && !report && (
-          <div className="grid gap-4 sm:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
             <CardSkeleton />
             <CardSkeleton />
             <CardSkeleton />
@@ -294,7 +294,7 @@ export default function ReportsPage() {
                   <EmptyState title="Nothing in this period" message="No documents were issued and none were checked. Try a longer period." />
                 ) : (
                   <>
-                    <div className="grid gap-4 md:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                       <BarList title="Issued, by type" rows={typeRows} empty="No documents were issued in this period." />
                       <BarList title="Issued, by department" rows={departmentRows} empty="No documents were issued in this period." />
                       <BarList title="Documents, by status" rows={statusRows} empty="No documents were issued in this period." />
