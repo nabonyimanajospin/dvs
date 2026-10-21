@@ -12,7 +12,7 @@
 1. **Environment Audit**: Ensure all required environment variables are configured (see `.env.example`). Production deployments will fail startup if default secrets are detected (`S03` enforcement).
 2. **Infrastructure Verification**:
    - PostgreSQL DB running on port `5432` with connection pool bounds.
-   - MinIO Object Storage running on port `9000` with bucket `dvs-storage`.
+   - The S3-compatible bucket (`MINIO_BUCKET`) exists, the access key can write to it, and `/health/ready` reports `object_store: ok`.
    - Redis Cache running on port `6379` with `AOF` persistence enabled.
 3. **Database Migration Verification**:
    ```bash

@@ -276,6 +276,8 @@ jobs:
         DVS_APP_DB_PASSWORD=ci-only-dvs-app-password-0001
         METRICS_TOKEN=ci-only-metrics-token-0001
         REDIS_PASSWORD=ci-only-redis-password-0001
+        MINIO_ENDPOINT=s3:9090
+        MINIO_SECURE=false
         MINIO_ACCESS_KEY=ci-minio-access-key
         MINIO_SECRET_KEY=ci-minio-secret-key-0001
         MINIO_BUCKET=dvs-storage

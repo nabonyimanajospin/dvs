@@ -10,7 +10,7 @@ The DDVS production stack is composed of:
 1. **Frontend**: Next.js App Router (React), compiled to static files and served with optimized rendering.
 2. **Backend**: FastAPI (Python 3.12-slim) running in a hardened container under a non-root system user.
 3. **Database**: PostgreSQL 16 for student profile storage, document records, signatures, and audit logs.
-4. **Storage**: local filesystem or MinIO/S3-compatible object store for original PDF documents.
+4. **Storage**: an S3-compatible object store (a managed bucket such as Cloudflare R2, Backblaze B2, AWS S3, Wasabi or DigitalOcean Spaces) for the PDFs and the daily audit anchors. The stack no longer runs its own storage server: MinIO stopped publishing Docker images, and a managed bucket survives losing the server and can use object lock. The local filesystem is for development only.
 5. **Caching/Rate-limiting**: Redis or local in-memory fallback.
 6. **Reverse Proxy / TLS**: Nginx serving as the edge router, SSL termination point, and static asset router.
 
@@ -72,8 +72,9 @@ UPLOAD_DIR=/app/storage
 QR_DIR=/app/storage/qr
 STAMPED_DIR=/app/storage/stamped
 LOGO_DIR=/app/storage/logos
-# Optional MinIO (set MINIO_ENDPOINT in backend .env — see dvs-backend/.env.example):
-# MINIO_ENDPOINT=minio:9000
+# Required in production: any S3-compatible storage (host name only, no https://; see .env.production.example).
+# MINIO_ENDPOINT=<account-id>.r2.cloudflarestorage.com
+# MINIO_SECURE=true
 # MINIO_ACCESS_KEY=...
 # MINIO_SECRET_KEY=...
 # MINIO_BUCKET=dvs-storage

@@ -262,6 +262,24 @@ def detailed_health() -> dict:
         db.close()
 
     checks["storage"] = "ok" if Path(settings.UPLOAD_DIR).exists() else "error"
+    if settings.MINIO_ENDPOINT:
+        # Really talk to the object store (write, read back, delete a tiny file), so a wrong endpoint, key or
+        # bucket shows up here at start-up instead of at the first upload.
+        try:
+            from app.services.storage import storage
+
+            probe_key = "health/readiness-probe"
+            store = storage()
+            store.save(probe_key, b"ok")
+            if store.read(probe_key) != b"ok":
+                raise RuntimeError("the object store returned different data than was written")
+            store.delete(probe_key)
+            checks["object_store"] = "ok"
+        except Exception:
+            import logging; logging.getLogger(__name__).exception("Object store readiness check failed")
+            checks["object_store"] = "error"
+    else:
+        checks["object_store"] = "not_configured"
     if settings.REDIS_URL:
         try:
             import redis as redis_lib

@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[2]
 REQUIRED_TO_START = {
     "POSTGRES_USER", "POSTGRES_PASSWORD", "SECRET_KEY", "SUPER_ADMIN_EMAIL", "SUPER_ADMIN_PASSWORD",
     "SIGNING_KEY_PASSWORD", "AUDIT_HMAC_KEY", "DVS_APP_DB_PASSWORD", "METRICS_TOKEN",
-    "REDIS_PASSWORD", "MINIO_ACCESS_KEY", "MINIO_SECRET_KEY",
+    "REDIS_PASSWORD", "MINIO_ENDPOINT", "MINIO_ACCESS_KEY", "MINIO_SECRET_KEY",
     "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM",
     "CORS_ORIGINS", "VERIFY_BASE_URL", "NEXT_PUBLIC_API_BASE_URL",
 }
@@ -35,3 +35,13 @@ def test_the_production_compose_file_keeps_the_database_and_backend_private():
     compose = (ROOT / "docker-compose.prod.yml").read_text(encoding="utf-8")
     published = re.findall(r"^\s+-\s+\"?(\d[\d.:]*:\d+)\"?\s*$", compose, re.M)
     assert not any(":5432" in port or ":8000" in port or ":6379" in port for port in published), published
+
+
+def test_the_production_compose_file_does_not_depend_on_an_image_that_can_vanish():
+    """MinIO stopped publishing Docker images and its pinned tag disappeared, which would have stopped any fresh deployment."""
+    compose = (ROOT / "docker-compose.prod.yml").read_text(encoding="utf-8")
+    images = re.findall(r"^\s+image:\s*(\S+)", compose, re.M)
+    assert images, "no images found"
+    assert not any("minio" in image.lower() for image in images), images
+    assert not any(image.endswith(":latest") or ":" not in image for image in images), f"pin every image: {images}"
+
