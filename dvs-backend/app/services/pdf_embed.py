@@ -1,7 +1,7 @@
 import io
 import re
 
-from pypdf import PdfReader, PdfWriter
+from pypdf import PdfReader, PdfWriter, Transformation
 from reportlab.lib.units import cm
 from reportlab.pdfgen import canvas
 
@@ -71,14 +71,38 @@ def stamp_box(page_width: float, page_height: float, position: str) -> tuple[flo
     return x, y, _BOX_W, _BOX_H
 
 
+def _visible_to_page_matrix(rotation: int, left: float, bottom: float, width: float, height: float) -> tuple[float, float, float, float, float, float]:
+    """Maps the page as a person sees it (upright, origin bottom-left) onto the page's stored coordinates.
+
+    A PDF page can be stored sideways with a "rotate" flag (landscape certificates and scans often are) and
+    can start away from (0, 0) or be cropped. The stamp is drawn on the visible page, so "bottom right"
+    is the corner the reader sees, whatever way the page is stored.
+    """
+    if rotation == 90:
+        return 0.0, 1.0, -1.0, 0.0, left + width, bottom
+    if rotation == 180:
+        return -1.0, 0.0, 0.0, -1.0, left + width, bottom + height
+    if rotation == 270:
+        return 0.0, -1.0, 1.0, 0.0, left, bottom + height
+    return 1.0, 0.0, 0.0, 1.0, left, bottom
+
+
 def _merge_overlay(pdf_bytes: bytes, draw) -> bytes:
-    """Draw on a transparent sheet the size of page 1 and merge it onto the first page."""
+    """Draw on a transparent sheet the size of the VISIBLE first page and merge it onto that page."""
     reader = PdfReader(io.BytesIO(pdf_bytes))
     writer = PdfWriter()
 
     first_page = reader.pages[0]
-    page_width = float(first_page.mediabox.width)
-    page_height = float(first_page.mediabox.height)
+    # The visible area is the crop box (the media box when there is none), turned by the page's rotation.
+    box = first_page.cropbox
+    left, bottom = float(box.left), float(box.bottom)
+    stored_width, stored_height = float(box.width), float(box.height)
+    rotation = int(first_page.rotation or 0) % 360
+    if rotation % 90:
+        rotation = 0
+    sideways = rotation in (90, 270)
+    page_width = stored_height if sideways else stored_width
+    page_height = stored_width if sideways else stored_height
 
     overlay_buffer = io.BytesIO()
     c = canvas.Canvas(overlay_buffer, pagesize=(page_width, page_height))
@@ -86,7 +110,8 @@ def _merge_overlay(pdf_bytes: bytes, draw) -> bytes:
     c.save()
     overlay_buffer.seek(0)
 
-    first_page.merge_page(PdfReader(overlay_buffer).pages[0])
+    matrix = _visible_to_page_matrix(rotation, left, bottom, stored_width, stored_height)
+    first_page.merge_transformed_page(PdfReader(overlay_buffer).pages[0], Transformation(matrix))
     writer.add_page(first_page)
     for page in reader.pages[1:]:
         writer.add_page(page)
