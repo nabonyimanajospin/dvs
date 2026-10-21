@@ -1,0 +1,14 @@
+# Used only by CI (and handy on a laptop): the production stack without nginx and TLS, with the two web
+# ports published on this machine so a test can reach them. Production itself does not use this file.
+#
+#   docker compose -f docker-compose.prod.yml -f docker-compose.ci.yml --env-file .env.ci up -d --build
+services:
+  backend:
+    ports:
+      - "127.0.0.1:8000:8000"
+  frontend:
+    ports:
+      - "127.0.0.1:3000:3000"
+  nginx:
+    # Needs real certificates, so it only starts when asked for: --profile edge
+    profiles: ["edge"]

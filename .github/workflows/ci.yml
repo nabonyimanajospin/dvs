@@ -141,10 +141,10 @@ jobs:
         pip install pip-audit==2.9.0
         pip-audit -r requirements.txt --no-deps --disable-pip --ignore-vuln PYSEC-2026-4298
 
-    - name: Set up Node.js 20
+    - name: Set up Node.js 22
       uses: actions/setup-node@v4
       with:
-        node-version: '20'
+        node-version: '22'
 
     - name: Audit frontend dependencies (production)
       working-directory: ./dvs-frontend
@@ -158,10 +158,10 @@ jobs:
     steps:
     - uses: actions/checkout@v4
     
-    - name: Set up Node.js 20
+    - name: Set up Node.js 22
       uses: actions/setup-node@v4
       with:
-        node-version: '20'
+        node-version: '22'
         cache: 'npm'
         cache-dependency-path: ./dvs-frontend/package-lock.json
         
@@ -248,3 +248,63 @@ jobs:
         severity: HIGH
         ignore-unfixed: true
         exit-code: "0"
+
+  # Starts the real production Docker Compose stack (database, redis, storage, backend, frontend) on a clean
+  # machine and checks that it works together. Without this, nothing proves the images actually start.
+  # Everything below is a throwaway test value; nothing here is a real secret.
+  stack-smoke:
+    name: Production stack starts and works (Docker Compose)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [backend-test, frontend-build]
+    env:
+      COMPOSE: docker compose -f docker-compose.prod.yml -f docker-compose.ci.yml --env-file .env.ci
+      CI_ADMIN_PASSWORD: ci-only-super-admin-password-0001
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Write the test-only environment file
+      run: |
+        cat > .env.ci <<EOF
+        POSTGRES_USER=dvs_ci
+        POSTGRES_PASSWORD=ci-only-postgres-password-0001
+        SECRET_KEY=ci-only-secret-key-0123456789abcdef0123456789
+        SUPER_ADMIN_EMAIL=admin@dvs.rw
+        SUPER_ADMIN_PASSWORD=${CI_ADMIN_PASSWORD}
+        SIGNING_KEY_PASSWORD=ci-only-signing-key-password-000001
+        AUDIT_HMAC_KEY=ci-only-audit-hmac-key-0123456789abcdef
+        DVS_APP_DB_PASSWORD=ci-only-dvs-app-password-0001
+        METRICS_TOKEN=ci-only-metrics-token-0001
+        REDIS_PASSWORD=ci-only-redis-password-0001
+        MINIO_ACCESS_KEY=ci-minio-access-key
+        MINIO_SECRET_KEY=ci-minio-secret-key-0001
+        MINIO_BUCKET=dvs-storage
+        NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:3000/api/v1
+        VERIFY_BASE_URL=http://127.0.0.1:3000/verify
+        CORS_ORIGINS=["http://127.0.0.1:3000"]
+        SMTP_HOST=smtp.invalid
+        SMTP_PORT=587
+        SMTP_USER=ci
+        SMTP_PASSWORD=ci-only
+        SMTP_FROM=noreply@example.org
+        SUPPORT_EMAIL=support@example.org
+        EOF
+
+    - name: Build and start the stack
+      run: $COMPOSE up -d --build
+
+    - name: Check that it works
+      run: python3 scripts/stack_smoke_test.py --production --admin-email admin@dvs.rw --admin-password "$CI_ADMIN_PASSWORD"
+
+    - name: The break-glass tool is inside the backend image
+      run: $COMPOSE exec -T backend python scripts/reset_super_admin_password.py --list
+
+    - name: Show what happened when something failed
+      if: failure()
+      run: |
+        $COMPOSE ps
+        $COMPOSE logs --no-color --tail=150
+
+    - name: Stop and clean up
+      if: always()
+      run: $COMPOSE down -v

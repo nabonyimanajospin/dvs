@@ -13,6 +13,7 @@ Last reviewed: 2026-10-21
 | Backend tests against a real PostgreSQL | 1008 passed, 0 skipped, 79% line coverage, 2026-10-21 (CI enforces a 75% floor) |
 | Frontend lint, unit tests, production build | 113 unit tests pass, build succeeds on Next 16.4.2, 2026-10-21 |
 | All 14 browser specs, desktop and phone | 96 passed, 12 skipped by design (desktop-only checks on phone), run the way CI runs them (production build), 2026-10-21 |
+| Production images build and the stack is checked in CI | `stack-smoke` job starts the production Docker Compose stack and runs `scripts/stack_smoke_test.py` (new 2026-10-21; confirm green on GitHub). Found and fixed on the way: the backend image lacked the `scripts` folder its own start-up needs, MinIO's health check used a tool the image may not have, and the backend trusted forwarded headers from any address |
 | Known-vulnerable dependencies | `pip-audit` and `npm audit --omit=dev` clean on 2026-10-21 apart from the one accepted item below; CI repeats both on every push |
 
 | Institution decision emails survive a mail outage | Approve, reject, request-info, suspend and reactivate queue their email in the same transaction as the decision; the outbox retries 3 times; SMTP has a 15 s timeout; tests in `tests/test_institution_emails.py`, 2026-10-21 |
@@ -25,7 +26,7 @@ Last reviewed: 2026-10-21
 | Item | What proves it |
 |------|----------------|
 | CI green on GitHub with the new checks | Push the branch and read the run (browser tests, audits, coverage, image scan are new) |
-| Production compose (`docker-compose.prod.yml`) starts and serves | Deploy to a Linux host with a test domain; note what broke |
+| Production compose on a real host with a real domain and TLS | Deploy to a Linux host with a test domain; note what broke (the compose stack itself is checked in CI without TLS) |
 | Backup and restore | Run `infra/backup/backup.sh` then `restore_drill.sh`; record time and result in `docs/BACKUP-RESTORE-DRILL.md` |
 | Load | Run `scripts/verify_load.py` against staging (budget: verify by ID p95 under 300 ms; the script exits 1 when missed). Login and 100-document batch still need their own runs. The older `load_test.py` and `locustfile.py` are not real load tests (in-process, wrong endpoint, demo users that do not exist) |
 | MFA required for the super admin | Not enforced yet. Needs a staged rollout (forced enrolment screen, not lockout) after a rehearsal of the break-glass procedure on a real instance |
@@ -33,4 +34,4 @@ Last reviewed: 2026-10-21
 | Real email delivery | Staging click-through with a real SMTP account |
 
 ## Known operating limits
-- Run a single backend instance. The scheduler and background threads run inside the web process, so a second instance would run jobs twice.
+- Run a single backend instance (background jobs run inside the web process). The scheduler and background threads run inside the web process, so a second instance would run jobs twice.
