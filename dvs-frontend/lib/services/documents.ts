@@ -197,9 +197,10 @@ export async function registerMatchedCertificates(
 }
 
 export async function downloadStampedDocumentsZip(publicDocumentIds: string[]): Promise<Blob> {
+  const csrf = getCsrfToken("/documents/bulk/download-stamped-zip");
   const res = await fetch(`${resolveApiBase()}/documents/bulk/download-stamped-zip`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...(csrf ? { "X-CSRF-Token": csrf } : {}) },
     credentials: "include",
     body: JSON.stringify({ public_document_ids: publicDocumentIds }),
   });

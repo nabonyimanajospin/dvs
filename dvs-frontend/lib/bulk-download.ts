@@ -1,4 +1,4 @@
-import { resolveApiBase } from "@/lib/api";
+import { getCsrfToken, resolveApiBase } from "@/lib/api";
 
 export type DownloadKind = "print" | "zip";
 export type DownloadOutcome = { included: number; missing: number };
@@ -60,9 +60,11 @@ export async function downloadBatchDocuments(batchId: string, kind: DownloadKind
 
 export async function downloadChosenDocuments(documentIds: string[], kind: DownloadKind): Promise<DownloadOutcome> {
   const route = kind === "print" ? "download-print-pdf" : "download-stamped-zip";
+  // The server rejects any POST that does not carry the security token that matches the cookie.
+  const csrf = getCsrfToken(`/documents/bulk/${route}`);
   const res = await fetch(`${resolveApiBase()}/documents/bulk/${route}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...(csrf ? { "X-CSRF-Token": csrf } : {}) },
     credentials: "include",
     body: JSON.stringify({ public_document_ids: documentIds }),
   });
