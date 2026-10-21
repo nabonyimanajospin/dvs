@@ -74,8 +74,8 @@ def main() -> int:
     checks = ready.get("checks", ready) if isinstance(ready, dict) else {}
     ready_ok = status == 200 and checks.get("database") == "ok" and checks.get("storage") == "ok"
     if args.production:
-        ready_ok = ready_ok and checks.get("redis") == "ok"
-    check("database, storage" + (" and redis" if args.production else "") + " report ready", ready_ok, json.dumps(checks)[:160])
+        ready_ok = ready_ok and checks.get("redis") == "ok" and checks.get("object_store") == "ok"
+    check("database, storage" + (", redis and the object store" if args.production else "") + " report ready", ready_ok, json.dumps(checks)[:200])
 
     status, answer = call(f"{args.backend}/api/v1/verification/NOT-A-REAL-DOCUMENT-ID")
     reason = answer.get("data", {}).get("status") if isinstance(answer, dict) else None

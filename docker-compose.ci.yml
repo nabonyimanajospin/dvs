@@ -3,7 +3,16 @@
 #
 #   docker compose -f docker-compose.prod.yml -f docker-compose.ci.yml --env-file .env.ci up -d --build
 services:
+  # A small S3 test server standing in for the real object storage (a managed bucket in production).
+  s3:
+    image: adobe/s3mock:5.2.3
+    environment:
+      COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: dvs-storage
+      COM_ADOBE_TESTING_S3MOCK_STORE_RETAIN_FILES_ON_EXIT: "false"
   backend:
+    depends_on:
+      s3:
+        condition: service_started
     ports:
       - "127.0.0.1:8000:8000"
   frontend:
