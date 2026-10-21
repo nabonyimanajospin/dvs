@@ -3,6 +3,7 @@ import logging
 from fastapi import HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import DataError
 
 from app.core.responses import error_response
 
@@ -61,6 +62,20 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
         request_id=request_id,
     )
     return JSONResponse(status_code=500, content=payload)
+
+
+async def data_error_handler(request: Request, exc: DataError) -> JSONResponse:
+    """The database refused a value as unstorable (too long, a NUL character, out of range): that is bad input,
+    not a server fault. Answer 400 without echoing the value or any database detail."""
+    request_id = getattr(request.state, "request_id", None)
+    logger.warning(
+        "The database rejected a value on %s %s from %s",
+        request.method, request.url.path, request.client.host if request.client else "unknown",
+    )
+    payload = error_response(
+        message="A value in the request is not acceptable.", code="BAD_REQUEST", request_id=request_id,
+    )
+    return JSONResponse(status_code=400, content=payload)
 
 
 async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
