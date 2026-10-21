@@ -1,4 +1,7 @@
 # DDVS - start for phone testing on same Wi-Fi (optional; PC dev uses start-all.ps1)
+# Add -Production on a PC that is short of memory: it builds the site once and serves the
+# finished version, which is lighter and faster than the development server.
+param([switch]$Production)
 $ErrorActionPreference = "Stop"
 
 $ip = (
@@ -31,8 +34,13 @@ Write-Host "Backend:  http://${ip}:8000/docs" -ForegroundColor Green
 Write-Host ""
 Write-Host "Starting backend + frontend (network mode)..." -ForegroundColor Yellow
 
-Start-Process powershell -ArgumentList "-NoExit", "-File", (Join-Path $Root "start-backend-lan.ps1")
+# The frontend refuses to serve its scripts to an address it does not know, so the phone's
+# page would load but no button would work. The new windows inherit this variable.
+$env:DDVS_DEV_ORIGINS = $ip
+$env:DDVS_LAN_PRODUCTION = $(if ($Production) { "1" } else { "" })
+
+Start-Process powershell -ArgumentList "-NoExit", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $Root "start-backend-lan.ps1")
 Start-Sleep -Seconds 2
-Start-Process powershell -ArgumentList "-NoExit", "-File", (Join-Path $Root "start-frontend-lan.ps1")
+Start-Process powershell -ArgumentList "-NoExit", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $Root "start-frontend-lan.ps1")
 
 Write-Host "To switch back to PC-only mode, run: .\scripts\start-pc-env.ps1" -ForegroundColor DarkGray
