@@ -10,7 +10,7 @@
 
 > **Last updated: 2026-09-16.** Current audit register and evidence:
 > [PROJECT-AUDIT.md](PROJECT-AUDIT.md) and
-> [ACHIEVEMENT_TRACKER.md](../ACHIEVEMENT_TRACKER.md).
+> [ACHIEVEMENT_TRACKER.md](archive/ACHIEVEMENT_TRACKER.md).
 > This document has been reconciled with the 2026-09-15 audit pass.
 > Items marked verified below reflect the current workspace state.
 
@@ -678,7 +678,7 @@ The remaining open findings (Q15, Q23–Q24, Q33–Q40) concentrate in:
 - OTP enumeration defense (`Q15`) and full 102-endpoint authorization coverage (`Q38`).
 
 The next implementer should:
-1. Read this document, [task.md](../task.md), and [docs/PROJECT-AUDIT.md](PROJECT-AUDIT.md) together.
+1. Read this document, [task.md](archive/task.md), and [docs/PROJECT-AUDIT.md](PROJECT-AUDIT.md) together.
 2. Confirm the 325 test baseline before making changes.
 3. Address the remaining open findings systematically: start with `Q23` and `Q24`.
 4. Never claim production readiness from a passing unit suite alone — runtime, integration, and deployment proof are still required.
