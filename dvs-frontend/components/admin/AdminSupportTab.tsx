@@ -199,7 +199,7 @@ export default function AdminSupportTab() {
         </div>
       </div>
 
-      <div className="grid min-w-0 gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 min-w-0 gap-4 lg:grid-cols-2">
         {/* Messages List */}
         <div className="card min-w-0 max-h-[560px] overflow-y-auto p-0">
           <div className="border-b border-slate-100 px-4 py-3 bg-slate-50/50">

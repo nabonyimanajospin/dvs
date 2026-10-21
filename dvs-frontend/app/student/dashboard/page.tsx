@@ -141,7 +141,7 @@ export default function StudentDashboardPage() {
           <h2 id="profiles-heading" className="text-lg font-semibold text-slate-900">
             Your Student Profiles
           </h2>
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {session.profiles.map((profile) => (
               <div key={profile.id} className="card p-5">
                 <h3 className="text-base font-semibold text-slate-900">{profile.institution_name}</h3>

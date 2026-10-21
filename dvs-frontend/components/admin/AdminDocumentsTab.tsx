@@ -120,7 +120,7 @@ export default function AdminDocumentsTab() {
       </div>
 
       {/* Filter Bar */}
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
         <input
           type="search"
           aria-label="Search documents"

@@ -299,7 +299,7 @@ export default function AdminAuditTab({
                       <td data-label="Target">
                         <div className="text-slate-700">{log.target_type}</div>
                         {log.target_id && (
-                          <div className="mt-0.5 font-mono text-[11px] text-slate-400 max-w-[140px] truncate" title={log.target_id}>
+                          <div className="mt-0.5 max-w-[180px] break-all font-mono text-[11px] text-slate-400" title={log.target_id}>
                             {log.target_id}
                           </div>
                         )}

@@ -183,7 +183,7 @@ export default function DocumentsPage() {
         <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
           <input
             className="input sm:max-w-sm"
-            placeholder="Search by name, department, type or document ID..."
+            placeholder="Search name, department, type or ID"
             aria-label="Search documents"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -274,7 +274,7 @@ export default function DocumentsPage() {
                     <td data-label="Registered" className="text-slate-500">{new Date(item.created_at).toLocaleDateString()}</td>
                     <td data-label="PDF">
                       {item.stamped_pdf_key && (
-                        <a href={`${resolveApiBase()}/documents/${encodeURIComponent(item.public_document_id)}/download`} target="_blank" rel="noreferrer" className="text-xs font-medium text-brand-700 underline" download>PDF</a>
+                        <a href={`${resolveApiBase()}/documents/${encodeURIComponent(item.public_document_id)}/download`} target="_blank" rel="noreferrer" className="tap text-xs font-medium text-brand-700 underline" download>PDF</a>
                       )}
                       {item.status === "pending_approval" && !item.has_source_file && (
                         <span className="text-xs font-medium text-amber-700">Missing PDF</span>

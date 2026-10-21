@@ -566,7 +566,7 @@ function AdminPageContent() {
         <div className="space-y-4">
           {loadError && <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">{loadError} <button type="button" className="font-semibold underline" disabled={loading} onClick={() => void loadAdminData()}>Retry</button></div>}
           {loading && (
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <CardSkeleton /><CardSkeleton /><CardSkeleton />
             </div>
           )}

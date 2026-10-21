@@ -305,7 +305,7 @@ export default function InstitutionUsersPage() {
               </p>
             ) : (
               <>
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <label htmlFor="delegate-user" className="mb-1 block text-xs font-semibold text-slate-700">Who gets the powers?</label>
                     <select id="delegate-user" className="input w-full" value={delegateUserId} onChange={(e) => setDelegateUserId(e.target.value)} required>

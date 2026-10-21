@@ -193,7 +193,7 @@ export default function AdminBillingTab() {
       </div>
 
       {/* Metric Summary Overview */}
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
         <div className="rounded-lg border border-slate-200 bg-white p-4">
           <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Total Institutions</p>
           <p className="mt-1 text-2xl font-bold text-slate-900">{institutions.length}</p>
@@ -417,7 +417,7 @@ export default function AdminBillingTab() {
                         href={`/api/v1/admin/payments/institutions/${inst.id}/invoice`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="font-semibold text-brand-700 underline hover:text-brand-900 text-xs"
+                        className="tap shrink-0 whitespace-nowrap font-semibold text-brand-700 underline hover:text-brand-900 text-xs"
                       >
                         Invoice ↗
                       </a>

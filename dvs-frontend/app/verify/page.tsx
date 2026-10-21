@@ -142,7 +142,7 @@ function VerifyIndexContent() {
         <div>
           <Link
             href="/"
-            className="inline-flex items-center gap-1.5 text-sm text-slate-500 hover:text-brand-700 transition-colors"
+            className="tap inline-flex items-center gap-1.5 text-sm text-slate-500 hover:text-brand-700 transition-colors"
           >
             <span aria-hidden="true">←</span> Back to Home
           </Link>

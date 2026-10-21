@@ -87,7 +87,7 @@ export default function OnboardingTierSelector({ onSuccess }: Props) {
 
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-6">
         {/* Tier Cards Grid */}
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           {tiers.map((tier) => {
             const isSelected = selectedTier === tier.tier_key;
             const monthlyPrice = tier.price_rwf_monthly || Math.round(tier.price_rwf_annual / 12);
