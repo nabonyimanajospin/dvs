@@ -33,21 +33,26 @@ FastAPI ``lifespan`` context manager in ``app/main.py``.
 
 from __future__ import annotations
 
+import functools
+import hashlib
 import logging
 from contextlib import contextmanager
 
 try:
     from apscheduler.schedulers.background import BackgroundScheduler
+    from apscheduler.triggers.cron import CronTrigger
     from apscheduler.triggers.interval import IntervalTrigger
     _APSCHEDULER_AVAILABLE = True
 except ImportError:
     BackgroundScheduler = None  # type: ignore[assignment,misc]
     IntervalTrigger = None  # type: ignore[assignment,misc]
+    CronTrigger = None  # type: ignore[assignment,misc]
     _APSCHEDULER_AVAILABLE = False
 
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.core.database import SessionLocal
+from app.core.database import SessionLocal, engine
 
 logger = logging.getLogger(__name__)
 
@@ -74,9 +79,61 @@ def _job_session():
 
 
 # ---------------------------------------------------------------------------
+# One run at a time across every copy of the app
+# ---------------------------------------------------------------------------
+# The scheduler lives inside the web process, so a second backend container (or a restart that overlaps the old
+# one) would run every job twice: reminder emails twice, trial states evaluated twice. Each job therefore takes a
+# named PostgreSQL advisory lock for the length of its run; a copy that finds it taken skips that run.
+# The lock is tied to a database connection, so it is released if the process dies. Without PostgreSQL (the
+# stand-in used by some unit tests) there is nothing to coordinate and the job simply runs.
+
+def _lock_key(name: str) -> int:
+    return int.from_bytes(hashlib.sha256(f"ddvs-job:{name}".encode()).digest()[:8], "big", signed=True)
+
+
+@contextmanager
+def _cluster_lock(name: str):
+    """Yield True when this process holds the lock called ``name``, False when another copy of the app does."""
+    if getattr(engine.dialect, "name", None) != "postgresql":
+        yield True
+        return
+    key = _lock_key(name)
+    connection = engine.connect()
+    try:
+        acquired = bool(connection.execute(text("SELECT pg_try_advisory_lock(:key)"), {"key": key}).scalar())
+        connection.commit()  # a session-level advisory lock survives the commit
+        try:
+            yield acquired
+        finally:
+            if acquired:
+                connection.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": key})
+                connection.commit()
+    finally:
+        connection.close()
+
+
+def _single_instance(name: str):
+    """Run the decorated job only if no other copy of the app is already running the job called ``name``."""
+
+    def decorate(job):
+        @functools.wraps(job)
+        def run() -> None:
+            with _cluster_lock(name) as mine:
+                if not mine:
+                    logger.info("Job %s is already running in another instance; skipping this run", name)
+                    return
+                job()
+
+        return run
+
+    return decorate
+
+
+# ---------------------------------------------------------------------------
 # Job functions
 # ---------------------------------------------------------------------------
 
+@_single_instance("outbox_flush")
 def _job_flush_outbox() -> None:
     """Flush pending outbox emails (30-second heartbeat)."""
     try:
@@ -90,6 +147,7 @@ def _job_flush_outbox() -> None:
         logger.exception("Outbox worker job failed — will retry on next tick")
 
 
+@_single_instance("trial_evaluate")
 def _job_evaluate_trials() -> None:
     """Evaluate trial states for all institutions (hourly)."""
     try:
@@ -102,6 +160,7 @@ def _job_evaluate_trials() -> None:
         logger.exception("Trial evaluator job failed")
 
 
+@_single_instance("subscription_maintenance")
 def _job_subscription_maintenance() -> None:
     """Send billing reminders and process subscription renewals (every 6 hours)."""
     try:
@@ -116,6 +175,7 @@ def _job_subscription_maintenance() -> None:
         logger.exception("Subscription maintenance job failed")
 
 
+@_single_instance("batch_expire")
 def _job_expire_batches() -> None:
     """Expire saved certificate drafts and delete their unregistered files."""
     try:
@@ -127,6 +187,7 @@ def _job_expire_batches() -> None:
         logger.exception("Batch expiry job failed")
 
 
+@_single_instance("delegation_expire")
 def _job_expire_delegations() -> None:
     """Revoke past-due temporary admin delegations (hourly)."""
     try:
@@ -143,6 +204,7 @@ def _job_expire_delegations() -> None:
         logger.exception("Delegation expiry job failed")
 
 
+@_single_instance("document_expire")
 def _job_expire_documents() -> None:
     """Mark documents past their end date as expired (every 15 minutes)."""
     try:
@@ -152,6 +214,19 @@ def _job_expire_documents() -> None:
             expire_due_documents(db)
     except Exception as e:
         logger.exception("Document expiry job failed: %s", e)
+
+
+@_single_instance("audit_check")
+def _job_audit_check() -> None:
+    """Verify the audit chain, compare it with yesterday's anchor, and record a new one (daily)."""
+    try:
+        from app.services.audit_anchor import check_audit_chain_and_anchor
+
+        with _job_session() as db:
+            outcome = check_audit_chain_and_anchor(db)
+            logger.info("Audit check: %s (%d entries)", "clean" if outcome["ok"] else "PROBLEM FOUND", outcome["entries"])
+    except Exception:
+        logger.exception("Audit check job failed")
 
 
 # ---------------------------------------------------------------------------
@@ -236,6 +311,15 @@ def start_scheduler() -> None:
         trigger=IntervalTrigger(minutes=15),
         id="document_expire",
         name="Document Expiry",
+        replace_existing=True,
+    )
+
+    # 7. Audit trail check and anchor — daily at 02:00 UTC (04:00 in Kigali)
+    _scheduler.add_job(
+        _job_audit_check,
+        trigger=CronTrigger(hour=2, minute=0, timezone="UTC"),
+        id="audit_check",
+        name="Audit Trail Check",
         replace_existing=True,
     )
 

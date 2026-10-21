@@ -14,6 +14,7 @@ Last reviewed: 2026-10-21
 | Frontend lint, unit tests, production build | 113 unit tests pass, build succeeds on Next 16.4.2, 2026-10-21 |
 | All 14 browser specs, desktop and phone | 96 passed, 12 skipped by design (desktop-only checks on phone), run the way CI runs them (production build), 2026-10-21 |
 | Production images build and the stack is checked in CI | `stack-smoke` job starts the production Docker Compose stack and runs `scripts/stack_smoke_test.py` (new 2026-10-21; confirm green on GitHub). Found and fixed on the way: the backend image lacked the `scripts` folder its own start-up needs, MinIO's health check used a tool the image may not have, and the backend trusted forwarded headers from any address |
+| Audit trail cut-off detection and no duplicate background jobs | Daily anchor check (`app/services/audit_anchor.py`) and a database lock per job (`scheduler.py`), covered by `tests/test_audit_anchor.py` and `tests/test_scheduler_lock.py`, 2026-10-21. On the dev database it reports an old break at audit entry 94 (written 22 September, when hashing changed), not something new |
 | Known-vulnerable dependencies | `pip-audit` and `npm audit --omit=dev` clean on 2026-10-21 apart from the one accepted item below; CI repeats both on every push |
 
 | Institution decision emails survive a mail outage | Approve, reject, request-info, suspend and reactivate queue their email in the same transaction as the decision; the outbox retries 3 times; SMTP has a 15 s timeout; tests in `tests/test_institution_emails.py`, 2026-10-21 |
@@ -34,4 +35,4 @@ Last reviewed: 2026-10-21
 | Real email delivery | Staging click-through with a real SMTP account |
 
 ## Known operating limits
-- Run a single backend instance (background jobs run inside the web process). The scheduler and background threads run inside the web process, so a second instance would run jobs twice.
+- Background jobs run inside the web process, but each takes a database lock, so a second backend copy skips a job that another copy is running. One instance is still the simple, recommended setup. The scheduler and background threads run inside the web process, so a second instance would run jobs twice.

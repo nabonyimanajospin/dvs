@@ -96,3 +96,22 @@
    ```bash
    cd dvs-backend && pytest tests/test_audit_restore_drill.py -v
    ```
+
+## 5. Daily audit trail check
+
+Every day at 02:00 UTC (04:00 in Kigali) the backend verifies the audit chain and compares it with the previous day's
+**anchor**: how many entries there were and the newest entry's hash, stored in the object store under `audit-anchors/`
+(`latest.json` is the last clean check; one dated file per day). This catches what a hash chain alone cannot: entries
+removed from the end. On any problem the platform administrator gets an email "ACTION REQUIRED: DDVS audit trail check
+failed" and the backend log has an `AUDIT TRAIL PROBLEM` line. The "latest" anchor only moves forward after a clean check,
+so a problem is reported every day until it is dealt with.
+
+If you get that email: do not restart or "clean up" anything first. Run `python scripts/verify_audit_chain.py` in the backend
+container, restore the latest backup into a scratch database and compare, and keep the dated anchors (they are evidence).
+
+Never change `AUDIT_HMAC_KEY` on a system that already holds audit entries without putting the old key in
+`AUDIT_HMAC_LEGACY_KEYS`; entries written with a key the verifier does not know look exactly like tampering. (A development
+database showed this: its chain stops verifying at the entry written on the day the hashing changed, which is expected there
+and is why a fresh production database should start clean.)
+
+For tamper-proof anchors, use an object-store bucket with object lock for `MINIO_BUCKET`.
