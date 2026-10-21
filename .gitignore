@@ -57,3 +57,10 @@ dvs-frontend/CLAUDE.md
 *.sqlite
 *.sqlite3
 
+
+# Scratch and generated files (not part of the app)
+runs.json
+.pytest-audit-tmp/
+dvs-backend/pytest-temp/
+dvs-backend/pytest-run-temp*/
+dvs-backend/refactor.py
