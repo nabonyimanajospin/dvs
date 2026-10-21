@@ -3,7 +3,7 @@ set VENV_PY=C:\Users\nshim\OneDrive\Desktop\DVS\dvs-project\dvs-backend\venv\Scr
 set PROJ=C:\Users\nshim\OneDrive\Desktop\DVS\dvs-project\dvs-backend
 
 echo === Installing dependencies ===
-"%VENV_PY%" -m pip install -r "%PROJ%\requirements.txt" --quiet
+"%VENV_PY%" -m pip install -r "%PROJ%\requirements-dev.txt" --quiet
 
 echo.
 echo === Running all tests ===

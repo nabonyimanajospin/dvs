@@ -1,0 +1,6 @@
+# Tools for running tests, lint and security checks. Not installed in the production image.
+-r requirements.txt
+pytest==9.0.3
+pytest-cov==7.1.0
+ruff==0.16.6
+pip-audit==2.9.0
