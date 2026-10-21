@@ -9,9 +9,10 @@ Each evidence type defines required keys, optional keys, and date keys.
 import hashlib
 import json
 import re
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 
 from fastapi import HTTPException
+from app.core.clock import local_today
 
 # ISO date pattern YYYY-MM-DD
 _ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -105,7 +106,7 @@ def validate_metadata(evidence_type: str, metadata: dict) -> dict:
                     status_code=422,
                     detail=f"Metadata field '{key}' is not a valid date: '{value}'",
                 ) from None
-            if key in {"event_date", "issue_date", "valid_from"} and parsed_date > date.today():
+            if key in {"event_date", "issue_date", "valid_from"} and parsed_date > local_today():
                 raise HTTPException(
                     status_code=422,
                     detail=f"Metadata field '{key}' cannot be in the future",

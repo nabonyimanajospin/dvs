@@ -6,13 +6,14 @@ This path never creates a student. The existing CSV import is unchanged.
 from __future__ import annotations
 
 from collections import Counter
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import UUID
 
 from fastapi import HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
+from app.core.clock import local_today
 from app.models.student import Student
 from app.services import upload_validation
 from app.services.pdf_embed import normalize_position
@@ -177,7 +178,7 @@ def rows_from_assignments(
     issue_year: int | None = None,
 ) -> tuple[list[dict], list[dict]]:
     """Turn confirmed choices into the rows the existing registrar already understands."""
-    year = issue_year or date.today().year
+    year = issue_year or local_today().year
     by_number = {person.student_number.casefold(): person for person in people}
     parsed: list[dict] = []
     failed: list[dict] = []

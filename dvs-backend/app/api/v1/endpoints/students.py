@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.clock import local_today
 from app.api.deps import require_compliant_roles
 from app.core.database import get_db
 from app.core.responses import success_response
@@ -391,7 +392,7 @@ def bulk_import_students(
     # Parse all rows first — collect errors before touching DB
     parsed: list[dict] = []
     failed: list[dict] = []
-    current_year = date.today().year
+    current_year = local_today().year
 
     for row_num, raw in enumerate(rows, start=1):
         row = {k.strip().lower(): (v or "").strip() for k, v in raw.items() if k}
@@ -419,7 +420,7 @@ def bulk_import_students(
                 date_of_birth = date.fromisoformat(row["date_of_birth"])
             except ValueError:
                 failed.append({"row": row_num, "error": "date_of_birth must be YYYY-MM-DD"}); continue
-            if date_of_birth > date.today():
+            if date_of_birth > local_today():
                 failed.append({"row": row_num, "error": "date_of_birth cannot be in the future"}); continue
 
         enrollment_year = None

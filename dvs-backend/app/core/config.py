@@ -154,6 +154,8 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: str = ""
     SMTP_FROM: str = "noreply@ddvs.rw"
     SUPPORT_EMAIL: str = "support@ddvs.rw"
+    # What "today" means to the people using the system. Rwanda is UTC+2 all year (see app/core/clock.py).
+    BUSINESS_UTC_OFFSET_HOURS: int = 2
 
     # -------------------------------------------------------------------------
     # Redis

@@ -1,8 +1,9 @@
 # The checks every change must pass (CI runs `ruff check app`).
 # F/E9: real bugs. B: likely mistakes (B008 is how FastAPI declares Depends(), B905 is noise here).
 # G201: log errors with .exception so the traceback is kept. UP: current Python style.
+# DTZ002/DTZ011: never ask the server for its own local date (use app/core/clock.py: utc_today / local_today).
 target-version = "py312"
 
 [lint]
-select = ["F", "E9", "B", "G201", "UP"]
+select = ["F", "E9", "B", "G201", "UP", "DTZ002", "DTZ011"]
 ignore = ["B008", "B905", "UP017", "UP042", "UP046", "UP047"]

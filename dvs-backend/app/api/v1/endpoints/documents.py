@@ -23,6 +23,7 @@ from pydantic import BaseModel, EmailStr, Field, ValidationError
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from app.core.clock import local_today, utc_today
 from app.api.deps import require_compliant_roles
 from app.core.config import settings
 from app.core.cookies import PROOF_ACCESS_COOKIE
@@ -507,7 +508,6 @@ def institution_report_summary(
     actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
 ):
     """Issuance and verification numbers for this institution over a period (default: last 30 days)."""
-    from datetime import date as _date
     from datetime import timedelta as _timedelta
 
     from sqlalchemy import func
@@ -516,13 +516,13 @@ def institution_report_summary(
 
     start, end = _day_bounds(date_from, date_to)
     if start is None and end is None:
-        today = _date.today()
+        today = utc_today()
         start = datetime.combine(today - _timedelta(days=29), datetime.min.time())
         end = datetime.combine(today + _timedelta(days=1), datetime.min.time())
     elif start is None:
         start = end - _timedelta(days=30)
     elif end is None:
-        end = datetime.combine(_date.today() + _timedelta(days=1), datetime.min.time())
+        end = datetime.combine(utc_today() + _timedelta(days=1), datetime.min.time())
     if (end - start).days > 366:
         raise HTTPException(status_code=400, detail="Choose a period of one year or less.")
 
@@ -777,7 +777,7 @@ def create_document(
             detail=f"Invalid document type. Allowed values: {', '.join(sorted(ALLOWED_DOCUMENT_TYPES))}",
         )
 
-    current_year = date.today().year
+    current_year = local_today().year
     if issue_year > current_year:
         raise HTTPException(status_code=400, detail=f"Issue year cannot be in the future. Current year is {current_year}")
 

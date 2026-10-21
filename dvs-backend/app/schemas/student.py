@@ -10,13 +10,15 @@ from pydantic import (
     model_validator,
 )
 
+from app.core.clock import local_today
+
 MIN_ACADEMIC_YEAR = 1900
 MAX_ENROLLMENT_YEARS_AHEAD = 1
 MAX_GRADUATION_YEARS_AHEAD = 10
 
 
 def validate_enrollment_year_value(year: int) -> int:
-    current_year = date.today().year
+    current_year = local_today().year
     if year < MIN_ACADEMIC_YEAR:
         raise ValueError("Enrollment year cannot be before 1900")
     max_year = current_year + MAX_ENROLLMENT_YEARS_AHEAD
@@ -28,7 +30,7 @@ def validate_enrollment_year_value(year: int) -> int:
 
 
 def validate_graduation_year_value(year: int) -> int:
-    current_year = date.today().year
+    current_year = local_today().year
     if year < MIN_ACADEMIC_YEAR:
         raise ValueError("Graduation year cannot be before 1900")
     if year > current_year + MAX_GRADUATION_YEARS_AHEAD:
@@ -54,7 +56,7 @@ class StudentCreate(BaseModel):
     @field_validator("date_of_birth")
     @classmethod
     def birth_date_cannot_be_future(cls, v: date | None) -> date | None:
-        if v and v > date.today():
+        if v and v > local_today():
             raise ValueError("Date of birth cannot be in the future")
         return v
 
