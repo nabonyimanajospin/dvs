@@ -221,28 +221,28 @@ jobs:
     # Block on known, fixable CRITICAL problems in the finished images. HIGH findings are
     # listed for review without failing the build, because base-image fixes often lag.
     - name: Scan backend image (CRITICAL blocks)
-      uses: aquasecurity/trivy-action@0.28.0
+      uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
       with:
         image-ref: dvs-backend
         severity: CRITICAL
         ignore-unfixed: true
         exit-code: "1"
     - name: Scan backend image (HIGH reported)
-      uses: aquasecurity/trivy-action@0.28.0
+      uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
       with:
         image-ref: dvs-backend
         severity: HIGH
         ignore-unfixed: true
         exit-code: "0"
     - name: Scan frontend image (CRITICAL blocks)
-      uses: aquasecurity/trivy-action@0.28.0
+      uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
       with:
         image-ref: dvs-frontend
         severity: CRITICAL
         ignore-unfixed: true
         exit-code: "1"
     - name: Scan frontend image (HIGH reported)
-      uses: aquasecurity/trivy-action@0.28.0
+      uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
       with:
         image-ref: dvs-frontend
         severity: HIGH
