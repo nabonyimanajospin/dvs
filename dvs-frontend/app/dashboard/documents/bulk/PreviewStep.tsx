@@ -46,7 +46,7 @@ export default function PreviewStep(props: PreviewStepProps) {
             {items.length} document{items.length === 1 ? "" : "s"}, each with its own QR code. {reviewedCount} checked. Nothing is registered until you press Generate.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button type="button" className="btn btn-outline text-sm" onClick={props.onBackToMatching}>← Back to matching</button>
           <button type="button" className="btn btn-outline text-sm" onClick={props.onChangeQr}>← QR position</button>
         </div>
@@ -99,7 +99,7 @@ export default function PreviewStep(props: PreviewStepProps) {
             <p className="text-sm font-semibold text-slate-900">
               {personOf(current)?.full_name} · {typeLabel(current.documentType).split(" — ")[0]}
             </p>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <button type="button" className="btn btn-outline text-xs disabled:opacity-40" disabled={safeIndex === 0} onClick={() => setIndex(safeIndex - 1)}>← Previous</button>
               <button type="button" className="btn btn-outline text-xs disabled:opacity-40" disabled={safeIndex >= items.length - 1} onClick={() => setIndex(safeIndex + 1)}>Next →</button>
               <button type="button" className={`btn text-xs ${reviewed.includes(current.key) ? "btn-outline" : "btn-primary"}`} onClick={() => props.onReview(current.key)}>

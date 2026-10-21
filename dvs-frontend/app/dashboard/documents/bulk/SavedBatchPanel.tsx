@@ -377,7 +377,7 @@ export default function SavedBatchPanel({ initialBatchId = null }: { initialBatc
           <h2 className="text-lg font-semibold text-slate-900">{batch.name}</h2>
           <p className="text-sm text-slate-600">{countsLine(counts)}</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button type="button" className="btn btn-outline text-sm" onClick={() => setBatch(null)}>Save and exit</button>
           {!closed && (
             <button

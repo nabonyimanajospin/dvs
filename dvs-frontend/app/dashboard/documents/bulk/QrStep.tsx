@@ -42,7 +42,7 @@ export default function QrStep({ items, students, filesByName, qrPosition, onQrP
             Each of the {items.length} document{items.length === 1 ? "" : "s"} gets its own unique QR code and ID. Choose where the stamp goes; it is applied to all of them.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button type="button" className="btn btn-outline text-sm" onClick={onBack}>← Back to matching</button>
           <button type="button" className="btn btn-primary text-sm" disabled={items.length === 0} onClick={onNext}>Preview documents →</button>
         </div>
