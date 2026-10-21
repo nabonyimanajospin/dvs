@@ -15,6 +15,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
 COPY alembic ./alembic
 COPY alembic.ini .
+# The start-up script runs scripts/provision_audit_app_role.py, and an operator needs the break-glass tools
+# (scripts/reset_super_admin_password.py) inside the running container.
+COPY scripts ./scripts
 COPY .env.example ./.env.example
 COPY entrypoint.sh ./entrypoint.sh
 RUN sed -i 's/\r$//' ./entrypoint.sh && chmod +x ./entrypoint.sh
@@ -27,5 +30,9 @@ RUN groupadd -g 10001 appgroup && \
 
 EXPOSE 8000
 USER appuser
+
+# Start-up can take a while on the first run (database migrations), hence the long start period.
+HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=5 \
+  CMD curl -fsS http://127.0.0.1:8000/health || exit 1
 
 ENTRYPOINT ["./entrypoint.sh"]
