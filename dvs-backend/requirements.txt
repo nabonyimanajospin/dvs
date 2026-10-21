@@ -11,7 +11,7 @@ passlib[bcrypt,argon2]==1.7.4
 argon2-cffi==25.1.0
 bcrypt==4.0.1
 python-multipart==0.0.31
-qrcode[pil]==7.4.2
+qrcode[pil]==8.2
 Pillow==13.0.0  # photo and scan intake (also needed by qrcode)
 pypdf==6.19.0
 reportlab==4.4.5
