@@ -29,7 +29,7 @@ Last reviewed: 2026-10-21
 | Production compose on a real host with a real domain and TLS | Deploy to a Linux host with a test domain; note what broke (the compose stack itself is checked in CI without TLS) |
 | Backup and restore | Run `infra/backup/backup.sh` then `restore_drill.sh`; record time and result in `docs/BACKUP-RESTORE-DRILL.md` |
 | Load | Run `scripts/verify_load.py` against staging (budget: verify by ID p95 under 300 ms; the script exits 1 when missed). Login and 100-document batch still need their own runs. The older `load_test.py` and `locustfile.py` are not real load tests (in-process, wrong endpoint, demo users that do not exist) |
-| MFA required for the super admin | Not enforced yet. Needs a staged rollout (forced enrolment screen, not lockout) after a rehearsal of the break-glass procedure on a real instance |
+| Super-admin MFA requirement on a real instance | Built and tested (2026-10-21): `REQUIRE_SUPER_ADMIN_MFA`, on by default in the production stack, never locks anyone out. Still to do: rehearse recovery codes and `--reset-mfa` once on the real server |
 | Other direct-send emails (welcome, revoked/disputed notices, support alerts, bulk notices) | Move to the outbox one at a time |
 | Real email delivery | Staging click-through with a real SMTP account |
 

@@ -144,6 +144,9 @@ services:
       # With "*" anyone who could reach the backend directly could forge a client address and dodge the
       # per-address rate limits.
       FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-${DDVS_NGINX_IP:-172.30.0.10}}
+      # Platform administrators must set up two-step sign-in before doing anything else. It never locks anyone out
+      # (they can still sign in and reach the setup page). Set to false only for a short-lived test server.
+      REQUIRE_SUPER_ADMIN_MFA: ${REQUIRE_SUPER_ADMIN_MFA:-true}
     depends_on:
       postgres:
         condition: service_healthy

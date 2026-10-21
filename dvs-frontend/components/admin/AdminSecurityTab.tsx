@@ -5,6 +5,7 @@ import { apiFetchWithAuth } from "@/lib/api";
 import AdminPasswordCard from "@/components/admin/AdminPasswordCard";
 import { CardSkeleton } from "@/components/Skeleton";
 import { showToast } from "@/lib/toast";
+import { useSessionUser } from "@/lib/session-user";
 
 interface MfaStatus {
   mfa_enabled: boolean;
@@ -24,6 +25,8 @@ interface ApiEnvelope<T> {
 }
 
 export default function AdminSecurityTab() {
+  const { user: sessionUser, refreshUser } = useSessionUser();
+  const mustEnroll = Boolean(sessionUser?.must_enroll_mfa);
   const [status, setStatus] = useState<MfaStatus | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -106,6 +109,7 @@ export default function AdminSecurityTab() {
         setEnrollData(null);
         setConfirmCode("");
         fetchMfaStatus();
+        await refreshUser(); // lifts the "set up two-step sign-in first" requirement
       } else {
         showToast(res.error?.message || "Invalid TOTP code", "error");
       }
@@ -157,6 +161,16 @@ export default function AdminSecurityTab() {
 
   return (
     <section className="space-y-6" aria-labelledby="security-heading">
+      {mustEnroll && (
+        <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+          <p className="font-semibold">Set up two-step sign-in to continue</p>
+          <p className="mt-1">
+            This platform requires two-step sign-in for administrators. Follow the steps below (it takes about two minutes). Until it is
+            on, the other administrator pages stay closed. Keep the recovery codes somewhere safe, away from your phone.
+          </p>
+        </div>
+      )}
+
       <AdminPasswordCard />
 
       <div className="card space-y-3">

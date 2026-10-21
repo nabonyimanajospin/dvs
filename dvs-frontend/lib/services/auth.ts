@@ -16,6 +16,7 @@ type LoginResult = {
     institution_id: string | null;
     terms_agreed: boolean;
     must_change_password: boolean;
+    must_enroll_mfa?: boolean;
   };
 };
 
@@ -39,6 +40,8 @@ export type CurrentUser = {
   terms_agreed: boolean;
   must_change_password: boolean;
   mfa_enabled?: boolean;
+  /** A platform administrator who must set up two-step sign-in before anything else (when the operator requires it). */
+  must_enroll_mfa?: boolean;
 };
 
 /** Role used for dashboard nav and permission gates (delegation-aware). */

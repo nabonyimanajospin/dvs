@@ -25,6 +25,7 @@ class LoginUserOut(BaseModel):
     terms_agreed: bool = True
     must_change_password: bool = False
     mfa_enabled: bool = False
+    must_enroll_mfa: bool = False
 
 
 class TokenResponse(BaseModel):
@@ -49,3 +50,4 @@ class CurrentUserOut(BaseModel):
     terms_agreed: bool = True
     must_change_password: bool = False
     mfa_enabled: bool = False
+    must_enroll_mfa: bool = False
