@@ -5,6 +5,11 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    # Major jumps (for example TypeScript 5 to 7) are upgraded by hand, one at a time, with
+    # the full test run, instead of arriving as automatic pull requests.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
       python-minor-and-patch:
         update-types: [minor, patch]
@@ -13,6 +18,11 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    # Major jumps (for example TypeScript 5 to 7) are upgraded by hand, one at a time, with
+    # the full test run, instead of arriving as automatic pull requests.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
       npm-minor-and-patch:
         update-types: [minor, patch]
@@ -20,6 +30,11 @@ updates:
     directories: [/dvs-backend, /dvs-frontend]
     schedule:
       interval: weekly
+    # Major jumps (for example TypeScript 5 to 7) are upgraded by hand, one at a time, with
+    # the full test run, instead of arriving as automatic pull requests.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
