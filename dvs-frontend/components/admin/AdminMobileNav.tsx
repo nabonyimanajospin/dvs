@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
 import { adminTabHref, getAdminNavGroups } from "@/lib/admin-nav";
 import { useAdminAuth } from "@/lib/admin-auth";
@@ -14,6 +14,7 @@ type AdminMobileNavProps = {
 export default function AdminMobileNav({ activeTab }: AdminMobileNavProps) {
   const router = useRouter();
   const { user } = useAdminAuth();
+  const navRef = useRef<HTMLElement>(null);
   const items = useMemo(
     () => getAdminNavGroups(user.role).flatMap((group) => group.items.map((item) => ({ ...item, group: group.label }))),
     [user.role],
@@ -25,8 +26,14 @@ export default function AdminMobileNav({ activeTab }: AdminMobileNavProps) {
     }
   }, [items, router]);
 
+  // Bring the current section into view so it is never hidden off the edge of the strip.
+  useEffect(() => {
+    navRef.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ inline: "center", block: "nearest" });
+  }, [activeTab, items]);
+
   return (
     <nav
+      ref={navRef}
       aria-label="Administration"
       className="scroll-fade-x flex gap-2 border-b border-slate-200 bg-white px-3 py-2 lg:hidden"
     >

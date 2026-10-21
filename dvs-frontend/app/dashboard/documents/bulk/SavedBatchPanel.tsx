@@ -1,6 +1,8 @@
 "use client";
 
-import { FormEvent, KeyboardEvent, useEffect, useState } from "react";
+import { FormEvent, KeyboardEvent, useEffect, useRef, useState } from "react";
+import { parseQrPosition } from "@/components/dashboard/QrPositionPicker";
+import { useInstitutionSettings } from "@/lib/hooks/useInstitutionSettings";
 import Link from "next/link";
 import { CardSkeleton } from "@/components/Skeleton";
 import { resolveApiBase } from "@/lib/api";
@@ -94,6 +96,15 @@ export default function SavedBatchPanel({ initialBatchId = null }: { initialBatc
   const [registering, setRegistering] = useState(false);
   const [registrationResult, setRegistrationResult] = useState<BulkRegistrationResult | null>(null);
   const [qrPosition, setQrPosition] = useState<string>("bottom_right");
+  // Start from the corner the institution chose in Settings (once, so a later choice is never undone).
+  const { settings: institutionSettings } = useInstitutionSettings();
+  const appliedDefaultCorner = useRef(false);
+  useEffect(() => {
+    if (appliedDefaultCorner.current || !institutionSettings) return;
+    appliedDefaultCorner.current = true;
+    const corner = parseQrPosition(institutionSettings.default_qr_position);
+    if (corner) setQrPosition(corner);
+  }, [institutionSettings]);
 
   async function handleConfirmItem(targetItem: BatchItem, candidateId?: string) {
     if (!batch) return;

@@ -31,7 +31,8 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
                     <GlobalSearch />
                   </div>
                 </header>
-                <div className="flex-1">
+                {/* pb-20 on phones: room for the floating chat button, so it never sits on the last button */}
+                <div className="flex-1 pb-20 lg:pb-0">
                   <AnnouncementFeed />
                   <PageBackLink root="/dashboard" rootLabel="overview" />
                   <ErrorBoundary>

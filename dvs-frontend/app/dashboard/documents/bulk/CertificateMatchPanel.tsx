@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { parseQrPosition } from "@/components/dashboard/QrPositionPicker";
+import { useInstitutionSettings } from "@/lib/hooks/useInstitutionSettings";
 import Link from "next/link";
 import { unzipSync } from "fflate";
 import StatusBadge from "@/components/StatusBadge";
@@ -88,6 +90,15 @@ export default function CertificateMatchPanel({ role }: Props) {
   const recipientSearchSequence = useRef(0);
   const [termsAgreed, setTermsAgreed] = useState(false);
   const [qrPosition, setQrPosition] = useState<string>("bottom_right");
+  // Start from the corner the institution chose in Settings (once, so a later choice is never undone).
+  const { settings: institutionSettings } = useInstitutionSettings();
+  const appliedDefaultCorner = useRef(false);
+  useEffect(() => {
+    if (appliedDefaultCorner.current || !institutionSettings) return;
+    appliedDefaultCorner.current = true;
+    const corner = parseQrPosition(institutionSettings.default_qr_position);
+    if (corner) setQrPosition(corner);
+  }, [institutionSettings]);
   const [result, setResult] = useState<BulkResult | null>(null);
   const [downloadIds, setDownloadIds] = useState<string[]>([]);
   const [allowance, setAllowance] = useState<DocumentAllowance | null>(null);

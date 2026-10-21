@@ -1,11 +1,8 @@
 "use client";
 
-import { useEffect, useRef } from "react";
 import { QrCode } from "lucide-react";
 
 export type QrPosition = "top_left" | "top_right" | "bottom_left" | "bottom_right";
-
-const STORAGE_KEY = "ddvs.qrPosition";
 
 const CORNERS: { id: QrPosition; label: string; quadrant: string; stamp: string }[] = [
   { id: "top_left", label: "Top left", quadrant: "left-0 top-0", stamp: "left-0 top-0" },
@@ -16,23 +13,6 @@ const CORNERS: { id: QrPosition; label: string; quadrant: string; stamp: string 
 
 export function parseQrPosition(value: unknown): QrPosition | null {
   return CORNERS.some((corner) => corner.id === value) ? (value as QrPosition) : null;
-}
-
-/** The corner this person used last time, if the browser lets us remember it. */
-export function loadSavedQrPosition(): QrPosition | null {
-  try {
-    return parseQrPosition(window.localStorage.getItem(STORAGE_KEY));
-  } catch {
-    return null;
-  }
-}
-
-function saveQrPosition(value: QrPosition) {
-  try {
-    window.localStorage.setItem(STORAGE_KEY, value);
-  } catch {
-    /* private mode or blocked storage: the choice just is not remembered */
-  }
 }
 
 type QrPositionPickerProps = {
@@ -47,20 +27,8 @@ type QrPositionPickerProps = {
  */
 export default function QrPositionPicker({ value, onChange, disabled = false }: QrPositionPickerProps) {
   const current = parseQrPosition(value) ?? "bottom_right";
-  const restored = useRef(false);
-
-  useEffect(() => {
-    if (restored.current) return;
-    restored.current = true;
-    const saved = loadSavedQrPosition();
-    if (saved && saved !== current) onChange(saved);
-    // Run once on mount: later changes come from the person clicking.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   const choose = (next: QrPosition) => {
     if (disabled) return;
-    saveQrPosition(next);
     onChange(next);
   };
 
