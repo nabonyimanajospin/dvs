@@ -45,3 +45,13 @@ def test_the_production_compose_file_does_not_depend_on_an_image_that_can_vanish
     assert not any("minio" in image.lower() for image in images), images
     assert not any(image.endswith(":latest") or ":" not in image for image in images), f"pin every image: {images}"
 
+
+def test_the_billing_details_an_operator_is_told_to_set_actually_reach_the_backend():
+    """The admin page tells the operator to put these four in .env; if the compose file does not forward them, nothing changes."""
+    compose = (ROOT / "docker-compose.prod.yml").read_text(encoding="utf-8")
+    for name in ("BILLING_COMPANY_NAME", "BILLING_COMPANY_TIN", "BILLING_MOMO_NUMBER", "BILLING_BANK_ACCOUNT"):
+        line = re.search(rf"^\s+{name}:\s*(.+)$", compose, re.M)
+        assert line, f"{name} is not passed to the backend"
+        # The default must keep the PENDING marker: an empty value would count as configured and print blank invoices.
+        assert "PENDING" in line.group(1), f"{name} needs a default that still says PENDING"
+

@@ -112,6 +112,14 @@ services:
       # R18: Metrics scraping token — required for /api/v1/metrics access.
       METRICS_TOKEN: ${METRICS_TOKEN:-}
       BILLING_CHARGES_ENABLED: ${BILLING_CHARGES_ENABLED:-false}
+      # Who institutions pay, and how. Until all four are set to real values institutions are told that payment
+      # instructions are not available yet (the defaults below keep the word PENDING on purpose: an empty value would
+      # count as "set" and produce blank invoices).
+      BILLING_COMPANY_NAME: "${BILLING_COMPANY_NAME:-[COMPANY_NAME_PENDING]}"
+      BILLING_COMPANY_TIN: "${BILLING_COMPANY_TIN:-[COMPANY_TIN_PENDING]}"
+      BILLING_MOMO_NUMBER: "${BILLING_MOMO_NUMBER:-[MOMO_NUMBER_PENDING]}"
+      BILLING_BANK_ACCOUNT: "${BILLING_BANK_ACCOUNT:-[BANK_ACCOUNT_PENDING]}"
+      BILLING_MANUAL_PAYMENT_INSTRUCTIONS: "${BILLING_MANUAL_PAYMENT_INSTRUCTIONS:-Pay by bank transfer, mobile money, or cash. Send your institution code and payment reference to the support address. An administrator will activate your plan once the payment is confirmed.}"
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
       STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
