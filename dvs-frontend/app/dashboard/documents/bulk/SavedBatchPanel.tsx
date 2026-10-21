@@ -25,6 +25,7 @@ import {
 import { showToast } from "@/lib/toast";
 import BulkDownloadButtons from "@/components/dashboard/BulkDownloadButtons";
 import QrPositionPicker from "@/components/dashboard/QrPositionPicker";
+import PdfFrame from "@/components/pdf/PdfFrame";
 
 const TYPES = ["CRT", "DEG", "TRN", "CRS", "LIC"];
 const PAGE_SIZE = 8;
@@ -88,6 +89,7 @@ export default function SavedBatchPanel({ initialBatchId = null }: { initialBatc
   const [busy, setBusy] = useState(false);
   const [loadingItems, setLoadingItems] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewBlob, setPreviewBlob] = useState<Blob | null>(null);
   const [termsAgreed, setTermsAgreed] = useState(false);
   const [registering, setRegistering] = useState(false);
   const [registrationResult, setRegistrationResult] = useState<BulkRegistrationResult | null>(null);
@@ -231,6 +233,7 @@ export default function SavedBatchPanel({ initialBatchId = null }: { initialBatc
     const item = items[selected];
     if (!batch || !item) {
       setPreviewUrl(null);
+      setPreviewBlob(null);
       return;
     }
     let cancelled = false;
@@ -243,11 +246,18 @@ export default function SavedBatchPanel({ initialBatchId = null }: { initialBatc
     fetch(source, { credentials: "include", cache: "no-store" })
       .then(async (res) => {
         if (!res.ok) throw new Error("The document could not be opened.");
-        url = URL.createObjectURL(await res.blob());
-        if (!cancelled) setPreviewUrl(url);
+        const fetched = await res.blob();
+        url = URL.createObjectURL(fetched);
+        if (!cancelled) {
+          setPreviewUrl(url);
+          setPreviewBlob(fetched);
+        }
       })
       .catch(() => {
-        if (!cancelled) setPreviewUrl(null);
+        if (!cancelled) {
+          setPreviewUrl(null);
+          setPreviewBlob(null);
+        }
       });
     return () => {
       cancelled = true;
@@ -510,7 +520,7 @@ export default function SavedBatchPanel({ initialBatchId = null }: { initialBatc
               <div className="min-w-0 flex-1 space-y-3">
                 {previewUrl ? (
                   <>
-                    <iframe title={item?.filename || "Document"} src={previewUrl} className="h-[420px] w-full rounded border border-slate-200" />
+                    <PdfFrame title={item?.filename || "Document"} blob={previewBlob} url={previewUrl} height={420} />
                     <a href={previewUrl} target="_blank" rel="noreferrer" className="inline-block text-sm font-medium text-brand-700 underline">
                       Open the document in a new tab
                     </a>

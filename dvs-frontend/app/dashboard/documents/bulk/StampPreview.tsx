@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import PdfFrame from "@/components/pdf/PdfFrame";
 import { previewStampOnCertificate } from "@/lib/services/documents";
 
 type StampPreviewProps = {
@@ -14,31 +15,27 @@ type StampPreviewProps = {
  * It is drawn by the same code that places the real stamp, so the corner shown is the corner used.
  */
 export default function StampPreview({ file, position, height = 560 }: StampPreviewProps) {
-  const [url, setUrl] = useState<string | null>(null);
+  const [blob, setBlob] = useState<Blob | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 
   useEffect(() => {
     if (!file) {
-      setUrl(null);
+      setBlob(null);
       return;
     }
     let cancelled = false;
-    let made: string | null = null;
     setProblem(null);
     previewStampOnCertificate(file, position)
-      .then((blob) => {
-        if (cancelled) return;
-        made = URL.createObjectURL(blob);
-        setUrl(made);
+      .then((made) => {
+        if (!cancelled) setBlob(made);
       })
       .catch((error) => {
         if (cancelled) return;
-        setUrl(null);
+        setBlob(null);
         setProblem(error instanceof Error ? error.message : "This file could not be previewed.");
       });
     return () => {
       cancelled = true;
-      if (made) URL.revokeObjectURL(made);
     };
   }, [file, position]);
 
@@ -49,12 +46,12 @@ export default function StampPreview({ file, position, height = 560 }: StampPrev
       </div>
     );
   }
-  if (!url) {
+  if (!blob) {
     return (
       <div className="flex items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-sm text-slate-500" style={{ height }}>
         Preparing the preview…
       </div>
     );
   }
-  return <iframe title="Stamp preview" src={url} style={{ height }} className="w-full rounded-lg border border-slate-200 bg-white" />;
+  return <PdfFrame title="Stamp preview" blob={blob} height={height} />;
 }

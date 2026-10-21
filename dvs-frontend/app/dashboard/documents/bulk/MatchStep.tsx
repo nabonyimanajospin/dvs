@@ -29,6 +29,7 @@ import {
 } from "@/lib/bulk-match";
 import BulkDialog from "./BulkDialog";
 import ShareDialog from "./ShareDialog";
+import PdfFrame from "@/components/pdf/PdfFrame";
 import { useObjectUrl } from "./useObjectUrl";
 
 const PICK_LIST_LIMIT = 100;
@@ -406,7 +407,7 @@ function Decision({ item, mode, reviewed, students, file, taken, onKeep, onType,
 
   return (
     <div className="grid grid-cols-1 gap-4 px-4 pb-4 lg:grid-cols-2">
-      <iframe title={item.filename} src={url ?? undefined} className="h-[520px] w-full rounded-lg border border-slate-200 bg-slate-50" />
+      <PdfFrame title={item.filename} blob={file} url={url} height={520} className="min-w-0" />
       <div className="min-w-0 space-y-3">
         <p className="text-lg font-bold text-slate-900">{heading}</p>
         {mode === "review" ? (
