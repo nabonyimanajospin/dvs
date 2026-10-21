@@ -20,6 +20,8 @@ Last reviewed: 2026-10-21
 | Institution decision emails survive a mail outage | Approve, reject, request-info, suspend and reactivate queue their email in the same transaction as the decision; the outbox retries 3 times; SMTP has a 15 s timeout; tests in `tests/test_institution_emails.py`, 2026-10-21 |
 | Super-admin MFA recovery | Ten single-use recovery codes at enrolment, accepted at the second step, audited, plus the break-glass script and [BREAK_GLASS.md](BREAK_GLASS.md); covered by `tests/test_mfa.py` and `tests/test_break_glass.py` |
 
+| Payments reach institutions' screens | The four billing details (company name, tax number, MoMo number, bank account) are now forwarded by the production compose file (they were not); until real values are set institutions are told payment instructions are not available yet |
+
 ## Accepted risk
 - **python-jose PYSEC-2026-4298** (no fixed release). It needs an asymmetric public key used as an HMAC secret with no algorithm restriction. DDVS verifies every token with one fixed algorithm and the server secret (`app/core/security.py`), so it is not exploitable here. It is ignored by ID in CI with that reason written next to it. Re-check when a fixed release appears or if python-jose is replaced.
 
@@ -29,7 +31,7 @@ Last reviewed: 2026-10-21
 | CI green on GitHub with the new checks | Push the branch and read the run (browser tests, audits, coverage, image scan are new) |
 | Production compose on a real host with a real domain and TLS | Deploy to a Linux host with a test domain; note what broke (the compose stack itself is checked in CI without TLS) |
 | Backup and restore | Run `infra/backup/backup.sh` then `restore_drill.sh`; record time and result in `docs/BACKUP-RESTORE-DRILL.md` |
-| Load | Run `scripts/verify_load.py` against staging (budget: verify by ID p95 under 300 ms; the script exits 1 when missed). Login and 100-document batch still need their own runs. The older `load_test.py` and `locustfile.py` are not real load tests (in-process, wrong endpoint, demo users that do not exist) |
+| Load (local baseline only) | On this PC, 10 users at a time for 20 s gave about 47 requests/s, 0 errors, median 79-93 ms, 95th percentile 530-560 ms: not representative (low memory, dev setup). Run `scripts/verify_load.py` against staging (budget: verify by ID p95 under 300 ms; the script exits 1 when missed). Login and 100-document batch still need their own runs. The older `load_test.py` and `locustfile.py` are not real load tests (in-process, wrong endpoint, demo users that do not exist) |
 | Super-admin MFA requirement on a real instance | Built and tested (2026-10-21): `REQUIRE_SUPER_ADMIN_MFA`, on by default in the production stack, never locks anyone out. Still to do: rehearse recovery codes and `--reset-mfa` once on the real server |
 | Other direct-send emails (welcome, revoked/disputed notices, support alerts, bulk notices) | Move to the outbox one at a time |
 | Real email delivery | Staging click-through with a real SMTP account |
