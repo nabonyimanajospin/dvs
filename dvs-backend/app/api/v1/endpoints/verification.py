@@ -455,7 +455,7 @@ def verify_document(
                 data={
                     "status": "RATE_LIMITED",
                     "reason": "Too many requests. Try again in one minute.",
-                    "public_document_id": public_document_id,
+                    "public_document_id": public_document_id[:80],
                 },
                 request_id=getattr(request.state, "request_id", None),
             ),
@@ -502,8 +502,10 @@ def verify_file(
     user_agent = request.headers.get("user-agent")
 
     def _log_tampered(public_document_id: str, reason: str):
+        owner = db.query(Document.institution_id).filter(Document.public_document_id == public_document_id).scalar()
         db.add(VerificationLog(
             public_document_id=public_document_id,
+            institution_id=owner,
             outcome="TAMPERED",
             requester_ip=client_ip,
             user_agent=user_agent,

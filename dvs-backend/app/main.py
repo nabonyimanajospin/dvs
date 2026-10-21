@@ -25,13 +25,14 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import SQLAlchemyError, DataError
 from sqlalchemy.orm import Session
 
 from app import models  # noqa: F401
 from app.api.v1.router import api_router
 from app.core.database import SessionLocal
 from app.core.exceptions import (
+    data_error_handler,
     http_exception_handler,
     unhandled_exception_handler,
     validation_exception_handler,
@@ -163,7 +164,16 @@ async def lifespan(app: FastAPI):
 
 
 
-app = FastAPI(title=settings.APP_NAME, lifespan=lifespan)
+# The interactive API documentation lists every endpoint and field, which is useful to developers and just as useful to an
+# attacker. It is available while developing and switched off in production.
+_serve_api_docs = not (settings.ENV and settings.ENV.lower() == "production")
+app = FastAPI(
+    title=settings.APP_NAME,
+    lifespan=lifespan,
+    docs_url="/docs" if _serve_api_docs else None,
+    redoc_url="/redoc" if _serve_api_docs else None,
+    openapi_url="/openapi.json" if _serve_api_docs else None,
+)
 
 app.add_middleware(
     CORSMiddleware,
@@ -233,6 +243,7 @@ async def limit_upload_size(request: Request, call_next):
     request._receive = bounded_receive
     return await call_next(request)
 app.add_exception_handler(HTTPException, http_exception_handler)
+app.add_exception_handler(DataError, data_error_handler)
 app.add_exception_handler(RequestValidationError, validation_exception_handler)
 app.add_exception_handler(Exception, unhandled_exception_handler)
 app.include_router(api_router, prefix=settings.API_PREFIX)
