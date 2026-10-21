@@ -6,8 +6,8 @@ Date: 29 September 2026. Baseline commit: `ee953dc`.
 
 This update repairs login/session recovery and MFA UI, aligns manual billing confirmation with subscription periods, adds audited admin operations, and supplies a desktop redesign brief. The design brief is a specification for Figma AI; this session did not create a Figma file or apply a complete visual redesign to the application.
 
-- [Ready-to-copy Figma AI prompt](../FIGMA_PROTOTYPE_PROMPT.md)
-- [Ordered design and implementation plan](../SYSTEM_IMPROVEMENT_PLAN.md)
+- [Ready-to-copy Figma AI prompt](archive/FIGMA_PROTOTYPE_PROMPT.md)
+- [Ordered design and implementation plan](archive/SYSTEM_IMPROVEMENT_PLAN.md)
 
 ## Results
 

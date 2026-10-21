@@ -2,9 +2,9 @@
 
 Application codebase for **DDVS**: institutions register tamper-evident documents (PDF + QR + digital signature); the public verifies authenticity online.
 
-Desktop redesign: **[Figma AI prototype prompt](FIGMA_PROTOTYPE_PROMPT.md)**. Implementation priorities: **[System improvement plan](SYSTEM_IMPROVEMENT_PLAN.md)**. Validation for the login, billing and admin update: **[29 September 2026 checks](docs/CHANGE-VALIDATION-2026-09-29.md)**.
+Validation for the login, billing and admin update: **[29 September 2026 checks](docs/CHANGE-VALIDATION-2026-09-29.md)**.
 
-Current quality, security, and implementation status: **[Readiness review — 21 September 2026](docs/READINESS-2026-09-21.md)** and **[Tracker](ACHIEVEMENT_TRACKER.md)**. Production approval remains blocked by the findings and verification gates in that review. [Earlier project audit](docs/PROJECT-AUDIT.md) is retained as historical context.
+Current quality, security, and implementation status: **[Readiness review — 21 September 2026](docs/READINESS-2026-09-21.md)**. Production approval remains blocked by the findings and verification gates in that review. The [earlier project audit](docs/PROJECT-AUDIT.md) and older plans, reports and session notes are kept as historical context in [docs/archive](docs/archive/).
 
 | Layer | Stack |
 |-------|--------|
