@@ -7,7 +7,7 @@ import io
 import logging
 import uuid
 import zipfile
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 
@@ -16,6 +16,7 @@ from fastapi import HTTPException, UploadFile
 from sqlalchemy.orm import Session
 from starlette.datastructures import Headers
 
+from app.core.clock import local_today
 from app.core.config import settings
 from app.models.enums import UserRole
 from app.models.student import Student
@@ -270,7 +271,7 @@ def parse_bulk_csv(csv_text: str, terms_agreed: bool) -> tuple[list[dict], list[
     seen_in_file: set[tuple] = set()
     seen_pdfs: set[str] = set()
     seen_custom_ids: set[str] = set()
-    current_year = date.today().year
+    current_year = local_today().year
     data_row_count = 0
 
     for row_number, raw_row in enumerate(reader, start=1):

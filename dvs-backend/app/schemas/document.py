@@ -14,8 +14,9 @@ class DocumentCreate(BaseModel):
     @field_validator("issue_year")
     @classmethod
     def year_cannot_be_future(cls, v: int) -> int:
-        from datetime import date
-        current_year = date.today().year
+        from app.core.clock import local_today
+
+        current_year = local_today().year
         if v > current_year:
             raise ValueError(f"Issue year cannot be in the future. Current year is {current_year}")
         return v
