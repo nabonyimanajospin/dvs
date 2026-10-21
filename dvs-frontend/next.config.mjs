@@ -10,6 +10,12 @@ const backendOrigin = (
   "http://127.0.0.1:8000"
 ).replace(/\/$/, "");
 
+// Extra hosts allowed to load the development server (comma-separated, no port), for testing on a phone.
+const devOrigins = (process.env.DDVS_DEV_ORIGINS || "")
+  .split(",")
+  .map((host) => host.trim())
+  .filter(Boolean);
+
 const nextConfig = {
   output: "standalone",
   reactStrictMode: true,
@@ -19,7 +25,8 @@ const nextConfig = {
   // Next 16 blocks /_next/* when the browser host differs from the
   // hostname the dev server thinks it is (localhost vs 127.0.0.1).
   // Without this, login/verify pages look fine but clicks do nothing.
-  allowedDevOrigins: ["127.0.0.1", "localhost"],
+  // Phone testing: scripts/start-lan.ps1 sets DDVS_DEV_ORIGINS to this PC's Wi-Fi address.
+  allowedDevOrigins: ["127.0.0.1", "localhost", ...devOrigins],
   // Keeps Turbopack scoped to dvs-frontend (avoids wrong lockfile on Windows Desktop paths)
   turbopack: {
     root: projectRoot,
@@ -53,6 +60,7 @@ const nextConfig = {
     if (process.env.NODE_ENV !== "production") {
       connectSources.add("ws://localhost:3000");
       connectSources.add("ws://127.0.0.1:3000");
+      for (const host of devOrigins) connectSources.add(`ws://${host}:3000`); // live-reload socket on a phone
       // Exact LAN origins only — browsers do not treat CIDR (192.168.0.0/16) as a subnet.
       for (const extra of (process.env.DDVS_CSP_CONNECT_ORIGINS || "").split(",")) {
         const origin = extra.trim();

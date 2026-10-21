@@ -13,5 +13,6 @@ Push-Location $Backend
 $env:NO_COLOR = "1"
 $env:PYTHONUTF8 = "1"
 Write-Host "Backend (LAN) on http://0.0.0.0:8000" -ForegroundColor Cyan
-& $VenvPython -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000 --no-use-colors --log-level info
+$reload = if ($env:DDVS_LAN_PRODUCTION -eq "1") { @() } else { @("--reload") }
+& $VenvPython -m uvicorn app.main:app @reload --host 0.0.0.0 --port 8000 --no-use-colors --log-level info
 Pop-Location
