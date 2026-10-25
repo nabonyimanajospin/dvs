@@ -37,7 +37,7 @@ describe("Verification Status Configuration Tests", () => {
     expect(STATUS_CONFIG.ISSUER_ARCHIVED.tone).toBe("warning");
     expect(STATUS_CONFIG.KEY_REVOKED.tone).toBe("danger");
     expect(STATUS_CONFIG.ISSUER_ARCHIVED.description).toBe(
-      "Authentic as issued. The issuer is archived and no longer on the platform, so this credential can't be confirmed as current.",
+      "The issuer is archived and no longer on the platform, so this credential can't be confirmed as current.",
     );
   });
 });
