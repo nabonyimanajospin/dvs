@@ -2,16 +2,14 @@
 
 Application codebase for **DDVS**: institutions register tamper-evident documents (PDF + QR + digital signature); the public verifies authenticity online.
 
-Validation for the login, billing and admin update: **[29 September 2026 checks](docs/CHANGE-VALIDATION-2026-09-29.md)**.
-
-Current quality, security, and implementation status: **[Readiness review — 21 September 2026](docs/READINESS-2026-09-21.md)**. Production approval remains blocked by the findings and verification gates in that review. The [earlier project audit](docs/PROJECT-AUDIT.md) and older plans, reports and session notes are kept as historical context in [docs/archive](docs/archive/).
+Where the project stands, what is proven and what is not: **[docs/STATUS.md](docs/STATUS.md)**. Older audits and plans are kept in [docs/archive](docs/archive/).
 
 | Layer | Stack |
 |-------|--------|
 | Frontend | Next.js 16, React 19, TypeScript, Tailwind, Zod |
 | Backend | FastAPI, Python 3.12, SQLAlchemy 2, Alembic, Pydantic v2 |
 | Database | PostgreSQL (local dev or Docker) |
-| Storage | Local filesystem (dev) or MinIO/S3 (production) |
+| Storage | Local folder (dev) or any S3-compatible bucket (production) |
 
 ---
 
@@ -33,55 +31,44 @@ dvs-project/
 
 ---
 
-## Quick start (Windows, local PostgreSQL)
+## Run it on your own PC (Windows) - starting from nothing
 
-### 1. Environment
+Use this after cloning on a new PC, or after deleting your copy. Everything the project needs is either in the repository or created by the setup script. Your documents and database are **not** in the repository: they live in PostgreSQL and the `dvs-backend\storage` folder on the PC that created them.
 
-```powershell
-copy dvs-backend\.env.example dvs-backend\.env
-copy dvs-frontend\.env.local.example dvs-frontend\.env.local
-```
+**1. Install these once**
 
-Edit `dvs-backend\.env` — set `DATABASE_URL`, `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_PASSWORD`.
+| Program | Version | Where | Note |
+|---|---|---|---|
+| Git | any | https://git-scm.com/download/win | |
+| Python | 3.12 | https://www.python.org/downloads/ | tick "Add python.exe to PATH" |
+| Node.js | 20 or newer (LTS) | https://nodejs.org/ | |
+| PostgreSQL | 15 or newer | https://www.postgresql.org/download/windows/ | remember the password you choose for the `postgres` user; keep the default port 5432 |
 
-### 2. Database
-
-See **[DATABASE.md](./DATABASE.md)** for creating the `dvs` database and running migrations.
-
-```powershell
-.\scripts\setup-db.ps1
-```
-
-### 3. Run both services
+**2. Get the code and set it up** (open PowerShell)
 
 ```powershell
-.\scripts\start-all.ps1
+git clone https://github.com/nabonyimanajospin/dvs.git
+cd dvs
+.\scripts\setup.ps1 -Demo
 ```
 
-Or separately:
+The script asks for your PostgreSQL password, then installs the packages (a few minutes the first time), writes `dvs-backend\.env` with fresh random secrets, creates the database, applies every migration and creates the restricted database role. It prints the super admin password once; write it down. `-Demo` also adds demo institutions and one demo document (`RTB-DIP-2026-000001`) so you have something to look at. Leave `-Demo` out for an empty system. If PowerShell refuses to run the script, run `Set-ExecutionPolicy -Scope Process Bypass` first.
 
-| Script | URL |
-|--------|-----|
-| `.\scripts\start-backend.ps1` | http://localhost:8000 (API docs: `/docs`) |
-| `.\scripts\start-frontend.ps1` | http://localhost:3000 |
-
-If the browser shows **Internal Server Error**, run:
+**3. Start it**
 
 ```powershell
-.\scripts\restart-frontend.ps1
+.un-dev.bat
 ```
 
-(Only one frontend dev server should run at a time.)
+Open **http://localhost:3000**. Try verifying `RTB-DIP-2026-000001` (demo data only). Staff sign in at `/login`; the super admin signs in at **/dvs-admin** with `admin@dvs.rw` and the password from step 2 (it is also the `SUPER_ADMIN_PASSWORD` line in `dvs-backend\.env`). To stop: `.\scripts\stop-all.ps1`.
 
-**Connection errors on login?** See **[docs/TROUBLESHOOTING.md](./docs/TROUBLESHOOTING.md)**.
+**Something already uses port 3000 or 8000?** `run-dev.bat` refuses to start rather than guess. Stop that program, or start DDVS by hand on other ports (backend `python -m uvicorn app.main:app --port 8200` in `dvs-backend` with the venv active; website `$env:DDVS_BACKEND_ORIGIN="http://127.0.0.1:8200"; npm run dev -- -p 3200` in `dvs-frontend`, and set `VERIFY_BASE_URL` in `.env` to the website address).
 
-### 4. Docker alternative
+**Try it on a phone on the same Wi-Fi:** `.\scripts\start-lan.ps1`.
 
-```powershell
-docker compose up --build
-```
+**Docker instead:** `docker compose up --build` gives the same site on ports 3000 and 8000 (copy `dvs-backend\.env.example` to `dvs-backend\.env` and fill the secrets first).
 
-Same URLs: frontend **3000**, backend **8000**.
+**Setup again / problems:** `setup.ps1` is safe to run twice; it keeps an existing `.env` (use `-Force` to write a new one, the old one is saved as `.env.bak`). Other fixes are in [docs/TROUBLESHOOTING.md](./docs/TROUBLESHOOTING.md) and [DATABASE.md](./DATABASE.md).
 
 ---
 
@@ -129,24 +116,6 @@ Same URLs: frontend **3000**, backend **8000**.
 ### Branding
 - Platform mark: drop `ddvs-logo.png` in `dvs-frontend/public/brand/` (see that folder’s README)
 - Institution logos: upload in Settings or URL; shown on verification results
-
----
-
-## Backend venv (new machine)
-
-Python venvs are not portable. On a new PC:
-
-```powershell
-cd dvs-backend
-Remove-Item -Recurse -Force .\venv -ErrorAction SilentlyContinue
-py -3.12 -m venv venv
-.\venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-pip install -r requirements.txt
-alembic upgrade head
-```
-
-Use `.\scripts\start-backend.ps1` instead of raw uvicorn (clean PowerShell output).
 
 ---
 
