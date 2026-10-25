@@ -34,10 +34,6 @@ export const STATUS_CONFIG: Record<
   string,
   {
     tone: Tone;
-    /** Colour of the left rule beside the headline. */
-    ruleClass: string;
-    /** Colour of the short status word above the headline. */
-    wordClass: string;
     label: string;
     title: string;
     description: string;
@@ -46,8 +42,6 @@ export const STATUS_CONFIG: Record<
 > = {
   VERIFIED: {
     tone: "success",
-    ruleClass: "border-emerald-600",
-    wordClass: "text-emerald-800",
     label: "Genuine",
     title: "This document is genuine.",
     description: "It was issued by the institution named below and has not been changed since.",
@@ -55,8 +49,6 @@ export const STATUS_CONFIG: Record<
   },
   NOT_FOUND: {
     tone: "neutral",
-    ruleClass: "border-slate-400",
-    wordClass: "text-slate-700",
     label: "Not found",
     title: "We could not find this document.",
     description:
@@ -65,8 +57,6 @@ export const STATUS_CONFIG: Record<
   },
   TAMPERED: {
     tone: "danger",
-    ruleClass: "border-rose-700",
-    wordClass: "text-rose-800",
     label: "Does not match",
     title: "This file is not the original.",
     description:
@@ -75,8 +65,6 @@ export const STATUS_CONFIG: Record<
   },
   REVOKED: {
     tone: "danger",
-    ruleClass: "border-rose-700",
-    wordClass: "text-rose-800",
     label: "Withdrawn",
     title: "This document has been withdrawn.",
     description: "The institution that issued it has cancelled it, so it is no longer valid.",
@@ -84,8 +72,6 @@ export const STATUS_CONFIG: Record<
   },
   EXPIRED: {
     tone: "warning",
-    ruleClass: "border-amber-600",
-    wordClass: "text-amber-800",
     label: "Expired",
     title: "This document has expired.",
     description: "It was genuine, but its validity period has ended. The holder needs a renewed copy.",
@@ -93,8 +79,6 @@ export const STATUS_CONFIG: Record<
   },
   DISPUTED: {
     tone: "info",
-    ruleClass: "border-indigo-700",
-    wordClass: "text-indigo-800",
     label: "Under review",
     title: "This document is being reviewed.",
     description:
@@ -103,8 +87,6 @@ export const STATUS_CONFIG: Record<
   },
   ISSUER_ARCHIVED: {
     tone: "warning",
-    ruleClass: "border-amber-600",
-    wordClass: "text-amber-800",
     label: "Genuine, issuer closed",
     title: "Genuine when it was issued.",
     description:
@@ -113,8 +95,6 @@ export const STATUS_CONFIG: Record<
   },
   KEY_REVOKED: {
     tone: "danger",
-    ruleClass: "border-rose-700",
-    wordClass: "text-rose-800",
     label: "Cannot be confirmed",
     title: "We can't confirm this document.",
     description: "The issuer's signing key has been withdrawn, so its signature can no longer be trusted.",
@@ -122,8 +102,6 @@ export const STATUS_CONFIG: Record<
   },
   ISSUER_SUSPENDED: {
     tone: "danger",
-    ruleClass: "border-rose-700",
-    wordClass: "text-rose-800",
     label: "Issuer suspended",
     title: "The issuer is currently suspended.",
     description:
@@ -132,8 +110,6 @@ export const STATUS_CONFIG: Record<
   },
   RATE_LIMITED: {
     tone: "warning",
-    ruleClass: "border-amber-600",
-    wordClass: "text-amber-800",
     label: "Please wait",
     title: "Too many checks in a short time.",
     description: "Wait a minute, then try again.",
@@ -141,13 +117,20 @@ export const STATUS_CONFIG: Record<
   },
   STORAGE_UNAVAILABLE: {
     tone: "warning",
-    ruleClass: "border-amber-600",
-    wordClass: "text-amber-800",
     label: "Temporary problem",
     title: "We couldn't finish the check.",
     description: "Our file storage didn't answer just now. This is not a sign of tampering. Please try again shortly.",
     icon: AlertTriangle,
   },
+};
+
+// The seal is the first thing the eye lands on, so each outcome gets its own colour family.
+const TONE_STYLES: Record<Tone, { tint: string; seal: string; ring: string; word: string; pill: string }> = {
+  success: { tint: "from-emerald-50", seal: "bg-emerald-600", ring: "ring-emerald-100", word: "text-emerald-800", pill: "bg-emerald-100 text-emerald-900" },
+  danger: { tint: "from-rose-50", seal: "bg-rose-700", ring: "ring-rose-100", word: "text-rose-800", pill: "bg-rose-100 text-rose-900" },
+  warning: { tint: "from-amber-50", seal: "bg-amber-600", ring: "ring-amber-100", word: "text-amber-800", pill: "bg-amber-100 text-amber-900" },
+  info: { tint: "from-indigo-50", seal: "bg-indigo-700", ring: "ring-indigo-100", word: "text-indigo-800", pill: "bg-indigo-100 text-indigo-900" },
+  neutral: { tint: "from-slate-100", seal: "bg-slate-600", ring: "ring-slate-200", word: "text-slate-700", pill: "bg-slate-200 text-slate-800" },
 };
 
 /** What a person should do next, when the answer is not a plain yes. */
@@ -176,6 +159,7 @@ export default function VerificationResultCard({ data, onOpenQrModal }: Verifica
 
   const config = STATUS_CONFIG[data.status] || STATUS_CONFIG["NOT_FOUND"];
   const StatusIcon = config.icon;
+  const tone = TONE_STYLES[config.tone];
   const isVerified = data.status === "VERIFIED";
 
   const permalink =
@@ -224,27 +208,32 @@ export default function VerificationResultCard({ data, onOpenQrModal }: Verifica
       aria-labelledby="verification-result-title"
       className="overflow-hidden rounded-lg border border-slate-200 bg-white"
     >
-      <header className={`m-5 border-l-4 pl-4 sm:m-6 sm:pl-5 ${config.ruleClass}`}>
-        <p className={`flex items-center gap-1.5 text-sm font-semibold ${config.wordClass}`}>
-          <StatusIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
-          {config.label}
-        </p>
-        <h1 id="verification-result-title" className="mt-1 text-2xl font-semibold leading-snug text-slate-900 sm:text-3xl">
-          {config.title}
-        </h1>
-        <p className="mt-2 max-w-prose text-base leading-relaxed text-slate-700">{config.description}</p>
-        {issuerReason && (
-          <p className="mt-3 max-w-prose text-base leading-relaxed text-slate-700">
-            <span className="font-semibold text-slate-900">The institution says: </span>
-            {issuerReason}
-          </p>
-        )}
-        {archiveNote && (
-          <p className="mt-3 max-w-prose text-base leading-relaxed text-slate-700">
-            <span className="font-semibold text-slate-900">Note from the archive: </span>
-            {archiveNote}
-          </p>
-        )}
+      <header className={`flex flex-col gap-4 bg-gradient-to-b ${tone.tint} to-white px-5 pb-6 pt-6 sm:flex-row sm:items-start sm:gap-5 sm:px-6`}>
+        <span
+          className={`flex h-16 w-16 shrink-0 items-center justify-center rounded-full text-white shadow-md ring-8 ${tone.seal} ${tone.ring}`}
+          aria-hidden="true"
+        >
+          <StatusIcon className="h-8 w-8" />
+        </span>
+        <div className="min-w-0">
+          <span className={`inline-block rounded-full px-3 py-1 text-sm font-semibold ${tone.pill}`}>{config.label}</span>
+          <h1 id="verification-result-title" className="mt-2 text-2xl font-semibold leading-snug text-slate-900 sm:text-3xl">
+            {config.title}
+          </h1>
+          <p className="mt-2 max-w-prose text-base leading-relaxed text-slate-700">{config.description}</p>
+          {issuerReason && (
+            <p className="mt-3 max-w-prose text-base leading-relaxed text-slate-700">
+              <span className="font-semibold text-slate-900">The institution says: </span>
+              {issuerReason}
+            </p>
+          )}
+          {archiveNote && (
+            <p className="mt-3 max-w-prose text-base leading-relaxed text-slate-700">
+              <span className="font-semibold text-slate-900">Note from the archive: </span>
+              {archiveNote}
+            </p>
+          )}
+        </div>
       </header>
 
       {/* The record, set out like the line items on a receipt */}
