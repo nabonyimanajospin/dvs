@@ -9,7 +9,6 @@ import {
   CalendarClock,
   Scale,
   AlertTriangle,
-  CheckCircle2,
   Copy,
   Check,
   QrCode,
@@ -17,7 +16,6 @@ import {
   Printer,
   ExternalLink,
   ChevronDown,
-  Info,
   Share2,
 } from "lucide-react";
 import InstitutionLogo from "@/components/InstitutionLogo";
@@ -29,15 +27,17 @@ type VerificationResultCardProps = {
   onOpenQrModal?: () => void;
 };
 
+type Tone = "success" | "danger" | "warning" | "neutral" | "info";
+
+// Wording is plain on purpose: a person at a front desk or a hiring office reads this, not an engineer.
 export const STATUS_CONFIG: Record<
   string,
   {
-    tone: "success" | "danger" | "warning" | "neutral" | "info";
-    borderClass: string;
-    bgClass: string;
-    textClass: string;
-    badgeBg: string;
-    badgeText: string;
+    tone: Tone;
+    /** Colour of the left rule beside the headline. */
+    ruleClass: string;
+    /** Colour of the short status word above the headline. */
+    wordClass: string;
     label: string;
     title: string;
     description: string;
@@ -46,155 +46,131 @@ export const STATUS_CONFIG: Record<
 > = {
   VERIFIED: {
     tone: "success",
-    borderClass: "border-t-emerald-600",
-    bgClass: "bg-emerald-50",
-    textClass: "text-emerald-950",
-    badgeBg: "bg-emerald-600",
-    badgeText: "text-white",
-    label: "VERIFIED & AUTHENTIC",
-    title: "Official & Tamper-Evident Credential",
-    description:
-      "This document is officially registered on DDVS. The cryptographic signature and PDF hash match the authentic issuer records.",
+    ruleClass: "border-emerald-600",
+    wordClass: "text-emerald-800",
+    label: "Genuine",
+    title: "This document is genuine.",
+    description: "It was issued by the institution named below and has not been changed since.",
     icon: ShieldCheck,
   },
   NOT_FOUND: {
     tone: "neutral",
-    borderClass: "border-t-slate-500",
-    bgClass: "bg-slate-50",
-    textClass: "text-slate-900",
-    badgeBg: "bg-slate-700",
-    badgeText: "text-white",
-    label: "RECORD NOT FOUND",
-    title: "Document Not Found in Registry",
+    ruleClass: "border-slate-400",
+    wordClass: "text-slate-700",
+    label: "Not found",
+    title: "We could not find this document.",
     description:
-      "No active credential matches this identifier in the DDVS registry. Please confirm the document ID or upload the official stamped PDF.",
+      "No document with this number is registered here. That can mean a typing mistake, or that it was never registered.",
     icon: FileQuestion,
   },
   TAMPERED: {
     tone: "danger",
-    borderClass: "border-t-rose-700",
-    bgClass: "bg-rose-50",
-    textClass: "text-rose-950",
-    badgeBg: "bg-rose-700",
-    badgeText: "text-white",
-    label: "TAMPER DETECTED",
-    title: "CRITICAL: Integrity Check Failed",
+    ruleClass: "border-rose-700",
+    wordClass: "text-rose-800",
+    label: "Does not match",
+    title: "This file is not the original.",
     description:
-      "This document fails cryptographic validation. Content, grades, or layout have been modified since official issuance. DO NOT ACCEPT.",
+      "It differs from what the institution registered, so it has been altered or replaced. Please do not rely on it.",
     icon: ShieldAlert,
   },
   REVOKED: {
     tone: "danger",
-    borderClass: "border-t-rose-700",
-    bgClass: "bg-rose-50",
-    textClass: "text-rose-950",
-    badgeBg: "bg-rose-700",
-    badgeText: "text-white",
-    label: "REVOKED",
-    title: "Document Officially Revoked",
-    description:
-      "This document has been formally revoked by the issuing authority and is no longer legally recognized or valid.",
+    ruleClass: "border-rose-700",
+    wordClass: "text-rose-800",
+    label: "Withdrawn",
+    title: "This document has been withdrawn.",
+    description: "The institution that issued it has cancelled it, so it is no longer valid.",
     icon: Ban,
   },
   EXPIRED: {
     tone: "warning",
-    borderClass: "border-t-amber-600",
-    bgClass: "bg-amber-50",
-    textClass: "text-amber-950",
-    badgeBg: "bg-amber-600",
-    badgeText: "text-white",
-    label: "EXPIRED",
-    title: "Document Validity Expired",
-    description:
-      "The validity period for this certificate or credential has elapsed. A renewal or reissue is required.",
+    ruleClass: "border-amber-600",
+    wordClass: "text-amber-800",
+    label: "Expired",
+    title: "This document has expired.",
+    description: "It was genuine, but its validity period has ended. The holder needs a renewed copy.",
     icon: CalendarClock,
   },
   DISPUTED: {
     tone: "info",
-    borderClass: "border-t-indigo-700",
-    bgClass: "bg-indigo-50",
-    textClass: "text-indigo-950",
-    badgeBg: "bg-indigo-700",
-    badgeText: "text-white",
-    label: "UNDER DISPUTE",
-    title: "Administrative Review in Progress",
+    ruleClass: "border-indigo-700",
+    wordClass: "text-indigo-800",
+    label: "Under review",
+    title: "This document is being reviewed.",
     description:
-      "This credential is under investigation by the issuing institution. Verification is provisionally paused.",
+      "The issuing institution is looking into it. Please ask the institution directly before relying on it.",
     icon: Scale,
   },
   ISSUER_ARCHIVED: {
     tone: "warning",
-    borderClass: "border-t-amber-600",
-    bgClass: "bg-amber-50",
-    textClass: "text-amber-950",
-    badgeBg: "bg-amber-600",
-    badgeText: "text-white",
-    label: "ISSUER ARCHIVED",
-    title: "Authentic as issued",
+    ruleClass: "border-amber-600",
+    wordClass: "text-amber-800",
+    label: "Genuine, issuer closed",
+    title: "Genuine when it was issued.",
     description:
-      "Authentic as issued. The issuer is archived and no longer on the platform, so this credential can't be confirmed as current.",
+      "The issuer is archived and no longer on the platform, so this credential can't be confirmed as current.",
     icon: AlertTriangle,
   },
   KEY_REVOKED: {
     tone: "danger",
-    borderClass: "border-t-rose-700",
-    bgClass: "bg-rose-50",
-    textClass: "text-rose-950",
-    badgeBg: "bg-rose-700",
-    badgeText: "text-white",
-    label: "SIGNING KEY REVOKED",
-    title: "Issuer signing key revoked",
-    description:
-      "The issuer's signing key has been revoked. This credential cannot be confirmed.",
+    ruleClass: "border-rose-700",
+    wordClass: "text-rose-800",
+    label: "Cannot be confirmed",
+    title: "We can't confirm this document.",
+    description: "The issuer's signing key has been withdrawn, so its signature can no longer be trusted.",
     icon: ShieldAlert,
   },
   ISSUER_SUSPENDED: {
     tone: "danger",
-    borderClass: "border-t-rose-700",
-    bgClass: "bg-rose-50",
-    textClass: "text-rose-950",
-    badgeBg: "bg-rose-600",
-    badgeText: "text-white",
-    label: "ISSUER SUSPENDED",
-    title: "Issuing Institution Suspended",
+    ruleClass: "border-rose-700",
+    wordClass: "text-rose-800",
+    label: "Issuer suspended",
+    title: "The issuer is currently suspended.",
     description:
-      "The institution that issued this document is currently suspended from DDVS. You should not rely on this credential until reinstated.",
+      "The institution is not allowed to issue documents on DDVS right now. Please don't rely on this one until it is reinstated.",
     icon: AlertTriangle,
   },
   RATE_LIMITED: {
     tone: "warning",
-    borderClass: "border-t-amber-600",
-    bgClass: "bg-amber-50",
-    textClass: "text-amber-950",
-    badgeBg: "bg-amber-600",
-    badgeText: "text-white",
-    label: "RATE LIMITED",
-    title: "Verification Rate Limit Reached",
-    description: "Too many verification requests received recently. Please wait a moment before trying again.",
-    icon: ClockIcon,
+    ruleClass: "border-amber-600",
+    wordClass: "text-amber-800",
+    label: "Please wait",
+    title: "Too many checks in a short time.",
+    description: "Wait a minute, then try again.",
+    icon: CalendarClock,
   },
   STORAGE_UNAVAILABLE: {
     tone: "warning",
-    borderClass: "border-t-amber-600",
-    bgClass: "bg-amber-50",
-    textClass: "text-amber-950",
-    badgeBg: "bg-amber-600",
-    badgeText: "text-white",
-    label: "STORAGE TEMPORARY ISSUE",
-    title: "Storage Temporarily Unavailable",
-    description: "The registry could not read the stored artifact right now. This is a temporary network issue, not a tamper failure.",
+    ruleClass: "border-amber-600",
+    wordClass: "text-amber-800",
+    label: "Temporary problem",
+    title: "We couldn't finish the check.",
+    description: "Our file storage didn't answer just now. This is not a sign of tampering. Please try again shortly.",
     icon: AlertTriangle,
   },
 };
 
-function ClockIcon({ className }: { className?: string }) {
-  return <CalendarClock className={className} />;
+/** What a person should do next, when the answer is not a plain yes. */
+const NEXT_STEPS: Partial<Record<string, string[]>> = {
+  NOT_FOUND: [
+    "Check the document number for typing mistakes and spaces. It looks like RTB-DIP-2026-000001.",
+    "If you have the paper copy, scan the QR code printed on it with your phone camera.",
+    "If you uploaded a PDF, use the stamped copy the institution gave out, not a photo or scan of it.",
+    "Ask the institution if you still believe it should be there.",
+  ],
+  TAMPERED: [
+    "Ask the holder for the stamped PDF straight from the institution.",
+    "Contact the institution to confirm what it issued.",
+  ],
+};
+
+function formatDate(value: string | null | undefined) {
+  const parsed = value ? new Date(value) : null;
+  if (!parsed || Number.isNaN(parsed.getTime())) return null;
+  return parsed.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
 }
 
-export default function VerificationResultCard({
-  data,
-  onOpenQrModal,
-}: VerificationResultCardProps) {
+export default function VerificationResultCard({ data, onOpenQrModal }: VerificationResultCardProps) {
   const [copied, setCopied] = useState(false);
   const [showTechDetails, setShowTechDetails] = useState(false);
 
@@ -215,14 +191,8 @@ export default function VerificationResultCard({
     }
   };
 
-  const registeredOn = data.created_at ? new Date(data.created_at) : null;
-  // Only real checks: the issuer and date are already shown in the record above.
-  const verifiedChecks = [
-    data.signature_verified === true ? "Digital signature is valid" : null,
-    data.has_pdf === true ? "Official PDF matches the registered copy" : null,
-  ].filter((check): check is string => Boolean(check));
+  const registeredOn = formatDate(data.created_at);
   const canNativeShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
-
   const shareResult = () => {
     navigator.share({ title: "DDVS verification result", url: permalink }).catch(() => {});
   };
@@ -231,57 +201,68 @@ export default function VerificationResultCard({
     ? `${resolveApiBase()}/verification/${encodeURIComponent(data.public_document_id)}/pdf`
     : null;
 
-  const toneIcon =
-    isVerified
-      ? "text-emerald-700"
-      : config.tone === "danger"
-        ? "text-rose-700"
-        : config.tone === "warning"
-          ? "text-amber-700"
-          : config.tone === "info"
-            ? "text-indigo-700"
-            : "text-slate-600";
+  // One honest sentence about what was actually compared, in place of a score.
+  const howWeKnow =
+    isVerified && data.signature_verified === true
+      ? data.has_pdf === true
+        ? "We checked the institution's digital signature, and the PDF is identical to the copy the institution registered."
+        : "We checked the institution's digital signature on this record, and it is valid."
+      : null;
+
+  // The issuer's own words are worth showing for a withdrawal; the system's stock sentence is not.
+  const issuerReason =
+    data.status === "REVOKED" && data.reason && !/^This document/.test(data.reason) ? data.reason : null;
+  const archiveNote = data.status === "ISSUER_ARCHIVED" && data.archive_reason ? data.archive_reason : null;
+  const steps = NEXT_STEPS[data.status];
 
   const actionClass = "btn btn-outline px-3 py-2 text-xs";
+  const labelClass = "text-sm text-slate-500";
 
   return (
     <article
       id="verification-result-card"
       aria-labelledby="verification-result-title"
-      className={`overflow-hidden rounded-lg border border-t-4 border-slate-200 bg-white ${config.borderClass}`}
+      className="overflow-hidden rounded-lg border border-slate-200 bg-white"
     >
-      {/* Outcome: the one thing a verifier needs first */}
-      <header className={`px-5 py-5 sm:px-6 ${config.bgClass}`}>
-        <div className="flex items-start gap-3">
-          <StatusIcon className={`mt-0.5 h-6 w-6 shrink-0 ${toneIcon}`} />
-          <div className="min-w-0">
-            <p className={`text-xs font-semibold uppercase tracking-[0.08em] ${config.textClass}`}>{config.label}</p>
-            <h1 id="verification-result-title" className={`mt-1 text-xl font-semibold sm:text-2xl ${config.textClass}`}>
-              {config.title}
-            </h1>
-            <p className="mt-2 text-sm leading-relaxed text-slate-700 sm:text-base">{data.reason || config.description}</p>
-            {data.status === "ISSUER_ARCHIVED" && data.archive_reason ? (
-              <p className="mt-2 text-sm leading-relaxed text-amber-950">Archive note: {data.archive_reason}</p>
-            ) : null}
-          </div>
-        </div>
+      <header className={`m-5 border-l-4 pl-4 sm:m-6 sm:pl-5 ${config.ruleClass}`}>
+        <p className={`flex items-center gap-1.5 text-sm font-semibold ${config.wordClass}`}>
+          <StatusIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+          {config.label}
+        </p>
+        <h1 id="verification-result-title" className="mt-1 text-2xl font-semibold leading-snug text-slate-900 sm:text-3xl">
+          {config.title}
+        </h1>
+        <p className="mt-2 max-w-prose text-base leading-relaxed text-slate-700">{config.description}</p>
+        {issuerReason && (
+          <p className="mt-3 max-w-prose text-base leading-relaxed text-slate-700">
+            <span className="font-semibold text-slate-900">The institution says: </span>
+            {issuerReason}
+          </p>
+        )}
+        {archiveNote && (
+          <p className="mt-3 max-w-prose text-base leading-relaxed text-slate-700">
+            <span className="font-semibold text-slate-900">Note from the archive: </span>
+            {archiveNote}
+          </p>
+        )}
       </header>
 
-      {/* The record: what was looked up and who issued it */}
-      <dl className="grid grid-cols-1 gap-x-8 gap-y-4 border-b border-slate-200 px-5 py-5 sm:grid-cols-2 sm:px-6">
-        <div className="min-w-0">
-          <dt className="text-xs font-semibold uppercase tracking-[0.06em] text-slate-500">Document ID</dt>
-          <dd className="mt-1 break-all font-mono text-sm font-semibold text-slate-900">{data.public_document_id}</dd>
+      {/* The record, set out like the line items on a receipt */}
+      <dl className="mx-5 divide-y divide-slate-100 border-y border-slate-100 sm:mx-6">
+        <div className="grid gap-1 py-3 sm:grid-cols-[9rem_1fr] sm:gap-4">
+          <dt className={labelClass}>Document number</dt>
+          <dd className="break-all font-mono text-sm font-semibold text-slate-900">{data.public_document_id}</dd>
         </div>
         {data.institution_name && (
-          <div className="min-w-0">
-            <dt className="text-xs font-semibold uppercase tracking-[0.06em] text-slate-500">Issued by</dt>
-            <dd className="mt-1 flex items-center gap-2 text-sm font-semibold text-slate-900">
+          <div className="grid gap-1 py-3 sm:grid-cols-[9rem_1fr] sm:gap-4">
+            <dt className={labelClass}>Issued by</dt>
+            <dd className="flex min-w-0 items-center gap-2 text-sm font-semibold text-slate-900">
               {data.institution_logo_url && (
                 <InstitutionLogo
                   logoUrl={data.institution_logo_url}
                   name={data.institution_name}
                   code={data.institution_code}
+                  variant="card"
                   size="sm"
                 />
               )}
@@ -301,69 +282,37 @@ export default function VerificationResultCard({
             </dd>
           </div>
         )}
-        {registeredOn && !Number.isNaN(registeredOn.getTime()) && (
-          <div>
-            <dt className="text-xs font-semibold uppercase tracking-[0.06em] text-slate-500">Registered</dt>
-            <dd className="mt-1 text-sm text-slate-900">
-              {registeredOn.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" })}
-            </dd>
+        {registeredOn && (
+          <div className="grid gap-1 py-3 sm:grid-cols-[9rem_1fr] sm:gap-4">
+            <dt className={labelClass}>Registered on</dt>
+            <dd className="text-sm text-slate-900">{registeredOn}</dd>
           </div>
         )}
       </dl>
 
-      {/* VERIFIED: only what was actually checked for this record */}
-      {isVerified && verifiedChecks.length > 0 && (
-        <section className="border-b border-slate-200 px-5 py-5 sm:px-6" aria-labelledby="checks-heading">
-          <h2 id="checks-heading" className="text-xs font-semibold uppercase tracking-[0.06em] text-slate-500">
-            What was checked
+      {howWeKnow && (
+        <section className="px-5 pt-4 sm:px-6" aria-labelledby="how-we-know">
+          <h2 id="how-we-know" className="text-sm font-semibold text-slate-900">
+            How we know
           </h2>
-          <ul className="mt-3 divide-y divide-slate-100">
-            {verifiedChecks.map((check) => (
-              <li key={check} className="flex items-center gap-2.5 py-2 text-sm text-slate-800">
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
-                <span>{check}</span>
-              </li>
+          <p className="mt-1 max-w-prose text-sm leading-relaxed text-slate-700">{howWeKnow}</p>
+        </section>
+      )}
+
+      {steps && (
+        <section className="px-5 pt-4 sm:px-6" aria-labelledby="next-steps">
+          <h2 id="next-steps" className="text-sm font-semibold text-slate-900">
+            What you can do
+          </h2>
+          <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-slate-700">
+            {steps.map((step) => (
+              <li key={step}>{step}</li>
             ))}
           </ul>
         </section>
       )}
 
-      {/* NOT FOUND: what to try next */}
-      {data.status === "NOT_FOUND" && (
-        <section className="border-b border-slate-200 px-5 py-5 sm:px-6">
-          <h2 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.06em] text-slate-500">
-            <Info className="h-3.5 w-3.5" aria-hidden="true" />
-            Things to check
-          </h2>
-          <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-slate-700">
-            <li>
-              Make sure the Document ID has no spaces, for example <code className="font-mono">RTB-DIP-2026-000001</code>.
-            </li>
-            <li>If you hold the paper certificate, scan its QR code with your camera.</li>
-            <li>
-              If you uploaded a PDF, use the <strong>official stamped copy</strong> from DDVS, not a scan or preview.
-            </li>
-            <li>Contact the issuing institution if you believe this is a mistake.</li>
-          </ul>
-        </section>
-      )}
-
-      {/* TAMPERED: plain, serious warning */}
-      {data.status === "TAMPERED" && (
-        <section className="border-b border-rose-200 bg-rose-50 px-5 py-5 text-sm text-rose-950 sm:px-6" role="alert">
-          <h2 className="flex items-center gap-1.5 font-semibold">
-            <ShieldAlert className="h-4 w-4" aria-hidden="true" />
-            This record or file was altered
-          </h2>
-          <p className="mt-2 leading-relaxed">
-            What you are checking does not match the signature the issuer registered. This strongly suggests it was forged or
-            edited after it was signed. Do not accept it.
-          </p>
-        </section>
-      )}
-
-      {/* Actions */}
-      <div className="flex flex-wrap items-center gap-2 px-5 py-4 sm:px-6 print:hidden">
+      <div className="flex flex-wrap items-center gap-2 px-5 py-5 sm:px-6 print:hidden">
         {officialPdfUrl && (
           <a href={officialPdfUrl} target="_blank" rel="noreferrer" className="btn btn-primary px-3 py-2 text-xs">
             <FileText className="h-3.5 w-3.5" aria-hidden="true" />
@@ -405,14 +354,13 @@ export default function VerificationResultCard({
         )}
       </div>
 
-      {/* Technical fingerprint, folded away */}
       {data.file_sha256 && (
-        <div className="border-t border-slate-200 px-5 py-3 sm:px-6 print:hidden">
+        <div className="border-t border-slate-100 px-5 py-3 sm:px-6 print:hidden">
           <button
             type="button"
             onClick={() => setShowTechDetails(!showTechDetails)}
             aria-expanded={showTechDetails}
-            className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 transition-colors hover:text-slate-800"
+            className="flex items-center gap-1.5 text-sm text-slate-500 transition-colors hover:text-slate-800"
           >
             <ChevronDown
               className={`h-3.5 w-3.5 transition-transform duration-150 ${showTechDetails ? "rotate-180" : ""}`}
@@ -421,8 +369,8 @@ export default function VerificationResultCard({
             <span>File fingerprint (SHA-256)</span>
           </button>
           {showTechDetails && (
-            <div className="mt-2 rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
-              <p className="select-all break-all font-mono font-semibold">{data.file_sha256}</p>
+            <div className="mt-2 rounded-md bg-slate-50 p-3 text-xs text-slate-700">
+              <p className="select-all break-all font-mono">{data.file_sha256}</p>
               <p className="mt-2 text-slate-500">
                 Anyone can compute the SHA-256 of a downloaded copy and compare it with this value.
               </p>

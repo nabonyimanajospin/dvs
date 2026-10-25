@@ -227,9 +227,9 @@ test.describe("phone width (375px)", () => {
     });
     await page.goto("/verify/KLI-CRT-2026-0001");
     const card = page.getByRole("article");
-    await expect(card.getByRole("heading", { name: "Official & Tamper-Evident Credential" })).toBeVisible();
-    await expect(card.getByText("What was checked")).toBeVisible();
-    await expect(card.getByText("Digital signature is valid")).toBeVisible();
+    await expect(card.getByRole("heading", { name: "This document is genuine." })).toBeVisible();
+    await expect(card.getByText("How we know")).toBeVisible();
+    await expect(card.getByText(/digital signature, and the PDF is identical/)).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow).toBeLessThanOrEqual(0);
   });
