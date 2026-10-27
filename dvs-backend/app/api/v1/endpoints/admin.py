@@ -6,7 +6,7 @@ from uuid import UUID
 
 import os
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy import func, or_, select
@@ -882,6 +882,54 @@ def _institution_admin_row(row) -> dict:
         "has_accreditation_file": bool(getattr(row, "accreditation_file_key", None)),
         "accreditation_file_name": getattr(row, "accreditation_file_name", None),
     }
+
+
+@router.get("/institutions/export")
+def export_institutions(
+    status: str | None = None,
+    file_format: str = Query("csv", alias="format"),
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    """Every institution on the platform (or one status) as a CSV or Excel file, with its document and holder counts."""
+    from app.api.exports import check_file_format, table_download
+
+    file_format = check_file_format(file_format)
+    query = db.query(InstitutionModel)
+    if status:
+        try:
+            query = query.filter(InstitutionModel.status == InstitutionStatus(status))
+        except ValueError:
+            allowed = ", ".join(item.value for item in InstitutionStatus)
+            raise HTTPException(status_code=400, detail=f"Status must be one of: {allowed}") from None
+    institutions = query.order_by(InstitutionModel.name.asc()).all()
+
+    documents = dict(
+        db.query(Document.institution_id, func.count(Document.id)).filter(Document.deleted_at.is_(None)).group_by(Document.institution_id).all()
+    )
+    holders = dict(db.query(Student.institution_id, func.count(Student.id)).group_by(Student.institution_id).all())
+
+    header = ["code", "name", "type", "status", "official_email", "accreditation_body", "registered", "documents", "holders"]
+    rows = [
+        [
+            sanitize_csv_cell(inst.code),
+            sanitize_csv_cell(inst.name),
+            sanitize_csv_cell(inst.institution_type or ""),
+            inst.status.value if hasattr(inst.status, "value") else str(inst.status),
+            sanitize_csv_cell(inst.official_email or ""),
+            sanitize_csv_cell(inst.accreditation_body or ""),
+            inst.created_at.date().isoformat() if inst.created_at else "",
+            documents.get(inst.id, 0),
+            holders.get(inst.id, 0),
+        ]
+        for inst in institutions
+    ]
+    write_audit_log(
+        db, action="export.institutions", target_type="export", target_id=status or "all",
+        actor_user_id=actor.id, actor_role=actor.role.value, metadata={"rows": len(rows), "format": file_format},
+    )
+    db.commit()
+    return table_download(file_format, header, rows, f"dvs_institutions_{datetime.now(timezone.utc).strftime('%Y%m%d')}", "Institutions")
 
 
 @router.get("/institutions/all")

@@ -59,7 +59,7 @@ function buildSteps(summary: ReportSummary, auditTotal: number, planName: string
       figure: `${issued} signed`,
       health: issued > 0 ? "good" : "quiet",
       note: issued > 0 ? "Signed automatically at issue" : "Signs the first document you issue",
-      action: { label: "See all credentials", href: "/dashboard/documents" },
+      action: { label: "See your signing key", href: "/dashboard/signing" },
     },
     {
       title: "Unique QR code",

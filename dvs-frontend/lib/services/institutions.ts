@@ -113,3 +113,24 @@ export async function uploadInstitutionLogo(file: File): Promise<InstitutionSett
   if (!res.success) throw new Error(res.error?.message || "Failed to upload logo");
   return res.data;
 }
+
+export type SigningInfo = {
+  algorithm: string;
+  file_fingerprint_algorithm: string;
+  key: {
+    state: "active" | "retired" | "revoked" | string;
+    created_at: string | null;
+    retired_at: string | null;
+    fingerprint: string | null;
+    public_key_pem: string | null;
+  };
+  earlier_keys: string[];
+  documents_signed: number;
+};
+
+/** The public side of how this institution's documents are signed (never the private key). */
+export async function getSigningInfo(): Promise<SigningInfo> {
+  const res = await apiFetchWithAuth<ApiEnvelope<SigningInfo>>("/institutions/signing-info");
+  if (!res.success) throw new Error(res.error?.message || "Could not load the signing details");
+  return res.data;
+}

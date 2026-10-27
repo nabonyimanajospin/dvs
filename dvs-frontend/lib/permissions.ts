@@ -48,6 +48,7 @@ export const ACCOUNT_MENU_ITEMS: AccountMenuItem[] = [
   { href: "/dashboard/settings", label: "Settings & Logo", hint: "Institution details and defaults", roles: ["institution_admin"] },
   { href: "/dashboard/change-password", label: "Change password", hint: "Keep your account safe", roles: ["institution_admin", "registrar", "auditor"] },
   { href: "/dashboard/sessions", label: "Devices & sessions", hint: "Where you are signed in", roles: ["institution_admin", "registrar", "auditor"] },
+  { href: "/dashboard/signing", label: "Signing key", hint: "How your documents are signed", roles: ["institution_admin", "registrar", "auditor"] },
   { href: "/dashboard/terms?view=1", label: "Terms of Use", hint: "What you agreed to", roles: ["institution_admin"] },
 ];
 
@@ -76,6 +77,27 @@ const ROLE_PERMISSIONS: Record<UserRole, ReadonlySet<DashboardPermission>> = {
   auditor: new Set(["view_audit_logs"]),
   super_admin: new Set(),
 };
+
+export const MATRIX_ROLES = ["institution_admin", "registrar", "auditor"] as const;
+
+const PERMISSION_TEXT: { permission: DashboardPermission; label: string; hint: string }[] = [
+  { permission: "register_documents", label: "Register and issue documents", hint: "One by one or in bulk; a registrar's documents wait for approval" },
+  { permission: "approve_documents", label: "Approve, reject and revoke documents", hint: "Also runs the tamper check" },
+  { permission: "manage_students", label: "Manage holders", hint: "Add, edit and import people" },
+  { permission: "manage_templates", label: "Manage templates", hint: "Certificate layouts and generation" },
+  { permission: "view_verifications", label: "See who checked documents", hint: "The verification history and its export" },
+  { permission: "view_audit_logs", label: "Read reports and the audit log", hint: "Read only" },
+  { permission: "manage_users", label: "Manage team users", hint: "Create users, change roles, reset passwords" },
+  { permission: "manage_settings", label: "Change settings, plan and billing", hint: "Logo, defaults, usage and payments" },
+];
+
+/** Who can do what, read from the same table the sidebar and the page guards use, so it can never disagree with them. */
+export function getPermissionMatrix() {
+  return PERMISSION_TEXT.map((row) => ({
+    ...row,
+    roles: Object.fromEntries(MATRIX_ROLES.map((role) => [role, hasPermission(role, row.permission)])) as Record<(typeof MATRIX_ROLES)[number], boolean>,
+  }));
+}
 
 /** Route prefixes that require specific permissions (longest match wins). */
 export const DASHBOARD_ROUTE_RULES: { prefix: string; permission: DashboardPermission }[] = [

@@ -1,11 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { Phone, UserRound } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Download, Phone, Search, UserRound } from "lucide-react";
 
 import PageHeader from "@/components/PageHeader";
 import StatusBadge from "@/components/StatusBadge";
 import type { InstitutionRecord } from "@/lib/services/admin";
+import { downloadServerFile } from "@/lib/services/reports";
+import { showToast } from "@/lib/toast";
 
 export type InstitutionTabVariant = "pending" | "approved" | "suspended" | "archived";
 
@@ -121,18 +124,73 @@ export default function AdminInstitutionsTab({
 }: AdminInstitutionsTabProps) {
   const copy = COPY[variant];
   const from = variant;
+  const [query, setQuery] = useState("");
+  const [exporting, setExporting] = useState(false);
+
+  const shown = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return institutions;
+    return institutions.filter((item) =>
+      [item.name, item.code, item.official_email, item.applicant_name, item.registration_number]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(needle)),
+    );
+  }, [institutions, query]);
+
+  async function exportList(format: "xlsx" | "csv") {
+    setExporting(true);
+    try {
+      await downloadServerFile(`/admin/institutions/export?status=${variant}&format=${format}`, `ddvs-institutions-${variant}.${format}`);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "The download failed.", "error");
+    } finally {
+      setExporting(false);
+    }
+  }
 
   return (
     <div className="card">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <PageHeader title={copy.title} subtitle={copy.subtitle} />
         {institutions.length > 0 && (
-          <span className="badge badge-slate shrink-0">{institutions.length}</span>
+          <span className="badge badge-slate shrink-0">{shown.length === institutions.length ? institutions.length : `${shown.length} of ${institutions.length}`}</span>
         )}
       </div>
 
+      {institutions.length > 0 && (
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <label className="relative min-w-[14rem] flex-1">
+            <span className="sr-only">Search institutions</span>
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+            <input
+              type="search"
+              className="input w-full pl-9"
+              placeholder="Search by name, code or email"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </label>
+          <div className="flex items-center gap-2" role="group" aria-label="Download this list">
+            <span className="flex items-center gap-1.5 text-sm font-medium text-slate-700">
+              <Download className="h-4 w-4" aria-hidden="true" />
+              {exporting ? "Preparing..." : "Download"}
+            </span>
+            <button type="button" className="btn btn-outline px-3 py-2 text-xs" disabled={exporting} onClick={() => void exportList("xlsx")}>
+              Excel
+            </button>
+            <button type="button" className="btn btn-outline px-3 py-2 text-xs" disabled={exporting} onClick={() => void exportList("csv")}>
+              CSV
+            </button>
+          </div>
+        </div>
+      )}
+
       {institutions.length === 0 ? (
         <EmptyState variant={variant} />
+      ) : shown.length === 0 ? (
+        <p className="mt-6 text-sm text-slate-600" role="status">
+          No institution matches &ldquo;{query.trim()}&rdquo;. Try part of the name, the code or the email.
+        </p>
       ) : (
         <div className="mt-4">
           <table className="table-stack min-w-full text-left text-sm">
@@ -145,7 +203,7 @@ export default function AdminInstitutionsTab({
               </tr>
             </thead>
             <tbody>
-              {institutions.map((item) => (
+              {shown.map((item) => (
                 <tr key={item.id}>
                   {/* Avatar + name */}
                   <td data-label="Institution" className="pl-1">

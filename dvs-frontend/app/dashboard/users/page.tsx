@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
+import PermissionMatrix from "@/components/dashboard/PermissionMatrix";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import ActionMenu from "@/components/dashboard/ActionMenu";
 import { TableSkeleton } from "@/components/Skeleton";
@@ -441,6 +442,8 @@ export default function InstitutionUsersPage() {
             </table>
           </div>
         )}
+
+        <PermissionMatrix />
       </div>
 
       <ConfirmDialog
