@@ -55,3 +55,13 @@ def test_the_billing_details_an_operator_is_told_to_set_actually_reach_the_backe
         # The default must keep the PENDING marker: an empty value would count as configured and print blank invoices.
         assert "PENDING" in line.group(1), f"{name} needs a default that still says PENDING"
 
+
+
+def test_one_google_setting_reaches_both_the_backend_and_the_website_build():
+    """Sign in with Google needs the id in two places: the backend (to check tokens) and the website build (to show the button)."""
+    compose = (ROOT / "docker-compose.prod.yml").read_text(encoding="utf-8")
+    assert re.search(r"^\s+GOOGLE_CLIENT_ID:\s*\$\{GOOGLE_CLIENT_ID:-\}\s*$", compose, re.M), "the backend does not receive GOOGLE_CLIENT_ID"
+    assert re.search(r"^\s+NEXT_PUBLIC_GOOGLE_CLIENT_ID:\s*\$\{GOOGLE_CLIENT_ID:-\}\s*$", compose, re.M), "the website build does not receive it"
+    dockerfile = (ROOT / "dvs-frontend" / "Dockerfile").read_text(encoding="utf-8")
+    assert "ARG NEXT_PUBLIC_GOOGLE_CLIENT_ID" in dockerfile and "ENV NEXT_PUBLIC_GOOGLE_CLIENT_ID" in dockerfile
+    assert "GOOGLE_CLIENT_ID=" in (ROOT / ".env.production.example").read_text(encoding="utf-8")

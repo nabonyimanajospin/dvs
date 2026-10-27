@@ -19,8 +19,11 @@ COPY . .
 #   DDVS_BACKEND_ORIGIN       where this container reaches the backend inside the Docker network
 ARG NEXT_PUBLIC_API_BASE_URL=http://localhost:8000/api/v1
 ARG DDVS_BACKEND_ORIGIN=http://backend:8000
+# Optional. When set, the sign-in page offers "Sign in with Google" (same value as the backend's GOOGLE_CLIENT_ID).
+ARG NEXT_PUBLIC_GOOGLE_CLIENT_ID=
 ENV NEXT_PUBLIC_API_BASE_URL=$NEXT_PUBLIC_API_BASE_URL
 ENV DDVS_BACKEND_ORIGIN=$DDVS_BACKEND_ORIGIN
+ENV NEXT_PUBLIC_GOOGLE_CLIENT_ID=$NEXT_PUBLIC_GOOGLE_CLIENT_ID
 ENV NODE_ENV=production
 RUN npm run build
 

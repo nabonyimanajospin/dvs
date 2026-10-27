@@ -111,6 +111,8 @@ services:
       AUDIT_HMAC_KEY: ${AUDIT_HMAC_KEY}
       # R18: Metrics scraping token — required for /api/v1/metrics access.
       METRICS_TOKEN: ${METRICS_TOKEN:-}
+      # "Sign in with Google" (optional). The backend checks every Google sign-in was made for THIS id.
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       # Watchdog alerts (docs/MONITORING.md): who is emailed, an optional webhook, and how old a backup may get.
       ALERT_EMAIL: ${ALERT_EMAIL:-}
       ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
@@ -146,6 +148,7 @@ services:
       args:
         NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL}
         DDVS_BACKEND_ORIGIN: http://backend:8000
+        NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
     restart: always
     logging: *default-logging
     security_opt:
