@@ -47,7 +47,7 @@ function niceScale(max: number): { top: number; ticks: number[] } {
 
 export default function ActivityChart({ from, to, issued, checked }: Props) {
   const frame = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(640);
+  const [width, setWidth] = useState(300);
   const [hover, setHover] = useState<number | null>(null);
   const [asTable, setAsTable] = useState(false);
 
@@ -101,7 +101,7 @@ export default function ActivityChart({ from, to, issued, checked }: Props) {
   const style = { "--series-issued": COLOURS.issued, "--series-checked": COLOURS.checked } as CSSProperties;
 
   return (
-    <div style={style}>
+    <div style={style} className="min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
         <ul className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-slate-700" aria-label="Legend">
           <li className="flex items-center gap-2">
@@ -113,7 +113,7 @@ export default function ActivityChart({ from, to, issued, checked }: Props) {
             Times checked <strong className="font-semibold text-slate-900">{totals.checked.toLocaleString()}</strong>
           </li>
         </ul>
-        <button type="button" className="text-xs font-semibold text-slate-600 underline hover:text-slate-900" onClick={() => setAsTable((v) => !v)}>
+        <button type="button" className="tap text-xs font-semibold text-slate-600 underline hover:text-slate-900" onClick={() => setAsTable((v) => !v)}>
           {asTable ? "Show the chart" : "View as a table"}
         </button>
       </div>
@@ -143,7 +143,7 @@ export default function ActivityChart({ from, to, issued, checked }: Props) {
       ) : (
         <div
           ref={frame}
-          className="relative mt-3 select-none rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
+          className="relative mt-3 w-full min-w-0 select-none overflow-hidden rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
           tabIndex={0}
           role="group"
           aria-label={`Line chart of documents issued and times checked, ${shortDate(from)} to ${shortDate(to)}. Use the left and right arrow keys to read each day.`}

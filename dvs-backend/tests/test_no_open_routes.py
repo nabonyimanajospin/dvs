@@ -23,6 +23,7 @@ PUBLIC = {
     ("POST", "/api/v1/student-portal/otp/verify"),
     ("GET", "/api/v1/public/announcements"),  # notices for the public website
     ("GET", "/api/v1/system/status"),  # is maintenance mode on? (only that, for the website banner)
+    ("GET", "/api/v1/system/health"),  # the same coarse yes/no list as /health/ready, for the status page
     ("GET", "/api/v1/verification/public/institutions"), ("GET", "/api/v1/verification/public/stats"),
     ("POST", "/api/v1/verification/verify-file"),
     ("GET", "/api/v1/verification/{public_document_id:path}"),

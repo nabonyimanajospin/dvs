@@ -240,7 +240,7 @@ export default function DocumentsPage() {
                 {documents.map((item) => (
                   <tr key={item.id}>
                     <td data-label="Document ID" className="font-mono text-xs">
-                      <Link href={documentPageHref(item.public_document_id)} className="break-all text-brand-700 underline decoration-dotted underline-offset-2 hover:text-brand-900">
+                      <Link href={documentPageHref(item.public_document_id)} className="tap break-all text-brand-700 underline decoration-dotted underline-offset-2 hover:text-brand-900">
                         {item.public_document_id}
                       </Link>
                     </td>

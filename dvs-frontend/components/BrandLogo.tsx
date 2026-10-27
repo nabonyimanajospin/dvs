@@ -77,7 +77,7 @@ export default function BrandLogo({
     </>
   );
 
-  const wrapClass = `flex min-w-0 shrink-0 items-center gap-2 ${className}`;
+  const wrapClass = `tap flex min-w-0 shrink-0 items-center gap-2 ${className}`;
 
   if (href) {
     return (
