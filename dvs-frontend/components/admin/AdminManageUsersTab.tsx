@@ -112,7 +112,7 @@ export default function AdminManageUsersTab({
                 </svg>
               </div>
               <input
-                className="input pl-9 text-sm"
+                className="input !pl-9 text-sm"
                 placeholder="Search by email or institution…"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}

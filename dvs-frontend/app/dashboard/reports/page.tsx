@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Download, Printer } from "lucide-react";
+import { Printer } from "lucide-react";
 import { useDebounce } from "use-debounce";
 import EmptyState from "@/components/EmptyState";
 import PageHeader from "@/components/PageHeader";
@@ -183,10 +183,7 @@ export default function ReportsPage() {
               <div className="flex flex-wrap gap-2 print:hidden">
                 {canExport && (
                   <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Download this report">
-                    <span className="flex items-center gap-1.5 text-sm font-medium text-slate-700">
-                      <Download className="h-4 w-4" aria-hidden="true" />
-                      {exporting ? "Preparing…" : "Download"}
-                    </span>
+                    <span className="text-sm text-slate-600">{exporting ? "Preparing…" : "Download as"}</span>
                     {(tab === "summary" ? (["xlsx", "csv", "pdf"] as const) : (["xlsx", "csv"] as const)).map((format) => (
                       <button
                         key={format}
