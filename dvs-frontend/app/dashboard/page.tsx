@@ -15,6 +15,7 @@ import {
 import EmptyState from "@/components/EmptyState";
 import { StatCardSkeleton, TableSkeleton } from "@/components/Skeleton";
 import StatusBadge from "@/components/StatusBadge";
+import ActivityOverview from "@/components/dashboard/ActivityOverview";
 import OnboardingChecklist from "@/components/dashboard/OnboardingChecklist";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
 import { canRegisterDocuments, getEffectiveRole } from "@/lib/services/auth";
@@ -231,6 +232,8 @@ export default function DashboardPage() {
             </div>
           </div>
         ) : null}
+
+        {!loading && !loadError && <ActivityOverview />}
 
         {!loading && (
           <div>
