@@ -110,7 +110,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             <div className="relative mx-auto flex h-full w-full max-w-6xl flex-col justify-center px-4 sm:px-6 lg:px-8">
               <div className="flex items-center justify-between gap-3 min-w-0">
                 <BrandLogo size="sm" className="shrink-0 md:hidden" />
-                <BrandLogo className="hidden shrink-0 md:flex" />
+                <BrandLogo descriptor className="hidden min-w-0 md:flex" />
                 <NavLinks />
               </div>
             </div>
