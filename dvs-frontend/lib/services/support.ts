@@ -89,3 +89,8 @@ export async function replyToSupportMessage(messageId: string, body: string): Pr
   if (!res.success) throw new Error(res.error?.message || "Failed to send reply");
   return res.data;
 }
+
+export async function deleteSupportMessage(messageId: string): Promise<void> {
+  const res = await apiFetchWithAuth<ApiEnvelope<{ status: string }>>(`/admin/support/messages/${encodeURIComponent(messageId)}`, { method: "DELETE" });
+  if (!res.success) throw new Error(res.error?.message || "Could not delete the message");
+}

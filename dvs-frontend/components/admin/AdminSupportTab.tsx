@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import PageHeader from "@/components/PageHeader";
 import { TableSkeleton } from "@/components/Skeleton";
-import { getAdminSupportMessages, markSupportMessageRead, replyToSupportMessage, type SupportMessage } from "@/lib/services/support";
+import { deleteSupportMessage, getAdminSupportMessages, markSupportMessageRead, replyToSupportMessage, type SupportMessage } from "@/lib/services/support";
 import { showToast } from "@/lib/toast";
 
 function ReplyDropdown({ email, subject }: { email: string; subject: string }) {
@@ -120,6 +121,8 @@ export default function AdminSupportTab() {
   const [markingId, setMarkingId] = useState<string | null>(null);
   const [replyBody, setReplyBody] = useState("");
   const [replying, setReplying] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   async function load() {
     setLoading(true);
@@ -172,6 +175,24 @@ export default function AdminSupportTab() {
       showToast(err instanceof Error ? err.message : "Could not send reply", "error");
     } finally {
       setReplying(false);
+    }
+  }
+
+  async function removeSelected() {
+    if (!selected) return;
+    setDeleting(true);
+    try {
+      await deleteSupportMessage(selected.id);
+      const wasUnread = selected.status === "open" && !selected.admin_read_at;
+      setMessages((prev) => prev.filter((m) => m.id !== selected.id));
+      if (wasUnread) setUnreadCount((c) => Math.max(0, c - 1));
+      setSelected(null);
+      setConfirmDelete(false);
+      showToast("The message was deleted.", "success");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not delete the message", "error");
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -266,7 +287,12 @@ export default function AdminSupportTab() {
                   <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">Subject</p>
                   <h3 className="text-base font-bold text-slate-900 mt-0.5 break-words">{selected.subject}</h3>
                 </div>
-                <ReplyDropdown email={selected.sender_email} subject={selected.subject} />
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  <ReplyDropdown email={selected.sender_email} subject={selected.subject} />
+                  <button type="button" className="btn-danger-outline px-3 py-1.5 text-xs" onClick={() => setConfirmDelete(true)}>
+                    Delete
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3 rounded-lg border border-slate-100 bg-slate-50 p-3 text-xs">
@@ -352,6 +378,17 @@ export default function AdminSupportTab() {
           )}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={confirmDelete}
+        title="Delete this message?"
+        message="The message and every reply under it are removed for you and for the institution. This cannot be undone. The audit log keeps who deleted it and its subject, but not its text."
+        confirmLabel="Delete message"
+        danger
+        busy={deleting}
+        onConfirm={() => void removeSelected()}
+        onCancel={() => setConfirmDelete(false)}
+      />
     </div>
   );
 }

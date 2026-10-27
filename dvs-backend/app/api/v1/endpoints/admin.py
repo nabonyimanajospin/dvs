@@ -1501,6 +1501,31 @@ def admin_reply_support_message(
     )
 
 
+@router.delete("/support/messages/{message_id}")
+def admin_delete_support_message(
+    message_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    """Remove a message and everything said under it. The audit log keeps who did it and the subject, never the text."""
+    from app.models.support import SupportMessage, SupportReply
+
+    row = db.get(SupportMessage, message_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="That message was not found.")
+    replies = db.query(SupportReply).filter(SupportReply.message_id == row.id).delete(synchronize_session=False)
+    write_audit_log(
+        db, action="support.message_deleted", target_type="support_message", target_id=str(row.id),
+        actor_user_id=actor.id, actor_role=actor.role.value,
+        metadata={"institution_id": str(row.institution_id), "subject": (row.subject or "")[:120], "replies": replies},
+    )
+    db.delete(row)
+    db.commit()
+    invalidate_admin_stats()
+    return success_response(data={"status": "deleted"}, request_id=getattr(request.state, "request_id", None))
+
+
 @router.get("/documents")
 def admin_list_all_documents(
     request: Request,
