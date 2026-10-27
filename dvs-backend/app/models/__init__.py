@@ -14,6 +14,7 @@ from app.models.institution import Institution
 from app.models.logs import AuditLog, VerificationLog
 from app.models.outbox import EmailOutbox
 from app.models.refresh_session import RefreshSession, RevokedToken
+from app.models.report_schedule import ReportSchedule
 from app.models.role_delegation import RoleDelegation
 from app.models.student import Student
 from app.models.support import (
@@ -38,6 +39,7 @@ __all__ = [
     "BatchItem",
     "BatchItemEvent",
     "EmailOutbox",
+    "ReportSchedule",
     "Institution",
     "InstitutionSubscription",
     "RefreshSession",

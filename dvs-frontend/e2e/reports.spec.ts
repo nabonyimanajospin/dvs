@@ -22,6 +22,7 @@ test("reports: summary, issuance, verification and audit each show real tables, 
       return route.fulfill({ json: { success: true, data: { id: "u1", email: "admin@example.test", role: "institution_admin", institution_id: "i1", terms_agreed: true, must_change_password: false } } });
     }
     if (path.endsWith("/documents/reports/summary")) return route.fulfill({ json: { success: true, data: SUMMARY } });
+    if (path.endsWith("/report-schedules")) return route.fulfill({ json: { success: true, data: { schedules: [], limits: { schedules: 5, recipients: 10 } } } });
     if (path.endsWith("/documents/export") || path.endsWith("/documents/verifications/export") || path.endsWith("/documents/audit-logs/export")) {
       downloads.push(`${path.split("/documents")[1]}?${url.searchParams.toString()}`);
       return route.fulfill({ status: 200, contentType: "text/csv", body: "a,b\n1,2\n" });
@@ -59,9 +60,57 @@ test("reports: summary, issuance, verification and audit each show real tables, 
   await expect(page.getByText("document · create")).toBeVisible();
 
   // The spreadsheet is the whole period of the tab that is open.
-  await page.getByRole("button", { name: "Download as spreadsheet" }).click();
+  await page.getByRole("button", { name: "Excel" }).click();
   await expect.poll(() => downloads.length).toBe(1);
-  expect(downloads[0]).toMatch(/^\/audit-logs\/export\?date_from=\d{4}-\d{2}-\d{2}&date_to=\d{4}-\d{2}-\d{2}$/);
+  expect(downloads[0]).toMatch(/^\/audit-logs\/export\?date_from=\d{4}-\d{2}-\d{2}&date_to=\d{4}-\d{2}-\d{2}&format=xlsx$/);
+
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+});
+
+test("reports: the summary offers PDF, Excel and CSV, and an administrator can schedule it by email", async ({ page }) => {
+  const asked: string[] = [];
+  let created: { frequency: string; recipients: string[] } | null = null;
+  await page.context().addCookies([{ name: "access_token", value: "test.access.token", url: "http://localhost:3000" }]);
+  await page.route("**/api/v1/**", async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname;
+    if (path.endsWith("/auth/me")) {
+      return route.fulfill({ json: { success: true, data: { id: "u1", email: "admin@example.test", role: "institution_admin", institution_id: "i1", terms_agreed: true, must_change_password: false } } });
+    }
+    if (path.endsWith("/documents/reports/summary")) return route.fulfill({ json: { success: true, data: SUMMARY } });
+    if (path.endsWith("/documents/reports/summary/export")) {
+      asked.push(url.searchParams.get("format") ?? "");
+      return route.fulfill({ status: 200, contentType: "application/octet-stream", body: "file" });
+    }
+    if (path.endsWith("/report-schedules") && route.request().method() === "POST") {
+      created = route.request().postDataJSON();
+      return route.fulfill({ json: { success: true, data: { id: "s1", ...created, active: true, next_run_at: "2026-11-02T04:00:00", last_run_at: null, last_result: null } } });
+    }
+    if (path.endsWith("/report-schedules")) {
+      const schedules = created ? [{ id: "s1", ...created, active: true, next_run_at: "2026-11-02T04:00:00", last_run_at: null, last_result: null }] : [];
+      return route.fulfill({ json: { success: true, data: { schedules, limits: { schedules: 5, recipients: 10 } } } });
+    }
+    return route.fulfill({ status: 503, json: { success: false } });
+  });
+
+  await page.goto("/dashboard/reports");
+  await expect(page.getByRole("group", { name: "Download this report" })).toBeVisible();
+  for (const label of ["Excel", "CSV", "PDF"]) await expect(page.getByRole("button", { name: label, exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "PDF", exact: true }).click();
+  await page.getByRole("button", { name: "Excel", exact: true }).click();
+  await expect.poll(() => asked.join(",")).toBe("pdf,xlsx");
+
+  await expect(page.getByRole("heading", { name: "Scheduled reports" })).toBeVisible();
+  const submit = page.getByRole("button", { name: "Schedule this report" });
+  await expect(submit).toBeDisabled(); // nothing typed yet
+  await page.getByLabel("Every month").check();
+  await page.getByLabel("Who receives it").fill("board@example.org, ceo@example.org\nregistrar@example.org");
+  await submit.click();
+  await expect.poll(() => created).not.toBeNull();
+  expect(created).toEqual({ frequency: "monthly", recipients: ["board@example.org", "ceo@example.org", "registrar@example.org"] });
+  await expect(page.getByText("Monthly report")).toBeVisible();
+  await expect(page.getByText("board@example.org, ceo@example.org, registrar@example.org")).toBeVisible();
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(1);

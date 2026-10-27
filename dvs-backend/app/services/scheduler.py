@@ -147,6 +147,19 @@ def _job_flush_outbox() -> None:
         logger.exception("Outbox worker job failed — will retry on next tick")
 
 
+@_single_instance("report_schedules_run")
+def _job_run_report_schedules() -> None:
+    """Email the scheduled reports that are due (every 30 minutes)."""
+    try:
+        from app.services.report_schedule_service import run_due_schedules
+        with _job_session() as db:
+            sent = run_due_schedules(db)
+            if sent:
+                logger.info("Scheduled reports: queued %d report(s)", sent)
+    except Exception as e:
+        logger.exception("Scheduled reports job failed - will retry on the next run: %s", e)
+
+
 @_single_instance("trial_evaluate")
 def _job_evaluate_trials() -> None:
     """Evaluate trial states for all institutions (hourly)."""
@@ -266,6 +279,14 @@ def start_scheduler() -> None:
         trigger=IntervalTrigger(seconds=30),
         id="outbox_flush",
         name="Email Outbox Flush",
+        replace_existing=True,
+    )
+
+    _scheduler.add_job(
+        _job_run_report_schedules,
+        trigger=IntervalTrigger(minutes=30),
+        id="report_schedules_run",
+        name="Scheduled Reports",
         replace_existing=True,
     )
 
