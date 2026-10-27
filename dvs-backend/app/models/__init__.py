@@ -1,5 +1,6 @@
 from app.models.academic_record import AcademicRecord
 from app.models.announcement import Announcement
+from app.models.api_key import ApiKey
 from app.models.billing import BillingRecord, InstitutionSubscription, SubscriptionPlan
 from app.models.certificate_batch import (
     BatchFile,
@@ -30,6 +31,7 @@ from app.models.user import User
 __all__ = [
     "AcademicRecord",
     "Announcement",
+    "ApiKey",
     "BillingRecord",
     "Document",
     "DocumentTemplate",

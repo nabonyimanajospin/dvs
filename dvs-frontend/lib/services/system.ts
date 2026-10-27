@@ -44,3 +44,20 @@ export async function getPublicMaintenance(signal?: AbortSignal): Promise<{ enab
     return { enabled: false, message: "" };
   }
 }
+
+export type ApiKeyRow = {
+  id: string;
+  name: string;
+  prefix: string;
+  uses: number;
+  active: boolean;
+  created_at: string | null;
+  last_used_at: string | null;
+  revoked_at: string | null;
+};
+
+export const listApiKeys = () => authed<{ keys: ApiKeyRow[]; per_key_requests_per_minute: number }>("/api-keys");
+/** The returned `key` is shown to the person once and exists nowhere else. */
+export const createApiKey = (name: string) =>
+  authed<ApiKeyRow & { key: string }>("/api-keys", { method: "POST", body: JSON.stringify({ name }) });
+export const revokeApiKey = (id: string) => authed<ApiKeyRow>(`/api-keys/${encodeURIComponent(id)}`, { method: "DELETE" });

@@ -31,6 +31,7 @@ from app.services.otp_service import (
     store_otp_code,
     validate_otp_code,
 )
+from app.services import api_keys
 from app.services.rate_limit import InMemoryRateLimiter
 from app.services.rate_limit_redis import RedisRateLimiter
 from app.services.verification_service import verify_document_and_log
@@ -42,6 +43,12 @@ _rate_limiter = (
     RedisRateLimiter(max_requests=45, window_seconds=60)
     if settings.REDIS_URL
     else InMemoryRateLimiter(max_requests=45, window_seconds=60)
+)
+
+_api_key_limiter = (
+    RedisRateLimiter(max_requests=api_keys.PER_KEY_REQUESTS_PER_MINUTE, window_seconds=60)
+    if settings.REDIS_URL
+    else InMemoryRateLimiter(max_requests=api_keys.PER_KEY_REQUESTS_PER_MINUTE, window_seconds=60)
 )
 
 _otp_request_limiter = (
@@ -449,7 +456,17 @@ def verify_document(
     client_ip = request.client.host if request.client else "unknown"
     user_agent = request.headers.get("user-agent")
 
-    if not _rate_limiter.allow_request(client_ip):
+    # A trusted verifier (an employer's HR system) can present an access key: it has its own, higher limit, and its
+    # checks are recorded under its name. A key that is wrong or revoked is refused, never quietly treated as anonymous.
+    key = None
+    presented_key = request.headers.get("x-api-key")
+    if presented_key:
+        key = api_keys.authenticate(db, presented_key)
+        if key is None:
+            raise HTTPException(status_code=401, detail="This access key is not valid, or it was revoked.")
+    limiter, limiter_id = (_api_key_limiter, str(key.id)) if key else (_rate_limiter, client_ip)
+
+    if not limiter.allow_request(limiter_id):
         return _json_with_cache(
             success_response(
                 data={
@@ -461,6 +478,11 @@ def verify_document(
             ),
             "no-store",
         )
+
+    if key is not None:
+        user_agent = f"api-key:{key.name}"[:200]
+        api_keys.record_use(db, key)
+        db.commit()
 
     result = verify_document_and_log(
         db=db,
