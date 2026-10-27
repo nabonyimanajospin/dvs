@@ -36,7 +36,7 @@ export default function PageBackLink({ root, rootLabel }: { root: string; rootLa
   const label = atRoot ? rootLabel : nice(parentParts[parentParts.length - 1]);
   return (
     <nav aria-label="Back" className="px-4 pt-4 sm:px-6">
-      <Link href={parent} className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-brand-700">
+      <Link href={parent} className="tap inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-brand-700">
         <ArrowLeft className="h-4 w-4" aria-hidden="true" />
         Back to {label}
       </Link>

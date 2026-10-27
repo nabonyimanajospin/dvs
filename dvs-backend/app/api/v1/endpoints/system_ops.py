@@ -1,6 +1,7 @@
 """Two small routes for the people and machines that run the platform, outside the signed-in screens.
 
 GET  /system/status           anyone: is the platform in maintenance mode? (what the website banner reads)
+GET  /system/health           anyone: is each part working? (the same coarse yes/no list as /health/ready)
 POST /ops/backup-heartbeat    the backup script, with the operations token: "a good backup just finished"
 """
 import hmac
@@ -26,6 +27,24 @@ def public_system_status(request: Request):
         data={"maintenance": {"enabled": state["enabled"], "message": maintenance.public_message(state) if state["enabled"] else ""}},
         request_id=getattr(request.state, "request_id", None),
     )
+
+
+_HEALTH_CACHE_SECONDS = 15
+_health_cache: dict = {"at": 0.0, "body": None}
+
+
+@router.get("/system/health")
+def public_system_health(request: Request):
+    """For the status page inside the portal. Cached for a few seconds so it cannot be used to hammer the storage probe."""
+    import time
+
+    from app.services.readiness import collect_checks, overall_status
+
+    now = time.monotonic()
+    if _health_cache["body"] is None or now - _health_cache["at"] > _HEALTH_CACHE_SECONDS:
+        checks = collect_checks()
+        _health_cache.update(at=now, body={"status": overall_status(checks), "checks": checks, "app": settings.APP_NAME})
+    return success_response(data=_health_cache["body"], request_id=getattr(request.state, "request_id", None))
 
 
 class BackupReport(BaseModel):

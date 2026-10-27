@@ -43,7 +43,7 @@ export default function ActivityOverview() {
     <div className="space-y-4">
       <h2 className="font-sans text-lg font-semibold text-slate-900">The last 30 days</h2>
       <div className="grid gap-4 lg:grid-cols-3">
-        <section className="rounded-lg border border-slate-200 bg-white p-5 lg:col-span-2" aria-labelledby="activity-heading">
+        <section className="min-w-0 rounded-lg border border-slate-200 bg-white p-5 lg:col-span-2" aria-labelledby="activity-heading">
           <h3 id="activity-heading" className="text-sm font-semibold text-slate-900">
             Documents issued and times checked, by day
           </h3>
@@ -52,7 +52,7 @@ export default function ActivityOverview() {
           </div>
         </section>
 
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           <section className={`rounded-lg border p-5 ${altered > 0 ? "border-rose-200 bg-rose-50" : "border-slate-200 bg-white"}`} aria-labelledby="tamper-heading">
             <h3 id="tamper-heading" className="flex items-center gap-2 text-sm font-semibold text-slate-900">
               {altered > 0 ? <ShieldAlert className="h-4 w-4 text-rose-700" aria-hidden="true" /> : <ShieldCheck className="h-4 w-4 text-emerald-700" aria-hidden="true" />}
@@ -65,7 +65,7 @@ export default function ActivityOverview() {
                 : "No altered files were presented in the last 30 days."}
             </p>
             {altered > 0 && (
-              <Link href="/dashboard/verifications" className="mt-2 inline-block text-sm font-semibold text-rose-800 underline">
+              <Link href="/dashboard/verifications" className="tap mt-1 inline-block text-sm font-semibold text-rose-800 underline">
                 See which documents
               </Link>
             )}

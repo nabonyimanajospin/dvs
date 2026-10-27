@@ -26,12 +26,12 @@ export default function SystemHealthPage() {
     setError(null);
     try {
       const apiBase = resolveApiBase();
-      const res = await fetch(`${apiBase}/health/detailed`, { cache: "no-store" });
-      if (!res.ok && res.status !== 503) {
+      const res = await fetch(`${apiBase}/system/health`, { cache: "no-store" });
+      if (!res.ok) {
         throw new Error(`HTTP error ${res.status}`);
       }
-      const json = (await res.json()) as HealthDetails;
-      setData(json);
+      const json = (await res.json()) as { success: boolean; data: HealthDetails };
+      setData(json.data);
       setLastChecked(new Date().toLocaleTimeString());
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to fetch health status");

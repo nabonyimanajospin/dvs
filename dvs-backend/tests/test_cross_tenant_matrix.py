@@ -23,6 +23,7 @@ from app.models.document import Document
 from app.models.document_template import DocumentTemplate
 from app.models.enums import DocumentStatus, InstitutionStatus, UserRole
 from app.models.institution import Institution
+from app.models.report_schedule import ReportSchedule
 from app.models.role_delegation import RoleDelegation
 from app.models.student import Student
 from app.models.support import SupportMessage
@@ -104,7 +105,8 @@ def world(db):
     delegation = RoleDelegation(
         institution_id=b.id, grantor_user_id=admin_b.id, grantee_user_id=staff_b.id, expires_at=NOW + timedelta(days=1),
     )
-    db.add_all([item, message, delegation])
+    schedule = ReportSchedule(institution_id=b.id, created_by=admin_b.id, frequency="weekly", recipients=["board@tenant.test"], next_run_at=NOW + timedelta(days=1))
+    db.add_all([item, message, delegation, schedule])
     db.flush()
 
     app.dependency_overrides[deps.get_db] = lambda: db
@@ -116,7 +118,7 @@ def world(db):
             "doc": document.public_document_id, "student": student.id, "record": record.id,
             "template": template.id, "job": job.id, "batch": batch.id, "file": batch_file.id,
             "item": item.id, "message": message.id, "delegation": delegation.id,
-            "user": staff_b.id, "admin_b": admin_b.id,
+            "user": staff_b.id, "admin_b": admin_b.id, "schedule": schedule.id,
         }
     finally:
         app.dependency_overrides.clear()
@@ -141,6 +143,9 @@ ROUTES = [
     ("GET", "/documents/{doc}/history", {}),
     ("GET", "/documents/{doc}/qr", {}),
     ("POST", "/documents/{doc}/qr/regenerate", {}),
+    ("PATCH", "/report-schedules/{schedule}", {"json": {"active": False}}),
+    ("DELETE", "/report-schedules/{schedule}", {}),
+    ("POST", "/report-schedules/{schedule}/send-now", {}),
     ("POST", "/documents/{doc}/reissue", {"data": {"reason": "typo"}}),
     ("POST", "/documents/{doc}/revoke", {"data": {"reason": "test"}}),
     ("POST", "/documents/{doc}/revoke-decision", {"json": {"decision": "decline"}}),
