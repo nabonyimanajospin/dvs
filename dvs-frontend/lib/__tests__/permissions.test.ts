@@ -3,6 +3,7 @@ import {
   canAccessDashboardPath,
   DASHBOARD_NAV_ITEMS,
   getAccountMenuItems,
+  getPermissionMatrix,
   getDashboardNavItems,
   hasPermission,
   isDashboardNavActive,
@@ -90,6 +91,28 @@ describe("the Register documents entry", () => {
 });
 
 
+const ALL_PERMISSIONS = ["register_documents", "manage_students", "manage_settings", "manage_users", "manage_templates", "view_verifications", "view_audit_logs", "approve_documents"];
+
+describe("the permission matrix", () => {
+  it("lists every permission exactly once, so a new one cannot be left out of the explanation", () => {
+    const listed = getPermissionMatrix().map((row) => row.permission).sort();
+    expect(new Set(listed).size).toBe(listed.length);
+    expect(listed).toEqual([...ALL_PERMISSIONS].sort());
+  });
+
+  it("agrees with what each role is actually allowed to do", () => {
+    for (const row of getPermissionMatrix()) {
+      for (const role of ["institution_admin", "registrar", "auditor"] as const) {
+        expect(row.roles[role]).toBe(hasPermission(role, row.permission));
+      }
+    }
+    const byLabel = Object.fromEntries(getPermissionMatrix().map((row) => [row.permission, row.roles]));
+    expect(byLabel.manage_users).toEqual({ institution_admin: true, registrar: false, auditor: false });
+    expect(byLabel.view_audit_logs.auditor).toBe(true);
+    expect(byLabel.register_documents.auditor).toBe(false);
+  });
+});
+
 describe("the account menu", () => {
   it("holds the account pages, so the sidebar is only for the work", () => {
     const sidebar = getDashboardNavItems("institution_admin").map((item) => item.href);
@@ -102,7 +125,7 @@ describe("the account menu", () => {
 
   it("gives a registrar and an auditor only what they may open", () => {
     for (const role of ["registrar", "auditor"] as const) {
-      expect(getAccountMenuItems(role).map((item) => item.href)).toEqual(["/dashboard/change-password", "/dashboard/sessions"]);
+      expect(getAccountMenuItems(role).map((item) => item.href)).toEqual(["/dashboard/change-password", "/dashboard/sessions", "/dashboard/signing"]);
     }
   });
 

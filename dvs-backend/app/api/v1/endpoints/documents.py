@@ -67,6 +67,8 @@ from app.services.document_service import (
 )
 from app.services.rate_limit import InMemoryRateLimiter
 from app.services.rate_limit_redis import RedisRateLimiter
+from app.api.exports import check_file_format as _check_file_format
+from app.api.exports import table_download as _table_download
 from app.services.search_text import LIKE_ESCAPE, like_contains
 from app.services.storage import stamped_asset_url
 
@@ -128,29 +130,6 @@ def _audit_data_access(db: Session, actor: User, action: str, target_id: str | N
         metadata={"institution_id": str(actor.institution_id), **metadata},
     )
     db.commit()
-
-
-def _check_file_format(file_format: str, allowed: tuple[str, ...] = ("csv", "xlsx")) -> str:
-    chosen = (file_format or "csv").lower()
-    if chosen not in allowed:
-        raise HTTPException(status_code=400, detail="Choose a format: " + ", ".join(allowed) + ".")
-    return chosen
-
-
-def _table_download(file_format: str, header: list[str], data_rows: list[list], base_name: str, sheet: str, extra_headers: dict | None = None):
-    """The same rows as a CSV file or an Excel workbook."""
-    from app.services.tabular_export import XLSX_MEDIA_TYPE, rows_to_xlsx
-
-    headers = dict(extra_headers or {})
-    if file_format == "xlsx":
-        headers["Content-Disposition"] = f'attachment; filename="{base_name}.xlsx"'
-        return Response(content=rows_to_xlsx(header, data_rows, sheet), media_type=XLSX_MEDIA_TYPE, headers=headers)
-    output = io.StringIO()
-    writer = csv.writer(output)
-    writer.writerow(header)
-    writer.writerows(data_rows)
-    headers["Content-Disposition"] = f'attachment; filename="{base_name}.csv"'
-    return StreamingResponse(iter([output.getvalue()]), media_type="text/csv", headers=headers)
 
 
 @router.get("/stats")

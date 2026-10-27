@@ -541,6 +541,60 @@ def post_institution_logo(
     )
 
 
+def _key_fingerprint(public_key_pem: str | None) -> str | None:
+    """A short, stable name for a public key: SHA-256 of its DER form, as pairs of hex digits."""
+    if not public_key_pem:
+        return None
+    import hashlib
+
+    from cryptography.hazmat.primitives import serialization
+
+    try:
+        der = serialization.load_pem_public_key(public_key_pem.encode("utf-8")).public_bytes(
+            serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+        )
+    except ValueError:
+        return None
+    digest = hashlib.sha256(der).hexdigest().upper()
+    return ":".join(digest[i:i + 2] for i in range(0, len(digest), 2))
+
+
+@router.get("/signing-info")
+def get_signing_info(
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
+):
+    """How this institution's documents are signed: the algorithm, the key's state, and its public half (never the private key)."""
+    from fastapi import HTTPException
+
+    from app.models.document import Document
+    from app.models.institution import Institution
+
+    inst = db.query(Institution).filter(Institution.id == actor.institution_id).first()
+    if not inst:
+        raise HTTPException(status_code=404, detail="Institution not found")
+    signed = db.query(Document).filter(
+        Document.institution_id == inst.id, Document.deleted_at.is_(None), Document.signature.isnot(None)
+    ).count()
+    return success_response(
+        data={
+            "algorithm": "Ed25519",
+            "file_fingerprint_algorithm": "SHA-256",
+            "key": {
+                "state": inst.signing_key_state or "active",
+                "created_at": inst.signing_key_created_at.isoformat() if inst.signing_key_created_at else None,
+                "retired_at": inst.signing_key_retired_at.isoformat() if inst.signing_key_retired_at else None,
+                "fingerprint": _key_fingerprint(inst.signing_public_key_pem),
+                "public_key_pem": inst.signing_public_key_pem,
+            },
+            "earlier_keys": [_key_fingerprint(pem) for pem in (inst.retired_public_keys or []) if _key_fingerprint(pem)],
+            "documents_signed": signed,
+        },
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
 @router.get("/billing")
 def get_billing_summary(
     request: Request,
