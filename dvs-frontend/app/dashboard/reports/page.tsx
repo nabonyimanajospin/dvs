@@ -293,7 +293,7 @@ export default function ReportsPage() {
                   {warningTotal.toLocaleString()}
                 </p>
                 {warningTotal > 0 && (
-                  <Link href="/dashboard/verifications" className="mt-1 inline-block text-sm font-medium text-red-800 underline">
+                  <Link href="/dashboard/verifications" className="tap mt-1 inline-block text-sm font-medium text-red-800 underline">
                     See which ones
                   </Link>
                 )}

@@ -440,7 +440,7 @@ export default function RegisterInstitutionPage() {
 
         <p className="text-center text-xs text-slate-500 border-t border-slate-100 pt-4">
           Already registered?{" "}
-          <Link href="/login" className="font-semibold text-brand-700 underline hover:text-brand-900">
+          <Link href="/login" className="tap font-semibold text-brand-700 underline hover:text-brand-900">
             Log in to your workspace
           </Link>
         </p>

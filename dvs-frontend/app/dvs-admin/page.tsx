@@ -94,7 +94,7 @@ export default function AdminLoginPage() {
           </p>
         </div>
         <p className="mt-3 text-center text-sm text-slate-400">
-          <Link href="/login" className="underline hover:text-brand-700">Institution login</Link>
+          <Link href="/login" className="tap underline hover:text-brand-700">Institution login</Link>
         </p>
       </div>
     </div>

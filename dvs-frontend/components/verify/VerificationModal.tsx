@@ -78,7 +78,7 @@ export default function VerificationQrModal({
           Scan to Verify Credential
         </h2>
         <p className="mt-1 text-xs text-slate-500 max-w-xs mx-auto">
-          Scan this QR code with any smartphone camera to inspect the cryptographic proof directly from the DDVS registry.
+          Scan this QR code with any smartphone camera to open this document's check page straight from the DDVS registry.
         </p>
 
         {/* Document Quick Metadata */}

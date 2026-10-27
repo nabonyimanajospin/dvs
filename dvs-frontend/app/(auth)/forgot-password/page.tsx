@@ -38,7 +38,7 @@ function ForgotPasswordContent() {
     <div className="flex min-h-[calc(100vh-120px)] items-center justify-center px-4">
       <div className="card w-full max-w-md">
         <div className="mb-4">
-          <Link href="/login" className="text-sm text-slate-500 hover:text-brand-700">
+          <Link href="/login" className="tap text-sm text-slate-500 hover:text-brand-700">
             ← Back to login
           </Link>
         </div>

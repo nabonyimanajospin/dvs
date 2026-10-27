@@ -129,7 +129,7 @@ function PlanCard({
         <button
           type="button"
           onClick={() => setShowAllFeatures((open) => !open)}
-          className="mt-2 text-left text-sm font-semibold text-brand-700 hover:text-brand-800"
+          className="tap mt-2 text-left text-sm font-semibold text-brand-700 hover:text-brand-800"
         >
           {showAllFeatures ? "Show fewer features" : "See all features"}
         </button>

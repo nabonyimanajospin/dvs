@@ -202,7 +202,7 @@ export default function AdminDocumentsTab() {
                       href={`/verify/${encodeURIComponent(doc.public_document_id)}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="font-semibold text-brand-700 underline hover:text-brand-900"
+                      className="tap font-semibold text-brand-700 underline hover:text-brand-900"
                     >
                       Verify Link ↗
                     </Link>
