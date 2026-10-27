@@ -8,10 +8,10 @@ const ROLE_NAMES: Record<(typeof MATRIX_ROLES)[number], string> = {
 };
 
 /** What each role may do, in one table. Read only on purpose: the rules are fixed so an account can never be given more than its role. */
-export default function PermissionMatrix() {
+export default function PermissionMatrix({ defaultOpen = false, className = "mt-6" }: { defaultOpen?: boolean; className?: string }) {
   const rows = getPermissionMatrix();
   return (
-    <details className="mt-6 rounded-lg border border-slate-200 bg-white">
+    <details open={defaultOpen} className={`${className} rounded-lg border border-slate-200 bg-white`}>
       <summary className="cursor-pointer select-none px-4 py-3 text-sm font-semibold text-slate-900">What each role can do</summary>
       <div className="border-t border-slate-100 p-4">
         <p className="max-w-prose text-sm text-slate-600">

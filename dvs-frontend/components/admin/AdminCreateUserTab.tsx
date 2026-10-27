@@ -1,5 +1,6 @@
 "use client";
 
+import PermissionMatrix from "@/components/dashboard/PermissionMatrix";
 import { FormEvent, useMemo, useState } from "react";
 
 import PageHeader from "@/components/PageHeader";
@@ -75,7 +76,8 @@ export default function AdminCreateUserTab({
   const selectedRole = INSTITUTION_ROLES.find((r) => r.value === role);
 
   return (
-    <div className="card max-w-lg">
+    <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,32rem)_minmax(0,1fr)]">
+    <div className="card w-full">
       <PageHeader
         title="Create Institution User"
         subtitle="Provision an approved institution account with the right role. Share the temporary password securely."
@@ -222,6 +224,8 @@ export default function AdminCreateUserTab({
           className="w-full"
         />
       </form>
+    </div>
+    <PermissionMatrix defaultOpen className="min-w-0" />
     </div>
   );
 }

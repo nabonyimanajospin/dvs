@@ -198,23 +198,24 @@ export default function AdminDocumentsTab() {
                   </td>
                   <td data-label="Registered" className="py-2.5 px-3 text-slate-500">{new Date(doc.created_at).toLocaleDateString()}</td>
                   <td data-label="" className="py-2.5 px-3">
-                    <Link
-                      href={`/verify/${encodeURIComponent(doc.public_document_id)}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="tap font-semibold text-brand-700 underline hover:text-brand-900"
-                    >
-                      Verify Link ↗
-                    </Link>
-                    <div className="mt-2 flex flex-wrap gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Link
+                        href={`/verify/${encodeURIComponent(doc.public_document_id)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn btn-outline px-3 py-1.5 text-xs"
+                        title="Open the public check page for this document in a new tab"
+                      >
+                        View public page
+                      </Link>
                       {doc.status === "pending_approval" && (
-                        <button type="button" className="btn btn-outline px-2 py-1 text-xs"
+                        <button type="button" className="btn btn-outline px-3 py-1.5 text-xs"
                           disabled={!doc.has_source_file || doc.institution_status !== "approved"}
                           title={!doc.has_source_file ? "The institution must attach the original PDF first." : doc.institution_status !== "approved" ? "The institution must be approved first." : "Approve with an audited administrative override"}
                           onClick={() => openAction("approve", doc)}>Force approve</button>
                       )}
                       {(doc.status === "active" || doc.status === "disputed") && (
-                        <button type="button" className="btn-danger-outline px-2 py-1 text-xs" onClick={() => openAction("revoke", doc)}>Revoke</button>
+                        <button type="button" className="btn-danger-outline px-3 py-1.5 text-xs" title="Withdraw this document. You will be asked for a reason first." onClick={() => openAction("revoke", doc)}>Revoke</button>
                       )}
                     </div>
                     {doc.status === "pending_approval" && !doc.has_source_file && <p className="mt-1 text-xs text-amber-800">Source PDF required</p>}
