@@ -412,6 +412,8 @@ export type DocumentHistory = {
     has_stamped_pdf: boolean;
     student_number: string | null;
   };
+  /** The address the QR code points to. */
+  qr: { verify_url: string };
   timeline: { at: string; label: string; by: string; note: string | null }[];
   checks: { total: number; last_checked_at: string | null; by_outcome: Record<string, number> };
 };
@@ -512,4 +514,33 @@ export async function runIntegrityCheck(offset = 0, limit = 100): Promise<Integr
   });
   if (!res.success) throw new Error(res.error?.message || "The check could not be run");
   return res.data;
+}
+
+
+/** The URL of a document's QR image (shown with an <img>, or saved with `download`). */
+export function documentQrUrl(publicDocumentId: string, download = false): string {
+  return `${resolveApiBase()}/documents/${encodeURIComponent(publicDocumentId)}/qr${download ? "?download=true" : ""}`;
+}
+
+/** Draw a fresh QR image, record that it was done, and save the file. */
+export async function regenerateDocumentQr(publicDocumentId: string): Promise<void> {
+  const path = `/documents/${encodeURIComponent(publicDocumentId)}/qr/regenerate`;
+  const res = await fetch(`${resolveApiBase()}${path}`, {
+    method: "POST",
+    credentials: "include",
+    cache: "no-store",
+    headers: { "X-CSRF-Token": getCsrfToken(path) ?? "" },
+  });
+  if (!res.ok) {
+    const problem = await res.json().catch(() => ({}));
+    throw new Error(problem?.error?.message || problem?.detail || "Could not create a fresh QR image.");
+  }
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${publicDocumentId.replace(/[^A-Za-z0-9_-]/g, "_")}_qr.png`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }
