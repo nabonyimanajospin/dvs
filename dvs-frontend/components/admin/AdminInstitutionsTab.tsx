@@ -212,7 +212,7 @@ export default function AdminInstitutionsTab({
                       <div className="min-w-0">
                         <Link
                           href={`/admin/institutions/${item.id}?from=${from}`}
-                          className="font-semibold text-brand-700 hover:text-brand-900 hover:underline"
+                          className="tap font-semibold text-brand-700 hover:text-brand-900 hover:underline"
                         >
                           {item.name}
                         </Link>
