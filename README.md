@@ -65,7 +65,7 @@ Open **http://localhost:3000**. Try verifying `RTB-DIP-2026-000001` (demo data o
 
 **Something already uses port 3000 or 8000?** Nothing to do. `run-dev.bat` notices, uses the next free ports (for example 8010 and 3010), says so on screen and opens the right address in your browser. It never stops another program. `.\scripts\stop-all.ps1` stops only DDVS, so it is safe to run when other projects are open. (The phone mode, `start-lan.ps1`, still needs ports 3000 and 8000 free.)
 
-**After you pull new code,** bring your own database up to date before starting: `cd dvs-backend` then `.env\Scripts\python.exe -m alembic upgrade head`. A database that is behind the code shows errors on screens that use the newest tables.
+**After you pull new code,** bring your own database up to date before starting: open PowerShell in the project folder, run `cd dvs-backend`, then run `venv\Scripts\python.exe -m alembic upgrade head`. A database that is behind the code shows errors on screens that use the newest tables.
 
 **Try it on a phone on the same Wi-Fi:** `.\scripts\start-lan.ps1`.
 
