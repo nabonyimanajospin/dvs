@@ -65,3 +65,6 @@ runs.json
 dvs-backend/pytest-temp/
 dvs-backend/pytest-run-temp*/
 dvs-backend/refactor.py
+
+# Ports run-dev.bat chose on this PC
+.ddvs-dev-ports.json

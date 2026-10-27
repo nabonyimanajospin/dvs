@@ -63,7 +63,9 @@ un-dev.bat
 
 Open **http://localhost:3000**. Try verifying `RTB-DIP-2026-000001` (demo data only). Staff sign in at `/login`; the super admin signs in at **/dvs-admin** with `admin@dvs.rw` and the password from step 2 (it is also the `SUPER_ADMIN_PASSWORD` line in `dvs-backend\.env`). To stop: `.\scripts\stop-all.ps1`.
 
-**Something already uses port 3000 or 8000?** `run-dev.bat` refuses to start rather than guess. Stop that program, or start DDVS by hand on other ports (backend `python -m uvicorn app.main:app --port 8200` in `dvs-backend` with the venv active; website `$env:DDVS_BACKEND_ORIGIN="http://127.0.0.1:8200"; npm run dev -- -p 3200` in `dvs-frontend`, and set `VERIFY_BASE_URL` in `.env` to the website address).
+**Something already uses port 3000 or 8000?** Nothing to do. `run-dev.bat` notices, uses the next free ports (for example 8010 and 3010), says so on screen and opens the right address in your browser. It never stops another program. `.\scripts\stop-all.ps1` stops only DDVS, so it is safe to run when other projects are open. (The phone mode, `start-lan.ps1`, still needs ports 3000 and 8000 free.)
+
+**After you pull new code,** bring your own database up to date before starting: `cd dvs-backend` then `.env\Scripts\python.exe -m alembic upgrade head`. A database that is behind the code shows errors on screens that use the newest tables.
 
 **Try it on a phone on the same Wi-Fi:** `.\scripts\start-lan.ps1`.
 
