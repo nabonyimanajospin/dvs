@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { Download, Phone, Search, UserRound } from "lucide-react";
+import { Phone, Search, UserRound } from "lucide-react";
 
 import PageHeader from "@/components/PageHeader";
 import StatusBadge from "@/components/StatusBadge";
@@ -164,17 +164,14 @@ export default function AdminInstitutionsTab({
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
             <input
               type="search"
-              className="input w-full pl-9"
+              className="input w-full !pl-9"
               placeholder="Search by name, code or email"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
           </label>
           <div className="flex items-center gap-2" role="group" aria-label="Download this list">
-            <span className="flex items-center gap-1.5 text-sm font-medium text-slate-700">
-              <Download className="h-4 w-4" aria-hidden="true" />
-              {exporting ? "Preparing..." : "Download"}
-            </span>
+            <span className="text-sm text-slate-600">{exporting ? "Preparing..." : "Download as"}</span>
             <button type="button" className="btn btn-outline px-3 py-2 text-xs" disabled={exporting} onClick={() => void exportList("xlsx")}>
               Excel
             </button>
