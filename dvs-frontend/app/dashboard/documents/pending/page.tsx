@@ -167,7 +167,7 @@ export default function PendingDocumentsPage() {
           title="Pending Approvals"
           subtitle={
             canApprove
-              ? "Documents submitted by registrars waiting for your approval. Approve one or many — each gets a QR stamp and cryptographic signature."
+              ? "Documents submitted by registrars waiting for your approval. Approve one or many — each gets a QR stamp and a digital signature."
               : "Documents you have submitted that are waiting for Institution Admin approval."
           }
         />

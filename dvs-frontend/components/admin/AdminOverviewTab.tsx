@@ -8,7 +8,7 @@ export type AdminStats = {
   institutions: { total: number; pending: number; approved: number; suspended: number };
   documents: { total: number; active: number; revoked: number; disputed: number; pending_approval: number };
   verifications: { total: number; verified: number; not_found: number };
-  recent_verifications: { document_id: string; outcome: string; ip: string; checked_at: string }[];
+  recent_verifications: { document_id: string; outcome: string; ip: string | null; checked_at: string }[];
   emails?: { pending: number; failed: number };
 };
 
@@ -22,8 +22,9 @@ function relativeTime(iso: string): string {
   return new Date(iso).toLocaleDateString();
 }
 
-function maskIp(ip: string): string {
+function maskIp(ip: string | null | undefined): string {
   // Mask last octet for privacy display: 192.168.1.42 → 192.168.1.x
+  if (!ip) return "—"; // a check can arrive with no address recorded
   const parts = ip.split(".");
   if (parts.length === 4) return `${parts.slice(0, 3).join(".")}.x`;
   return ip;
@@ -398,7 +399,7 @@ export default function AdminOverviewTab({
                     <td data-label="Outcome">
                       <span className={outcomeClass(v.outcome)}>{v.outcome}</span>
                     </td>
-                    <td data-label="IP" className="font-mono text-xs text-slate-500" title={v.ip}>{maskIp(v.ip)}</td>
+                    <td data-label="IP" className="font-mono text-xs text-slate-500" title={v.ip ?? undefined}>{maskIp(v.ip)}</td>
                     <td data-label="When" className="text-slate-500" title={new Date(v.checked_at).toLocaleString()}>
                       {relativeTime(v.checked_at)}
                     </td>

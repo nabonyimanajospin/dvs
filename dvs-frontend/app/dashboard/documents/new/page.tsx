@@ -844,7 +844,7 @@ function RegisterDocumentWizardPage() {
                   file={sourceFile}
                   onFile={handleSourceFileChange}
                   accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png"
-                  hint="PDF, JPG or PNG. A cryptographic fingerprint of the file is recorded when you submit."
+                  hint="PDF, JPG or PNG. A fingerprint of the file is recorded when you submit, so any later change can be detected."
                 />
                 {!sourceFile && (
                   <p className="mt-2 text-xs text-amber-700">
@@ -901,7 +901,7 @@ function RegisterDocumentWizardPage() {
                     <p>
                       {registeredDoc.hasSourceFile === false
                         ? "The document record was created, but it needs the official PDF before DDVS can stamp it, create the QR code, and activate public verification."
-                        : "The admin has been notified by email. Once they approve, the document becomes active and gets cryptographically signed."}
+                        : "The admin has been notified by email. Once they approve, the document becomes active and is signed."}
                     </p>
                   </div>
                 ) : (

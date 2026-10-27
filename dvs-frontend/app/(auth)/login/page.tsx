@@ -241,13 +241,13 @@ function LoginPageContent() {
           <SubmitButton label="Sign in" loadingLabel="Signing in..." isLoading={loading} className="w-full" />
         </form>}
         <p className="mt-3 text-center text-sm">
-          <Link href="/forgot-password" className="text-brand-700 underline hover:text-brand-800">
+          <Link href="/forgot-password" className="tap text-brand-700 underline hover:text-brand-800">
             Forgot password?
           </Link>
         </p>
         <p className="mt-4 text-center text-sm text-slate-400">
           Not registered yet?{" "}
-          <a href="/register" className="text-brand-700 underline">Join as Institution</a>
+          <a href="/register" className="tap text-brand-700 underline">Join as Institution</a>
         </p>
       </div>
     </div>
