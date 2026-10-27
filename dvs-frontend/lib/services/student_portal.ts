@@ -96,12 +96,33 @@ export async function resolveStudentSession(): Promise<StudentMeResponse | null>
   }
 }
 
+type StudentDocumentsPage = {
+  documents: StudentDocument[];
+  pagination?: { total: number; limit: number; offset: number; has_more: boolean };
+};
+
+/** The server sends documents a page at a time. An older plain list is still understood. */
+export function readStudentDocumentsPage(data: unknown): { documents: StudentDocument[]; hasMore: boolean } {
+  if (Array.isArray(data)) return { documents: data as StudentDocument[], hasMore: false };
+  const page = (data ?? {}) as Partial<StudentDocumentsPage>;
+  return { documents: Array.isArray(page.documents) ? page.documents : [], hasMore: Boolean(page.pagination?.has_more) };
+}
+
+const STUDENT_PAGE_SIZE = 100;
+const STUDENT_MAX_PAGES = 10; // 1,000 documents is far beyond any one holder; this only guards against a loop
+
 export async function getStudentDocuments(): Promise<StudentDocument[]> {
-  const res = await apiFetchWithAuth<ApiEnvelope<StudentDocument[]>>("/student-portal/documents");
-  if (!res.success) {
-    throw new Error(res.error?.message || "Failed to load documents");
+  const all: StudentDocument[] = [];
+  for (let page = 0; page < STUDENT_MAX_PAGES; page += 1) {
+    const res = await apiFetchWithAuth<ApiEnvelope<unknown>>(`/student-portal/documents?limit=${STUDENT_PAGE_SIZE}&offset=${page * STUDENT_PAGE_SIZE}`);
+    if (!res.success) {
+      throw new Error(res.error?.message || "Failed to load documents");
+    }
+    const { documents, hasMore } = readStudentDocumentsPage(res.data);
+    all.push(...documents);
+    if (!hasMore || documents.length === 0) break;
   }
-  return res.data;
+  return all;
 }
 
 export async function disputeStudentDocument(publicDocumentId: string): Promise<boolean> {

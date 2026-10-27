@@ -202,19 +202,21 @@ export default function StudentDashboardPage() {
                 <tbody>
                   {documents.map((d) => (
                     <tr key={d.public_document_id}>
-                      <td data-label="Document ID" className="px-4 font-mono text-xs font-semibold text-slate-900 break-all">
+                      <td data-label="Document ID" className="md:px-4 font-mono text-xs font-semibold text-slate-900 break-all">
                         {d.public_document_id}
                       </td>
                       <td data-label="Institution" className="font-medium text-slate-800">{d.institution_name}</td>
                       <td data-label="Type">
-                        <span className="font-semibold">{d.document_type}</span>
-                        <span className="block text-xs text-slate-500">{d.department}</span>
+                        <div>
+                          <span className="font-semibold">{d.document_type}</span>
+                          <span className="block text-xs text-slate-500">{d.department}</span>
+                        </div>
                       </td>
                       <td data-label="Issue year">{d.issue_year}</td>
                       <td data-label="Status">
                         <StatusBadge status={badgeFor(d.status)} />
                       </td>
-                      <td data-label="" className="px-4">
+                      <td data-label="" className="md:px-4">
                         <div className="flex flex-wrap gap-2 md:justify-end">
                           <button type="button" onClick={() => void copyVerifyLink(d.public_document_id)} className="btn btn-outline text-xs">
                             Copy link
