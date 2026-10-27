@@ -22,6 +22,9 @@ class RefreshSession(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=lambda: datetime.now(timezone.utc), nullable=False
     )
+    # The browser and address of the sign-in, kept so the person can recognise their own sessions.
+    user_agent: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    ip_address: Mapped[str | None] = mapped_column(String(45), nullable=True)
 
 
 class RevokedToken(Base):

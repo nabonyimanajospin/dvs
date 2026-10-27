@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { apiFetchWithAuth } from "@/lib/api";
 import AdminPasswordCard from "@/components/admin/AdminPasswordCard";
+import SessionsPanel from "@/components/account/SessionsPanel";
 import { CardSkeleton } from "@/components/Skeleton";
 import { showToast } from "@/lib/toast";
 import { useSessionUser } from "@/lib/session-user";
@@ -172,6 +173,8 @@ export default function AdminSecurityTab() {
       )}
 
       <AdminPasswordCard />
+
+      <SessionsPanel />
 
       <div className="card space-y-3">
         <h2 id="security-heading" className="text-lg font-bold text-slate-900">

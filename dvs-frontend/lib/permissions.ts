@@ -21,6 +21,7 @@ export type DashboardNavItem = {
 /** Sidebar and mobile nav — only links the role may use. */
 export const DASHBOARD_NAV_ITEMS: DashboardNavItem[] = [
   { href: "/dashboard", label: "Overview", roles: ["institution_admin", "registrar", "auditor"] },
+  { href: "/dashboard/workflow", label: "How it works", roles: ["institution_admin", "registrar", "auditor"] },
   { href: "/dashboard/documents", label: "All Credentials", roles: ["institution_admin", "registrar", "auditor"] },
   {
     href: "/dashboard/documents/new",
@@ -46,6 +47,7 @@ export const ACCOUNT_MENU_ITEMS: AccountMenuItem[] = [
   { href: "/dashboard/billing", label: "Plan & Billing", hint: "Your plan, payments and upgrades", roles: ["institution_admin"] },
   { href: "/dashboard/settings", label: "Settings & Logo", hint: "Institution details and defaults", roles: ["institution_admin"] },
   { href: "/dashboard/change-password", label: "Change password", hint: "Keep your account safe", roles: ["institution_admin", "registrar", "auditor"] },
+  { href: "/dashboard/sessions", label: "Devices & sessions", hint: "Where you are signed in", roles: ["institution_admin", "registrar", "auditor"] },
   { href: "/dashboard/terms?view=1", label: "Terms of Use", hint: "What you agreed to", roles: ["institution_admin"] },
 ];
 
