@@ -9,6 +9,8 @@ type BrandLogoProps = {
   /** onLight = white/light header; onDark = footer / dark panels */
   variant?: "onLight" | "onDark";
   size?: "sm" | "md" | "lg" | "xl";
+  /** Spell out the full system name and tagline beside the mark (the site header does this on wide screens). */
+  descriptor?: boolean;
   className?: string;
 };
 
@@ -27,6 +29,7 @@ export default function BrandLogo({
   showWordmark = true,
   variant = "onLight",
   size = "md",
+  descriptor = false,
   className = "",
 }: BrandLogoProps) {
   const [useFallback, setUseFallback] = useState(false);
@@ -55,10 +58,21 @@ export default function BrandLogo({
           D
         </span>
       )}
-      {showWordmark && (
-        <span className={`${dims.text} font-display font-semibold tracking-tight ${wordmarkClass}`}>
-          DDVS
+      {showWordmark && descriptor ? (
+        <span className="flex min-w-0 flex-col leading-tight">
+          <span className={`${dims.text} truncate font-display font-semibold tracking-tight ${wordmarkClass}`}>
+            <span className="lg:hidden">DDVS</span>
+            <span className="hidden lg:inline">Digital Document Verification System (DDVS)</span>
+          </span>
+          <span className="truncate text-[11px] text-slate-500">
+            <span className="lg:hidden">Digital Document Verification System</span>
+            <span className="hidden lg:inline">Secure Digital Credential Issuance, Verification &amp; Tamper Detection Platform</span>
+          </span>
         </span>
+      ) : (
+        showWordmark && (
+          <span className={`${dims.text} font-display font-semibold tracking-tight ${wordmarkClass}`}>DDVS</span>
+        )
       )}
     </>
   );
