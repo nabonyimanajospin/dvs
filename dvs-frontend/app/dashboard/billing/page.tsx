@@ -373,7 +373,7 @@ function InstitutionBillingPageContent() {
                 <li key={row.id} className="flex flex-wrap justify-between gap-2 py-3">
                   <span className="text-slate-700">
                     {row.description}
-                    <span className="mt-1 block text-xs text-slate-500">{new Date(row.created_at).toLocaleString()}{row.provider_reference ? ` ? ${row.provider_reference}` : ""}</span>
+                    <span className="mt-1 block text-xs text-slate-500">{new Date(row.created_at).toLocaleString()}{row.provider_reference ? ` · ${row.provider_reference}` : ""}</span>
                     {row.payment_provider && (
                       <span className="ml-2 text-xs text-slate-400">
                         · {formatPaymentMethod(row.payment_provider)}

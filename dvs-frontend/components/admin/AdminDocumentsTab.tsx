@@ -183,7 +183,7 @@ export default function AdminDocumentsTab() {
                 <tr key={doc.id} className="hover:bg-slate-50/60 transition-colors">
                   <td data-label="Document ID" className="py-2.5 px-3 font-mono font-bold text-slate-900">{doc.public_document_id}</td>
                   <td data-label="Institution" className="py-2.5 px-3">
-                    <Link href={`/admin/institutions/${doc.institution_id}`} className="font-semibold text-brand-700 hover:underline">
+                    <Link href={`/admin/institutions/${doc.institution_id}`} className="tap font-semibold text-brand-700 hover:underline">
                       {doc.institution_name}
                     </Link>
                   </td>
@@ -255,7 +255,7 @@ export default function AdminDocumentsTab() {
       {action && (
         <AdminActionDialog
           title={action.type === "revoke" ? "Revoke document" : "Force approve document"}
-          description={`${action.document.public_document_id} ? ${action.document.holder_name} at ${action.document.institution_name}. ${action.type === "revoke" ? "Verification will immediately show this credential as revoked. The reason is recorded in the audit log." : "This overrides the institution review step. The original PDF, institution eligibility and issuance allowance must still pass validation."}`}
+          description={`${action.document.public_document_id}, ${action.document.holder_name} at ${action.document.institution_name}. ${action.type === "revoke" ? "Verification will immediately show this credential as revoked. The reason is recorded in the audit log." : "This overrides the institution review step. The original PDF, institution eligibility and issuance allowance must still pass validation."}`}
           busy={submitting}
           error={actionError}
           danger={action.type === "revoke"}
