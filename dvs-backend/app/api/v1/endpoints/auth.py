@@ -66,6 +66,14 @@ def get_device_fingerprint(request: Request) -> str:
     return hashlib.sha256(user_agent.encode()).hexdigest()
 
 
+def _device_details(request: Request) -> dict:
+    """The browser and address of this request, recorded with the session so the person can recognise it later."""
+    return {
+        "user_agent": request.headers.get("user-agent", "")[:300],
+        "ip_address": request.client.host if request.client else None,
+    }
+
+
 _DECOY_HASH: str | None = None
 
 
@@ -230,7 +238,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     from app.services.refresh_session_service import issue_refresh_token
 
     access_token = create_access_token(str(user.id))
-    refresh_token = issue_refresh_token(db, user.id, fingerprint=get_device_fingerprint(request))
+    refresh_token = issue_refresh_token(db, user.id, fingerprint=get_device_fingerprint(request), **_device_details(request))
 
     logger.info(
         "auth.login: user=%s ip=%s duration_ms=%.3f",
@@ -349,7 +357,7 @@ async def google_login(payload: GoogleLoginRequest, request: Request, db: Sessio
     from app.services.refresh_session_service import issue_refresh_token
 
     access_token = create_access_token(str(user.id))
-    refresh_token = issue_refresh_token(db, user.id, fingerprint=get_device_fingerprint(request))
+    refresh_token = issue_refresh_token(db, user.id, fingerprint=get_device_fingerprint(request), **_device_details(request))
 
     write_audit_log(
         db,
@@ -415,7 +423,7 @@ def refresh_token(payload: RefreshRequest, request: Request, db: Session = Depen
             raise HTTPException(status_code=403, detail="Institution is suspended or archived")
 
     try:
-        new_refresh = rotate_refresh_token(db, user.id, data.get("jti"), fingerprint=get_device_fingerprint(request))
+        new_refresh = rotate_refresh_token(db, user.id, data.get("jti"), fingerprint=get_device_fingerprint(request), **_device_details(request))
     except ValueError:
         raise credentials_exception from None
 
@@ -425,6 +433,57 @@ def refresh_token(payload: RefreshRequest, request: Request, db: Session = Depen
         request_id=getattr(request.state, "request_id", None),
     )
     return _staff_cookie_response(content, access_token, new_refresh)
+
+
+def _current_family(request: Request, db: Session) -> UUID | None:
+    """Which of the person's sign-ins this request belongs to, read from the refresh cookie."""
+    from app.core.security import decode_session_token
+    from app.services.refresh_session_service import family_of_session
+
+    token = request.cookies.get("refresh_token") or ""
+    if not token:
+        return None
+    try:
+        data = decode_session_token(token, "refresh")
+    except (JWTError, ValueError, TypeError):
+        return None
+    return family_of_session(db, data.get("jti")) if data.get("type") == "refresh" else None
+
+
+@router.get("/sessions")
+def list_my_sessions(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """The devices this person is signed in on, so they can spot one they do not recognise."""
+    from app.services.refresh_session_service import list_active_sessions
+
+    sessions = list_active_sessions(db, user.id, _current_family(request, db))
+    return success_response(data={"sessions": sessions}, request_id=getattr(request.state, "request_id", None))
+
+
+@router.post("/sessions/revoke-others")
+def sign_out_other_sessions(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    from app.services.refresh_session_service import revoke_other_sessions
+
+    count = revoke_other_sessions(db, user.id, _current_family(request, db))
+    write_audit_log(
+        db, action="auth.sessions.revoked_others", target_type="user", target_id=str(user.id),
+        actor_user_id=user.id, actor_role=user.role.value, metadata={"devices": count},
+    )
+    db.commit()
+    return success_response(data={"signed_out": count}, request_id=getattr(request.state, "request_id", None))
+
+
+@router.delete("/sessions/{session_id}")
+def sign_out_session(session_id: UUID, request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    from app.services.refresh_session_service import revoke_one_session
+
+    if not revoke_one_session(db, user.id, session_id):
+        raise HTTPException(status_code=404, detail="That session was not found.")
+    write_audit_log(
+        db, action="auth.session.revoked", target_type="user", target_id=str(user.id),
+        actor_user_id=user.id, actor_role=user.role.value, metadata={"session": str(session_id)},
+    )
+    db.commit()
+    return success_response(data={"status": "signed_out"}, request_id=getattr(request.state, "request_id", None))
 
 
 @router.post("/logout")
@@ -505,7 +564,7 @@ def change_password(
     return _staff_cookie_response(
         content,
         create_access_token(str(user.id)),
-        issue_refresh_token(db, user.id, fingerprint=get_device_fingerprint(request)),
+        issue_refresh_token(db, user.id, fingerprint=get_device_fingerprint(request), **_device_details(request)),
     )
 
 
@@ -649,7 +708,7 @@ def verify_mfa_login(
         ))
 
     access_token = create_access_token(str(user.id))
-    refresh_token = issue_refresh_token(db, user.id, fingerprint=get_device_fingerprint(request))
+    refresh_token = issue_refresh_token(db, user.id, fingerprint=get_device_fingerprint(request), **_device_details(request))
 
     client_ip = request.client.host if request.client else "unknown"
     role_value = getattr(user.role, "value", user.role)
