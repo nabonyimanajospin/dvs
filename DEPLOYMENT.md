@@ -88,6 +88,16 @@ NEXT_PUBLIC_API_BASE_URL=https://verify.rw/api/v1
 
 ---
 
+### Optional: "Sign in with Google"
+Off by default. When switched on, people who **already have** a DDVS account can sign in with the Google account that uses the same email; an account is never created this way, a suspended institution or disabled user is still refused, and anyone with two-step sign-in still has to enter their code. To switch it on:
+
+1. In Google Cloud Console: **APIs and Services, Credentials, Create credentials, OAuth client ID, Web application**. Under **Authorised JavaScript origins** add your website address (for example `https://verify.example.org`, and `http://localhost:3000` for testing). There is no client secret to store.
+2. Put the client ID in the server's `.env` as `GOOGLE_CLIENT_ID=...apps.googleusercontent.com`.
+3. Rebuild the website image so the button appears: `docker compose -f docker-compose.prod.yml build frontend`, then `up -d`. The backend only needs a restart.
+4. Check the admin console, **System & health, Connected services**: "Sign in with Google" should read available.
+
+For local testing put the same ID in `dvs-backend/.env` (`GOOGLE_CLIENT_ID`) and `dvs-frontend/.env.local` (`NEXT_PUBLIC_GOOGLE_CLIENT_ID`), then restart.
+
 ## 4. Deployment Steps
 
 DDVS uses Docker Compose for orchestrating containers. Follow these steps to build and start the system:
