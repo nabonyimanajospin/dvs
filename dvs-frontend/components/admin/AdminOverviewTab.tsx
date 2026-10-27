@@ -1,5 +1,6 @@
 "use client";
 
+import InstitutionActivity from "@/components/admin/InstitutionActivity";
 import PageHeader from "@/components/PageHeader";
 import { describeAuditChain, type AuditChainPayload } from "@/lib/audit-chain-ui";
 import type { SecurityAlerts } from "@/lib/services/admin";
@@ -422,6 +423,8 @@ export default function AdminOverviewTab({
           <p className="mt-1 text-xs text-slate-400">Verification attempts will appear here once members of the public start checking documents.</p>
         </div>
       )}
+
+      <InstitutionActivity />
     </div>
   );
 }

@@ -355,3 +355,28 @@ export async function adminForceApproveDocument(publicDocumentId: string, reason
   });
   if (!res.success) throw new Error(res.error?.message || "Failed to force-approve document");
 }
+
+export type InstitutionAnalytics = {
+  total_institutions: number;
+  institutions: {
+    institution_id: string;
+    name: string;
+    code: string;
+    status: string;
+    total_documents: number;
+    active_documents: number;
+    pending_documents: number;
+    revoked_documents: number;
+    disputed_documents: number;
+    total_students: number;
+    total_staff: number;
+  }[];
+  trends: { issuance_30d: { date: string; count: number }[]; verifications_30d: { date: string; count: number }[] };
+};
+
+/** One row per institution, and the platform's 30-day issuance and verification trend. */
+export async function getInstitutionAnalytics(): Promise<InstitutionAnalytics> {
+  const res = await apiFetchWithAuth<{ success: boolean; data: InstitutionAnalytics; error?: { message: string } | null }>("/admin/institutions/analytics");
+  if (!res.success) throw new Error(res.error?.message || "Could not load the institution figures");
+  return res.data;
+}
