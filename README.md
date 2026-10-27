@@ -57,7 +57,8 @@ The script asks for your PostgreSQL password, then installs the packages (a few 
 **3. Start it**
 
 ```powershell
-.un-dev.bat
+.
+un-dev.bat
 ```
 
 Open **http://localhost:3000**. Try verifying `RTB-DIP-2026-000001` (demo data only). Staff sign in at `/login`; the super admin signs in at **/dvs-admin** with `admin@dvs.rw` and the password from step 2 (it is also the `SUPER_ADMIN_PASSWORD` line in `dvs-backend\.env`). To stop: `.\scripts\stop-all.ps1`.
@@ -101,12 +102,23 @@ Open **http://localhost:3000**. Try verifying `RTB-DIP-2026-000001` (demo data o
 - **Plan & Billing** and **Support** tabs for institution admins
 - **Onboarding checklist** for new institution admins (logo → participant → first document)
 - Terms agreement + forced password change gates
+- **How it works** screen: the eight steps from institution to audit record, with live figures
+- Overview with a 30-day line chart, tamper alerts and a donut of how checks came out
+- Document screen: details, **QR panel** (preview, download, regenerate), lifecycle timeline
+- **Reports** as PDF, Excel or CSV, and **scheduled reports** emailed to a distribution list
+- **Signing key** page, **Devices & sessions**, and a role **permission matrix**
 
 ### Super admin (`/admin`)
 - Institution lifecycle (pending / approved / suspended)
 - Platform users, disputes, audit logs + chain verify + CSV export
 - Security alerts dashboard
+- **System & health**: live health, backup status, maintenance mode, connected services, the policy in force, verifier access keys
+- Institution search, per-institution statistics, and Excel/CSV export
 - Auth via `AdminAuthProvider` in `app/admin/layout.tsx`; tabs sync to `?tab=`
+
+### Where to read more
+[Requirements coverage](docs/REQUIREMENTS-COVERAGE.md) (every required screen and where it is) ·
+[Monitoring and alerts](docs/MONITORING.md) · [Incident playbook](docs/INCIDENT-PLAYBOOK.md)
 
 ### API
 - Base: `/api/v1` · envelope: `{ success, data, error, request_id }`

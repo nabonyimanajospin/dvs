@@ -4,15 +4,15 @@ This is the one place that says what has been proven. It deliberately has no per
 An item moves to "Proven" only when someone ran it and wrote down the date and result.
 Older readiness reports are in [archive](archive/).
 
-Last reviewed: 2026-10-21
+Last reviewed: 2026-10-27
 
 ## Proven
 | Item | Evidence |
 |------|----------|
 | Lint (`ruff check app`) | passes, 2026-10-21 |
-| Backend tests against a real PostgreSQL | 1008 passed, 0 skipped, 79% line coverage, 2026-10-21 (CI enforces a 75% floor) |
-| Frontend lint, unit tests, production build | 113 unit tests pass, build succeeds on Next 16.4.2, 2026-10-21 |
-| All 14 browser specs, desktop and phone | 96 passed, 12 skipped by design (desktop-only checks on phone), run the way CI runs them (production build), 2026-10-21 |
+| Backend tests against a real PostgreSQL | 1167 passed, 0 skipped, 80.1% line coverage, 2026-10-27 (CI enforces a 75% floor) |
+| Frontend lint, types and unit tests | 117 unit tests pass, lint and `tsc` clean, 2026-10-27. (The production build was last run on 2026-10-21; CI builds it on every push) |
+| Browser specs, desktop and phone | 2026-10-27, against the dev server on a slow PC: 104 passed, 15 skipped by design (desktop-only checks on phone). Three failed on the first run: one was a real, expected change (the admin sidebar gained an item; test updated) and two passed when rerun alone (slow dev server). CI runs the same specs against a production build with retries |
 | Production images build and the stack is checked in CI | `stack-smoke` job starts the production Docker Compose stack and runs `scripts/stack_smoke_test.py` (new 2026-10-21; confirm green on GitHub). Found and fixed on the way: the backend image lacked the `scripts` folder its own start-up needs, MinIO's health check used a tool the image may not have, and the backend trusted forwarded headers from any address |
 | Audit trail cut-off detection and no duplicate background jobs | Daily anchor check (`app/services/audit_anchor.py`) and a database lock per job (`scheduler.py`), covered by `tests/test_audit_anchor.py` and `tests/test_scheduler_lock.py`, 2026-10-21. On the dev database it reports an old break at audit entry 94 (written 22 September, when hashing changed), not something new |
 | Known-vulnerable dependencies | `pip-audit` and `npm audit --omit=dev` clean on 2026-10-21 apart from the one accepted item below; CI repeats both on every push |
@@ -22,13 +22,22 @@ Last reviewed: 2026-10-21
 
 | Payments reach institutions' screens | The four billing details (company name, tax number, MoMo number, bank account) are now forwarded by the production compose file (they were not); until real values are set institutions are told payment instructions are not available yet |
 
+| The whole business journey on a fresh install | 2026-10-27: a fresh clone was set up with `scripts/setup.ps1` on an empty PostgreSQL server, then `scripts/e2e_business_flow.py` ran 18 of 18 steps (apply, approve, issue, verify, stamped PDF, altered copy caught, revoke, audit chain) and `scripts/security_probe.py` passed |
+| Every phone screen measured | 2026-10-27: a script walked about 60 screens on a Pixel 5 viewport (public, institution, platform administrator, student portal) and measured sideways overflow, items past the screen edge, small touch targets, console errors and failed requests. No screen scrolls sideways. It found and led to fixes for: the student portal dashboard crashing for every holder (it expected a list but the server sends pages), the platform Overview crashing when a check had no IP address, the portal Health page asking for an address that never existed, and my own new chart stretching the overview on a phone |
+| The "no open routes" guard test | It was passing while checking 4 of 184 routes (FastAPI 0.141 keeps included routers behind a wrapper, so listing `app.routes` found almost nothing). It now reads the full list from the API's own OpenAPI description and asserts it sees more than 150. Nothing it newly checks was found open |
+| Watchdog, alerts and maintenance mode | `app/services/watchdog.py`, `maintenance.py`; 22 tests in `tests/test_operations.py` cover each problem type, announce-once, reminder timing, recovery, the webhook, escaped text, and that maintenance pauses changes while public verification keeps working. See [MONITORING.md](MONITORING.md) |
+| New modules from the requirements | Workflow screen, sessions panel, QR panel, report downloads (PDF, Excel, CSV) and scheduled reports, permission matrix, signing-key page, institution export, charts, verifier access keys: each has tests, and each migration was applied, reversed and re-applied and matches the models. Where to find each, and where the system deliberately differs: [REQUIREMENTS-COVERAGE.md](REQUIREMENTS-COVERAGE.md) |
+
 ## Accepted risk
 - **python-jose PYSEC-2026-4298** (no fixed release). It needs an asymmetric public key used as an HMAC secret with no algorithm restriction. DDVS verifies every token with one fixed algorithm and the server secret (`app/core/security.py`), so it is not exploitable here. It is ignored by ID in CI with that reason written next to it. Re-check when a fixed release appears or if python-jose is replaced.
 
 ## Not yet proven
 | Item | What proves it |
 |------|----------------|
-| CI green on GitHub with the new checks | Push the branch and read the run (browser tests, audits, coverage, image scan are new) |
+| CI green on GitHub for the 2026-10-27 changes | Read the run for the latest commit on main. The repository is private-to-public and CI cannot be read from the development machine |
+| Alerts reaching a real person | Set `ALERT_EMAIL` and `ALERT_WEBHOOK_URL` on the server, stop Redis for a minute, and confirm both the alert and the "Fixed" message arrive (steps in [MONITORING.md](MONITORING.md)). Also create the external uptime checks |
+| The backup reporting to the System screen | Run `infra/backup/backup.sh` with `DDVS_API_URL` and `METRICS_TOKEN` set on the real server and confirm the System screen shows it |
+| Scheduled report emails, access keys and the new screens under real use | Tested in code; never used with a real mail provider or real users |
 | Production compose on a real host with a real domain and TLS | Deploy to a Linux host with a test domain; note what broke (the compose stack itself is checked in CI without TLS) |
 | Backup and restore | Run `infra/backup/backup.sh` then `restore_drill.sh`; record time and result in `docs/BACKUP-RESTORE-DRILL.md` |
 | Load (local baseline only) | On this PC, 10 users at a time for 20 s gave about 47 requests/s, 0 errors, median 79-93 ms, 95th percentile 530-560 ms: not representative (low memory, dev setup). Run `scripts/verify_load.py` against staging (budget: verify by ID p95 under 300 ms; the script exits 1 when missed). Login and 100-document batch still need their own runs. The older `load_test.py` and `locustfile.py` are not real load tests (in-process, wrong endpoint, demo users that do not exist) |

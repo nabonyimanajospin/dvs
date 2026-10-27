@@ -1,6 +1,6 @@
 # What is in this repository
 
-Last reviewed: 2026-10-21. "Needed to run" means the product breaks without it.
+Last reviewed: 2026-10-27. "Needed to run" means the product breaks without it.
 
 ## The product (needed to run)
 | Path | What it is |
@@ -17,7 +17,7 @@ Last reviewed: 2026-10-21. "Needed to run" means the product breaks without it.
 | `.github/` | CI: runs every check on each push (tests, security scans, browser tests, images, the whole production stack) |
 | `docker-compose.yml` | The development stack |
 | `docker-compose.ci.yml` | Used only by CI: the production stack without nginx, plus a small test storage server |
-| `scripts/` | Start/stop helpers for your PC, `stack_smoke_test.py`, `verify_load.py` (load test), `inventory-endpoints.py`, `fetch_jobs.py` (reads CI results) |
+| `scripts/` | `setup.ps1` (first-time setup on a new PC), start/stop helpers, `e2e_business_flow.py` (the whole journey, 18 steps), `security_probe.py` (attacks the running system from outside), `stack_smoke_test.py`, `verify_load.py` (load test), `inventory-endpoints.py`, `fetch_jobs.py` (reads CI results) |
 | `verify_deployment.py` | Run after a deployment to check the configuration and security posture (see RUNBOOK) |
 | `run-dev.bat` | Starts the app on your PC |
 
@@ -26,6 +26,8 @@ Last reviewed: 2026-10-21. "Needed to run" means the product breaks without it.
 |------|------------|
 | `README.md`, `DEPLOYMENT.md`, `RUNBOOK.md`, `SECURITY.md`, `PRODUCTION_CHECKLIST.md`, `DATABASE.md`, `TechStack.md`, `CONTRIBUTING.md` | The documents to keep current |
 | `docs/STATUS.md` | What has been proven and what has not (no percentages) |
+| `docs/REQUIREMENTS-COVERAGE.md` | Each module and screen from the project requirements, where to find it, and where the system deliberately differs |
+| `docs/MONITORING.md`, `docs/INCIDENT-PLAYBOOK.md` | What watches the system and how alerts reach a person; what to do in the first ten minutes of an incident |
 | `docs/BREAK_GLASS.md`, `docs/BACKUP-RESTORE-DRILL.md`, `docs/PROXY-TRUST-CHAIN.md` | Recovery and operations procedures |
 | `docs/guider.md` | The long product guide and design reference |
 | `docs/archive/` | Old plans and reports, kept for history only |
