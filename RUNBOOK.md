@@ -54,6 +54,8 @@
 
 ---
 
+> **Night-time or first time?** Start with [docs/INCIDENT-PLAYBOOK.md](docs/INCIDENT-PLAYBOOK.md) (what to do in the first ten minutes, by symptom) and [docs/MONITORING.md](docs/MONITORING.md) (what is watching the system and how alerts reach you).
+
 ## 4. Emergency Playbooks
 
 ### Playbook A: Compromised Institution Signing Key Rotation (`T08`)

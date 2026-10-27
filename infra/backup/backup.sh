@@ -16,6 +16,8 @@
 #   BACKUP_S3_ENDPOINT       https address of the S3-compatible service       (required)
 #   BACKUP_S3_BUCKET         bucket name (use a bucket with Object Lock)      (required)
 #   MINIO_ALIAS / MINIO_BUCKET  where the stored PDFs live                    (dvs-minio / dvs-storage)
+#   DDVS_API_URL + METRICS_TOKEN  where to report "backup done" (e.g. http://127.0.0.1:8000); optional but
+#                                 recommended, because the watchdog alerts you when a night is missed
 #
 # Escape hatches, for tests and first setup only (each prints a loud warning):
 #   BACKUP_ALLOW_UNENCRYPTED=1   skip encryption
@@ -109,5 +111,18 @@ fi
 
 # Only now is it a good backup.
 echo "$STAMP" > "${BASE}/last_success"
+
+# Tell the application, so the admin System screen shows it and the watchdog can alert when a night is missed.
+# Best effort: a failure here must not turn a good backup into a failed one (the watchdog notices silence).
+if [ -n "${DDVS_API_URL:-}" ] && [ -n "${METRICS_TOKEN:-}" ]; then
+  SIZE="$(stat -c %s "$PACKAGE" 2>/dev/null || echo 0)"
+  curl -fsS -m 20 -X POST "${DDVS_API_URL%/}/api/v1/ops/backup-heartbeat" \
+    -H "Authorization: Bearer ${METRICS_TOKEN}" -H "Content-Type: application/json" \
+    -d "{\"stamp\":\"${STAMP}\",\"size_bytes\":${SIZE}}" >/dev/null \
+    && log "Reported to the application" \
+    || warn "could not report the backup to the application (it will alert if reports stop)"
+else
+  warn "DDVS_API_URL / METRICS_TOKEN not set: the application will not know this backup happened"
+fi
 find "$BASE" -mindepth 1 -maxdepth 1 -type d -mtime "+${KEEP_LOCAL_DAYS}" -exec rm -rf {} + 2>/dev/null || true
 log "Backup ${STAMP} finished: $(basename "$PACKAGE")"

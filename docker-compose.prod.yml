@@ -111,6 +111,10 @@ services:
       AUDIT_HMAC_KEY: ${AUDIT_HMAC_KEY}
       # R18: Metrics scraping token — required for /api/v1/metrics access.
       METRICS_TOKEN: ${METRICS_TOKEN:-}
+      # Watchdog alerts (docs/MONITORING.md): who is emailed, an optional webhook, and how old a backup may get.
+      ALERT_EMAIL: ${ALERT_EMAIL:-}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      BACKUP_MAX_AGE_HOURS: ${BACKUP_MAX_AGE_HOURS:-26}
       BILLING_CHARGES_ENABLED: ${BILLING_CHARGES_ENABLED:-false}
       # Who institutions pay, and how. Until all four are set to real values institutions are told that payment
       # instructions are not available yet (the defaults below keep the word PENDING on purpose: an empty value would

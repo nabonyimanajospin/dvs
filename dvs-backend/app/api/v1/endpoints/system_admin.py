@@ -1,0 +1,112 @@
+"""The platform administrator's System screen: health, backups, integrations, security policy, maintenance mode."""
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, Request
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from app.api.deps import require_roles
+from app.core.config import settings
+from app.core.database import get_db
+from app.core.responses import success_response
+from app.models.enums import UserRole
+from app.models.user import User
+from app.services import maintenance, watchdog
+from app.services import system_settings as store
+from app.services.audit import write_audit_log
+from app.services.readiness import collect_checks, overall_status
+
+router = APIRouter()
+
+SuperAdmin = Depends(require_roles(UserRole.super_admin))
+
+
+def _backup_block(db: Session) -> dict:
+    saved = store.get_setting(db, store.BACKUP)
+    last = saved.get("last_success_at")
+    state = "never"
+    age_hours = None
+    if last:
+        age_hours = round((datetime.now(timezone.utc).replace(tzinfo=None) - datetime.fromisoformat(last)).total_seconds() / 3600, 1)
+        state = "ok" if age_hours <= settings.BACKUP_MAX_AGE_HOURS else "stale"
+    return {
+        "state": state, "last_success_at": last, "age_hours": age_hours, "stamp": saved.get("stamp") or None,
+        "max_age_hours": settings.BACKUP_MAX_AGE_HOURS, "reporting_enabled": bool(settings.METRICS_TOKEN),
+    }
+
+
+def _integrations() -> list[dict]:
+    """What is connected, never the secrets themselves."""
+    smtp = bool(settings.SMTP_HOST and settings.SMTP_USER and settings.SMTP_PASSWORD)
+    stripe = bool(settings.STRIPE_SECRET_KEY)
+    return [
+        {"name": "Email (SMTP)", "connected": smtp, "detail": settings.SMTP_HOST if smtp else "Not set up: emails are printed to the server log instead of being sent."},
+        {"name": "Document storage", "connected": True, "detail": "S3-compatible bucket" if settings.MINIO_ENDPOINT else "A folder on the server (fine for testing, not for production)"},
+        {"name": "Redis", "connected": bool(settings.REDIS_URL), "detail": "Sign-in limits and one-time codes" if settings.REDIS_URL else "Not set up: limits are kept in memory and lost on restart."},
+        {"name": "Card payments (Stripe)", "connected": stripe, "detail": ("Charging is on" if settings.BILLING_CHARGES_ENABLED else "Connected, charging is off") if stripe else "Not set up: payments are recorded by hand."},
+        {"name": "Sign in with Google", "connected": bool(settings.GOOGLE_CLIENT_ID), "detail": "Available on the sign-in page" if settings.GOOGLE_CLIENT_ID else "Not set up"},
+        {"name": "Error tracking (Sentry)", "connected": bool(settings.SENTRY_DSN), "detail": "Errors are reported" if settings.SENTRY_DSN else "Not set up"},
+        {"name": "Alerts", "connected": bool(watchdog.alert_recipients()), "detail": ", ".join(watchdog.alert_recipients()) + (" and a webhook" if settings.ALERT_WEBHOOK_URL else "")},
+    ]
+
+
+def _security_policy() -> list[dict]:
+    from app.api.v1.endpoints import auth as auth_module
+
+    production = settings.ENV == "production"
+    limiter = getattr(auth_module, "_login_limiter", None)
+    attempts = getattr(limiter, "_max_attempts", 5)
+    return [
+        {"name": "Environment", "value": settings.ENV.capitalize(), "good": production},
+        {"name": "Two-step sign-in for administrators", "value": "Required" if settings.REQUIRE_SUPER_ADMIN_MFA else "Optional", "good": settings.REQUIRE_SUPER_ADMIN_MFA},
+        {"name": "Session length", "value": f"{settings.ACCESS_TOKEN_EXPIRE_MINUTES} minutes, renewed for up to {settings.REFRESH_TOKEN_EXPIRE_DAYS} days", "good": True},
+        {"name": "Password rule", "value": "At least 10 characters", "good": True},
+        {"name": "Wrong-password limit", "value": f"{attempts} wrong attempts block that address for 10 minutes; {auth_module._DB_LOCKOUT_MAX_ATTEMPTS} lock the account for {auth_module._DB_LOCKOUT_MINUTES} minutes", "good": True},
+        {"name": "Session tokens", "value": "RS256 (asymmetric keys)" if settings.JWT_PRIVATE_KEY else "HS256 (shared secret)", "good": bool(settings.JWT_PRIVATE_KEY)},
+        {"name": "Document signatures", "value": "Ed25519, one key per institution", "good": True},
+        {"name": "Audit log", "value": "Hash-chained, with a daily external anchor", "good": True},
+        {"name": "Request forgery protection (CSRF)", "value": "On for every change made from a browser", "good": True},
+        {"name": "Allowed website addresses (CORS)", "value": f"{len(settings.CORS_ORIGINS)} address(es)", "good": True},
+        {"name": "API documentation pages", "value": "Hidden" if production else "Visible (development only)", "good": production},
+    ]
+
+
+@router.get("")
+def system_overview(request: Request, db: Session = Depends(get_db), actor: User = SuperAdmin):
+    checks = collect_checks()
+    return success_response(
+        data={
+            "health": {"status": overall_status(checks), "checks": checks},
+            "watchdog": watchdog.current_status(db),
+            "maintenance": maintenance.get_state(),
+            "backup": _backup_block(db),
+            "integrations": _integrations(),
+            "security_policy": _security_policy(),
+            "app": {"name": settings.APP_NAME, "environment": settings.ENV},
+        },
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+class MaintenanceChange(BaseModel):
+    enabled: bool
+    message: str = Field(default="", max_length=maintenance.MAX_MESSAGE_LENGTH)
+
+
+@router.post("/maintenance")
+def change_maintenance(payload: MaintenanceChange, request: Request, db: Session = Depends(get_db), actor: User = SuperAdmin):
+    state = maintenance.set_state(db, payload.enabled, payload.message, actor.id)
+    write_audit_log(
+        db, action="system.maintenance_on" if state["enabled"] else "system.maintenance_off", target_type="system", target_id="maintenance",
+        actor_user_id=actor.id, actor_role=actor.role.value, metadata={"message": state["message"]},
+    )
+    db.commit()
+    return success_response(data=state, request_id=getattr(request.state, "request_id", None))
+
+
+@router.post("/checks/run")
+def run_checks_now(request: Request, db: Session = Depends(get_db), actor: User = SuperAdmin):
+    """Look for problems right now instead of waiting for the next scheduled run."""
+    summary = watchdog.run_watchdog(db)
+    return success_response(data={"summary": summary, "watchdog": watchdog.current_status(db)}, request_id=getattr(request.state, "request_id", None))
+

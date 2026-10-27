@@ -186,6 +186,12 @@ class Settings(BaseSettings):
     # Secret token required to scrape /api/v1/metrics (Prometheus bearer token).
     # Leave empty in development; MUST be set in production.
     METRICS_TOKEN: str = ""
+    # Who is told when the watchdog finds a problem (default: the platform administrator), and an optional
+    # webhook (Slack, Discord, Telegram bridge, ntfy.sh ...) for a second channel that works even when email does not.
+    ALERT_EMAIL: str = ""
+    ALERT_WEBHOOK_URL: str = ""
+    # A backup older than this raises an alert. The nightly backup should report every 24 hours.
+    BACKUP_MAX_AGE_HOURS: int = 26
 
     # -------------------------------------------------------------------------
     # Billing / Stripe

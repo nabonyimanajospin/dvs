@@ -24,8 +24,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError, DataError
+from sqlalchemy.exc import DataError
 from sqlalchemy.orm import Session
 
 from app import models  # noqa: F401
@@ -38,6 +37,7 @@ from app.core.exceptions import (
     validation_exception_handler,
 )
 from app.middleware.csrf import validate_csrf
+from app.middleware.maintenance import maintenance_gate
 from app.middleware.request_id import attach_request_id
 from app.middleware.security_headers import add_security_headers
 from app.models.institution import Institution
@@ -194,6 +194,7 @@ app.add_middleware(
 app.middleware("http")(attach_request_id)
 app.middleware("http")(validate_csrf)
 app.middleware("http")(add_security_headers)
+app.middleware("http")(maintenance_gate)
 
 from fastapi.responses import JSONResponse
 
@@ -262,47 +263,10 @@ def health() -> dict:
 @app.get("/health/ready")
 @app.get("/ready")
 def detailed_health() -> dict:
-    checks: dict[str, str] = {"app": "ok"}
-    db: Session = SessionLocal()
-    try:
-        db.execute(text("SELECT 1"))
-        checks["database"] = "ok"
-    except SQLAlchemyError:
-        checks["database"] = "error"
-    finally:
-        db.close()
+    from app.services.readiness import collect_checks, overall_status
 
-    checks["storage"] = "ok" if Path(settings.UPLOAD_DIR).exists() else "error"
-    if settings.MINIO_ENDPOINT:
-        # Really talk to the object store (write, read back, delete a tiny file), so a wrong endpoint, key or
-        # bucket shows up here at start-up instead of at the first upload.
-        try:
-            from app.services.storage import storage
-
-            probe_key = "health/readiness-probe"
-            store = storage()
-            store.save(probe_key, b"ok")
-            if store.read(probe_key) != b"ok":
-                raise RuntimeError("the object store returned different data than was written")
-            store.delete(probe_key)
-            checks["object_store"] = "ok"
-        except Exception:
-            import logging; logging.getLogger(__name__).exception("Object store readiness check failed")
-            checks["object_store"] = "error"
-    else:
-        checks["object_store"] = "not_configured"
-    if settings.REDIS_URL:
-        try:
-            import redis as redis_lib
-            r = redis_lib.Redis.from_url(settings.REDIS_URL, socket_connect_timeout=0.5, socket_timeout=0.5)
-            r.ping()
-            checks["redis"] = "ok"
-        except Exception as e:
-            import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
-            checks["redis"] = "error"
-    else:
-        checks["redis"] = "not_configured"
-    status = "ok" if all(value in {"ok", "not_configured"} for value in checks.values()) else "degraded"
+    checks = collect_checks()
+    status = overall_status(checks)
     from fastapi import Response
 
     payload = {

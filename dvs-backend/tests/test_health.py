@@ -11,6 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app import main as main_module
 from app.core import database
+from app.services import readiness
 
 
 class _Pool:
@@ -41,9 +42,9 @@ class _UnavailableSession(_HealthySession):
 
 
 def _configure_health_dependencies(monkeypatch, session, storage_path):
-    monkeypatch.setattr(main_module, "SessionLocal", lambda: session)
+    monkeypatch.setattr(readiness, "SessionLocal", lambda: session)
     monkeypatch.setattr(database, "engine", SimpleNamespace(pool=_Pool()))
-    monkeypatch.setattr(main_module.settings, "UPLOAD_DIR", str(storage_path))
+    monkeypatch.setattr(readiness.settings, "UPLOAD_DIR", str(storage_path))
 
 
 def test_detailed_health_ok_when_database_and_storage_available(monkeypatch, tmp_path):

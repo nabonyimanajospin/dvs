@@ -160,6 +160,19 @@ def _job_run_report_schedules() -> None:
         logger.exception("Scheduled reports job failed - will retry on the next run: %s", e)
 
 
+@_single_instance("watchdog")
+def _job_watchdog() -> None:
+    """Look for problems and alert a person (every 5 minutes)."""
+    try:
+        from app.services.watchdog import run_watchdog
+        with _job_session() as db:
+            summary = run_watchdog(db)
+            if summary["new"] or summary["recovered"]:
+                logger.warning("Watchdog: %s", summary)
+    except Exception as e:
+        logger.exception("Watchdog job failed - it will try again on the next run: %s", e)
+
+
 @_single_instance("trial_evaluate")
 def _job_evaluate_trials() -> None:
     """Evaluate trial states for all institutions (hourly)."""
@@ -287,6 +300,14 @@ def start_scheduler() -> None:
         trigger=IntervalTrigger(minutes=30),
         id="report_schedules_run",
         name="Scheduled Reports",
+        replace_existing=True,
+    )
+
+    _scheduler.add_job(
+        _job_watchdog,
+        trigger=IntervalTrigger(minutes=5),
+        id="watchdog",
+        name="Watchdog",
         replace_existing=True,
     )
 

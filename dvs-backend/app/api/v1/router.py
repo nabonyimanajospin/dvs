@@ -13,6 +13,8 @@ from app.api.v1.endpoints import (
     search,
     student_portal,
     students,
+    system_admin,
+    system_ops,
     templates,
     verification,
     webhooks,
@@ -34,3 +36,5 @@ api_router.include_router(admin.router, prefix="/admin", tags=["admin"])
 api_router.include_router(payment_admin.router, prefix="/admin/payments", tags=["admin-payments"])
 api_router.include_router(search.router, prefix="/search", tags=["search"])
 api_router.include_router(metrics.router, prefix="/metrics", tags=["metrics"])
+api_router.include_router(system_ops.router, tags=["system"])
+api_router.include_router(system_admin.router, prefix="/admin/system", tags=["admin-system"])
