@@ -29,13 +29,19 @@ updates:
   - package-ecosystem: docker
     directories: [/dvs-backend, /dvs-frontend]
     schedule:
-      interval: weekly
-    # Major jumps (for example TypeScript 5 to 7) are upgraded by hand, one at a time, with
-    # the full test run, instead of arriving as automatic pull requests.
+      interval: monthly
+    # Base images change slowly; a major jump (Node 22 to 26, Python 3.12 to 3.14) is a planned change, not a bot PR.
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+    groups:
+      base-images:
+        patterns: ["*"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
+    # All workflow-action updates arrive as ONE pull request, so CI is run once and there is one thing to merge.
+    groups:
+      workflow-actions:
+        patterns: ["*"]
