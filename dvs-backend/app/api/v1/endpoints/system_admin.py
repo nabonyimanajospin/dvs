@@ -1,7 +1,9 @@
 """The platform administrator's System screen: health, backups, integrations, security policy, maintenance mode."""
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, Request
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -9,9 +11,10 @@ from app.api.deps import require_roles
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.responses import success_response
+from app.models.api_key import ApiKey
 from app.models.enums import UserRole
 from app.models.user import User
-from app.services import maintenance, watchdog
+from app.services import api_keys, maintenance, watchdog
 from app.services import system_settings as store
 from app.services.audit import write_audit_log
 from app.services.readiness import collect_checks, overall_status
@@ -110,3 +113,54 @@ def run_checks_now(request: Request, db: Session = Depends(get_db), actor: User 
     summary = watchdog.run_watchdog(db)
     return success_response(data={"summary": summary, "watchdog": watchdog.current_status(db)}, request_id=getattr(request.state, "request_id", None))
 
+
+
+def _key_out(row: ApiKey) -> dict:
+    """Never the key and never its hash: only what a person needs to recognise and manage it."""
+    return {
+        "id": str(row.id), "name": row.name, "prefix": row.prefix, "uses": row.uses, "active": row.revoked_at is None,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "last_used_at": row.last_used_at.isoformat() if row.last_used_at else None,
+        "revoked_at": row.revoked_at.isoformat() if row.revoked_at else None,
+    }
+
+
+class KeyCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+
+
+@router.get("/api-keys")
+def list_api_keys(request: Request, db: Session = Depends(get_db), actor: User = SuperAdmin):
+    rows = db.query(ApiKey).order_by(ApiKey.created_at.desc()).all()
+    return success_response(
+        data={"keys": [_key_out(row) for row in rows], "per_key_requests_per_minute": api_keys.PER_KEY_REQUESTS_PER_MINUTE},
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.post("/api-keys")
+def create_api_key(payload: KeyCreate, request: Request, db: Session = Depends(get_db), actor: User = SuperAdmin):
+    try:
+        row, key = api_keys.create_key(db, payload.name, actor.id)
+    except api_keys.KeyError_ as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+    write_audit_log(
+        db, action="api_key.created", target_type="api_key", target_id=str(row.id),
+        actor_user_id=actor.id, actor_role=actor.role.value, metadata={"name": row.name, "prefix": row.prefix},
+    )
+    db.commit()
+    # The only time the key itself is ever shown.
+    return success_response(data={**_key_out(row), "key": key}, request_id=getattr(request.state, "request_id", None))
+
+
+@router.delete("/api-keys/{key_id}")
+def revoke_api_key(key_id: UUID, request: Request, db: Session = Depends(get_db), actor: User = SuperAdmin):
+    row = api_keys.revoke(db, key_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="That key was not found.")
+    write_audit_log(
+        db, action="api_key.revoked", target_type="api_key", target_id=str(row.id),
+        actor_user_id=actor.id, actor_role=actor.role.value, metadata={"name": row.name, "prefix": row.prefix},
+    )
+    db.commit()
+    return success_response(data=_key_out(row), request_id=getattr(request.state, "request_id", None))

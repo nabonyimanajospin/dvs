@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, CircleAlert, CircleDashed, RefreshCw, TriangleAlert } from "lucide-react";
+import ApiKeysCard from "@/components/admin/ApiKeysCard";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { CardSkeleton } from "@/components/Skeleton";
 import { getSystemOverview, runChecksNow, setMaintenance, type SystemOverview } from "@/lib/services/system";
@@ -215,6 +216,8 @@ export default function AdminSystemTab() {
           </span>
         </div>
       </div>
+
+      <ApiKeysCard />
 
       <div className="card">
         <h3 className="text-base font-semibold text-slate-900">Connected services</h3>
