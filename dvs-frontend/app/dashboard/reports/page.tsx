@@ -12,7 +12,8 @@ import { useDashboardAuth } from "@/lib/dashboard-auth";
 import { outcomeLabel } from "@/lib/outcomes";
 import { downloadReportCsv } from "@/lib/report-csv";
 import { getEffectiveRole } from "@/lib/services/auth";
-import { downloadServerCsv, getReportSummary, type ReportSummary } from "@/lib/services/reports";
+import { downloadServerFile, getReportSummary, type ReportSummary } from "@/lib/services/reports";
+import ScheduledReports from "@/components/dashboard/ScheduledReports";
 import { showToast } from "@/lib/toast";
 import { AuditTable, ChecksTable, IssuanceTable } from "./ReportTables";
 
@@ -146,19 +147,21 @@ export default function ReportsPage() {
       : []),
   ];
 
-  async function exportCurrent() {
+  async function exportCurrent(format: "xlsx" | "csv" | "pdf") {
     if (!periodOk || exporting) return;
     setExporting(true);
     try {
-      const query = `date_from=${period.from}&date_to=${period.to}`;
+      const query = `date_from=${period.from}&date_to=${period.to}&format=${format}`;
+      const name = (kind: string) => `ddvs-${kind}-${period.from}-to-${period.to}.${format}`;
       if (tab === "summary") {
-        if (report) downloadReportCsv(report);
+        if (format === "csv" && report) downloadReportCsv(report);
+        else await downloadServerFile(`/documents/reports/summary/export?${query}`, name("report"));
       } else if (tab === "issuance") {
-        await downloadServerCsv(`/documents/export?${query}`, `ddvs-issuance-${period.from}-to-${period.to}.csv`);
+        await downloadServerFile(`/documents/export?${query}`, name("issuance"));
       } else if (tab === "checks") {
-        await downloadServerCsv(`/documents/verifications/export?${query}`, `ddvs-verification-${period.from}-to-${period.to}.csv`);
+        await downloadServerFile(`/documents/verifications/export?${query}`, name("verification"));
       } else if (isAdmin) {
-        await downloadServerCsv(`/documents/audit-logs/export?${query}`, `ddvs-audit-${period.from}-to-${period.to}.csv`);
+        await downloadServerFile(`/documents/audit-logs/export?${query}`, name("audit"));
       }
     } catch (error) {
       showToast(error instanceof Error ? error.message : "The download failed.", "error");
@@ -179,10 +182,23 @@ export default function ReportsPage() {
             action={
               <div className="flex flex-wrap gap-2 print:hidden">
                 {canExport && (
-                  <button type="button" className="btn btn-outline gap-2 text-sm" disabled={exporting || !periodOk || (tab === "summary" && !report)} onClick={() => void exportCurrent()}>
-                    <Download className="h-4 w-4" aria-hidden="true" />
-                    {exporting ? "Preparing…" : "Download as spreadsheet"}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Download this report">
+                    <span className="flex items-center gap-1.5 text-sm font-medium text-slate-700">
+                      <Download className="h-4 w-4" aria-hidden="true" />
+                      {exporting ? "Preparing…" : "Download"}
+                    </span>
+                    {(tab === "summary" ? (["xlsx", "csv", "pdf"] as const) : (["xlsx", "csv"] as const)).map((format) => (
+                      <button
+                        key={format}
+                        type="button"
+                        className="btn btn-outline px-3 py-2 text-xs"
+                        disabled={exporting || !periodOk || (tab === "summary" && !report)}
+                        onClick={() => void exportCurrent(format)}
+                      >
+                        {format === "xlsx" ? "Excel" : format === "csv" ? "CSV" : "PDF"}
+                      </button>
+                    ))}
+                  </div>
                 )}
                 <button type="button" className="btn btn-outline gap-2 text-sm" onClick={() => window.print()}>
                   <Printer className="h-4 w-4" aria-hidden="true" />
@@ -326,6 +342,8 @@ export default function ReportsPage() {
                     </div>
                   </>
                 ))}
+
+              {tab === "summary" && isAdmin && <ScheduledReports />}
 
               {tab === "issuance" && periodOk && (
                 <div className="card">

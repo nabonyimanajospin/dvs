@@ -45,8 +45,8 @@ export async function listChecksInPeriod(dateFrom: string, dateTo: string, offse
   return res.data;
 }
 
-/** Save a CSV the server builds (the whole period, not only the rows on screen). */
-export async function downloadServerCsv(path: string, filename: string): Promise<void> {
+/** Save a file the server builds (the whole period, not only the rows on screen). */
+export async function downloadServerFile(path: string, filename: string): Promise<void> {
   const res = await fetch(`${resolveApiBase()}${path}`, { credentials: "include", cache: "no-store" });
   if (!res.ok) {
     const problem = await res.json().catch(() => ({}));

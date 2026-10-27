@@ -1,0 +1,174 @@
+"""Excel, CSV and PDF files for reports and lists, built in memory.
+
+Every text cell is written as text, never as a formula: a holder called "=HYPERLINK(...)" must not run anything when
+somebody opens the file in Excel.
+"""
+from __future__ import annotations
+
+import csv
+import io
+from collections.abc import Iterable, Sequence
+
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter
+
+from app.services.bulk_document_service import sanitize_csv_cell
+
+XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+OUTCOME_LABELS = {
+    "VERIFIED": "Genuine",
+    "NOT_FOUND": "Not found",
+    "TAMPERED": "Altered file",
+    "REVOKED": "Withdrawn",
+    "EXPIRED": "Expired",
+    "DISPUTED": "Under review",
+    "KEY_REVOKED": "Signing key withdrawn",
+    "ISSUER_SUSPENDED": "Issuer suspended",
+    "ISSUER_ARCHIVED": "Issuer archived",
+    "RATE_LIMITED": "Rate limited",
+    "STORAGE_UNAVAILABLE": "Storage unavailable",
+}
+
+_HEADER_FILL = PatternFill("solid", fgColor="0B3D6B")
+_HEADER_FONT = Font(bold=True, color="FFFFFF")
+
+
+def _set(cell, value) -> None:
+    cell.value = value
+    if isinstance(value, str):
+        cell.data_type = "s"  # text, even when it starts with "="
+
+
+def _write_sheet(sheet, headers: Sequence[str], rows: Iterable[Sequence]) -> None:
+    for column, header in enumerate(headers, start=1):
+        cell = sheet.cell(row=1, column=column)
+        _set(cell, header)
+        cell.font, cell.fill = _HEADER_FONT, _HEADER_FILL
+        cell.alignment = Alignment(vertical="center")
+    widths = [len(str(header)) for header in headers]
+    for row_number, row in enumerate(rows, start=2):
+        for column, value in enumerate(row, start=1):
+            _set(sheet.cell(row=row_number, column=column), value)
+            widths[column - 1] = min(60, max(widths[column - 1], len(str(value if value is not None else ""))))
+    for column, width in enumerate(widths, start=1):
+        sheet.column_dimensions[get_column_letter(column)].width = width + 2
+    sheet.freeze_panes = "A2"
+
+
+def _to_bytes(workbook: Workbook) -> bytes:
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    return buffer.getvalue()
+
+
+def rows_to_xlsx(headers: Sequence[str], rows: Iterable[Sequence], sheet_title: str = "Records") -> bytes:
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = sheet_title[:31]
+    _write_sheet(sheet, headers, rows)
+    return _to_bytes(workbook)
+
+
+def _summary_tables(summary: dict) -> list[tuple[str, list[str], list[list]]]:
+    issued, checks = summary["issued"], summary["verifications"]
+    overview = [
+        ["Documents issued", issued["total"]],
+        ["Waiting for approval", issued.get("waiting_approval", 0)],
+        ["Checks of your documents", checks["total"]],
+        ["Checks that found an altered file", checks["warnings"].get("TAMPERED", 0)],
+        ["Checks of withdrawn documents", checks["warnings"].get("REVOKED", 0)],
+    ]
+    return [
+        ("Overview", ["Measure", "Count"], overview),
+        ("Issued by type", ["Document type", "Count"], [[k, v] for k, v in sorted(issued["by_type"].items(), key=lambda i: -i[1])]),
+        ("Issued by department", ["Department", "Count"], [[k, v] for k, v in issued["by_department"].items()]),
+        ("Issued by status", ["Status", "Count"], [[k, v] for k, v in sorted(issued["by_status"].items(), key=lambda i: -i[1])]),
+        ("Issued by day", ["Day", "Count"], [[d["day"], d["count"]] for d in issued["by_day"]]),
+        ("Checks by result", ["Result", "Count"], [[OUTCOME_LABELS.get(k, k), v] for k, v in sorted(checks["by_outcome"].items(), key=lambda i: -i[1])]),
+        ("Checks by day", ["Day", "Count"], [[d["day"], d["count"]] for d in checks["by_day"]]),
+    ]
+
+
+def summary_to_xlsx(summary: dict, institution_name: str) -> bytes:
+    workbook = Workbook()
+    first = True
+    for title, headers, rows in _summary_tables(summary):
+        sheet = workbook.active if first else workbook.create_sheet()
+        sheet.title = title[:31]
+        if first:
+            _write_sheet(sheet, headers, [["Institution", institution_name], ["Period", f"{summary['period']['from']} to {summary['period']['to']}"], *rows])
+        else:
+            _write_sheet(sheet, headers, rows)
+        first = False
+    return _to_bytes(workbook)
+
+
+def summary_to_csv(summary: dict, institution_name: str) -> str:
+    """One flat file: a section per table, so it opens sensibly in any spreadsheet program."""
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["Institution", sanitize_csv_cell(institution_name)])
+    writer.writerow(["Period", f"{summary['period']['from']} to {summary['period']['to']}"])
+    for title, headers, rows in _summary_tables(summary):
+        writer.writerow([])
+        writer.writerow([title])
+        writer.writerow(headers)
+        for row in rows:
+            writer.writerow([sanitize_csv_cell(str(cell)) if isinstance(cell, str) else cell for cell in row])
+    return output.getvalue()
+
+
+def _latin(text: str) -> str:
+    """The built-in PDF fonts cover Western European letters; anything else becomes '?' instead of an empty box."""
+    return text.encode("latin-1", "replace").decode("latin-1")
+
+
+def summary_to_pdf(summary: dict, institution_name: str) -> bytes:
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    styles = getSampleStyleSheet()
+    heading = ParagraphStyle("h", parent=styles["Heading2"], textColor=colors.HexColor("#0B3D6B"), spaceBefore=10, spaceAfter=4)
+    body = styles["BodyText"]
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(buffer, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=16 * mm, bottomMargin=16 * mm,
+                            title="Issuance and verification report", author="DDVS")
+    story = [
+        Paragraph("Issuance and verification report", styles["Title"]),
+        Paragraph(_latin(f"<b>{_escape(institution_name)}</b>"), body),
+        Paragraph(f"Period: {summary['period']['from']} to {summary['period']['to']}", body),
+        Spacer(1, 6),
+    ]
+    for title, headers, rows in _summary_tables(summary):
+        if not rows:
+            continue
+        story.append(Paragraph(title, heading))
+        data = [headers] + [[_latin(str(cell)) for cell in row] for row in rows[:40]]
+        table = Table(data, colWidths=[110 * mm, 30 * mm], repeatRows=1)
+        table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0B3D6B")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, -1), 9),
+            ("ALIGN", (1, 0), (1, -1), "RIGHT"),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F3F6FA")]),
+            ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#D5DCE6")),
+            ("TOPPADDING", (0, 0), (-1, -1), 3),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ]))
+        story.append(table)
+        if len(rows) > 40:
+            story.append(Paragraph(f"Showing the first 40 of {len(rows)} rows. The Excel or CSV file has them all.", styles["Italic"]))
+    story.append(Spacer(1, 10))
+    story.append(Paragraph("Generated by DDVS. Figures cover only documents issued by this institution.", styles["Italic"]))
+    doc.build(story)
+    return buffer.getvalue()
+
+
+def _escape(text: str) -> str:
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")

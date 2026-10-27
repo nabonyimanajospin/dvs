@@ -9,6 +9,7 @@ from app.api.v1.endpoints import (
     institutions,
     metrics,
     payment_admin,
+    report_schedules,
     search,
     student_portal,
     students,
@@ -24,6 +25,7 @@ api_router.include_router(webhooks.router, prefix="/webhooks", tags=["webhooks"]
 api_router.include_router(institutions.router, prefix="/institutions", tags=["institutions"])
 api_router.include_router(documents.router, prefix="/documents", tags=["documents"])
 api_router.include_router(batches.router, prefix="/batches", tags=["batches"])
+api_router.include_router(report_schedules.router, prefix="/report-schedules", tags=["report-schedules"])
 api_router.include_router(templates.router, prefix="/templates", tags=["templates"])
 api_router.include_router(students.router, prefix="/students", tags=["students"])
 api_router.include_router(verification.router, prefix="/verification", tags=["verification"])

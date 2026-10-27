@@ -14,6 +14,7 @@ from fastapi import (
     File,
     Form,
     HTTPException,
+    Query,
     Request,
     Response,
     UploadFile,
@@ -129,6 +130,29 @@ def _audit_data_access(db: Session, actor: User, action: str, target_id: str | N
     db.commit()
 
 
+def _check_file_format(file_format: str, allowed: tuple[str, ...] = ("csv", "xlsx")) -> str:
+    chosen = (file_format or "csv").lower()
+    if chosen not in allowed:
+        raise HTTPException(status_code=400, detail="Choose a format: " + ", ".join(allowed) + ".")
+    return chosen
+
+
+def _table_download(file_format: str, header: list[str], data_rows: list[list], base_name: str, sheet: str, extra_headers: dict | None = None):
+    """The same rows as a CSV file or an Excel workbook."""
+    from app.services.tabular_export import XLSX_MEDIA_TYPE, rows_to_xlsx
+
+    headers = dict(extra_headers or {})
+    if file_format == "xlsx":
+        headers["Content-Disposition"] = f'attachment; filename="{base_name}.xlsx"'
+        return Response(content=rows_to_xlsx(header, data_rows, sheet), media_type=XLSX_MEDIA_TYPE, headers=headers)
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(header)
+    writer.writerows(data_rows)
+    headers["Content-Disposition"] = f'attachment; filename="{base_name}.csv"'
+    return StreamingResponse(iter([output.getvalue()]), media_type="text/csv", headers=headers)
+
+
 @router.get("/stats")
 def get_institution_document_stats(
     request: Request,
@@ -137,7 +161,6 @@ def get_institution_document_stats(
 ):
     from sqlalchemy import case, func
 
-    from app.models.enums import DocumentStatus
     from app.services.stats_cache import get_institution_stats, set_institution_stats
 
     institution_id = str(actor.institution_id)
@@ -293,11 +316,12 @@ def export_institution_documents_csv(
     department: str | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
+    file_format: str = Query("csv", alias="format"),
     db: Session = Depends(get_db),
     actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
 ):
-    """Export institution credential issuance records as a sanitized CSV report."""
-    from app.models.enums import DocumentStatus
+    """Export institution credential issuance records as a sanitized CSV or Excel file."""
+    file_format = _check_file_format(file_format)
     from app.models.institution import Institution
     inst = db.query(Institution).filter(Institution.id == actor.institution_id).first()
     inst_code = inst.code if inst else "institution"
@@ -339,23 +363,12 @@ def export_institution_documents_csv(
     truncated = len(rows) > EXPORT_ROW_LIMIT
     rows = rows[:EXPORT_ROW_LIMIT]
 
-    output = io.StringIO()
-    writer = csv.writer(output)
-    writer.writerow([
-        "public_document_id",
-        "holder_name",
-        "holder_email",
-        "document_type",
-        "department",
-        "issue_year",
-        "grade_class",
-        "status",
-        "evidence_type",
-        "created_at",
-        "expires_at",
-    ])
-    for d in rows:
-        writer.writerow([
+    header = [
+        "public_document_id", "holder_name", "holder_email", "document_type", "department", "issue_year",
+        "grade_class", "status", "evidence_type", "created_at", "expires_at",
+    ]
+    data_rows = [
+        [
             sanitize_csv_cell(d.public_document_id),
             sanitize_csv_cell(d.holder_name),
             sanitize_csv_cell(d.holder_email or (d.student.email if d.student else "")),
@@ -367,23 +380,17 @@ def export_institution_documents_csv(
             sanitize_csv_cell(d.evidence_type or ""),
             d.created_at.isoformat() if d.created_at else "",
             d.expires_at.isoformat() if d.expires_at else "",
-        ])
-    output.seek(0)
-    filename = f"dvs_credentials_{inst_code}_{datetime.now(timezone.utc).strftime('%Y%m%d')}.csv"
+        ]
+        for d in rows
+    ]
+    base_name = f"dvs_credentials_{inst_code}_{datetime.now(timezone.utc).strftime('%Y%m%d')}"
     _audit_data_access(
-        db, actor, "export.documents", inst_code, rows=len(rows), truncated=truncated,
+        db, actor, "export.documents", inst_code, rows=len(rows), truncated=truncated, format=file_format,
         filters={"status": status, "document_type": document_type, "department": department,
                  "date_from": str(date_from) if date_from else None, "date_to": str(date_to) if date_to else None},
     )
-    headers = {"Content-Disposition": f'attachment; filename="{filename}"'}
-    if truncated:
-        headers["X-Export-Truncated"] = "true"
-        headers["X-Export-Row-Limit"] = str(EXPORT_ROW_LIMIT)
-    return StreamingResponse(
-        iter([output.getvalue()]),
-        media_type="text/csv",
-        headers=headers,
-    )
+    extra = {"X-Export-Truncated": "true", "X-Export-Row-Limit": str(EXPORT_ROW_LIMIT)} if truncated else None
+    return _table_download(file_format, header, data_rows, base_name, "Credentials", extra)
 
 
 @router.get("/verifications/export")
@@ -392,10 +399,12 @@ def export_institution_verifications_csv(
     outcome: str | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
+    file_format: str = Query("csv", alias="format"),
     db: Session = Depends(get_db),
     actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
 ):
-    """Export institution verification check logs as a sanitized CSV report."""
+    """Export institution verification check logs as a sanitized CSV or Excel file."""
+    file_format = _check_file_format(file_format)
     from app.models.institution import Institution
     from app.models.logs import VerificationLog
     inst = db.query(Institution).filter(Institution.id == actor.institution_id).first()
@@ -414,31 +423,20 @@ def export_institution_verifications_csv(
 
     rows = query.order_by(VerificationLog.checked_at.desc()).limit(10000).all()
 
-    output = io.StringIO()
-    writer = csv.writer(output)
-    writer.writerow([
-        "id",
-        "document_id",
-        "outcome",
-        "requester_ip",
-        "checked_at",
-    ])
-    for v in rows:
-        writer.writerow([
+    header = ["id", "document_id", "outcome", "requester_ip", "checked_at"]
+    data_rows = [
+        [
             v.id,
             sanitize_csv_cell(v.public_document_id),
             sanitize_csv_cell(v.outcome),
             sanitize_csv_cell(v.requester_ip or ""),
             v.checked_at.isoformat() if v.checked_at else "",
-        ])
-    output.seek(0)
-    filename = f"dvs_verifications_{inst_code}_{datetime.now(timezone.utc).strftime('%Y%m%d')}.csv"
-    _audit_data_access(db, actor, "export.verifications", inst_code, rows=len(rows), outcome=outcome)
-    return StreamingResponse(
-        iter([output.getvalue()]),
-        media_type="text/csv",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
+        ]
+        for v in rows
+    ]
+    base_name = f"dvs_verifications_{inst_code}_{datetime.now(timezone.utc).strftime('%Y%m%d')}"
+    _audit_data_access(db, actor, "export.verifications", inst_code, rows=len(rows), outcome=outcome, format=file_format)
+    return _table_download(file_format, header, data_rows, base_name, "Checks")
 
 
 @router.get("/audit-logs/export")
@@ -446,9 +444,11 @@ def export_institution_audit_logs(
     request: Request,
     date_from: str | None = None,
     date_to: str | None = None,
+    file_format: str = Query("csv", alias="format"),
     db: Session = Depends(get_db),
     actor: User = Depends(require_compliant_roles(UserRole.institution_admin)),
 ):
+    file_format = _check_file_format(file_format)
     from app.models.institution import Institution
     from app.models.logs import AuditLog
     from app.models.user import User as UserModel
@@ -468,19 +468,9 @@ def export_institution_audit_logs(
     if export_end:
         export_query = export_query.filter(AuditLog.created_at < export_end)
     rows = export_query.order_by(AuditLog.id.asc()).limit(5000).all()
-    output = io.StringIO()
-    writer = csv.writer(output)
-    writer.writerow([
-        "Log ID",
-        "Timestamp (UTC)",
-        "Actor Role",
-        "Action Taken",
-        "Target Entity",
-        "Target Identifier",
-        "Audit Chain Hash",
-    ])
-    for row in rows:
-        writer.writerow([
+    header = ["Log ID", "Timestamp (UTC)", "Actor Role", "Action Taken", "Target Entity", "Target Identifier", "Audit Chain Hash"]
+    data_rows = [
+        [
             row.id,
             row.created_at.strftime("%Y-%m-%d %H:%M:%S") if row.created_at else "",
             (row.actor_role or "N/A").replace("_", " ").title(),
@@ -488,14 +478,29 @@ def export_institution_audit_logs(
             (row.target_type or "").replace("_", " ").title(),
             sanitize_csv_cell(row.target_id or ""),
             sanitize_csv_cell(row.chain_hash or ""),
-        ])
-    output.seek(0)
-    _audit_data_access(db, actor, "export.audit_logs", inst_code, rows=len(rows))
-    return StreamingResponse(
-        iter([output.getvalue()]),
-        media_type="text/csv",
-        headers={"Content-Disposition": f"attachment; filename=dvs_audit_logs_{inst_code}.csv"},
-    )
+        ]
+        for row in rows
+    ]
+    _audit_data_access(db, actor, "export.audit_logs", inst_code, rows=len(rows), format=file_format)
+    return _table_download(file_format, header, data_rows, f"dvs_audit_logs_{inst_code}", "Audit log")
+
+
+def _report_period(date_from: str | None, date_to: str | None):
+    """The [start, end) a report covers: what was asked for, or the last 30 days. At most one year."""
+    from datetime import timedelta as _timedelta
+
+    from app.services.report_service import last_days
+
+    start, end = _day_bounds(date_from, date_to)
+    if start is None and end is None:
+        start, end = last_days(30)
+    elif start is None:
+        start = end - _timedelta(days=30)
+    elif end is None:
+        end = datetime.combine(utc_today() + _timedelta(days=1), datetime.min.time())
+    if (end - start).days > 366:
+        raise HTTPException(status_code=400, detail="Choose a period of one year or less.")
+    return start, end
 
 
 @router.get("/reports/summary")
@@ -507,90 +512,44 @@ def institution_report_summary(
     actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
 ):
     """Issuance and verification numbers for this institution over a period (default: last 30 days)."""
-    from datetime import timedelta as _timedelta
+    from app.services.report_service import compute_report_summary
 
-    from sqlalchemy import func
-
-    from app.models.logs import VerificationLog
-
-    start, end = _day_bounds(date_from, date_to)
-    if start is None and end is None:
-        today = utc_today()
-        start = datetime.combine(today - _timedelta(days=29), datetime.min.time())
-        end = datetime.combine(today + _timedelta(days=1), datetime.min.time())
-    elif start is None:
-        start = end - _timedelta(days=30)
-    elif end is None:
-        end = datetime.combine(utc_today() + _timedelta(days=1), datetime.min.time())
-    if (end - start).days > 366:
-        raise HTTPException(status_code=400, detail="Choose a period of one year or less.")
-
-    documents = db.query(Document).filter(
-        Document.institution_id == actor.institution_id,
-        Document.deleted_at.is_(None),
-        Document.created_at >= start,
-        Document.created_at < end,
-    )
-    # "Issued" means issued: a submission waiting for approval has no stamp yet and is reported separately.
-    issued_docs = documents.filter(Document.status != DocumentStatus.pending_approval)
-    by_type = dict(
-        issued_docs.with_entities(Document.document_type, func.count(Document.id)).group_by(Document.document_type).all()
-    )
-    by_department = dict(
-        issued_docs.with_entities(Document.department, func.count(Document.id)).group_by(Document.department).all()
-    )
-    waiting_approval = documents.filter(Document.status == DocumentStatus.pending_approval).count()
-    by_status = {
-        (status.value if hasattr(status, "value") else str(status)): count
-        for status, count in documents.with_entities(Document.status, func.count(Document.id))
-        .group_by(Document.status)
-        .all()
-    }
-    issued_by_day = [
-        {"day": str(day), "count": count}
-        for day, count in issued_docs.with_entities(func.date(Document.created_at), func.count(Document.id))
-        .group_by(func.date(Document.created_at))
-        .order_by(func.date(Document.created_at))
-        .all()
-    ]
-
-    checks = db.query(VerificationLog).filter(
-        VerificationLog.institution_id == actor.institution_id,
-        VerificationLog.checked_at >= start,
-        VerificationLog.checked_at < end,
-    )
-    by_outcome = dict(
-        checks.with_entities(VerificationLog.outcome, func.count(VerificationLog.id)).group_by(VerificationLog.outcome).all()
-    )
-    checks_by_day = [
-        {"day": str(day), "count": count}
-        for day, count in checks.with_entities(func.date(VerificationLog.checked_at), func.count(VerificationLog.id))
-        .group_by(func.date(VerificationLog.checked_at))
-        .order_by(func.date(VerificationLog.checked_at))
-        .all()
-    ]
-    warnings = {key: by_outcome.get(key, 0) for key in ("TAMPERED", "REVOKED", "KEY_REVOKED", "ISSUER_SUSPENDED")}
-
+    start, end = _report_period(date_from, date_to)
     return success_response(
-        data={
-            "period": {"from": start.date().isoformat(), "to": (end - _timedelta(days=1)).date().isoformat()},
-            "issued": {
-                "total": sum(by_type.values()),
-                "by_type": by_type,
-                "by_department": dict(sorted(by_department.items(), key=lambda item: -item[1])),
-                "by_status": by_status,
-                "waiting_approval": waiting_approval,
-                "by_day": issued_by_day,
-            },
-            "verifications": {
-                "total": sum(by_outcome.values()),
-                "by_outcome": by_outcome,
-                "by_day": checks_by_day,
-                "warnings": warnings,
-            },
-        },
+        data=compute_report_summary(db, actor.institution_id, start, end),
         request_id=getattr(request.state, "request_id", None),
     )
+
+
+@router.get("/reports/summary/export")
+def export_report_summary(
+    date_from: str | None = None,
+    date_to: str | None = None,
+    file_format: str = Query("pdf", alias="format"),
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
+):
+    """The report as a file: PDF to read and print, Excel to work with, CSV to import elsewhere."""
+    from app.models.institution import Institution
+    from app.services.report_service import compute_report_summary
+    from app.services.tabular_export import XLSX_MEDIA_TYPE, summary_to_csv, summary_to_pdf, summary_to_xlsx
+
+    file_format = _check_file_format(file_format, ("pdf", "xlsx", "csv"))
+    start, end = _report_period(date_from, date_to)
+    institution = db.query(Institution).filter(Institution.id == actor.institution_id).first()
+    name, code = (institution.name, institution.code) if institution else ("Institution", "institution")
+    summary = compute_report_summary(db, actor.institution_id, start, end)
+
+    if file_format == "pdf":
+        content, media_type = summary_to_pdf(summary, name), "application/pdf"
+    elif file_format == "xlsx":
+        content, media_type = summary_to_xlsx(summary, name), XLSX_MEDIA_TYPE
+    else:
+        content, media_type = summary_to_csv(summary, name).encode("utf-8-sig"), "text/csv"
+    period = summary["period"]
+    _audit_data_access(db, actor, "export.report", code, format=file_format, period=f"{period['from']}..{period['to']}")
+    filename = f"dvs_report_{code}_{period['from']}_{period['to']}.{file_format}"
+    return Response(content=content, media_type=media_type, headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
 
 @router.get("/audit-logs")
@@ -1699,7 +1658,6 @@ def link_document_to_student(
     if not row:
         raise HTTPException(status_code=404, detail="Document not found")
 
-    from app.models.enums import DocumentStatus
 
     if row.status != DocumentStatus.pending_approval:
         raise HTTPException(
