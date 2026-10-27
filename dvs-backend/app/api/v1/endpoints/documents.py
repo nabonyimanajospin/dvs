@@ -1269,6 +1269,65 @@ def document_history(
     )
 
 
+def _own_document_or_404(db: Session, actor: User, public_document_id: str) -> Document:
+    if not re.match(r"^[A-Za-z0-9\-_/]+$", public_document_id):
+        raise HTTPException(status_code=400, detail="Invalid document ID")
+    row = db.query(Document).filter(
+        Document.public_document_id == public_document_id,
+        Document.institution_id == actor.institution_id,
+        Document.deleted_at.is_(None),
+    ).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Document not found")
+    return row
+
+
+def _qr_png_response(row: Document, *, attachment: bool):
+    """The QR image for a document, drawn fresh from its permanent verification address."""
+    from fastapi.responses import Response as _Response
+
+    from app.services.qr import generate_qr_bytes
+
+    verify_url = f"{settings.VERIFY_BASE_URL}/{quote(row.public_document_id, safe='')}"
+    disposition = "attachment" if attachment else "inline"
+    safe_name = re.sub(r"[^A-Za-z0-9\-_]", "_", row.public_document_id)
+    return _Response(
+        content=generate_qr_bytes(verify_url),
+        media_type="image/png",
+        headers={"Content-Disposition": f'{disposition}; filename="{safe_name}_qr.png"', "Cache-Control": "private, no-store"},
+    )
+
+
+@router.get("/{public_document_id:path}/qr")
+def document_qr_image(
+    public_document_id: str,
+    download: bool = False,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
+):
+    """The document's QR code as a PNG (shown on the document screen, or saved with ?download=true)."""
+    row = _own_document_or_404(db, actor, public_document_id)
+    if download:
+        _audit_data_access(db, actor, "document.qr_downloaded", row.public_document_id)
+    return _qr_png_response(row, attachment=download)
+
+
+@router.post("/{public_document_id:path}/qr/regenerate")
+def regenerate_document_qr(
+    public_document_id: str,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
+):
+    """Draw a fresh QR image (for example after the public address changed) and record that it was done.
+
+    The signed PDF is not touched: the QR already printed on it points at this document's permanent page,
+    so it keeps working. Only the standalone image is re-created.
+    """
+    row = _own_document_or_404(db, actor, public_document_id)
+    _audit_data_access(db, actor, "document.qr_regenerated", row.public_document_id)
+    return _qr_png_response(row, attachment=True)
+
+
 @router.get("/{public_document_id:path}/download")
 def download_stamped_pdf(
     public_document_id: str,

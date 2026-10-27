@@ -139,6 +139,8 @@ ROUTES = [
     ("POST", "/documents/{doc}/approve", {}),
     ("GET", "/documents/{doc}/download", {}),
     ("GET", "/documents/{doc}/history", {}),
+    ("GET", "/documents/{doc}/qr", {}),
+    ("POST", "/documents/{doc}/qr/regenerate", {}),
     ("POST", "/documents/{doc}/reissue", {"data": {"reason": "typo"}}),
     ("POST", "/documents/{doc}/revoke", {"data": {"reason": "test"}}),
     ("POST", "/documents/{doc}/revoke-decision", {"json": {"decision": "decline"}}),

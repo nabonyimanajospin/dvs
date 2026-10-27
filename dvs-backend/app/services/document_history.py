@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
+from urllib.parse import quote
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.models.document import Document
 from app.models.logs import AuditLog, VerificationLog
 
@@ -28,6 +30,9 @@ EVENT_LABELS = {
     "document.reissue": "Issued as a correction of an earlier document",
     "document.dispute": "A dispute was raised",
     "document.dispute_resolved": "The dispute was resolved",
+    "document.qr_regenerated": "QR image regenerated",
+    "document.qr_downloaded": "QR image downloaded",
+    "document.pdf_downloaded": "Stamped PDF downloaded",
 }
 
 ROLE_NAMES = {
@@ -110,6 +115,7 @@ def build_document_history(db: Session, document: Document) -> dict:
             "has_stamped_pdf": bool(document.stamped_pdf_key),
             "student_number": student.student_number if student else None,
         },
+        "qr": {"verify_url": f"{settings.VERIFY_BASE_URL}/{quote(document.public_document_id, safe='')}"},
         "timeline": timeline,
         "checks": {
             "total": sum(outcomes.values()),

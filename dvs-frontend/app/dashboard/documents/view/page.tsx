@@ -10,6 +10,8 @@ import StatusBadge from "@/components/StatusBadge";
 import { documentTypeLabel } from "@/components/verify/EvidenceSections";
 import { resolveApiBase } from "@/lib/api";
 import { outcomeLabel, OUTCOME_STYLE } from "@/lib/outcomes";
+import DocumentQrPanel from "@/components/dashboard/DocumentQrPanel";
+import { useDashboardAuth } from "@/lib/dashboard-auth";
 import { getDocumentHistory, type DocumentHistory } from "@/lib/services/documents";
 
 const BADGE: Record<string, "ACTIVE" | "REVOKED" | "PENDING_APPROVAL" | "DISPUTED" | "EXPIRED"> = {
@@ -40,8 +42,11 @@ function Tick({ yes, label }: { yes: boolean; label: string }) {
 
 function DocumentView() {
   const id = useSearchParams().get("id") ?? "";
+  const { user } = useDashboardAuth();
+  const canRegenerate = (user.effective_role ?? user.role) !== "auditor";
   const [history, setHistory] = useState<DocumentHistory | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
     if (!id) {
@@ -55,7 +60,7 @@ function DocumentView() {
     return () => {
       cancelled = true;
     };
-  }, [id]);
+  }, [id, reload]);
 
   if (error) {
     return (
@@ -87,10 +92,6 @@ function DocumentView() {
   return (
     <div className="container-page">
       <div className="mx-auto max-w-3xl space-y-6">
-        <Link href="/dashboard/documents" className="inline-block text-sm font-medium text-slate-500 hover:text-brand-700">
-          ← All credentials
-        </Link>
-
         <div className="card space-y-5">
           <PageHeader title={doc.holder_name} subtitle={documentTypeLabel(doc.document_type) ?? doc.document_type} />
           <div className="flex flex-wrap items-center gap-3">
@@ -131,6 +132,15 @@ function DocumentView() {
             </Link>
           </div>
         </div>
+
+        <DocumentQrPanel
+          publicDocumentId={doc.public_document_id}
+          status={doc.status}
+          verifyUrl={history.qr.verify_url}
+          scans={checks.total}
+          canRegenerate={canRegenerate}
+          onRegenerated={() => setReload((n) => n + 1)}
+        />
 
         <div className="card">
           <h2 className="text-base font-semibold text-slate-900">What has happened</h2>
