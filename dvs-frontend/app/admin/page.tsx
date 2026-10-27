@@ -53,6 +53,10 @@ const AdminSecurityTab = dynamic(
   () => import("@/components/admin/AdminSecurityTab"),
   { loading: () => <CardSkeleton /> }
 );
+const AdminSystemTab = dynamic(
+  () => import("@/components/admin/AdminSystemTab"),
+  { loading: () => <CardSkeleton /> }
+);
 const AdminSupportTab = dynamic(
   () => import("@/components/admin/AdminSupportTab"),
   { loading: () => <CardSkeleton /> }
@@ -89,9 +93,9 @@ import type { UserRole } from "@/lib/services/auth";
 import { showToast } from "@/lib/toast";
 
 type Stats = AdminStats;
-type Tab = "overview" | "pending" | "approved" | "suspended" | "archived" | "disputes" | "support" | "announcements" | "audit" | "manage_users" | "users" | "billing" | "documents" | "security";
+type Tab = "overview" | "pending" | "approved" | "suspended" | "archived" | "disputes" | "support" | "announcements" | "audit" | "manage_users" | "users" | "billing" | "documents" | "security" | "system";
 
-const VALID_TABS: Tab[] = ["overview", "pending", "approved", "suspended", "archived", "disputes", "support", "announcements", "audit", "manage_users", "users", "billing", "documents", "security"];
+const VALID_TABS: Tab[] = ["overview", "pending", "approved", "suspended", "archived", "disputes", "support", "announcements", "audit", "manage_users", "users", "billing", "documents", "security", "system"];
 
 /** Data that each tab shows. Only these are fetched, and only when the tab is opened. */
 type Section = "stats" | "pending" | "approved" | "suspended" | "audit";
@@ -645,6 +649,12 @@ function AdminPageContent() {
             {activeTab === "documents" && (
               <AdminTabErrorBoundary tabName="Documents">
                 <AdminDocumentsTab />
+              </AdminTabErrorBoundary>
+            )}
+
+            {activeTab === "system" && (
+              <AdminTabErrorBoundary tabName="System">
+                <AdminSystemTab />
               </AdminTabErrorBoundary>
             )}
 

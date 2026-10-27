@@ -6,6 +6,7 @@ import PublicAnnouncements from "@/components/PublicAnnouncements";
 import Toast from "@/components/Toast";
 import { SessionUserProvider } from "@/lib/session-user";
 import BrandLogo from "@/components/BrandLogo";
+import MaintenanceBanner from "@/components/MaintenanceBanner";
 import { fontDisplay, fontSans } from "@/app/fonts";
 import NextTopLoader from "nextjs-toploader";
 
@@ -116,6 +117,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             </div>
           </header>
 
+          <MaintenanceBanner />
           <PublicAnnouncements />
 
           <main id="main-content" className="min-w-0 flex-1" tabIndex={-1}>
