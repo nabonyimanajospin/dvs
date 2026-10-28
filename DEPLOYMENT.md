@@ -185,3 +185,15 @@ aws s3 cp "$FILENAME" s3://dvs-production-backups/database/
 ### D. Audit Log Sealing
 * Every write or verification log is saved to the database.
 * The system utilizes hash-chaining to make the audit log tamper-evident. Run database log integrity verifications regularly to detect any unauthorized database direct writes.
+
+### E. What is stored, and how much disk it needs
+| What | Where in production | Size |
+|---|---|---|
+| The PDFs (the original and the stamped copy that carries the QR code) | The S3-compatible bucket, **not** the server's disk | The bulk of the space |
+| Records, file fingerprints (hashes) and signatures | PostgreSQL on the server | Small: a document record is a few KB |
+| QR code images | Not stored: drawn on demand from the document's address, and a copy is stamped inside the PDF | Almost nothing |
+| Audit log and verification history | PostgreSQL | Small, grows with every action |
+
+Rough planning figures (estimates, not measurements: real files vary, scanned certificates are larger): budget **0.5 to 2 MB per document** for the two PDFs. That is roughly 5 to 20 GB for 10,000 documents and 50 to 200 GB for 100,000, all in the bucket. The database for 100,000 documents is only a few hundred MB. Bucket storage is cheap per GB; check your provider's current price.
+
+Two things do use server disk: **backups** (the nightly script copies the database and the files; it keeps 7 days locally, so give the off-site bucket its own retention rule) and **logs** (the watchdog warns when the disk passes 90% full). A "hashes only" mode, keeping no PDFs, is possible but would remove the holder's PDF download, the public Official PDF link and the institution's stored-file tamper check; it is not built.
