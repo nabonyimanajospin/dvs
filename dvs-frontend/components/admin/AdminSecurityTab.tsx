@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { apiFetchWithAuth } from "@/lib/api";
 import AdminPasswordCard from "@/components/admin/AdminPasswordCard";
+import AuthenticatorSetupStep from "@/components/account/AuthenticatorSetupStep";
 import SessionsPanel from "@/components/account/SessionsPanel";
 import { CardSkeleton } from "@/components/Skeleton";
 import { showToast } from "@/lib/toast";
@@ -15,6 +16,8 @@ interface MfaStatus {
 
 interface EnrollResponse {
   provisioning_uri: string;
+  qr_png_base64?: string;
+  manual_key?: string;
   recovery_codes: string[];
   message: string;
 }
@@ -235,6 +238,7 @@ export default function AdminSecurityTab() {
           {/* Step 1 */}
           <div className="space-y-3 bg-white p-4 rounded-lg border border-slate-200">
             <h4 className="text-sm font-bold text-slate-900">Step 1: Add to your authenticator app</h4>
+            <AuthenticatorSetupStep provisioningUri={enrollData.provisioning_uri} qrPngBase64={enrollData.qr_png_base64} manualKey={enrollData.manual_key} />
             <p className="text-xs text-slate-600">
               Copy this provisioning URI or paste it into your authenticator app:
             </p>
@@ -294,11 +298,10 @@ export default function AdminSecurityTab() {
               <input
                 type="text"
                 pattern="[0-9]{6}"
-                maxLength={6}
                 required
                 placeholder="123456"
                 value={confirmCode}
-                onChange={(e) => setConfirmCode(e.target.value.replace(/\D/g, ""))}
+                onChange={(e) => setConfirmCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
                 className="input-field text-center font-mono text-lg tracking-[0.06em] w-36"
                 autoFocus
               />

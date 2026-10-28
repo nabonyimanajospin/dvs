@@ -5,7 +5,7 @@ import { CheckCircle2, CircleAlert, CircleDashed, RefreshCw, TriangleAlert } fro
 import ApiKeysCard from "@/components/admin/ApiKeysCard";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { CardSkeleton } from "@/components/Skeleton";
-import { getSystemOverview, runChecksNow, setMaintenance, type SystemOverview } from "@/lib/services/system";
+import { getSystemOverview, runChecksNow, sendTestEmail, setMaintenance, type SystemOverview, type TestEmailResult } from "@/lib/services/system";
 import { showToast } from "@/lib/toast";
 
 const CHECK_NAMES: Record<string, string> = {
@@ -38,6 +38,8 @@ export default function AdminSystemTab() {
   const [message, setMessage] = useState("");
   const [confirmOn, setConfirmOn] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [testingMail, setTestingMail] = useState(false);
+  const [mailResult, setMailResult] = useState<TestEmailResult | null>(null);
 
   const load = useCallback(async () => {
     setProblem(null);
@@ -64,6 +66,18 @@ export default function AdminSystemTab() {
       showToast(err instanceof Error ? err.message : "The check did not run.", "error");
     } finally {
       setChecking(false);
+    }
+  }
+
+  async function testMail() {
+    setTestingMail(true);
+    setMailResult(null);
+    try {
+      setMailResult(await sendTestEmail());
+    } catch (err) {
+      setMailResult({ sent: false, configured: true, message: err instanceof Error ? err.message : "The test could not be sent." });
+    } finally {
+      setTestingMail(false);
     }
   }
 
@@ -232,6 +246,19 @@ export default function AdminSystemTab() {
             </li>
           ))}
         </ul>
+        <div className="mt-4 border-t border-slate-100 pt-4">
+          <button type="button" className="btn btn-outline px-3 py-2 text-xs" onClick={() => void testMail()} disabled={testingMail}>
+            {testingMail ? "Sending..." : "Send me a test email"}
+          </button>
+          {mailResult && (
+            <p
+              role="status"
+              className={`mt-2 max-w-prose text-sm ${mailResult.sent ? "text-emerald-800" : mailResult.configured ? "text-rose-800" : "text-amber-900"}`}
+            >
+              {mailResult.message}
+            </p>
+          )}
+        </div>
       </div>
 
       <div className="card">

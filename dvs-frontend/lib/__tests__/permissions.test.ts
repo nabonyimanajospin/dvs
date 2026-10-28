@@ -125,7 +125,7 @@ describe("the account menu", () => {
 
   it("gives a registrar and an auditor only what they may open", () => {
     for (const role of ["registrar", "auditor"] as const) {
-      expect(getAccountMenuItems(role).map((item) => item.href)).toEqual(["/dashboard/change-password", "/dashboard/sessions", "/dashboard/signing"]);
+      expect(getAccountMenuItems(role).map((item) => item.href)).toEqual(["/dashboard/change-password", "/dashboard/sessions", "/dashboard/signing", "/dashboard/two-step"]);
     }
   });
 

@@ -61,3 +61,6 @@ export const listApiKeys = () => authed<{ keys: ApiKeyRow[]; per_key_requests_pe
 export const createApiKey = (name: string) =>
   authed<ApiKeyRow & { key: string }>("/api-keys", { method: "POST", body: JSON.stringify({ name }) });
 export const revokeApiKey = (id: string) => authed<ApiKeyRow>(`/api-keys/${encodeURIComponent(id)}`, { method: "DELETE" });
+
+export type TestEmailResult = { sent: boolean; configured: boolean; message: string };
+export const sendTestEmail = () => authed<TestEmailResult>("/test-email", { method: "POST" });

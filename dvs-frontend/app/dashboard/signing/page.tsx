@@ -56,7 +56,7 @@ export default function SigningPage() {
   const state = STATE[info?.key.state ?? "active"] ?? { label: info?.key.state ?? "", tone: "bg-slate-100 text-slate-800", meaning: "" };
 
   return (
-    <div className="max-w-3xl space-y-6">
+    <div className="mx-auto max-w-3xl space-y-6 px-4 py-6 sm:px-6">
       <PageHeader
         title="How your documents are signed"
         subtitle="Every document you issue is signed with your institution's own key. Anyone who changes the document afterwards breaks the signature."

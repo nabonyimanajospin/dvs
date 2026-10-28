@@ -584,7 +584,8 @@ function AdminPageContent() {
             </div>
           )}
 
-        {!loading && (
+        {/* While a password change or two-step setup is pending, no tab but Security is shown, so none can ask for data first. */}
+        {!loading && !((mustChangePassword || mustEnrollMfa) && activeTab !== "security") && (
           <>
             {activeTab === "overview" && (
               <AdminTabErrorBoundary tabName="Overview" onRetry={() => void loadAdminData()}>

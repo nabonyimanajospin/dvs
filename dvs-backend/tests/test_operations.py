@@ -1,4 +1,5 @@
 """Operations: the watchdog, maintenance mode, the backup heartbeat and the System routes (real PostgreSQL)."""
+import smtplib  # noqa: F401 - used inside the failure expressions of the mail test
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -274,3 +275,70 @@ def test_run_checks_now_returns_the_current_picture(api, db):
     state["user"] = _user(db, UserRole.super_admin)
     body = client.post("/api/v1/admin/system/checks/run").json()["data"]
     assert set(body["summary"]) == {"new", "reminded", "recovered", "open"} and "problems" in body["watchdog"]
+
+
+# --- the test email -----------------------------------------------------------------------------------------
+
+@pytest.fixture
+def mail(api, db, monkeypatch):
+    from app.api.v1.endpoints import system_admin
+    from app.services import email_service
+
+    client, state, *_ = api
+    state["user"] = _user(db, UserRole.super_admin)
+    monkeypatch.setattr(system_admin, "_last_test_email", {})
+    sent = []
+    monkeypatch.setattr(email_service, "_send_email", lambda to, subject, body: sent.append((to, subject)))
+    return client, state, sent, email_service
+
+
+def test_a_test_email_goes_to_the_signed_in_administrator_only(mail, monkeypatch):
+    client, state, sent, email_service = mail
+    monkeypatch.setattr(email_service, "_smtp_configured", lambda: True)
+    body = client.post("/api/v1/admin/system/test-email").json()["data"]
+    assert body["sent"] is True and body["configured"] is True and state["user"].email in body["message"]
+    assert sent == [(state["user"].email, "DDVS test email")]
+
+
+def test_when_email_is_not_set_up_it_says_so_instead_of_pretending(mail, monkeypatch):
+    client, _, sent, email_service = mail
+    monkeypatch.setattr(email_service, "_smtp_configured", lambda: False)
+    body = client.post("/api/v1/admin/system/test-email").json()["data"]
+    assert body["sent"] is False and body["configured"] is False and "not set up" in body["message"]
+    assert sent == []
+
+
+@pytest.mark.parametrize("failure,expected", [
+    ("smtplib.SMTPAuthenticationError(535, b'bad creds super-secret-password')", "username or password"),
+    ("ConnectionRefusedError('no route')", "Could not reach the mail server"),
+    ("TimeoutError()", "did not answer in time"),
+    ("RuntimeError('Traceback internal detail')", "did not accept the message"),
+])
+def test_each_mail_failure_becomes_a_plain_sentence_with_no_secrets(mail, monkeypatch, failure, expected):
+    client, _, _, email_service = mail
+    monkeypatch.setattr(email_service, "_smtp_configured", lambda: True)
+    monkeypatch.setattr(settings, "SMTP_PASSWORD", "super-secret-password")
+
+    def broken(*_args):
+        raise eval(failure)  # noqa: S307 - fixed strings from this test
+
+    monkeypatch.setattr(email_service, "_send_email", broken)
+    response = client.post("/api/v1/admin/system/test-email")
+    body = response.json()["data"]
+    assert body["sent"] is False and expected in body["message"]
+    assert "super-secret-password" not in response.text and "Traceback" not in response.text
+
+
+def test_the_test_email_cannot_be_used_to_flood_an_inbox(mail, monkeypatch):
+    client, _, sent, email_service = mail
+    monkeypatch.setattr(email_service, "_smtp_configured", lambda: True)
+    assert client.post("/api/v1/admin/system/test-email").status_code == 200
+    assert client.post("/api/v1/admin/system/test-email").status_code == 429
+    assert len(sent) == 1
+
+
+def test_only_the_platform_administrator_can_send_a_test_email(mail, db):
+    client, state, sent, _ = mail
+    state["user"] = _user(db, UserRole.institution_admin)
+    assert client.post("/api/v1/admin/system/test-email").status_code == 403
+    assert sent == []
