@@ -56,7 +56,7 @@ export const studentCreateSchema = z
       const dob = new Date(data.date_of_birth);
       if (Number.isNaN(dob.getTime()) || dob > new Date()) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: "custom",
           message: "Date of birth cannot be in the future.",
           path: ["date_of_birth"],
         });
@@ -68,7 +68,7 @@ export const studentCreateSchema = z
       data.graduation_year < data.enrollment_year
     ) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         message: "Graduation year cannot be before enrollment year.",
         path: ["graduation_year"],
       });

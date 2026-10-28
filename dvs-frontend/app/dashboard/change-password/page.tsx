@@ -36,7 +36,7 @@ export default function ChangePasswordPage() {
       confirm_password: confirmPassword,
     });
     if (!parsed.success) {
-      showToast(parsed.error.errors[0]?.message ?? "Please check the form.", "error");
+      showToast(parsed.error.issues[0]?.message ?? "Please check the form.", "error");
       return;
     }
 

@@ -49,7 +49,7 @@ export default function RegisterStudentPage() {
     // The number is optional: a blank one is replaced by the next automatic number on the server.
     const parsed = studentCreateSchema.safeParse({ ...form, student_number: form.student_number.trim() || "automatic" });
     if (!parsed.success) {
-      showToast(parsed.error.errors[0]?.message ?? "Please check the form.", "error");
+      showToast(parsed.error.issues[0]?.message ?? "Please check the form.", "error");
       return;
     }
     const data = parsed.data;

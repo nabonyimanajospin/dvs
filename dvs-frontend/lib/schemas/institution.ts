@@ -11,7 +11,7 @@ export const requestInstitutionSchema = z.object({
     .regex(/^[A-Z0-9]+$/, "Institution code must contain only uppercase letters and numbers (e.g. AUCA, UR2)."),
   official_email: z.string().email("Please enter a valid email address."),
   password: z.string().min(10, "Password must be at least 10 characters."),
-  institution_type: z.enum(INSTITUTION_TYPES, { errorMap: () => ({ message: "Please choose the type of institution." }) }),
+  institution_type: z.enum(INSTITUTION_TYPES, { error: () => "Please choose the type of institution." }),
   accreditation_body: z.string().trim().min(2, "Please enter the accreditation or regulatory body."),
   website: z
     .string()
