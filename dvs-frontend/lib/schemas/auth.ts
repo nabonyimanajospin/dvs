@@ -9,14 +9,14 @@ export const changePasswordSchema = z
   .superRefine((data, ctx) => {
     if (data.new_password !== data.confirm_password) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         message: "New password and confirmation do not match.",
         path: ["confirm_password"],
       });
     }
     if (data.current_password === data.new_password) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         message: "New password must be different from your current password.",
         path: ["new_password"],
       });
