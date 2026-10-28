@@ -47,3 +47,18 @@ Last reviewed: 2026-10-27
 
 ## Known operating limits
 - Background jobs run inside the web process, but each takes a database lock, so a second backend copy skips a job that another copy is running. One instance is still the simple, recommended setup. The scheduler and background threads run inside the web process, so a second instance would run jobs twice.
+
+## Next steps and open decisions (2026-10-28)
+Ordered by what moves production readiness most.
+
+1. **A real server, a domain and HTTPS.** The nginx config still has `verify.rw` fixed in it and needs to read the domain from a setting. Then deploy to a small Linux host, and read the first-deploy problems out loud.
+2. **Real services:** an email provider, an S3 bucket, and a Google client ID if Google sign-in is wanted (see [DEPLOYMENT.md](../DEPLOYMENT.md)).
+3. **Speed, measured on that server.** Run `scripts/verify_load.py` against staging (budget: verify by ID, 95th percentile under 300 ms). Known slower spots from the 400,000-row measurements: the institution audit-trail count (about 100 to 280 ms at 150,000 entries) and the platform statistics, which scan but are cached. Login and a 100-document batch each still need their own run. The local numbers in this file are from a low-memory PC and are not representative.
+4. **An outside security scan** (OWASP ZAP baseline) against staging, and a restore drill from a real backup.
+5. **Prove the alerts:** stop Redis for a minute and confirm the alert and the "Fixed" message reach a real phone or inbox ([MONITORING.md](MONITORING.md)); create the external uptime checks.
+6. **Kinyarwanda and French** (English is done; Kinyarwanda needs a native reviewer).
+
+Decisions waiting for the project owner:
+* A warning at registration when the typed name differs a lot from the linked person's name (three AUCA test documents carry a different printed name from their holder's record).
+* A "hashes only" storage mode for institutions that keep their own files (see DEPLOYMENT.md, section 5E).
+* Moving the lists of known weaknesses (this file, `KNOWN_ISSUES.md`, the audit documents) out of the public repository, if it stays public.
