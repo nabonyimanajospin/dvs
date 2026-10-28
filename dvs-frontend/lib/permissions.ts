@@ -49,6 +49,7 @@ export const ACCOUNT_MENU_ITEMS: AccountMenuItem[] = [
   { href: "/dashboard/change-password", label: "Change password", hint: "Keep your account safe", roles: ["institution_admin", "registrar", "auditor"] },
   { href: "/dashboard/sessions", label: "Devices & sessions", hint: "Where you are signed in", roles: ["institution_admin", "registrar", "auditor"] },
   { href: "/dashboard/signing", label: "Signing key", hint: "How your documents are signed", roles: ["institution_admin", "registrar", "auditor"] },
+  { href: "/dashboard/two-step", label: "Two-step sign-in", hint: "Extra protection for your account", roles: ["institution_admin", "registrar", "auditor"] },
   { href: "/dashboard/terms?view=1", label: "Terms of Use", hint: "What you agreed to", roles: ["institution_admin"] },
 ];
 

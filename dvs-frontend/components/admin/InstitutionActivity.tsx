@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import ActivityChart from "@/components/charts/ActivityChart";
 import { CardSkeleton } from "@/components/Skeleton";
 import { getInstitutionAnalytics, type InstitutionAnalytics } from "@/lib/services/admin";
+import { useSessionUser } from "@/lib/session-user";
 
 const FIRST_ROWS = 12;
 
@@ -20,8 +21,13 @@ export default function InstitutionActivity() {
   const [failed, setFailed] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [query, setQuery] = useState("");
+  // Like the rest of the console, ask for nothing until the administrator is fully cleared: no pending password change and,
+  // where the operator requires it, two-step sign-in already set up.
+  const { user } = useSessionUser();
+  const cleared = Boolean(user) && !user?.must_enroll_mfa && !user?.must_change_password;
 
   useEffect(() => {
+    if (!cleared) return;
     let cancelled = false;
     getInstitutionAnalytics()
       .then((result) => !cancelled && setData(result))
@@ -29,7 +35,7 @@ export default function InstitutionActivity() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [cleared]);
 
   const rows = useMemo(() => {
     if (!data) return [];
@@ -39,7 +45,7 @@ export default function InstitutionActivity() {
       .sort((a, b) => b.total_documents - a.total_documents || a.name.localeCompare(b.name));
   }, [data, query]);
 
-  if (failed) return null; // the rest of the overview still works
+  if (failed || !cleared) return null; // the rest of the overview still works
   if (!data) return <CardSkeleton />;
 
   const visible = showAll || query ? rows : rows.slice(0, FIRST_ROWS);

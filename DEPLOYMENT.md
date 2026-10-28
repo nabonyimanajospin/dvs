@@ -197,3 +197,39 @@ aws s3 cp "$FILENAME" s3://dvs-production-backups/database/
 Rough planning figures (estimates, not measurements: real files vary, scanned certificates are larger): budget **0.5 to 2 MB per document** for the two PDFs. That is roughly 5 to 20 GB for 10,000 documents and 50 to 200 GB for 100,000, all in the bucket. The database for 100,000 documents is only a few hundred MB. Bucket storage is cheap per GB; check your provider's current price.
 
 Two things do use server disk: **backups** (the nightly script copies the database and the files; it keeps 7 days locally, so give the off-site bucket its own retention rule) and **logs** (the watchdog warns when the disk passes 90% full). A "hashes only" mode, keeping no PDFs, is possible but would remove the holder's PDF download, the public Official PDF link and the institution's stored-file tamper check; it is not built.
+
+### F. Optional: limit the administrator console to known addresses
+Two-step sign-in (required for the platform administrator in production) is the main protection. If the people who run the platform always work from a few fixed addresses (an office, a VPN), you can add a second lock in nginx so the console and its API do not answer anyone else. Do not do this if administrators travel or use mobile data, because their address changes and they would be locked out.
+
+In `infra/nginx/nginx.conf`, inside the HTTPS `server` block, add these next to the existing `location /api/` rule (replace the example addresses with yours, and keep your own address in the list before you reload):
+
+```nginx
+location ^~ /dvs-admin {
+    allow 203.0.113.10;
+    allow 198.51.100.0/24;
+    deny all;
+    proxy_pass http://frontend:3000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+
+location ^~ /api/v1/admin/ {
+    allow 203.0.113.10;
+    allow 198.51.100.0/24;
+    deny all;
+    limit_req zone=api burst=50 nodelay;
+    proxy_pass http://backend:8000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    client_max_body_size 52m;
+    proxy_read_timeout 120s;
+}
+```
+
+The `proxy_set_header` lines are copied from the existing `location /` and `location /api/` blocks; they must stay (the backend trusts `X-Forwarded-For` only from nginx, see `docs/PROXY-TRUST-CHAIN.md`). The `/dvs-admin` page is only the sign-in screen for the platform administrator; the console itself is `/admin`, so add the same `allow` and `deny` lines for `location ^~ /admin` if you want that locked too.
+
+Then `docker compose -f docker-compose.prod.yml exec nginx nginx -t` (must say "syntax is ok") and `... exec nginx nginx -s reload`. If you are locked out, remove the two blocks on the server and reload.

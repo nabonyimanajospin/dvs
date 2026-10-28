@@ -14,6 +14,7 @@ Schema requirements (handled by Alembic migration):
 """
 
 import base64
+from urllib.parse import quote
 import hashlib
 import hmac
 import os
@@ -56,10 +57,12 @@ def _totp(key: bytes, at: float | None = None) -> int:
 
 def _verify_totp(key: bytes, code: str, at: float | None = None) -> bool:
     """Verify a TOTP code allowing ±TOTP_WINDOW steps of drift."""
-    if not code or not code.strip().isdigit():
+    # Authenticator apps show "123 456"; people copy it with the space. Spaces are not part of the code.
+    cleaned = "".join((code or "").split())
+    if not cleaned.isdigit():
         return False
     try:
-        supplied = int(code.strip())
+        supplied = int(cleaned)
     except ValueError:
         return False
     t = int((at if at is not None else time.time()) // TOTP_PERIOD)
@@ -120,10 +123,11 @@ def generate_recovery_codes() -> tuple[list[str], list[str]]:
 # Public API
 # ---------------------------------------------------------------------------
 
-def enroll_totp(user_id: str) -> tuple[str, str]:
+def enroll_totp(user_id: str, account_label: str | None = None) -> tuple[str, str]:
     """Generate a new TOTP secret for a user.
 
-    Returns (provisioning_uri, encrypted_secret).
+    `account_label` is the name the authenticator app shows for the account (the person's email); it falls back to the
+    user id. Returns (provisioning_uri, encrypted_secret).
     The caller must store encrypted_secret in User.mfa_secret_encrypted.
     Do NOT set User.mfa_enabled until the user successfully verifies their
     first code via confirm_totp_enrollment().
@@ -131,8 +135,9 @@ def enroll_totp(user_id: str) -> tuple[str, str]:
     raw_secret = os.urandom(SECRET_BYTES)
     b32_secret = base64.b32encode(raw_secret).decode()
     encrypted = _encrypt_totp_secret(raw_secret, user_id)
+    label = quote(account_label or user_id, safe="@")
     uri = (
-        f"otpauth://totp/DDVS:{user_id}"
+        f"otpauth://totp/DDVS:{label}"
         f"?secret={b32_secret}&issuer=DDVS&algorithm=SHA1&digits={TOTP_DIGITS}&period={TOTP_PERIOD}"
     )
     return uri, encrypted
@@ -166,7 +171,7 @@ def verify_recovery_code(user, code: str) -> bool:
     stored: list[str] = list(user.mfa_recovery_codes or [])
     if not stored:
         return False
-    normalised = code.replace("-", "").strip().lower()
+    normalised = "".join(code.replace("-", "").split()).lower()
     code_hash = _hash_recovery_code(normalised)
     if code_hash in stored:
         new_codes = [c for c in stored if c != code_hash]

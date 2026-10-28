@@ -738,6 +738,22 @@ def verify_mfa_login(
     return _staff_cookie_response(content, access_token, refresh_token)
 
 
+def _qr_png_base64(text: str) -> str:
+    import base64
+
+    from app.services.qr import generate_qr_bytes
+
+    return base64.b64encode(generate_qr_bytes(text)).decode("ascii")
+
+
+def _manual_key(provisioning_uri: str) -> str:
+    """The secret in the QR code, in groups of four so it can be typed into an authenticator app."""
+    from urllib.parse import parse_qs, urlparse
+
+    secret = (parse_qs(urlparse(provisioning_uri).query).get("secret") or [""])[0]
+    return " ".join(secret[i:i + 4] for i in range(0, len(secret), 4))
+
+
 @router.post("/mfa/enroll")
 def enroll_mfa(
     payload: MFAEnrollRequest,
@@ -762,7 +778,7 @@ def enroll_mfa(
         )
 
     plain_codes, hashed_codes = generate_recovery_codes()
-    uri, encrypted_secret = enroll_totp(str(user.id))
+    uri, encrypted_secret = enroll_totp(str(user.id), account_label=user.email)
 
     user.mfa_secret_encrypted = encrypted_secret
     user.mfa_recovery_codes = hashed_codes
@@ -772,6 +788,9 @@ def enroll_mfa(
     return success_response(
         data={
             "provisioning_uri": uri,
+            # What a person actually uses: scan the picture, or type the key when the camera is on the same phone.
+            "qr_png_base64": _qr_png_base64(uri),
+            "manual_key": _manual_key(uri),
             "recovery_codes": plain_codes,
             "message": "Scan the QR code / provisioning URI into your authenticator app, save the recovery codes securely, and confirm with your first code.",
         },

@@ -62,3 +62,19 @@ Decisions waiting for the project owner:
 * A warning at registration when the typed name differs a lot from the linked person's name (three AUCA test documents carry a different printed name from their holder's record).
 * A "hashes only" storage mode for institutions that keep their own files (see DEPLOYMENT.md, section 5E).
 * Moving the lists of known weaknesses (this file, `KNOWN_ISSUES.md`, the audit documents) out of the public repository, if it stays public.
+
+## Outside review, 2026-10-28
+An AI-written review scored the project 71/100 and listed gaps. Each point was checked against the code before anything changed. Several were already out of date (it counted 179 tests; there are 1192; it said there were no charts, no confirmation dialogs, no refresh-token reuse detection and no employer API keys, but all exist; it said the secure-storage default is off, but the production default is on; it named two leftover files that are not in the repository).
+
+Accepted and done:
+* **Two-step sign-in for institution staff.** The server always allowed it, but only the platform administrator had a screen. Staff now have **Account menu, Two-step sign-in**. While doing it, three real faults were found and fixed: the setup showed no QR code or typeable key (now both, plus a one-tap link for phones), the authenticator showed a long internal ID instead of the email, and a code copied with its space ("123 456") was rejected by the server.
+* **A "send me a test email" button** on the System screen, with plain-language reasons when it fails.
+* **A permanent query-count test** for the main list screens (30 rows must cost the same queries as 3). No N+1 problem was found.
+* **An optional administrator address lock** for nginx, in DEPLOYMENT.md.
+
+Considered and left as they are, on purpose:
+* **CAPTCHA on public code requests.** Requests are already limited per address and per target email, and only registered addresses receive mail. A CAPTCHA adds friction and an outside dependency. Revisit if abuse is seen.
+* **Holder photo.** A privacy and storage cost. The public page already offers "check the name on your paper copy".
+* **Celery or another job runner.** Jobs run under a database lock and emails go through a persistent outbox, so a crash loses nothing. A separate worker adds a container to run and watch. Revisit with more than one server.
+* **Async database driver.** Almost every endpoint is a plain `def` run in a thread pool, so the event loop is not blocked. Only four low-traffic endpoints (Google sign-in, the payment webhook and two uploads) are async.
+* **A CDN.** The PDFs are private and must not go to a CDN; static website files can use one later.

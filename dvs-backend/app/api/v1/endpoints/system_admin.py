@@ -164,3 +164,60 @@ def revoke_api_key(key_id: UUID, request: Request, db: Session = Depends(get_db)
     )
     db.commit()
     return success_response(data=_key_out(row), request_id=getattr(request.state, "request_id", None))
+
+
+_TEST_EMAIL_COOLDOWN_SECONDS = 20
+_last_test_email: dict[str, float] = {}
+
+
+def _plain_mail_problem(error: Exception) -> str:
+    """What went wrong, in words an operator can act on. Never the password and never a stack trace."""
+    import smtplib
+    import socket
+
+    host = f"{settings.SMTP_HOST}:{settings.SMTP_PORT}"
+    if isinstance(error, smtplib.SMTPAuthenticationError):
+        return "The mail server rejected the username or password. Check SMTP_USER and SMTP_PASSWORD."
+    if isinstance(error, (smtplib.SMTPConnectError, ConnectionRefusedError, socket.gaierror)):
+        return f"Could not reach the mail server at {host}. Check SMTP_HOST and SMTP_PORT, and that the server allows outgoing mail."
+    if isinstance(error, (TimeoutError, socket.timeout)):
+        return f"The mail server at {host} did not answer in time. A firewall or the wrong port is the usual cause."
+    if isinstance(error, smtplib.SMTPRecipientsRefused):
+        return "The mail server refused the recipient address."
+    if isinstance(error, smtplib.SMTPSenderRefused):
+        return "The mail server refused the sender address. SMTP_FROM must be an address your provider allows."
+    return "The mail server did not accept the message. Check the server log for the exact reason."
+
+
+@router.post("/test-email")
+def send_test_email(request: Request, db: Session = Depends(get_db), actor: User = SuperAdmin):
+    """Send one email to the signed-in administrator, so a wrong mail setting shows up now and not at the first one-time code."""
+    import time
+
+    from app.services import email_service
+
+    now = time.monotonic()
+    if now - _last_test_email.get(str(actor.id), 0.0) < _TEST_EMAIL_COOLDOWN_SECONDS:
+        raise HTTPException(status_code=429, detail="A test email was just sent. Wait a few seconds and try again.")
+    _last_test_email[str(actor.id)] = now
+
+    if not email_service._smtp_configured():
+        return success_response(
+            data={"sent": False, "configured": False, "message": "Email is not set up on this server (SMTP_HOST, SMTP_USER and SMTP_PASSWORD). Messages are printed in the server log instead of being sent."},
+            request_id=getattr(request.state, "request_id", None),
+        )
+    ok, message = True, f"A test email was sent to {actor.email}. If it does not arrive within a minute, check the spam folder and your provider's sending limits."
+    try:
+        email_service._send_email(
+            actor.email,
+            "DDVS test email",
+            "<p>This is a test email from the DDVS System screen. If you can read this, email sending works.</p>",
+        )
+    except Exception as error:  # noqa: BLE001 - the reason is turned into a plain sentence below
+        ok, message = False, _plain_mail_problem(error)
+    write_audit_log(
+        db, action="system.test_email", target_type="system", target_id="smtp",
+        actor_user_id=actor.id, actor_role=actor.role.value, metadata={"ok": ok},
+    )
+    db.commit()
+    return success_response(data={"sent": ok, "configured": True, "message": message}, request_id=getattr(request.state, "request_id", None))

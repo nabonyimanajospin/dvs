@@ -125,7 +125,7 @@ export default function WorkflowPage() {
   }, [load]);
 
   return (
-    <div>
+    <div className="mx-auto max-w-4xl px-4 py-6 sm:px-6">
       <PageHeader
         title="How a document travels through DDVS"
         subtitle="From your institution to an audit record, in eight steps. The figures are live for the last 30 days, and each step takes you to its screen."
