@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import {
   ShieldCheck,
   ShieldAlert,
@@ -17,10 +18,12 @@ import {
   ExternalLink,
   ChevronDown,
   Share2,
+  RefreshCw,
+  ArrowRight,
 } from "lucide-react";
 import InstitutionLogo from "@/components/InstitutionLogo";
 import { resolveApiBase } from "@/lib/api";
-import type { VerifyData } from "@/lib/services/verification";
+import { verifyHref, type VerifyData } from "@/lib/services/verification";
 
 type VerificationResultCardProps = {
   data: VerifyData;
@@ -69,6 +72,14 @@ export const STATUS_CONFIG: Record<
     title: "This document has been withdrawn.",
     description: "The institution that issued it has cancelled it, so it is no longer valid.",
     icon: Ban,
+  },
+  REPLACED: {
+    tone: "info",
+    label: "Replaced",
+    title: "This document has been replaced.",
+    description:
+      "The institution issued a corrected version, so this one is no longer valid. Check the new document instead.",
+    icon: RefreshCw,
   },
   EXPIRED: {
     tone: "warning",
@@ -147,6 +158,18 @@ const NEXT_STEPS: Partial<Record<string, string[]>> = {
   ],
 };
 
+// An uploaded file that names a real document but is not the issued file. It may be forged, or only re-saved or
+// compressed by an app on the way, so the answer is "not this copy", and the document itself can still be checked.
+const FILE_DIFFERS_CONFIG = {
+  title: "This file is not the exact file that was issued.",
+  description:
+    "Its content may have been edited, or the file may only have been re-saved or compressed, for example when sent through a messaging app. Either way, this copy can't be trusted as it is.",
+};
+const FILE_DIFFERS_STEPS = [
+  "Check the document itself by its number, with the button below.",
+  "Ask the holder for the original PDF from the institution, not a forwarded copy.",
+];
+
 function formatDate(value: string | null | undefined) {
   const parsed = value ? new Date(value) : null;
   if (!parsed || Number.isNaN(parsed.getTime())) return null;
@@ -157,7 +180,9 @@ export default function VerificationResultCard({ data, onOpenQrModal }: Verifica
   const [copied, setCopied] = useState(false);
   const [showTechDetails, setShowTechDetails] = useState(false);
 
-  const config = STATUS_CONFIG[data.status] || STATUS_CONFIG["NOT_FOUND"];
+  const fileDiffers = data.status === "TAMPERED" && data.file_differs === true;
+  const baseConfig = STATUS_CONFIG[data.status] || STATUS_CONFIG["NOT_FOUND"];
+  const config = fileDiffers ? { ...baseConfig, ...FILE_DIFFERS_CONFIG } : baseConfig;
   const StatusIcon = config.icon;
   const tone = TONE_STYLES[config.tone];
   const isVerified = data.status === "VERIFIED";
@@ -197,7 +222,14 @@ export default function VerificationResultCard({ data, onOpenQrModal }: Verifica
   const issuerReason =
     data.status === "REVOKED" && data.reason && !/^This document/.test(data.reason) ? data.reason : null;
   const archiveNote = data.status === "ISSUER_ARCHIVED" && data.archive_reason ? data.archive_reason : null;
-  const steps = NEXT_STEPS[data.status];
+  const steps = fileDiffers ? FILE_DIFFERS_STEPS : NEXT_STEPS[data.status];
+  // Where to go next: the corrected document, or a check of the named document by its number.
+  const nextCheck =
+    data.status === "REPLACED" && data.replaced_by
+      ? { id: data.replaced_by, label: "Check the new document" }
+      : fileDiffers && data.public_document_id
+        ? { id: data.public_document_id, label: "Check this document by its number" }
+        : null;
 
   const actionClass = "btn btn-outline px-3 py-2 text-xs";
   const labelClass = "text-sm text-slate-500";
@@ -298,6 +330,19 @@ export default function VerificationResultCard({ data, onOpenQrModal }: Verifica
               <li key={step}>{step}</li>
             ))}
           </ul>
+        </section>
+      )}
+
+      {nextCheck && (
+        <section className="px-5 pt-4 sm:px-6 print:hidden" aria-labelledby="next-check">
+          <h2 id="next-check" className="sr-only">
+            {nextCheck.label}
+          </h2>
+          <Link href={verifyHref(nextCheck.id, "id")} className="btn btn-primary w-full justify-center gap-2 sm:w-auto">
+            <span>{nextCheck.label}</span>
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Link>
+          <p className="mt-2 break-all font-mono text-xs text-slate-500">{nextCheck.id}</p>
         </section>
       )}
 

@@ -9,7 +9,7 @@ import { getRecentVerifications, rememberVerification } from "@/lib/recent-verif
 import { apiFetch } from "@/lib/api";
 import { errorToUserMessage } from "@/lib/user-facing-errors";
 import VerificationResultCard from "@/components/verify/VerificationResultCard";
-import type { VerifyData } from "@/lib/services/verification";
+import { verifyHref, type VerifyData } from "@/lib/services/verification";
 
 type ApiEnvelope<T> = {
   success: boolean;
@@ -108,6 +108,7 @@ function VerifyIndexContent() {
         verifyData.status === "NOT_FOUND" ||
         verifyData.status === "TAMPERED" ||
         verifyData.status === "REVOKED" ||
+        verifyData.status === "REPLACED" ||
         verifyData.status === "EXPIRED"
       ) {
         setFileResultData(verifyData);
@@ -215,7 +216,7 @@ function VerifyIndexContent() {
               const normalized = documentId.trim().replace(/^['"\s]+|['"\s]+$/g, "");
               if (normalized) {
                 setFileError(null);
-                router.push(`/verify/${encodeURIComponent(normalized)}`);
+                router.push(verifyHref(normalized, "id"));
               } else {
                 setFileError("Please enter a Document ID to verify (e.g. RTB-DIP-2026-000001).");
                 inputRef.current?.focus();
@@ -229,7 +230,7 @@ function VerifyIndexContent() {
               code on it — it opens DDVS with the Document ID ready. You can also type the ID below.
             </div>
 
-            <QrScanner onDetected={(id) => router.push(`/verify/${encodeURIComponent(id)}`)} />
+            <QrScanner onDetected={(id) => router.push(verifyHref(id, "qr"))} />
 
             <div className="flex items-center gap-3 text-xs text-slate-400" aria-hidden="true">
               <span className="h-px flex-1 bg-slate-200" />
@@ -411,7 +412,7 @@ function VerifyIndexContent() {
                   <button
                     key={item}
                     type="button"
-                    onClick={() => router.push(`/verify/${encodeURIComponent(item)}`)}
+                    onClick={() => router.push(verifyHref(item, "id"))}
                     className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs text-slate-600 shadow-sm transition-all hover:border-brand-300 hover:text-brand-700 hover:shadow active:scale-[0.97]"
                     aria-label={`Re-verify document ${item}`}
                   >

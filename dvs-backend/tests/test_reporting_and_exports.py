@@ -148,7 +148,7 @@ def test_export_institution_verifications_csv(client):
 
         reader = list(csv.reader(io.StringIO(response.text)))
         assert len(reader) == 2
-        assert reader[0] == ["id", "document_id", "outcome", "requester_ip", "checked_at"]
+        assert reader[0] == ["id", "document_id", "outcome", "requester_ip", "checked_at", "method"]
         assert reader[1][1] == "TEST-DEG-2026-0001"
         assert reader[1][2] == "VERIFIED"
     finally:

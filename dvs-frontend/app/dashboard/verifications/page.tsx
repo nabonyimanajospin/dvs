@@ -13,11 +13,12 @@ import { useDebounce } from "use-debounce";
 import LogFilters from "@/components/dashboard/LogFilters";
 import { dateRangeProblem, EMPTY_LOG_FILTERS, hasActiveFilters, logFilterParams, type LogFilterValues } from "@/lib/log-filters";
 import { showToast } from "@/lib/toast";
-import { OUTCOME_LABELS, OUTCOME_STYLE } from "@/lib/outcomes";
+import { OUTCOME_LABELS, OUTCOME_STYLE, methodLabel } from "@/lib/outcomes";
 
 type VerificationItem = {
   document_id: string;
   outcome: string;
+  method?: string | null;
   ip: string | null;
   checked_at: string;
 };
@@ -158,6 +159,7 @@ export default function VerificationAnalyticsPage() {
                     <tr>
                       <th className="py-3 pr-4 font-medium">Document ID</th>
                       <th className="py-3 pr-4 font-medium">Outcome</th>
+                      <th className="py-3 pr-4 font-medium">How</th>
                       <th className="py-3 pr-4 font-medium">IP Address</th>
                       <th className="py-3 pr-4 font-medium">Time</th>
                     </tr>
@@ -171,6 +173,7 @@ export default function VerificationAnalyticsPage() {
                             {OUTCOME_LABELS[v.outcome] ?? v.outcome}
                           </span>
                         </td>
+                        <td data-label="How" className="py-3 pr-4 text-slate-600">{methodLabel(v.method)}</td>
                         <td data-label="IP address" className="py-3 pr-4 text-slate-500">{v.ip ?? "—"}</td>
                         <td data-label="Time" className="py-3 pr-4 text-slate-500">{new Date(v.checked_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</td>
                       </tr>

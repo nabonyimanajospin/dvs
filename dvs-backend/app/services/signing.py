@@ -187,6 +187,96 @@ def snapshot_diverged_fields(document: Any) -> list[str]:
     return sorted(diverged)
 
 
+#: Fields of an issued document that its signed snapshot fixes for good. DDVS never edits an issued document
+#: (a correction is a reissue, which creates a new document), so on a document signed over a snapshot each of
+#: these must still equal the signed value. Two snapshot fields are deliberately not here:
+#:   * academic_records: course grades live on the holder's profile and keep growing after the document is
+#:     issued. Verifiers are shown the signed copy from the snapshot, so a later edit changes nothing they see.
+#:   * institution_code: the platform may correct an institution's code. The institution is proven by its
+#:     signing key, not by the code.
+SIGNED_RECORD_FIELDS = (
+    "holder_name",
+    "document_type",
+    "department",
+    "issue_year",
+    "grade_class",
+    "evidence_type",
+    "expires_at",
+    "stamped_file_sha256",
+    "file_sha256",
+    "metadata_hash",
+)
+
+
+def _as_utc(value: Any) -> datetime | None:
+    """A date-time from the database (naive, meaning UTC) or from a snapshot (ISO text) as an aware UTC value."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, str):
+        value = datetime.fromisoformat(value)
+    if not isinstance(value, datetime):
+        raise ValueError(f"not a date-time: {value!r}")
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+
+def _signed_value(field: str, document: Any) -> Any:
+    """The live value of one signed field, normalised exactly as freeze_credential_snapshot normalises it."""
+    if field == "holder_name":
+        return (document.holder_name or "").strip()
+    if field == "document_type":
+        return (document.document_type or "").strip().upper()
+    if field == "department":
+        return (document.department or "").strip()
+    if field == "issue_year":
+        return int(document.issue_year or 0)
+    if field == "grade_class":
+        return document.grade_class.strip() if document.grade_class else None
+    if field == "evidence_type":
+        return (document.evidence_type or "full_transcript").strip()
+    if field == "expires_at":
+        return _as_utc(getattr(document, "expires_at", None))
+    if field in ("stamped_file_sha256", "file_sha256"):
+        return getattr(document, field, None) or None
+    if field == "metadata_hash":
+        from app.services.evidence_metadata import metadata_canonical_hash
+
+        return metadata_canonical_hash(getattr(document, "document_metadata", None) or {})
+    raise KeyError(field)
+
+
+def signed_record_mismatches(document: Any) -> list[str]:
+    """Signed fields whose value on the database row no longer equals the signed snapshot.
+
+    Only for documents signed over a snapshot (snapshot version 2 or later); older documents return an empty
+    list and keep their original checks. Call it after the signature has been verified: the snapshot is then
+    known to be exactly what the institution signed, and any difference means the row was changed outside
+    DDVS. A value that cannot be read counts as changed, so a damaged row can never pass as genuine.
+    """
+    raw = getattr(document, "credential_snapshot", None)
+    if not raw or (getattr(document, "snapshot_version", None) or 0) < 2:
+        return []
+    try:
+        snap = json.loads(raw)
+    except (ValueError, TypeError):
+        return ["credential_snapshot"]
+    if not isinstance(snap, dict):
+        return ["credential_snapshot"]
+
+    changed = []
+    for field in SIGNED_RECORD_FIELDS:
+        if field not in snap:
+            continue  # not part of what this snapshot version signed
+        try:
+            live = _signed_value(field, document)
+            signed = _as_utc(snap[field]) if field == "expires_at" else snap[field]
+        except (ValueError, TypeError, AttributeError):
+            changed.append(field)
+            continue
+        if live != signed:
+            changed.append(field)
+    return changed
+
+
 
 def _get_key_password() -> bytes:
     from app.core.config import settings

@@ -133,3 +133,7 @@ class VerificationResponse(BaseModel):
     academic_records: list[AcademicRecordVerifyItem] = []
     details_locked: bool | None = None
     archive_reason: str | None = None
+    # REPLACED: the ID of the corrected document that now counts instead of this one.
+    replaced_by: str | None = None
+    # An uploaded file that names this document but is not the issued file (edited, or only re-saved).
+    file_differs: bool | None = None

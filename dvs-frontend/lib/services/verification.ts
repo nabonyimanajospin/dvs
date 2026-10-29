@@ -18,7 +18,7 @@ export type AcademicRecordItem = {
 };
 
 export type VerifyData = {
-  status: "VERIFIED" | "NOT_FOUND" | "REVOKED" | "EXPIRED" | "DISPUTED" | "TAMPERED" | "RATE_LIMITED" | "STORAGE_UNAVAILABLE" | "ISSUER_SUSPENDED" | "ISSUER_ARCHIVED" | "KEY_REVOKED";
+  status: "VERIFIED" | "NOT_FOUND" | "REVOKED" | "REPLACED" | "EXPIRED" | "DISPUTED" | "TAMPERED" | "RATE_LIMITED" | "STORAGE_UNAVAILABLE" | "ISSUER_SUSPENDED" | "ISSUER_ARCHIVED" | "KEY_REVOKED";
   reason?: string;
   archive_reason?: string | null;
   public_document_id: string;
@@ -60,14 +60,28 @@ export type VerifyData = {
   academic_records?: AcademicRecordItem[];
   details_locked?: boolean | null;
   department_mismatch?: boolean;
+  /** REPLACED: the corrected document that now counts instead of this one. */
+  replaced_by?: string | null;
+  /** An uploaded file that names a real document but is not the issued file (edited, or only re-saved). */
+  file_differs?: boolean | null;
 };
+
+/** How the verifier started the check, so the institution can see how its documents are checked. */
+export type VerifyVia = "id" | "qr" | "link";
+
+/** The page address for checking a document, saying how the check was started. */
+export function verifyHref(documentId: string, via: VerifyVia): string {
+  return `/verify/${encodeURIComponent(documentId)}?via=${via}`;
+}
 
 export async function verifyDocument(
   documentId: string,
   pin?: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  via?: VerifyVia
 ): Promise<VerifyData> {
   const id = encodeURIComponent(documentId);
+  const query = via ? `?via=${via}` : "";
   const res = pin
     ? await apiFetch<ApiEnvelope<VerifyData>>(`/verification/${id}/pin`, {
         method: "POST",
@@ -75,7 +89,7 @@ export async function verifyDocument(
         body: JSON.stringify({ pin }),
         signal,
       })
-    : await apiFetch<ApiEnvelope<VerifyData>>(`/verification/${id}`, { signal });
+    : await apiFetch<ApiEnvelope<VerifyData>>(`/verification/${id}${query}`, { signal });
 
   if (!res.success) {
     throw new Error(res.error?.message || "Verification failed");

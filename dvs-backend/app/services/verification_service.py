@@ -18,6 +18,7 @@ from app.services.evidence_metadata import (
 from app.services.file_integrity import sha256_bytes
 from app.services.otp_service import issue_proof_access_token
 from app.services.signing import (
+    signed_record_mismatches,
     snapshot_diverged_fields,
     verify_signature_for_institution,
 )
@@ -28,6 +29,7 @@ from app.services.verify_cache import invalidate_verify_cache
 OUTCOME_VERIFIED = "VERIFIED"
 OUTCOME_NOT_FOUND = "NOT_FOUND"
 OUTCOME_REVOKED = "REVOKED"
+OUTCOME_REPLACED = "REPLACED"
 OUTCOME_DISPUTED = "DISPUTED"
 OUTCOME_EXPIRED = "EXPIRED"
 OUTCOME_TAMPERED = "TAMPERED"
@@ -41,6 +43,9 @@ ARCHIVED_VERIFIER_SENTENCE = (
 )
 FILE_HASH_CHECK_TTL = timedelta(hours=getattr(settings, "FILE_HASH_CHECK_TTL_HOURS", 24))
 DUPLICATE_VERIFICATION_WINDOW = timedelta(seconds=15)
+# How a check was made, as recorded in the verification log. "link" is a link opened directly: the QR code printed
+# on a paper (read by a phone's camera) or a link someone shared. "qr" is the scanner inside the DDVS page.
+VERIFICATION_METHODS = frozenset({"id", "qr", "link", "file", "api"})
 
 def _now_utc() -> datetime:
     return datetime.now(timezone.utc)
@@ -269,7 +274,7 @@ def _base_doc_data(row: Document, lock_details: bool = False) -> dict:
     return {
         "public_document_id": row.public_document_id,
         "holder_name": _mask_name(row.holder_name) if lock_details else (snap.get("holder_name", row.holder_name) if snap else row.holder_name),
-        "document_type": row.document_type.title() if row.document_type else None,
+        "document_type": ((snap.get("document_type") if snap else None) or row.document_type or "").title() or None,
         "department": (snap.get("department", row.department) if snap else row.department) if not lock_details else None,
         "issue_year": snap.get("issue_year", row.issue_year) if snap else row.issue_year,
         "grade_class": (snap.get("grade_class", row.grade_class) if snap else row.grade_class) if not lock_details else None,
@@ -336,6 +341,8 @@ def _cached_result_still_authoritative(
         "pending_approval": OUTCOME_NOT_FOUND,
     }
     expected_cached_outcome = live_map.get(str(doc_status))
+    if expected_cached_outcome == OUTCOME_REVOKED and cached_status == OUTCOME_REPLACED:
+        expected_cached_outcome = OUTCOME_REPLACED
     if expected_cached_outcome and cached_status != expected_cached_outcome:
         invalidate_verify_cache(public_document_id)
         return False
@@ -451,7 +458,44 @@ def _issued_authenticity(row: Document, checked_at: datetime) -> dict | None:
             "reason": "This document record has been tampered with. The digital signature does not match. Do not trust this document.",
             "public_document_id": row.public_document_id,
         }
+    if is_v2 and signed_record_mismatches(row):
+        # The signature is good, but the record beside it no longer says what was signed: someone changed the
+        # row directly (an expiry date, a file fingerprint, the evidence details...). Which fields changed is
+        # for the institution's integrity check, not for the public.
+        return {
+            "status": OUTCOME_TAMPERED,
+            "reason": (
+                "This document's record was changed after the institution signed it, "
+                "so it no longer matches what was issued. Do not trust this document."
+            ),
+            "public_document_id": row.public_document_id,
+        }
     return None
+
+
+def find_replacement(db: Session, row: Document) -> Document | None:
+    """The issued document that replaced this one through the correction flow, if there is one.
+
+    A reissue writes the old document's ID into the new document's signed metadata ("reissue_of"), so the link
+    is part of what the institution signed, and it exists for every reissue ever made. A replacement still
+    waiting for approval is not shown: until it is issued, the public must not learn that its ID exists.
+    """
+    candidate = (
+        db.query(Document)
+        .filter(
+            Document.institution_id == row.institution_id,
+            Document.document_metadata["reissue_of"].as_string() == row.public_document_id,
+            Document.public_document_id != row.public_document_id,
+            Document.deleted_at.is_(None),
+            Document.status != DocumentStatus.pending_approval,
+        )
+        .order_by(Document.created_at.desc())
+        .first()
+    )
+    # A document never replaces itself, whatever a query layer hands back.
+    if candidate is None or getattr(candidate, "public_document_id", None) == row.public_document_id:
+        return None
+    return candidate
 
 
 NOT_FOUND_REASON = (
@@ -494,9 +538,12 @@ def verify_document_and_log(
     user_agent: str | None,
     pin: str | None = None,
     otp_unlocked: bool = False,
+    method: str | None = None,
 ) -> dict:
     # Individual verdicts depend on live issuer, privacy, expiry and claim state.
     # Do not serve cached proof until every relevant mutation has a version key.
+
+    method = method if method in VERIFICATION_METHODS else None
 
     if not is_plausible_document_id(public_document_id):
         # The same answer as an unknown ID, with no database work and no log entry for junk.
@@ -524,6 +571,7 @@ def verify_document_and_log(
             outcome=OUTCOME_NOT_FOUND,
             requester_ip=requester_ip,
             user_agent=user_agent,
+            method=method,
         ))
         db.commit()
         return {
@@ -544,6 +592,7 @@ def verify_document_and_log(
             outcome=OUTCOME_NOT_FOUND,
             requester_ip=requester_ip,
             user_agent=user_agent,
+            method=method,
         ))
         db.commit()
         # Same answer as an unknown id, so the public cannot find out which ids exist before release.
@@ -584,6 +633,19 @@ def verify_document_and_log(
             "reason": "This document was genuine but its validity period has ended. " + otp_unlock_instruction if lock_details else "This document was genuine but its validity period has ended.",
             **_base_doc_data(row, lock_details),
             "expires_at": row.expires_at.isoformat(),
+        }
+    elif row.status == DocumentStatus.revoked and (replacement := find_replacement(db, row)) is not None:
+        # Withdrawn because a corrected version was issued: say so, and point to the document that now counts.
+        outcome = OUTCOME_REPLACED
+        result = {
+            "status": OUTCOME_REPLACED,
+            "reason": (
+                "The institution issued a corrected version of this document, so this one is no longer valid. "
+                "Check the new document instead."
+            ),
+            **_base_doc_data(row, lock_details),
+            "revoked_at": row.revoked_at.isoformat() if row.revoked_at else None,
+            "replaced_by": replacement.public_document_id,
         }
     elif row.status == DocumentStatus.revoked:
         outcome = OUTCOME_REVOKED
@@ -709,6 +771,7 @@ def verify_document_and_log(
         outcome=outcome,
         requester_ip=requester_ip,
         user_agent=user_agent,
+        method=method,
         checked_at=checked_at.replace(tzinfo=None) if checked_at.tzinfo else checked_at,
     ))
 

@@ -15,6 +15,7 @@ from app.models.document import Document
 from app.models.enums import DocumentStatus
 from app.models.user import User
 from app.services.audit import write_audit_log
+from app.services.signing import signed_record_mismatches
 from app.services.storage import storage
 from app.services.upload_validation import pdf_is_blank
 from app.services.verification_service import (
@@ -29,6 +30,13 @@ CHECKED_STATUSES = (DocumentStatus.active, DocumentStatus.disputed, DocumentStat
 
 def _tamper_explanation(row: Document, reason: str) -> str:
     """The check's reason, plus what the record's own history says, so a person can tell the likely cause."""
+    changed = signed_record_mismatches(row)
+    if changed:
+        names = ", ".join(field.replace("_", " ") for field in changed)
+        return (
+            f"{reason} Changed since signing: {names}. DDVS never edits an issued document, so this was changed "
+            "directly in the database. Find out who changed it; to correct a document, reissue it."
+        )
     if getattr(row, "last_modified_at", None):
         history = f"The record was edited on {row.last_modified_at:%d %b %Y} after it was signed, which would explain it."
     else:
