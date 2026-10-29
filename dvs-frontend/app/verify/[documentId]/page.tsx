@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useRef, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Lock, KeyRound, RefreshCw, WifiOff } from "lucide-react";
 import VerificationResultCard from "@/components/verify/VerificationResultCard";
@@ -9,7 +9,7 @@ import ConfirmPaperCard from "@/components/verify/ConfirmPaperCard";
 import VerificationQrModal from "@/components/verify/VerificationModal";
 import { resolveApiBase } from "@/lib/api";
 import { rememberVerification } from "@/lib/recent-verifications";
-import { requestDocumentOtp, verifyDocument, verifyDocumentOtp, type VerifyData } from "@/lib/services/verification";
+import { requestDocumentOtp, verifyDocument, verifyDocumentOtp, type VerifyData, type VerifyVia } from "@/lib/services/verification";
 import { errorToUserMessage, toUserFacingError } from "@/lib/user-facing-errors";
 
 import EvidenceSections, { Row, SectionLabel } from "@/components/verify/EvidenceSections";
@@ -17,6 +17,11 @@ import EvidenceSections, { Row, SectionLabel } from "@/components/verify/Evidenc
 function VerifyDetailPageContent() {
   const params = useParams();
   const documentId = params.documentId as string;
+  // The DDVS pages add ?via=id or ?via=qr. Without it, the page was opened from a link: the QR code on a paper
+  // (read by a phone camera) or a link someone shared.
+  const searchParams = useSearchParams();
+  const viaParam = searchParams.get("via");
+  const via: VerifyVia = viaParam === "id" || viaParam === "qr" ? viaParam : "link";
 
   const [data, setData] = useState<VerifyData | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -48,7 +53,7 @@ function VerifyDetailPageContent() {
     const slowTimer = setTimeout(() => { if (!cancelled) setIsSlow(true); }, 5000);
     const timeoutTimer = setTimeout(() => { if (!cancelled) setIsTimedOut(true); }, 18000);
 
-    verifyDocument(id, undefined, controller.signal)
+    verifyDocument(id, undefined, controller.signal, via)
       .then((result) => {
         if (cancelled) return;
         clearTimeout(slowTimer);

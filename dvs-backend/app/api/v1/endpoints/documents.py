@@ -277,6 +277,7 @@ def list_institution_verification_logs(
                 {
                     "document_id": v.public_document_id,
                     "outcome": v.outcome,
+                    "method": v.method,
                     "ip": v.requester_ip,
                     "checked_at": v.checked_at.isoformat(),
                 }
@@ -402,7 +403,8 @@ def export_institution_verifications_csv(
 
     rows = query.order_by(VerificationLog.checked_at.desc()).limit(10000).all()
 
-    header = ["id", "document_id", "outcome", "requester_ip", "checked_at"]
+    # New columns go at the end, so a spreadsheet or script that reads the older columns by position keeps working.
+    header = ["id", "document_id", "outcome", "requester_ip", "checked_at", "method"]
     data_rows = [
         [
             v.id,
@@ -410,6 +412,7 @@ def export_institution_verifications_csv(
             sanitize_csv_cell(v.outcome),
             sanitize_csv_cell(v.requester_ip or ""),
             v.checked_at.isoformat() if v.checked_at else "",
+            sanitize_csv_cell(v.method or ""),
         ]
         for v in rows
     ]

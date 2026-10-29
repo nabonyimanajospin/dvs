@@ -22,6 +22,7 @@ OUTCOME_LABELS = {
     "NOT_FOUND": "Not found",
     "TAMPERED": "Altered file",
     "REVOKED": "Withdrawn",
+    "REPLACED": "Replaced by a corrected version",
     "EXPIRED": "Expired",
     "DISPUTED": "Under review",
     "KEY_REVOKED": "Signing key withdrawn",

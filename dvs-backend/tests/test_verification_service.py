@@ -110,6 +110,7 @@ def _make_db(row) -> MagicMock:
     fake_query = MagicMock()
     fake_query.options.return_value = fake_query
     fake_query.filter.return_value = fake_query
+    fake_query.order_by.return_value = fake_query
     fake_query.first.return_value = row
     db = MagicMock()
     db.query.return_value = fake_query

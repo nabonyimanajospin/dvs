@@ -7,6 +7,7 @@ from fastapi import (
     Depends,
     File,
     HTTPException,
+    Query,
     Request,
     Response,
     UploadFile,
@@ -451,6 +452,8 @@ def confirm_holder_name(
 def verify_document(
     public_document_id: str,
     request: Request,
+    # No length limit on purpose: an unknown value is ignored, never a reason to refuse a public check.
+    via: str | None = Query(default=None, description="How the verifier reached this check: id, qr or link."),
     db: Session = Depends(get_db),
 ):
     client_ip = request.client.host if request.client else "unknown"
@@ -484,12 +487,15 @@ def verify_document(
         api_keys.record_use(db, key)
         db.commit()
 
+    # The website says how the check was started; an access key is always "api". Anything else is not recorded.
+    method = "api" if key is not None else (via if via in ("id", "qr", "link") else None)
     result = verify_document_and_log(
         db=db,
         public_document_id=public_document_id,
         requester_ip=client_ip,
         user_agent=user_agent,
         pin=None,
+        method=method,
     )
     payload = success_response(
         data=result,
@@ -523,7 +529,7 @@ def verify_file(
     computed_hash = hashlib.sha256(contents).hexdigest()
     user_agent = request.headers.get("user-agent")
 
-    def _log_tampered(public_document_id: str, reason: str):
+    def _log_tampered(public_document_id: str, reason: str, file_differs: bool = False):
         owner = db.query(Document.institution_id).filter(Document.public_document_id == public_document_id).scalar()
         db.add(VerificationLog(
             public_document_id=public_document_id,
@@ -531,16 +537,14 @@ def verify_file(
             outcome="TAMPERED",
             requester_ip=client_ip,
             user_agent=user_agent,
+            method="file",
         ))
         db.commit()
-        return success_response(
-            data={
-                "status": "TAMPERED",
-                "reason": reason,
-                "public_document_id": public_document_id,
-            },
-            request_id=getattr(request.state, "request_id", None),
-        )
+        data = {"status": "TAMPERED", "reason": reason, "public_document_id": public_document_id}
+        if file_differs:
+            # The document itself may be fine; only this copy cannot be confirmed. The page offers a check by ID.
+            data["file_differs"] = True
+        return success_response(data=data, request_id=getattr(request.state, "request_id", None))
 
     # Only the official stamped PDF hash may produce a VERIFIED outcome.
     stamped_row = db.query(Document).filter(
@@ -553,6 +557,7 @@ def verify_file(
             public_document_id=stamped_row.public_document_id,
             requester_ip=client_ip,
             user_agent=user_agent,
+            method="file",
         )
         return success_response(
             data=result,
@@ -597,13 +602,18 @@ def verify_file(
         extracted_doc_id = None
 
     if extracted_doc_id:
+        # The file names a real document but is not byte-for-byte the issued file. That happens when it was edited,
+        # and also when it was only re-saved or compressed (a messaging app does this). Both make this copy
+        # unconfirmable, so the answer stays TAMPERED, but it says so plainly and points to a check by ID.
         return _log_tampered(
             extracted_doc_id,
             (
-                f"WARNING: TAMPERED RECORD. The uploaded file references document ID "
-                f"'{extracted_doc_id}', but its contents do not match the official stamped "
-                "PDF registered on DDVS."
+                f"This file does not match the exact file DDVS issued for document {extracted_doc_id}. Its content may have "
+                "been edited, or the file may only have been re-saved or compressed (for example when sent through a "
+                "messaging app), which also changes it. Do not rely on this copy. Check the document by its ID "
+                "instead, or ask the holder for the original PDF."
             ),
+            file_differs=True,
         )
 
     from app.services.upload_validation import pdf_is_blank

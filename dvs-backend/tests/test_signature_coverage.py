@@ -5,12 +5,15 @@ snapshot), then changes the database directly, the way an insider or a bad migra
 checks the verdict and what the verifier is shown.
 
 Summary of the guarantees tested here:
-* grade/class, evidence type, holder name and course grades are signed through the snapshot:
-  editing the live row never changes what the verifier sees, and the edit is reported;
+* grade/class, evidence type, holder name and evidence metadata are signed through the snapshot.
+  DDVS never edits an issued document, so a live row that no longer matches the snapshot was changed
+  behind its back: the document is TAMPERED and nothing from the record is shown. (Before, the edit was
+  only listed in a technical field no screen displays, and the verifier saw "genuine"; edited evidence
+  metadata was even displayed. More cases, such as the expiry date, are in test_signed_record_integrity.py);
+* course grades are signed too, but they live on the holder's profile and may change after issue, so
+  editing them never changes what the verifier sees (the signed copy) and is only reported;
 * editing the snapshot itself, or copying another document's snapshot and signature onto this
-  record, makes the document TAMPERED;
-* evidence metadata is covered by the signed metadata_hash: a changed value is reported as a
-  divergence (it is still displayed from the live row, which is a known limit).
+  record, makes the document TAMPERED.
 """
 import uuid
 from datetime import datetime, timezone
@@ -114,27 +117,26 @@ def test_untouched_document_verifies_and_reports_no_divergence(issued):
     assert result["snapshot_diverged_fields"] == []
 
 
-def test_edited_grade_class_is_not_shown_and_is_reported(issued):
+def _assert_tampered_and_nothing_shown(result):
+    assert result["status"] == vs.OUTCOME_TAMPERED
+    assert "changed after the institution signed it" in result["reason"]
+    for field in ("holder_name", "grade_class", "evidence_type", "document_metadata"):
+        assert field not in result
+
+
+def test_edited_grade_class_makes_the_document_tampered(issued):
     issued["doc"].grade_class = "Third Class"
-    result = _verify(issued)
-    assert result["status"] == vs.OUTCOME_VERIFIED
-    assert result["grade_class"] == "First Class"  # the signed value, not the edit
-    assert "grade_class" in result["snapshot_diverged_fields"]
+    _assert_tampered_and_nothing_shown(_verify(issued))
 
 
-def test_edited_evidence_type_is_not_shown_and_is_reported(issued):
+def test_edited_evidence_type_makes_the_document_tampered(issued):
     issued["doc"].evidence_type = "membership"
-    result = _verify(issued)
-    assert result["status"] == vs.OUTCOME_VERIFIED
-    assert result["evidence_type"] == "full_transcript"
-    assert "evidence_type" in result["snapshot_diverged_fields"]
+    _assert_tampered_and_nothing_shown(_verify(issued))
 
 
-def test_edited_holder_name_is_not_shown_and_is_reported(issued):
+def test_edited_holder_name_makes_the_document_tampered(issued):
     issued["doc"].holder_name = "Someone Else"
-    result = _verify(issued)
-    assert result["holder_name"] == "Bea Student"
-    assert "holder_name" in result["snapshot_diverged_fields"]
+    _assert_tampered_and_nothing_shown(_verify(issued))
 
 
 def test_edited_course_grade_is_not_shown_and_is_reported(issued):
@@ -146,11 +148,10 @@ def test_edited_course_grade_is_not_shown_and_is_reported(issued):
     assert "academic_records" in result["snapshot_diverged_fields"]
 
 
-def test_edited_metadata_is_reported_as_divergence(issued):
+def test_edited_metadata_makes_the_document_tampered(issued):
+    """Evidence metadata is displayed from the live row, so an edit must never reach a verifier as genuine."""
     issued["doc"].document_metadata = {"valid_until": "2099-12-31"}
-    result = _verify(issued)
-    assert result["status"] == vs.OUTCOME_VERIFIED
-    assert "metadata_hash" in result["snapshot_diverged_fields"]
+    _assert_tampered_and_nothing_shown(_verify(issued))
 
 
 def test_edited_snapshot_makes_the_document_tampered(issued):

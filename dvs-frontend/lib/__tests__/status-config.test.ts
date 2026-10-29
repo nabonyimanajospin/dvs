@@ -7,6 +7,7 @@ describe("Verification Status Configuration Tests", () => {
     "NOT_FOUND",
     "TAMPERED",
     "REVOKED",
+    "REPLACED",
     "EXPIRED",
     "DISPUTED",
     "ISSUER_SUSPENDED",

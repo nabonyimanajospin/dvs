@@ -26,6 +26,9 @@ class VerificationLog(Base):
     outcome: Mapped[str] = mapped_column(String(20), nullable=False)
     requester_ip: Mapped[str | None] = mapped_column(String(80), nullable=True)
     user_agent: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # How the check was made: id (typed), qr (the scanner in the page), link (a printed QR code or a shared link,
+    # opened directly), file (PDF upload) or api (an access key). Empty for checks made before this was recorded.
+    method: Mapped[str | None] = mapped_column(String(10), nullable=True)
     checked_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
 
 

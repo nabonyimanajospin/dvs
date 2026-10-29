@@ -14,6 +14,8 @@ export function getVerificationVerdict(status: string): {
       return { headline: "Invalid — document has been tampered with", tone: "invalid", banner: "NOT VALID" };
     case "REVOKED":
       return { headline: "Invalid — document was revoked", tone: "invalid", banner: "NOT VALID" };
+    case "REPLACED":
+      return { headline: "Invalid — replaced by a corrected version", tone: "invalid", banner: "NOT VALID" };
     case "NOT_FOUND":
       return { headline: "Invalid — not found on DDVS", tone: "invalid", banner: "NOT VALID" };
     case "ISSUER_SUSPENDED":
