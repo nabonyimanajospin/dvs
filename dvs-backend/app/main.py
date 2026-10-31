@@ -170,7 +170,7 @@ _serve_api_docs = not (settings.ENV and settings.ENV.lower() == "production")
 app = FastAPI(
     title=settings.APP_NAME,
     lifespan=lifespan,
-    docs_url="/docs" if _serve_api_docs else None,
+    docs_url=None,
     redoc_url="/redoc" if _serve_api_docs else None,
     openapi_url="/openapi.json" if _serve_api_docs else None,
 )
@@ -196,7 +196,7 @@ app.middleware("http")(validate_csrf)
 app.middleware("http")(add_security_headers)
 app.middleware("http")(maintenance_gate)
 
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 MAX_UPLOAD_SIZE = 50 * 1024 * 1024
 
@@ -252,6 +252,16 @@ app.mount("/assets/qr", StaticFiles(directory=settings.QR_DIR), name="qr-assets"
 app.mount("/assets/logos", StaticFiles(directory=settings.LOGO_DIR), name="logo-assets")
 # NOTE: stamped PDFs are served only via the authenticated /documents/{id}/download endpoint
 # No open static mount for stamped PDFs — prevents unauthenticated file access
+
+if _serve_api_docs:
+    # FastAPI's own /docs page loads from a CDN with an inline script, which the Content-Security-Policy blocks (a blank
+    # page). These local copies pass that policy unchanged and also work with no internet.
+    _docs_dir = Path(__file__).parent / "static" / "swagger"
+    app.mount("/docs-assets", StaticFiles(directory=_docs_dir), name="docs-assets")
+
+    @app.get("/docs", include_in_schema=False)
+    def api_docs() -> FileResponse:
+        return FileResponse(_docs_dir / "index.html")
 
 
 @app.get("/health")
