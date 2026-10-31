@@ -302,16 +302,16 @@ export default function TrustPage() {
               the official stamped PDF.
             </p>
           </div>
-          <div className="flex flex-wrap gap-3">
+          <div className="grid w-full gap-3 sm:w-auto sm:shrink-0 sm:auto-cols-fr sm:grid-flow-col">
             <Link
               href="/verify"
-              className="inline-flex items-center bg-white px-7 py-3 text-sm font-semibold tracking-wide text-[var(--ddvs-ink)] transition-colors hover:bg-brand-50"
+              className="inline-flex items-center justify-center border border-white bg-white px-7 py-3 text-sm font-semibold tracking-wide text-[var(--ddvs-ink)] transition-colors hover:bg-brand-50"
             >
               Open verification
             </Link>
             <Link
               href="/institutions"
-              className="inline-flex items-center border border-white/35 px-7 py-3 text-sm font-semibold tracking-wide text-white transition-colors hover:border-white hover:bg-white/5"
+              className="inline-flex items-center justify-center border border-white/35 px-7 py-3 text-sm font-semibold tracking-wide text-white transition-colors hover:border-white hover:bg-white/5"
             >
               Approved institutions
             </Link>
