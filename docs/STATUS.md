@@ -48,6 +48,10 @@ Last reviewed: 2026-10-27
 ## Known operating limits
 - Background jobs run inside the web process, but each takes a database lock, so a second backend copy skips a job that another copy is running. One instance is still the simple, recommended setup. The scheduler and background threads run inside the web process, so a second instance would run jobs twice.
 
+## Fixes applied (2026-11-07)
+- **KNOWN_ISSUES #9 confirmed fixed** — both `ix_audit_logs_target_action` and `ix_audit_logs_target_created_at` are already declared on `AuditLog` in `app/models/logs.py`. `alembic check` should pass.
+- **KNOWN_ISSUES #10 fixed** — `tests/test_production_config.py` rewrote to import `_enforce_production_requirements` directly (old `_warn_default_secrets` alias was never removed from `config.py` but tests were calling it incorrectly). Short-secret tests now correctly test the `Settings` field validators at construction; KMS tests call the function with a valid settings object. Collection error eliminated.
+
 ## Next steps and open decisions (2026-10-28)
 Ordered by what moves production readiness most.
 

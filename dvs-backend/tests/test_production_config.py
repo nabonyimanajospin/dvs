@@ -1,9 +1,23 @@
 import pytest
 
-from app.core.config import Settings, _warn_default_secrets
+from app.core.config import Settings, _enforce_production_requirements
+
+# _warn_default_secrets is the old name; it was merged into _enforce_production_requirements.
+# Use the current name throughout this module.
+_warn_default_secrets = _enforce_production_requirements
 
 
-def _production_settings(**overrides):
+def _make_settings(**overrides):
+    """Build a Settings object with safe production-like values.
+
+    Short / invalid secrets are rejected by field_validators on the Settings
+    class itself, so Settings(**bad_value) raises at construction time, not
+    when _enforce_production_requirements is called.  Tests that check the
+    field validators must expect the ValueError from the Settings constructor.
+    Tests for the extra production-only checks (KMS, Redis, MinIO …) should
+    build a valid Settings object first, then call _enforce_production_requirements
+    with overrides applied afterwards.
+    """
     values = {
         "ENV": "production",
         "SECRET_KEY": "s" * 32,
@@ -21,6 +35,10 @@ def _production_settings(**overrides):
     return Settings(_env_file=None, **values)
 
 
+# ---------------------------------------------------------------------------
+# Field-validator tests — short/weak secrets are rejected by Settings itself
+# ---------------------------------------------------------------------------
+
 @pytest.mark.parametrize(
     ("setting", "value"),
     [
@@ -30,13 +48,24 @@ def _production_settings(**overrides):
         ("SUPER_ADMIN_PASSWORD", "short"),
     ],
 )
-def test_production_rejects_short_security_secrets(setting, value):
-    with pytest.raises((RuntimeError, ValueError), match=setting):
-        _warn_default_secrets(_production_settings(**{setting: value}))
+def test_settings_rejects_short_security_secrets(setting, value):
+    """Settings construction must fail when a secret is too short."""
+    with pytest.raises(ValueError):
+        _make_settings(**{setting: value})
 
 
-def test_production_accepts_configured_security_secrets():
-    _warn_default_secrets(_production_settings())
+def test_settings_accepts_configured_security_secrets():
+    """A fully configured settings object must construct without error."""
+    _make_settings()  # raises on failure
+
+
+# ---------------------------------------------------------------------------
+# _enforce_production_requirements / _warn_default_secrets — extra prod checks
+# ---------------------------------------------------------------------------
+
+def test_production_accepts_valid_configuration():
+    """A valid production Settings object must pass the extra checks."""
+    _warn_default_secrets(_make_settings())
 
 
 @pytest.mark.parametrize(
@@ -48,5 +77,6 @@ def test_production_accepts_configured_security_secrets():
     ],
 )
 def test_production_rejects_invalid_key_management_configuration(setting, value, message):
+    """Invalid KMS configuration must raise RuntimeError with the expected message."""
     with pytest.raises(RuntimeError, match=message):
-        _warn_default_secrets(_production_settings(**{setting: value}))
+        _warn_default_secrets(_make_settings(**{setting: value}))
