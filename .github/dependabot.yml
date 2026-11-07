@@ -1,9 +1,11 @@
 version: 2
+# Version updates arrive monthly, one grouped pull request per ecosystem. Known vulnerabilities are caught sooner:
+# CI runs pip-audit and npm audit on every push.
 updates:
   - package-ecosystem: pip
     directory: /dvs-backend
     schedule:
-      interval: weekly
+      interval: monthly
     open-pull-requests-limit: 5
     # Major jumps (for example TypeScript 5 to 7) are upgraded by hand, one at a time, with
     # the full test run, instead of arriving as automatic pull requests.
@@ -16,7 +18,7 @@ updates:
   - package-ecosystem: npm
     directory: /dvs-frontend
     schedule:
-      interval: weekly
+      interval: monthly
     open-pull-requests-limit: 5
     # Major jumps (for example TypeScript 5 to 7) are upgraded by hand, one at a time, with
     # the full test run, instead of arriving as automatic pull requests.
