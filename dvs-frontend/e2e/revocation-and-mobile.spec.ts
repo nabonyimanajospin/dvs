@@ -227,9 +227,9 @@ test.describe("phone width (375px)", () => {
     });
     await page.goto("/verify/KLI-CRT-2026-0001");
     const card = page.getByRole("article");
-    await expect(card.getByRole("heading", { name: "This document is genuine." })).toBeVisible();
+    await expect(card.getByRole("heading", { name: "This record is genuine." })).toBeVisible();
     await expect(card.getByText("How we know")).toBeVisible();
-    await expect(card.getByText(/digital signature, and the PDF is identical/)).toBeVisible();
+    await expect(card.getByText(/official PDF stored with this record is unchanged/)).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow).toBeLessThanOrEqual(0);
   });

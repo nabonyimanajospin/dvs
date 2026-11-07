@@ -260,6 +260,7 @@ function VerifyDetailPageContent() {
         <VerificationResultCard
           data={data}
           onOpenQrModal={() => setIsQrModalOpen(true)}
+          lookedUp
         />
 
         {/* Department mismatch warning */}

@@ -418,6 +418,12 @@ def verify_document_otp(
 
 class ConfirmHolderRequest(BaseModel):
     name: str = Field(min_length=2, max_length=200)
+    grade: str | None = Field(default=None, max_length=80)
+
+
+def _same_grade(printed: str, recorded: str) -> bool:
+    """Capitals and spacing are ignored; anything else (B against B+, Credit against Distinction) is a difference."""
+    return " ".join(printed.split()).casefold() == " ".join(recorded.split()).casefold()
 
 
 @router.post("/{public_document_id:path}/confirm-holder")
@@ -427,12 +433,16 @@ def confirm_holder_name(
     request: Request,
     db: Session = Depends(get_db),
 ):
-    """Does the name printed on a paper match the official record? Answers yes or no, never the name.
+    """Do the name (and, if given, the grade) printed on a paper match the official record? Yes or no, never the record.
 
     A fake paper can carry a genuine QR code or ID, and scanning it shows the real record. This lets the person
     holding the paper check that the name on it is the one on the record, without the record being revealed.
     Same words in another order, capitals and accents are ignored; a missing or different name is a no.
     An unknown or unfinished document also answers no, so it cannot be used to find out which IDs exist.
+
+    The grade is answered only when the name matches, so the record's grade, which is otherwise behind a code or PIN,
+    cannot be guessed by someone who does not even know whose document it is. ``grade_matches`` is null when it was not
+    asked, not answered, or the record has no grade.
     """
     from app.services.certificate_match import compare_names
 
@@ -445,7 +455,11 @@ def confirm_holder_name(
         Document.status != DocumentStatus.pending_approval,
     ).first()
     matches = bool(row) and compare_names(body.name, row.holder_name)[0] == "same"
-    return success_response(data={"matches": matches}, request_id=getattr(request.state, "request_id", None))
+    data: dict = {"matches": matches}
+    if body.grade is not None and body.grade.strip():
+        recorded = (row.grade_class or "").strip() if matches else ""
+        data["grade_matches"] = _same_grade(body.grade, recorded) if recorded else None
+    return success_response(data=data, request_id=getattr(request.state, "request_id", None))
 
 
 @router.get("/{public_document_id:path}", response_model=ApiResponse[VerificationResponse])

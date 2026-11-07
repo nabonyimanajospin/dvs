@@ -28,6 +28,16 @@ import { verifyHref, type VerifyData } from "@/lib/services/verification";
 type VerificationResultCardProps = {
   data: VerifyData;
   onOpenQrModal?: () => void;
+  /** Set when the record was looked up by its number (typed, scanned or opened from a link), not by uploading a file. */
+  lookedUp?: boolean;
+};
+
+// A scan or a typed number finds the record; it cannot read the paper someone is holding. Saying "this document is
+// genuine" there invites trusting a fake paper that carries a copied QR code, so the wording is about the record.
+const LOOKED_UP_VERIFIED = {
+  title: "This record is genuine.",
+  description:
+    "It was issued by the institution named below and has not been changed since. Looking it up cannot check the paper in your hand, so compare your paper with the details on this page.",
 };
 
 type Tone = "success" | "danger" | "warning" | "neutral" | "info";
@@ -176,16 +186,20 @@ function formatDate(value: string | null | undefined) {
   return parsed.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
 }
 
-export default function VerificationResultCard({ data, onOpenQrModal }: VerificationResultCardProps) {
+export default function VerificationResultCard({ data, onOpenQrModal, lookedUp = false }: VerificationResultCardProps) {
   const [copied, setCopied] = useState(false);
   const [showTechDetails, setShowTechDetails] = useState(false);
 
   const fileDiffers = data.status === "TAMPERED" && data.file_differs === true;
+  const isVerified = data.status === "VERIFIED";
   const baseConfig = STATUS_CONFIG[data.status] || STATUS_CONFIG["NOT_FOUND"];
-  const config = fileDiffers ? { ...baseConfig, ...FILE_DIFFERS_CONFIG } : baseConfig;
+  const config = fileDiffers
+    ? { ...baseConfig, ...FILE_DIFFERS_CONFIG }
+    : isVerified && lookedUp
+      ? { ...baseConfig, ...LOOKED_UP_VERIFIED }
+      : baseConfig;
   const StatusIcon = config.icon;
   const tone = TONE_STYLES[config.tone];
-  const isVerified = data.status === "VERIFIED";
 
   const permalink =
     typeof window !== "undefined"
@@ -213,9 +227,13 @@ export default function VerificationResultCard({ data, onOpenQrModal }: Verifica
   // One honest sentence about what was actually compared, in place of a score.
   const howWeKnow =
     isVerified && data.signature_verified === true
-      ? data.has_pdf === true
-        ? "We checked the institution's digital signature, and the PDF is identical to the copy the institution registered."
-        : "We checked the institution's digital signature on this record, and it is valid."
+      ? lookedUp
+        ? data.has_pdf === true
+          ? "We checked the institution's digital signature, and the official PDF stored with this record is unchanged. That is the institution's copy, not the paper you are holding."
+          : "We checked the institution's digital signature on this record, and it is valid. That does not check the paper you are holding."
+        : data.has_pdf === true
+          ? "We checked the institution's digital signature, and the PDF is identical to the copy the institution registered."
+          : "We checked the institution's digital signature on this record, and it is valid."
       : null;
 
   // The issuer's own words are worth showing for a withdrawal; the system's stock sentence is not.

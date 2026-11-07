@@ -183,6 +183,48 @@ def test_confirming_the_name_on_a_paper_answers_yes_or_no_and_never_the_name(mon
         app.dependency_overrides.clear()
 
 
+def test_the_grade_on_a_paper_is_checked_only_once_the_name_matches(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    from fastapi.testclient import TestClient
+
+    from app.api.v1.endpoints import verification as verification_endpoints
+    from app.main import app
+
+    state = {"row": SimpleNamespace(holder_name="Aline Mukamana", grade_class="Second Class Upper")}
+    db = MagicMock()
+    query = MagicMock()
+    query.filter.return_value = query
+    query.first.side_effect = lambda: state["row"]
+    db.query.return_value = query
+
+    def _gen():
+        yield db
+
+    monkeypatch.setattr(verification_endpoints._confirm_holder_limiter, "allow_request", lambda key: True)
+    app.dependency_overrides[verification_endpoints.get_db] = _gen
+    try:
+        with TestClient(app) as client:
+            def ask(name, grade):
+                response = client.post(
+                    "/api/v1/verification/KLI-CRT-2026-0001/confirm-holder", json={"name": name, "grade": grade}
+                )
+                assert "Second Class Upper" not in response.text
+                return response.json()["data"]
+
+            assert ask("Aline Mukamana", "second  class UPPER") == {"matches": True, "grade_matches": True}
+            assert ask("Aline Mukamana", "First Class") == {"matches": True, "grade_matches": False}
+            # A wrong name gets no answer about the grade, even a right one.
+            assert ask("Someone Else", "Second Class Upper") == {"matches": False, "grade_matches": None}
+            assert ask("Aline Mukamana", "  ") == {"matches": True}  # an empty grade was not asked
+
+            state["row"] = SimpleNamespace(holder_name="Aline Mukamana", grade_class=None)
+            assert ask("Aline Mukamana", "Distinction") == {"matches": True, "grade_matches": None}
+    finally:
+        app.dependency_overrides.clear()
+
+
 def _stamped(text: str, document_id: str = "KLI-CRT-2026-001204") -> bytes:
     """A certificate with the given words, stamped the way DDVS stamps it (QR, ID, watermark)."""
     from app.services.pdf_embed import embed_qr_in_pdf

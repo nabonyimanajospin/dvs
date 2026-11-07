@@ -39,7 +39,7 @@ test("a replaced document says so and leads to the corrected one", async ({ page
 
   await page.getByRole("link", { name: "Check the new document" }).click();
   await expect(page).toHaveURL(new RegExp(`/verify/${NEW_ID}\\?via=id$`));
-  await expect(page.getByRole("heading", { name: "This document is genuine." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "This record is genuine." })).toBeVisible();
 
   // Opened directly (a printed QR code or a shared link), then followed from the page.
   expect(asked).toContain(`/api/v1/verification/${OLD_ID}?via=link`);
@@ -51,7 +51,7 @@ test("a typed ID is recorded as typed", async ({ page }) => {
   await page.goto("/verify");
   await page.getByRole("textbox", { name: "Document ID" }).fill(NEW_ID);
   await page.getByRole("button", { name: "Verify", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "This document is genuine." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "This record is genuine." })).toBeVisible();
   expect(asked).toContain(`/api/v1/verification/${NEW_ID}?via=id`);
 });
 
@@ -73,5 +73,5 @@ test("a re-saved copy of a real document is explained plainly, with a check by n
 
   await page.getByRole("link", { name: "Check this document by its number" }).click();
   await expect(page).toHaveURL(new RegExp(`/verify/${OLD_ID}\\?via=id$`));
-  await expect(page.getByRole("heading", { name: "This document is genuine." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "This record is genuine." })).toBeVisible();
 });

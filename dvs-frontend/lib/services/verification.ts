@@ -131,13 +131,20 @@ export async function verifyDocumentOtp(documentId: string, code: string, challe
   return res.data;
 }
 
-/** Does the name printed on a paper match the official record? Yes or no; the record is never shown. */
-export async function confirmHolderName(documentId: string, name: string): Promise<boolean> {
-  const res = await apiFetch<ApiEnvelope<{ matches: boolean }>>(`/verification/${encodeURIComponent(documentId)}/confirm-holder`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name }),
-  });
+/** The answer about a paper: the name, and the grade when one was asked. `gradeMatches` is null when the grade
+ * was not answered (the name did not match, or the record has no grade). */
+export type PaperCheck = { matches: boolean; gradeMatches?: boolean | null };
+
+/** Do the name, and the grade if given, printed on a paper match the official record? Yes or no; the record is never shown. */
+export async function confirmPaper(documentId: string, name: string, grade?: string): Promise<PaperCheck> {
+  const res = await apiFetch<ApiEnvelope<{ matches: boolean; grade_matches?: boolean | null }>>(
+    `/verification/${encodeURIComponent(documentId)}/confirm-holder`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(grade ? { name, grade } : { name }),
+    },
+  );
   if (!res.success) throw new Error(res.error?.message || "The check could not be done.");
-  return res.data.matches;
+  return { matches: res.data.matches, gradeMatches: res.data.grade_matches };
 }
