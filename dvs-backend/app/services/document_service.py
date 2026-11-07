@@ -20,6 +20,7 @@ from app.services.email_service import (
     send_document_pending_approval_admin_notice,
     send_document_revoked_holder_notice,
 )
+from app.services.document_register import issuance_metadata
 from app.services.evidence_metadata import metadata_canonical_hash, validate_metadata
 from app.services.file_integrity import sha256_bytes
 from app.services.image_pdf import ensure_pdf_bytes, stored_pdf_name
@@ -488,7 +489,7 @@ def create_document_record(
         target_id=public_id,
         actor_user_id=actor.id,
         actor_role=actor.role.value,
-        metadata={"institution_id": str(actor.institution_id), "status": status.value},
+        metadata={"institution_id": str(actor.institution_id), "status": status.value, **issuance_metadata(signature)},
     )
     if commit:
         try:
@@ -710,6 +711,7 @@ def approve_document_record(
         metadata={
             "institution_id": str(row.institution_id),
             **({"reason": admin_reason.strip()} if is_super_admin else {}),
+            **issuance_metadata(row.signature),
         },
     )
 

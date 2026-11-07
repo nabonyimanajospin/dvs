@@ -11,8 +11,11 @@ from app.core.security import hash_password
 from app.models.document import Document
 from app.models.enums import DocumentStatus, InstitutionStatus, UserRole
 from app.models.institution import Institution
+from app.models.logs import AuditLog
 from app.models.student import Student
 from app.models.user import User
+from app.services.audit import write_audit_log
+from app.services.document_register import issuance_metadata
 from app.services.evidence_metadata import metadata_canonical_hash
 from app.services.refresh_session_service import revoke_user_sessions
 from app.services.signing import (
@@ -302,6 +305,25 @@ def seed_demo_data(db: Session) -> None:
             except Exception as e:
                 import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
                 pass
+
+        # The daily register check expects every signed document to have a matching issuance entry in the audit trail.
+        if doc is not None and doc.signature:
+            fingerprint = issuance_metadata(doc.signature)
+            recorded = db.query(AuditLog.id).filter(
+                AuditLog.action == "document.create",
+                AuditLog.target_id == doc.public_document_id,
+                AuditLog.metadata_json.contains(fingerprint["signature_sha256"]),
+            ).first()
+            if recorded is None:
+                write_audit_log(
+                    db,
+                    action="document.create",
+                    target_type="document",
+                    target_id=doc.public_document_id,
+                    actor_user_id=admin_user.id,
+                    actor_role=UserRole.institution_admin.value,
+                    metadata={"institution_id": str(rtb.id), "status": "active", "demo_seed": True, **fingerprint},
+                )
 
         db.commit()
         invalidate_public_institutions()

@@ -17,6 +17,7 @@ ALLOWED = {
     ("services/admin_service.py", "docs = db.query(Document).filter(Document.institution_id == institution_id).all()"): "institution removal must clean files of every row",
     ("services/admin_service.py", "has_documents = db.query(Document).filter(Document.institution_id == institution_id).first()"): "foreign keys: an institution with any row, deleted or not, cannot be removed",
     ("services/admin_service.py", "rows = ( db.query(Document.public_document_id) .filter(Document.institution_id == institution_id) .all() )"): "cache invalidation covers every row",
+    ("services/document_register.py", "signed = db.query(Document.public_document_id, Document.signature).filter(Document.signature.isnot(None))"): "the forgery check covers every signed row, including one hidden by marking it deleted",
     ("services/document_service.py", "if db.query(Document).filter(Document.public_document_id == public_id).first():"): "document ids are globally unique in the database, deleted or not",
     ("services/document_service.py", "row = db.query(Document).filter(*filters).with_for_update().first()"): "`filters` list already contains the deleted_at condition",
     ("services/document_service.py", "row = ( db.query(Document) .filter(Document.public_document_id == item[\"public_document_id\"])"): "cache invalidation after approval",

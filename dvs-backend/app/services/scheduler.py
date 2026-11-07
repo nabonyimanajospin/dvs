@@ -244,13 +244,17 @@ def _job_expire_documents() -> None:
 
 @_single_instance("audit_check")
 def _job_audit_check() -> None:
-    """Verify the audit chain, compare it with yesterday's anchor, and record a new one (daily)."""
+    """Verify the audit chain, compare it with yesterday's anchor, record a new one, and check that every signed
+    document has a matching issuance entry (daily)."""
     try:
         from app.services.audit_anchor import check_audit_chain_and_anchor
+        from app.services.document_register import check_document_register
 
         with _job_session() as db:
             outcome = check_audit_chain_and_anchor(db)
             logger.info("Audit check: %s (%d entries)", "clean" if outcome["ok"] else "PROBLEM FOUND", outcome["entries"])
+            register = check_document_register(db)
+            logger.info("Document register check: %s (%d signed)", "clean" if register["ok"] else "PROBLEM FOUND", register["checked"])
     except Exception:
         logger.exception("Audit check job failed")
 
