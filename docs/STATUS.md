@@ -4,14 +4,15 @@ This is the one place that says what has been proven. It deliberately has no per
 An item moves to "Proven" only when someone ran it and wrote down the date and result.
 Older readiness reports are in [archive](archive/).
 
-Last reviewed: 2026-10-27
+Last reviewed: 2026-11-07
 
 ## Proven
 | Item | Evidence |
 |------|----------|
-| Lint (`ruff check app`) | passes, 2026-10-21 |
-| Backend tests against a real PostgreSQL | 1167 passed, 0 skipped, 80.1% line coverage, 2026-10-27 (CI enforces a 75% floor) |
-| Frontend lint, types and unit tests | 117 unit tests pass, lint and `tsc` clean, 2026-10-27. (The production build was last run on 2026-10-21; CI builds it on every push) |
+| Lint (`ruff check app`) | passes, 2026-11-07 |
+| Backend tests against a real PostgreSQL | 1227 passed, 0 failed, 0 skipped, 2026-11-07, on a freshly set-up PC (PostgreSQL 16, separate `dvs_test` database). Earlier: 1167 passed, 80.1% line coverage, 2026-10-27 (CI enforces a 75% floor) |
+| Frontend lint, types and unit tests | 132 unit tests pass, lint and `tsc` clean, 2026-11-07. (The production build is not run locally; CI builds it on every push) |
+| Verify-page browser specs (paper check, replaced and re-saved documents, phone widths) | 34 passed on desktop and phone sizes in installed Chrome, 2026-11-07 |
 | Browser specs, desktop and phone | 2026-10-27, against the dev server on a slow PC: 104 passed, 15 skipped by design (desktop-only checks on phone). Three failed on the first run: one was a real, expected change (the admin sidebar gained an item; test updated) and two passed when rerun alone (slow dev server). CI runs the same specs against a production build with retries |
 | Production images build and the stack is checked in CI | `stack-smoke` job starts the production Docker Compose stack and runs `scripts/stack_smoke_test.py` (new 2026-10-21; confirm green on GitHub). Found and fixed on the way: the backend image lacked the `scripts` folder its own start-up needs, MinIO's health check used a tool the image may not have, and the backend trusted forwarded headers from any address |
 | Audit trail cut-off detection and no duplicate background jobs | Daily anchor check (`app/services/audit_anchor.py`) and a database lock per job (`scheduler.py`), covered by `tests/test_audit_anchor.py` and `tests/test_scheduler_lock.py`, 2026-10-21. On the dev database it reports an old break at audit entry 94 (written 22 September, when hashing changed), not something new |
@@ -47,10 +48,6 @@ Last reviewed: 2026-10-27
 
 ## Known operating limits
 - Background jobs run inside the web process, but each takes a database lock, so a second backend copy skips a job that another copy is running. One instance is still the simple, recommended setup. The scheduler and background threads run inside the web process, so a second instance would run jobs twice.
-
-## Fixes applied (2026-11-07)
-- **KNOWN_ISSUES #9 confirmed fixed** — both `ix_audit_logs_target_action` and `ix_audit_logs_target_created_at` are already declared on `AuditLog` in `app/models/logs.py`. `alembic check` should pass.
-- **KNOWN_ISSUES #10 fixed** — `tests/test_production_config.py` rewrote to import `_enforce_production_requirements` directly (old `_warn_default_secrets` alias was never removed from `config.py` but tests were calling it incorrectly). Short-secret tests now correctly test the `Settings` field validators at construction; KMS tests call the function with a valid settings object. Collection error eliminated.
 
 ## Next steps and open decisions (2026-10-28)
 Ordered by what moves production readiness most.
@@ -90,4 +87,10 @@ A review of the proposal against the code raised a worry that grades could be ch
 * **How each check was made** (typed ID, the scanner in the page, an opened link or printed QR code, a PDF upload, or an access key) is recorded and shown in the institution's verification history and export. Printed QR codes are unchanged.
 * **A re-saved PDF gets a plain answer.** A file that names a real document but is not the issued file (edited, or only re-saved or compressed by a messaging app) is still not confirmed, but the page now says why and offers a check by ID.
 
-Known and unchanged: someone holding both the database and an institution's signing key could still forge a document; that is why keys are kept encrypted and a dedicated key store is recommended for production.
+Known and unchanged: someone holding both the database and an institution's signing key could still forge a document; that is why keys are kept encrypted and a dedicated key store is recommended for production. (Narrowed on 2026-11-07, below.)
+
+## Checks of a paper, and forgeries with a stolen key, 2026-11-07
+An outside AI review (scored 82/100) was checked against the code. Several points came from `KNOWN_ISSUES.md` rows that had not been updated after their fixes; each row now states its evidence. Its proposed change (a keyed tag in the QR link) was not adopted: a copied QR code carries a valid tag for the real record, so a fake paper would still pass, and a phone cannot read the printed text. It had also loosened `tests/test_production_config.py` (issue 10 was not a bug); the original was restored. What changed instead:
+* **A lookup says what it checked.** A check by number, QR code or link now says "This record is genuine" and that it cannot check the paper in your hand. "This document is genuine" is kept for a PDF upload, which does compare the file.
+* **The grade on a paper can be checked.** Next to the printed name, the holder's grade can be typed; the answer is only yes or no, and it is given only when the name matches, so the grade (otherwise behind a code or PIN) cannot be guessed for an unknown holder.
+* **Documents signed outside DDVS are reported.** Each signing audit entry now records a fingerprint of the signature, and the daily audit job checks every signed document against them (`app/services/document_register.py`). A document added to the database, or re-signed, with a stolen signing key is reported to the platform administrator unless the attacker also holds `AUDIT_HMAC_KEY`. Documents issued before this change are checked for an issuance entry only.
