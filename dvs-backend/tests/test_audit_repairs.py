@@ -1,4 +1,4 @@
-"""Regression evidence for docs/PROJECT-AUDIT.md (September 15).
+"""Regression evidence for the September 15 project audit (that report is now only in the git history).
 
 HTTP authorization uses real SQLite rows; external object bytes are controlled.
 PostgreSQL concurrency and real PDF parsing run separately in integration/.

@@ -109,7 +109,8 @@ app/
 pytest
 ```
 
-Currently **179** tests covering verification, maker–checker, auth, and hardened controls.
+About 1,230 tests cover verification, maker–checker, auth, and the hardened controls. The database tests need
+`TEST_DATABASE_URL` pointing at a database whose name ends in `test`; without it they are skipped. See `docs/STATUS.md` for the latest results.
 
 ---
 

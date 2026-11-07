@@ -2,7 +2,7 @@
 
 This is the one place that says what has been proven. It deliberately has no percentage.
 An item moves to "Proven" only when someone ran it and wrote down the date and result.
-Older readiness reports are in [archive](archive/).
+Older audits and readiness reports were removed on 2026-11-07; they remain in the git history.
 
 Last reviewed: 2026-11-07
 

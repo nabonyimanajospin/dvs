@@ -3,7 +3,7 @@
 **Correct project name:** Digital Document Verification System (DDVS)
 **Project:** Digital Document Verification System (DDVS)
 **Status:** Living document — updated as the system evolves  
-**Audit status:** see [docs/SYSTEM-AUDIT.md](./docs/SYSTEM-AUDIT.md) for E1–H9 finding-by-finding status.
+**Current status:** see [docs/STATUS.md](./docs/STATUS.md) for what is proven and what is next.
 
 ---
 

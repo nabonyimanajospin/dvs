@@ -8,7 +8,7 @@ router = ast.parse((endpoints.parent / "router.py").read_text(encoding="utf-8-si
 prefixes = {}
 for node in ast.walk(router):
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "include_router":
-        prefixes[node.args[0].value.id] = next(ast.literal_eval(k.value) for k in node.keywords if k.arg == "prefix")
+        prefixes[node.args[0].value.id] = next((ast.literal_eval(k.value) for k in node.keywords if k.arg == "prefix"), "")
 
 rows = []
 for file in sorted(endpoints.glob("*.py")):
