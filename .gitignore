@@ -68,3 +68,6 @@ dvs-backend/refactor.py
 
 # Ports run-dev.bat chose on this PC
 .ddvs-dev-ports.json
+
+# Personal study guide, kept on this PC only
+MY-GUIDE.md
