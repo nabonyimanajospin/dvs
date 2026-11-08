@@ -1,9 +1,10 @@
 "use client";
 
-import { PanelLeftClose, PanelLeftOpen, ShieldCheck } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 
 import { useAdminAuth } from "@/lib/admin-auth";
 import { adminTabHref, getAdminNavGroups } from "@/lib/admin-nav";
+import SidebarPinButton from "@/components/SidebarPinButton";
 import { useCollapsibleSidebar } from "@/lib/hooks/useCollapsibleSidebar";
 
 type AdminSidebarProps = {
@@ -45,17 +46,7 @@ export default function AdminSidebar({ activeTab }: AdminSidebarProps) {
               <p className="truncate text-xs text-slate-500">Platform workspace</p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={togglePinned}
-            aria-label={isPinned ? "Unpin expanded navigation" : "Pin expanded navigation"}
-            aria-expanded={isExpanded}
-            aria-controls="admin-console-navigation"
-            title={isPinned ? "Unpin navigation" : "Keep navigation expanded"}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
-          >
-            {isExpanded ? <PanelLeftClose className="h-4 w-4" aria-hidden="true" /> : <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />}
-          </button>
+          <SidebarPinButton isPinned={isPinned} isExpanded={isExpanded} controls="admin-console-navigation" onToggle={togglePinned} />
         </div>
 
         <nav id="admin-console-navigation" aria-label="Administration" className="space-y-3">

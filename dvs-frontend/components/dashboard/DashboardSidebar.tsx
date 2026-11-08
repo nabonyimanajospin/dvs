@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 
 import { getDashboardNavItems, isDashboardNavActive } from "@/lib/permissions";
 import { getEffectiveRole } from "@/lib/services/auth";
+import SidebarPinButton from "@/components/SidebarPinButton";
 import { useCollapsibleSidebar } from "@/lib/hooks/useCollapsibleSidebar";
 import { useInstitutionSettings } from "@/lib/hooks/useInstitutionSettings";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
@@ -22,8 +23,6 @@ import {
   BarChart3,
   UserCheck,
   Layers,
-  PanelLeftClose,
-  PanelLeftOpen,
   type LucideIcon,
 } from "lucide-react";
 
@@ -74,17 +73,7 @@ export default function DashboardSidebar() {
           <p className={`truncate px-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500 ${isExpanded ? "" : "sr-only"}`}>
             Institution Portal
           </p>
-          <button
-            type="button"
-            onClick={togglePinned}
-            aria-label={isPinned ? "Unpin expanded navigation" : "Pin expanded navigation"}
-            aria-expanded={isExpanded}
-            aria-controls="institution-dashboard-navigation"
-            title={isPinned ? "Unpin navigation" : "Keep navigation expanded"}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
-          >
-            {isExpanded ? <PanelLeftClose className="h-4 w-4" aria-hidden="true" /> : <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />}
-          </button>
+          <SidebarPinButton isPinned={isPinned} isExpanded={isExpanded} controls="institution-dashboard-navigation" onToggle={togglePinned} />
         </div>
 
         <nav id="institution-dashboard-navigation" aria-label="Dashboard sections" className="space-y-0.5">

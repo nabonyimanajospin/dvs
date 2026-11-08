@@ -39,7 +39,7 @@ test("the platform report shows every institution's figures and downloads the ch
 
   await page.goto("/admin?tab=reports");
   await expect(page.getByRole("heading", { name: "Platform report" })).toBeVisible();
-  await expect(page.getByText("Approved institutions").first()).toBeVisible();
+  await expect(page.getByText("Approved institutions", { exact: true }).filter({ visible: true }).first()).toBeVisible();
   await expect(page.getByText("Checks that raised a warning")).toBeVisible();
   await expect(page.getByRole("heading", { name: "How the checks came out" })).toBeVisible();
   await expect(page.getByText("Diploma")).toBeVisible(); // readable type names, not "DIP"

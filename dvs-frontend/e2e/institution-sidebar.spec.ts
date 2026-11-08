@@ -1,95 +1,88 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
-test("institution sidebar collapses to an accessible rail and can stay pinned open", async ({ page, isMobile }) => {
-  test.skip(isMobile, "Desktop sidebar is replaced by the mobile dashboard navigation.");
+const INSTITUTION_ADMIN = {
+  id: "test-institution-admin",
+  email: "admin@example.test",
+  role: "institution_admin",
+  institution_id: "test-institution",
+  terms_agreed: true,
+  must_change_password: false,
+};
 
-  await page.context().addCookies([
-    { name: "access_token", value: "test.access.token", url: "http://localhost:3000" },
-  ]);
-
+async function signInAs(page: Page, user: Record<string, unknown>) {
+  await page.context().addCookies([{ name: "access_token", value: "test.access.token", url: "http://localhost:3000" }]);
   await page.route("**/api/v1/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (path.endsWith("/auth/me")) {
-      return route.fulfill({
-        json: {
-          success: true,
-          data: {
-            id: "test-institution-admin",
-            email: "admin@example.test",
-            role: "institution_admin",
-            institution_id: "test-institution",
-            terms_agreed: true,
-            must_change_password: false,
-          },
-        },
-      });
-    }
+    if (path.endsWith("/auth/me")) return route.fulfill({ json: { success: true, data: user } });
+    if (path.includes("/admin/institutions/")) return route.fulfill({ json: { success: true, data: [] } });
     return route.fulfill({ status: 503, json: { success: false } });
   });
+}
 
-  // Below 1280px wide the menu starts as a collapsed rail.
-  await page.setViewportSize({ width: 1100, height: 800 });
+test("institution sidebar opens while the pointer is over it, closes when it leaves, and a click never holds it open", async ({ page, isMobile }) => {
+  test.skip(isMobile, "Desktop sidebar is replaced by the mobile dashboard navigation.");
+  await signInAs(page, INSTITUTION_ADMIN);
+  await page.setViewportSize({ width: 1400, height: 900 }); // wide screen: still starts as the rail
   await page.goto("/dashboard");
 
   const sidebar = page.locator("aside").filter({ has: page.getByRole("navigation", { name: "Dashboard sections" }) });
   const nav = page.getByRole("navigation", { name: "Dashboard sections" });
-  const documentsLink = nav.getByRole("link", { name: "All Credentials" });
-  const toggle = sidebar.getByRole("button", { name: "Pin expanded navigation" });
-
-  await expect(documentsLink).toHaveAttribute("title", "All Credentials");
   await expect(sidebar).toHaveCSS("width", "72px");
+  await expect(nav.getByRole("link", { name: "All Credentials" })).toHaveAttribute("title", "All Credentials");
 
   await sidebar.hover();
   await expect(sidebar).toHaveCSS("width", "240px");
-  await expect(documentsLink).toBeVisible();
-  await page.mouse.move(500, 100);
+  await page.mouse.move(900, 400);
   await expect(sidebar).toHaveCSS("width", "72px");
 
-  await toggle.focus();
-  await page.keyboard.press("Enter");
-  await expect(sidebar.getByRole("button", { name: "Unpin expanded navigation" })).toHaveAttribute("aria-expanded", "true");
-  await page.locator("body").click({ position: { x: 500, y: 100 } });
-  await expect(sidebar).toHaveCSS("width", "240px");
+  // Click a link, then move away: the clicked link must not keep the menu open on the next page.
+  await sidebar.hover();
+  await nav.getByRole("link", { name: "All Credentials" }).click();
+  await expect(page).toHaveURL(/\/dashboard\/documents/);
+  await page.mouse.move(900, 400);
+  await expect(sidebar).toHaveCSS("width", "72px");
 });
 
-test("a new visitor on a wide screen sees the labelled menu, and the choice is remembered", async ({ page, isMobile }) => {
+test("the pin button keeps the sidebar open on every page, and a second click closes it at once", async ({ page, isMobile }) => {
   test.skip(isMobile, "Desktop sidebar is replaced by the mobile dashboard navigation.");
-
-  await page.context().addCookies([
-    { name: "access_token", value: "test.access.token", url: "http://localhost:3000" },
-  ]);
-  await page.route("**/api/v1/**", async (route) => {
-    const path = new URL(route.request().url()).pathname;
-    if (path.endsWith("/auth/me")) {
-      return route.fulfill({
-        json: {
-          success: true,
-          data: {
-            id: "test-institution-admin",
-            email: "admin@example.test",
-            role: "institution_admin",
-            institution_id: "test-institution",
-            terms_agreed: true,
-            must_change_password: false,
-          },
-        },
-      });
-    }
-    return route.fulfill({ status: 503, json: { success: false } });
-  });
-
-  await page.setViewportSize({ width: 1400, height: 900 });
+  await signInAs(page, INSTITUTION_ADMIN);
+  await page.setViewportSize({ width: 1200, height: 900 });
   await page.goto("/dashboard");
   const sidebar = page.locator("aside").filter({ has: page.getByRole("navigation", { name: "Dashboard sections" }) });
 
-  // First visit on a wide screen: expanded without hovering.
+  await sidebar.hover();
+  await sidebar.getByRole("button", { name: "Keep navigation open" }).click();
+  await page.mouse.move(900, 400);
+  await expect(sidebar).toHaveCSS("width", "240px");
+  await page.goto("/dashboard/documents"); // still pinned on another page
   await expect(sidebar).toHaveCSS("width", "240px");
 
-  // Unpin it; the choice survives a reload even on this wide screen.
-  await sidebar.getByRole("button", { name: "Unpin expanded navigation" }).click();
-  await page.locator("body").click({ position: { x: 700, y: 300 } }); // leave the menu: no hover, no focus
+  const collapse = sidebar.getByRole("button", { name: "Collapse navigation" });
+  await expect(collapse).toHaveAttribute("aria-pressed", "true");
+  await collapse.click(); // the pointer is still over the menu: it closes anyway
   await expect(sidebar).toHaveCSS("width", "72px");
   await page.reload();
+  await expect(sidebar).toHaveCSS("width", "72px");
+});
+
+test("the admin console sidebar behaves the same way", async ({ page, isMobile }) => {
+  test.skip(isMobile, "Desktop sidebar is replaced by the mobile admin navigation.");
+  await signInAs(page, { ...INSTITUTION_ADMIN, id: "test-super", role: "super_admin", institution_id: null });
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto("/admin");
+
+  const sidebar = page.locator("aside").filter({ has: page.getByRole("navigation", { name: "Administration", exact: true }) });
+  await expect(sidebar).toHaveCSS("width", "72px");
+  await sidebar.hover();
+  await expect(sidebar).toHaveCSS("width", "240px");
+  await page.mouse.move(900, 400);
+  await expect(sidebar).toHaveCSS("width", "72px");
+
+  await sidebar.hover();
+  await sidebar.getByRole("button", { name: "Keep navigation open" }).click();
+  await page.mouse.move(900, 400);
+  await expect(sidebar).toHaveCSS("width", "240px");
+  await sidebar.getByRole("button", { name: "Collapse navigation" }).click();
   await expect(sidebar).toHaveCSS("width", "72px");
 });
 
