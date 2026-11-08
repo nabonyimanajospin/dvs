@@ -311,10 +311,27 @@ def payment_setup_status() -> dict:
         missing.append({"setting": "BILLING_MOMO_NUMBER or BILLING_BANK_ACCOUNT", "what": "A mobile-money number or a bank account to pay into."})
     if not real(settings.BILLING_COMPANY_TIN):
         missing.append({"setting": "BILLING_COMPANY_TIN", "what": "The company tax number, printed on invoices (invoices stay off until it is set)."})
+    # Card payment is optional: MoMo and bank transfer work without it. The code is complete (Stripe Checkout, the
+    # signed webhook, and activation of the 30 days when the payment succeeds); only these settings are needed.
+    card_missing: list[dict] = []
+    if not billing_charges_enabled():
+        card_missing.append({"setting": "BILLING_CHARGES_ENABLED", "what": "Turn charging on (set it to true)."})
+    if not real(settings.STRIPE_SECRET_KEY):
+        card_missing.append({"setting": "STRIPE_SECRET_KEY", "what": "The secret key from the Stripe dashboard (Developers, API keys)."})
+    if not real(settings.STRIPE_PUBLISHABLE_KEY):
+        card_missing.append({"setting": "STRIPE_PUBLISHABLE_KEY", "what": "The publishable key from the same page."})
+    if not real(settings.STRIPE_WEBHOOK_SECRET):
+        card_missing.append({
+            "setting": "STRIPE_WEBHOOK_SECRET",
+            "what": "Add a webhook endpoint in Stripe pointing to https://<your domain>/api/v1/webhooks/stripe "
+                    "(events: checkout.session.completed, checkout.session.async_payment_succeeded, "
+                    "checkout.session.expired) and copy its signing secret.",
+        })
     manual_instructions_ready = payment_public_config()["manual_payments_ready"]
     return {
         "manual_payments_ready": manual_instructions_ready,
-        "card_payments_ready": card_payments_configured(),
+        "card_payments_ready": card_payments_configured() and real(settings.STRIPE_WEBHOOK_SECRET),
         "invoices_ready": real(settings.BILLING_COMPANY_NAME) and real(settings.BILLING_COMPANY_TIN),
         "missing": missing,
+        "card_missing": card_missing,
     }

@@ -33,3 +33,22 @@ def test_nothing_is_missing_when_everything_is_set(monkeypatch):
          BILLING_BANK_ACCOUNT="BK 000-111", BILLING_COMPANY_TIN="123456789")
     status = payment_setup_status()
     assert status["missing"] == [] and status["manual_payments_ready"] and status["invoices_ready"]
+
+
+def test_card_payment_lists_exactly_the_settings_it_still_needs_and_never_their_values(monkeypatch):
+    _set(monkeypatch, BILLING_CHARGES_ENABLED=True, STRIPE_SECRET_KEY="", STRIPE_PUBLISHABLE_KEY="pk_test_visible",
+         STRIPE_WEBHOOK_SECRET="")
+    status = payment_setup_status()
+    assert status["card_payments_ready"] is False
+    assert [item["setting"] for item in status["card_missing"]] == ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"]
+    assert "pk_test_visible" not in str(status)
+    assert "/api/v1/webhooks/stripe" in status["card_missing"][1]["what"]
+
+
+def test_card_payment_is_ready_only_with_both_keys_and_the_webhook_secret(monkeypatch):
+    _set(monkeypatch, BILLING_CHARGES_ENABLED=True, STRIPE_SECRET_KEY="sk_test_x", STRIPE_PUBLISHABLE_KEY="pk_test_x",
+         STRIPE_WEBHOOK_SECRET="")
+    assert payment_setup_status()["card_payments_ready"] is False  # without the webhook a paid card would never activate
+    monkeypatch.setattr(settings, "STRIPE_WEBHOOK_SECRET", "whsec_x")
+    status = payment_setup_status()
+    assert status["card_payments_ready"] is True and status["card_missing"] == []
