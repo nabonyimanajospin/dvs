@@ -14,6 +14,7 @@ import {
   isSuperAdmin,
 } from "@/lib/services/auth";
 import { useSessionUser } from "@/lib/session-user";
+import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { hasPermission } from "@/lib/permissions";
 import { subscribeToStudentAuth, notifyStudentAuthChanged } from "@/lib/student-auth";
 import { resolveStudentSession, logoutStudent } from "@/lib/services/student_portal";
@@ -22,6 +23,7 @@ export default function NavLinks() {
   const router = useRouter();
   const pathname = usePathname();
   const { user, clearLocalUser } = useSessionUser();
+  const { t } = useLanguage();
   const [studentEmail, setStudentEmail] = useState<string | null>(null);
   const [adminMenuOpen, setAdminMenuOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -179,13 +181,13 @@ export default function NavLinks() {
     return (
       <ResponsiveNavShell mobileOpen={mobileOpen} setMobileOpen={setMobileOpen}>
         <Link href="/verify" className="text-slate-700 hover:text-brand-700" onClick={closeMobile}>
-          Verify
+          {t("nav.verify")}
         </Link>
         <Link href="/institutions" className="text-slate-700 hover:text-brand-700" onClick={closeMobile}>
-          Institutions
+          {t("nav.institutions")}
         </Link>
         <Link href="/trust" className="text-slate-700 hover:text-brand-700" onClick={closeMobile}>
-          Trust
+          {t("nav.trust")}
         </Link>
         {studentEmail ? (
           <>
@@ -194,14 +196,14 @@ export default function NavLinks() {
               className="text-slate-700 hover:text-brand-700 font-semibold"
               onClick={closeMobile}
             >
-              Student Portal
+              {t("nav.studentPortal")}
             </Link>
             <button
               className="text-xs text-slate-500 hover:text-brand-700 font-medium"
               onClick={handleStudentLogout}
               type="button"
             >
-              Logout
+              {t("nav.logout")}
             </button>
           </>
         ) : user ? (
@@ -211,19 +213,19 @@ export default function NavLinks() {
               className="btn btn-primary py-1.5 px-4 text-xs"
               onClick={closeMobile}
             >
-              {isSuperAdmin(user.role) ? "Admin Console" : "Dashboard"}
+              {isSuperAdmin(user.role) ? t("nav.adminConsole") : t("nav.dashboard")}
             </Link>
             <button className="text-xs text-slate-500 hover:text-brand-700" onClick={handleLogout} type="button">
-              Logout
+              {t("nav.logout")}
             </button>
           </>
         ) : (
           <>
             <Link href="/student/login" className="text-slate-700 hover:text-brand-700" onClick={closeMobile}>
-              Student Portal
+              {t("nav.studentPortal")}
             </Link>
             <Link href="/register" className="btn btn-primary py-1.5 px-4 text-xs" onClick={closeMobile}>
-              Register institution
+              {t("nav.registerInstitution")}
             </Link>
           </>
         )}

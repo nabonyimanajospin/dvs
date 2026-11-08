@@ -7,6 +7,8 @@ import InstitutionLogo from "@/components/InstitutionLogo";
 import BrandLogo from "@/components/BrandLogo";
 import { getCachedUser, getDefaultRouteForRole, resolveCurrentUser } from "@/lib/services/auth";
 import { apiFetch } from "@/lib/api";
+import { useLanguage } from "@/lib/i18n/LanguageProvider";
+import type { MessageKey } from "@/lib/i18n/messages";
 
 function useCounter(target: number, duration = 1600, start = false) {
   const [value, setValue] = useState(0);
@@ -52,48 +54,27 @@ type LiveInstitution = {
 };
 
 const ASSURANCES = [
-  {
-    title: "Cryptographic seal",
-    desc: "Each issued document carries a unique identifier and a digital signature. Alteration breaks verification.",
-  },
-  {
-    title: "Approved issuers only",
-    desc: "Institutions are reviewed before they may issue. Public verification always shows the authorised source.",
-  },
-  {
-    title: "Independent checks",
-    desc: "Employers and agencies verify without contacting the issuer. Results return in seconds, with clear status.",
-  },
-];
+  { title: "home.assurance1.title", desc: "home.assurance1.desc" },
+  { title: "home.assurance2.title", desc: "home.assurance2.desc" },
+  { title: "home.assurance3.title", desc: "home.assurance3.desc" },
+] as const satisfies ReadonlyArray<{ title: MessageKey; desc: MessageKey }>;
 
 const STEPS = [
-  {
-    n: "01",
-    title: "Authorised institution joins",
-    desc: "An organisation applies, is reviewed, and is approved to issue documents on the platform.",
-  },
-  {
-    n: "02",
-    title: "Document is registered",
-    desc: "The issuer records the credential. DDVS assigns an identity, QR mark, and tamper-evident seal.",
-  },
-  {
-    n: "03",
-    title: "Anyone confirms authenticity",
-    desc: "Scan the QR code or enter the document ID. Receive a definitive verification result.",
-  },
-];
+  { n: "01", title: "home.step1.title", desc: "home.step1.desc" },
+  { n: "02", title: "home.step2.title", desc: "home.step2.desc" },
+  { n: "03", title: "home.step3.title", desc: "home.step3.desc" },
+] as const satisfies ReadonlyArray<{ n: string; title: MessageKey; desc: MessageKey }>;
 
 const COVERAGE = [
-  "Degrees & diplomas",
-  "Academic transcripts",
-  "Professional licences",
-  "Training certificates",
-  "Membership credentials",
-  "Background clearances",
-  "Course completions",
-  "Conference attendance",
-];
+  "home.coverage.degrees",
+  "home.coverage.transcripts",
+  "home.coverage.licences",
+  "home.coverage.training",
+  "home.coverage.membership",
+  "home.coverage.clearances",
+  "home.coverage.courses",
+  "home.coverage.conferences",
+] as const satisfies ReadonlyArray<MessageKey>;
 
 let _statsCache: {
   data: { stats: { institutions: number; documents: number; verifications: number }; institutions: LiveInstitution[] } | null;
@@ -101,6 +82,7 @@ let _statsCache: {
 } = { data: null, ts: 0 };
 
 export default function HomePage() {
+  const { t } = useLanguage();
   const [dashboardHref, setDashboardHref] = useState("/login");
   const [authChecked, setAuthChecked] = useState(false);
   const statsSection = useInView(0.3);
@@ -156,7 +138,7 @@ export default function HomePage() {
   }, []);
 
   const loginLabel =
-    !authChecked || dashboardHref === "/login" ? "Institution sign-in" : "Go to dashboard";
+    !authChecked || dashboardHref === "/login" ? t("home.signIn") : t("home.goDashboard");
 
   return (
     <div className="overflow-x-hidden bg-[var(--ddvs-paper)]">
@@ -188,10 +170,10 @@ export default function HomePage() {
               />
               <div>
                 <p className="text-[0.7rem] font-semibold uppercase tracking-[0.08em] text-brand-200/90">
-                  Digital Trust Platform
+                  {t("home.platform")}
                 </p>
                 <p className="mt-1 text-[0.7rem] uppercase tracking-[0.08em] text-white/45">
-                  Digital Document Verification System
+                  {t("home.systemName")}
                 </p>
               </div>
             </div>
@@ -202,13 +184,11 @@ export default function HomePage() {
             </h1>
 
             <p className="animate-ddvs-rise mt-5 max-w-xl text-xl font-medium text-white/90 sm:text-2xl [animation-delay:80ms]">
-              Official credentials. Independently verifiable.
+              {t("home.tagline")}
             </p>
 
             <p className="animate-ddvs-rise mt-5 max-w-xl text-base leading-relaxed text-white/65 [animation-delay:140ms]">
-              A national platform for issuing and verifying degrees, licences, and
-              certificates — so institutions, employers, and agencies can rely on a
-              single source of truth.
+              {t("home.intro")}
             </p>
 
             <div className="animate-ddvs-rise mt-10 flex flex-wrap gap-3 [animation-delay:220ms]">
@@ -216,7 +196,7 @@ export default function HomePage() {
                 href="/verify"
                 className="inline-flex items-center rounded-md bg-white px-7 py-3.5 text-sm font-semibold tracking-wide text-[var(--ddvs-ink)] shadow-lg transition-all hover:bg-brand-50 hover:scale-[1.02] active:scale-[0.98]"
               >
-                Verify a document
+                {t("home.verifyCta")}
               </Link>
               <Link
                 href={dashboardHref}
@@ -244,9 +224,9 @@ export default function HomePage() {
                 {String(i + 1).padStart(2, "0")}
               </p>
               <h2 className="font-display mt-3 text-xl font-semibold text-[var(--ddvs-ink)]">
-                {item.title}
+                {t(item.title)}
               </h2>
-              <p className="mt-3 text-sm leading-relaxed text-slate-600">{item.desc}</p>
+              <p className="mt-3 text-sm leading-relaxed text-slate-600">{t(item.desc)}</p>
             </div>
           ))}
         </div>
@@ -256,16 +236,15 @@ export default function HomePage() {
       <section className="mx-auto max-w-6xl px-6 py-20 sm:px-8 lg:px-10">
           <div className="max-w-2xl">
             <p className="text-[0.7rem] font-semibold uppercase tracking-[0.08em] text-brand-700">
-              Process
+              {t("home.process")}
             </p>
             <h2 className="font-display mt-3 text-3xl font-semibold text-[var(--ddvs-ink)] sm:text-4xl">
-              How verification works
+              {t("home.howTitle")}
             </h2>
             <p className="mt-4 text-base leading-relaxed text-slate-600">
-              Designed for registries and regulated issuers — not marketing claims.
-              Every step is auditable.{" "}
+              {t("home.howIntro")}{" "}
               <Link href="/trust" className="font-semibold text-brand-800 underline-offset-4 hover:underline">
-                Read Trust &amp; security
+                {t("home.readTrust")}
               </Link>
             </p>
           </div>
@@ -275,9 +254,9 @@ export default function HomePage() {
             <li key={step.n} className="relative">
               <span className="font-display text-4xl font-semibold text-brand-700/25">{step.n}</span>
               <h3 className="font-display mt-3 text-lg font-semibold text-[var(--ddvs-ink)]">
-                {step.title}
+                {t(step.title)}
               </h3>
-              <p className="mt-2 text-sm leading-relaxed text-slate-600">{step.desc}</p>
+              <p className="mt-2 text-sm leading-relaxed text-slate-600">{t(step.desc)}</p>
             </li>
           ))}
         </ol>
@@ -288,14 +267,13 @@ export default function HomePage() {
         <div className="mx-auto grid grid-cols-1 max-w-6xl gap-12 px-6 py-20 sm:px-8 lg:grid-cols-2 lg:gap-16 lg:px-10">
           <div>
             <p className="text-[0.7rem] font-semibold uppercase tracking-[0.08em] text-brand-700">
-              Scope
+              {t("home.scope")}
             </p>
             <h2 className="font-display mt-3 text-3xl font-semibold text-[var(--ddvs-ink)]">
-              Documents the platform covers
+              {t("home.coverageTitle")}
             </h2>
             <p className="mt-4 text-base leading-relaxed text-slate-600">
-              One verification standard across academic, professional, and official
-              credentials.
+              {t("home.coverageIntro")}
             </p>
             <ul className="mt-8 columns-1 gap-x-10 sm:columns-2">
               {COVERAGE.map((label) => (
@@ -304,7 +282,7 @@ export default function HomePage() {
                   className="flex items-baseline gap-3 border-b border-slate-100 py-2.5 text-sm text-slate-800"
                 >
                   <span className="h-px w-4 shrink-0 bg-brand-600" aria-hidden />
-                  {label}
+                  {t(label)}
                 </li>
               ))}
             </ul>
@@ -312,15 +290,15 @@ export default function HomePage() {
 
           <div ref={statsSection.ref} className="flex flex-col justify-center rounded-lg border border-slate-200 bg-[var(--ddvs-paper)] p-8 sm:p-10 shadow-sm">
             <p className="text-[0.7rem] font-semibold uppercase tracking-[0.08em] text-brand-700">
-              Platform activity
+              {t("home.activity")}
             </p>
             <p className="mt-3 text-sm leading-relaxed text-slate-600">
-              Live figures from the registry. Verification does not require an account.
+              {t("home.activityIntro")}
             </p>
             <dl className="mt-10 space-y-6">
               <div className="flex items-end justify-between border-b border-slate-200 pb-5">
                 <dt className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  Documents issued
+                  {t("home.docsIssued")}
                 </dt>
                 <dd className="font-display text-4xl font-semibold text-[var(--ddvs-ink)] tabular-nums">
                   {docsCount.toLocaleString()}
@@ -328,7 +306,7 @@ export default function HomePage() {
               </div>
               <div className="flex items-end justify-between border-b border-slate-200 pb-5">
                 <dt className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  Approved institutions
+                  {t("home.approvedInstitutions")}
                 </dt>
                 <dd className="font-display text-4xl font-semibold text-[var(--ddvs-ink)] tabular-nums">
                   {instCount.toLocaleString()}
@@ -336,7 +314,7 @@ export default function HomePage() {
               </div>
               <div className="flex items-end justify-between">
                 <dt className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  Verifications completed
+                  {t("home.verificationsDone")}
                 </dt>
                 <dd className="font-display text-4xl font-semibold text-[var(--ddvs-ink)] tabular-nums">
                   {verCount.toLocaleString()}
@@ -351,58 +329,54 @@ export default function HomePage() {
       <section className="mx-auto max-w-6xl px-6 py-20 sm:px-8 lg:px-10">
         <div className="max-w-2xl">
           <p className="text-[0.7rem] font-semibold uppercase tracking-[0.08em] text-brand-700">
-            Stakeholders
+            {t("home.stakeholders")}
           </p>
           <h2 className="font-display mt-3 text-3xl font-semibold text-[var(--ddvs-ink)]">
-            Built for institutions, employers, and holders
+            {t("home.builtFor")}
           </h2>
         </div>
 
         <div className="mt-12 grid grid-cols-1 gap-px bg-slate-200 sm:grid-cols-3">
           <div className="bg-[var(--ddvs-paper)] p-8">
             <h3 className="font-display text-lg font-semibold text-[var(--ddvs-ink)]">
-              Issuing institutions
+              {t("home.issuers.title")}
             </h3>
             <p className="mt-3 text-sm leading-relaxed text-slate-600">
-              Universities, professional bodies, and government offices register
-              credentials once. Holders and third parties verify thereafter without
-              repeated paperwork.
+              {t("home.issuers.desc")}
             </p>
             <Link
               href="/register"
               className="tap mt-6 inline-flex text-sm font-semibold text-brand-800 underline-offset-4 hover:underline"
             >
-              Apply to join the registry
+              {t("home.issuers.link")}
             </Link>
           </div>
           <div className="bg-[var(--ddvs-paper)] p-8">
             <h3 className="font-display text-lg font-semibold text-[var(--ddvs-ink)]">
-              Employers & agencies
+              {t("home.employers.title")}
             </h3>
             <p className="mt-3 text-sm leading-relaxed text-slate-600">
-              Confirm authenticity from a QR code or document ID. Results include
-              status and issuer identity — without phone calls or email chains.
+              {t("home.employers.desc")}
             </p>
             <Link
               href="/verify"
               className="tap mt-6 inline-flex text-sm font-semibold text-brand-800 underline-offset-4 hover:underline"
             >
-              Open public verification
+              {t("home.employers.link")}
             </Link>
           </div>
           <div className="bg-[var(--ddvs-paper)] p-8">
             <h3 className="font-display text-lg font-semibold text-[var(--ddvs-ink)]">
-              Document holders
+              {t("home.holders.title")}
             </h3>
             <p className="mt-3 text-sm leading-relaxed text-slate-600">
-              Share a verifiable credential with employers and authorities. The
-              document&apos;s digital identity remains under institutional control.
+              {t("home.holders.desc")}
             </p>
             <Link
               href="/verify"
               className="tap mt-6 inline-flex text-sm font-semibold text-brand-800 underline-offset-4 hover:underline"
             >
-              Check a document
+              {t("home.holders.link")}
             </Link>
           </div>
         </div>
@@ -415,20 +389,20 @@ export default function HomePage() {
             <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
               <div>
                 <p className="text-[0.7rem] font-semibold uppercase tracking-[0.08em] text-brand-700">
-                  Registry
+                  {t("home.registry")}
                 </p>
                 <h2 className="font-display mt-1 text-2xl font-semibold text-[var(--ddvs-ink)] sm:text-3xl">
-                  Approved institutions
+                  {t("home.approvedInstitutions")}
                 </h2>
                 <p className="mt-1 text-xs text-slate-500">
-                  Only reviewed and verified organisations may issue credentials on DDVS.
+                  {t("home.approvedOnly")}
                 </p>
               </div>
               <Link
                 href="/institutions"
                 className="tap inline-flex items-center gap-1 text-xs font-semibold text-brand-700 hover:text-brand-900 transition-colors shrink-0"
               >
-                View all approved institutions ↗
+                {t("home.viewAll")}
               </Link>
             </div>
           </div>
@@ -486,15 +460,13 @@ export default function HomePage() {
         <div className="mx-auto flex max-w-6xl flex-col gap-8 px-6 py-16 sm:flex-row sm:items-end sm:justify-between sm:px-8 lg:px-10">
           <div className="max-w-xl">
             <p className="text-[0.7rem] font-semibold uppercase tracking-[0.08em] text-brand-200">
-              For issuers
+              {t("home.forIssuers")}
             </p>
             <h2 className="font-display mt-3 text-3xl font-semibold sm:text-4xl">
-              Register your institution
+              {t("home.registerTitle")}
             </h2>
             <p className="mt-4 text-sm leading-relaxed text-white/65">
-              Applications are reviewed before issuance rights are granted. Once
-              approved, your organisation can issue tamper-evident documents under
-              its own authority.
+              {t("home.registerDesc")}
             </p>
           </div>
           <div className="flex flex-wrap gap-3">
@@ -502,13 +474,13 @@ export default function HomePage() {
               href="/register"
               className="inline-flex items-center rounded-md bg-white px-7 py-3.5 text-sm font-semibold tracking-wide text-[var(--ddvs-ink)] shadow-lg transition-all hover:bg-brand-50 hover:scale-[1.02] active:scale-[0.98]"
             >
-              Begin application
+              {t("home.beginApplication")}
             </Link>
             <Link
               href="/verify"
               className="inline-flex items-center rounded-md border border-white/35 px-7 py-3.5 text-sm font-semibold tracking-wide text-white transition-all hover:border-white hover:bg-white/10 hover:scale-[1.02] active:scale-[0.98]"
             >
-              Try verification
+              {t("home.tryVerification")}
             </Link>
           </div>
         </div>
@@ -521,35 +493,34 @@ export default function HomePage() {
             <div>
               <BrandLogo href="/" variant="onDark" />
               <p className="mt-4 max-w-xs text-sm leading-relaxed text-white/55">
-                Digital Document Verification System — official credential issuance
-                and public verification for Rwanda.
+                {t("home.footerDesc")}
               </p>
             </div>
             <div>
               <p className="text-[0.7rem] font-semibold uppercase tracking-[0.08em] text-white/40">
-                Platform
+                {t("home.footerPlatform")}
               </p>
               <div className="mt-4 space-y-2.5">
                 <Link href="/verify" className="block text-sm text-white/70 hover:text-white">
-                  Verify a document
+                  {t("home.verifyCta")}
                 </Link>
                 <Link href="/institutions" className="block text-sm text-white/70 hover:text-white">
-                  Approved institutions
+                  {t("home.approvedInstitutions")}
                 </Link>
                 <Link href="/trust" className="block text-sm text-white/70 hover:text-white">
-                  Trust &amp; security
+                  {t("home.trustSecurity")}
                 </Link>
                 <Link href="/register" className="block text-sm text-white/70 hover:text-white">
-                  Institution application
+                  {t("home.institutionApplication")}
                 </Link>
                 <Link href="/login" className="block text-sm text-white/70 hover:text-white">
-                  Institution sign-in
+                  {t("home.signIn")}
                 </Link>
               </div>
             </div>
             <div>
               <p className="text-[0.7rem] font-semibold uppercase tracking-[0.08em] text-white/40">
-                Contact
+                {t("home.contact")}
               </p>
               <div className="mt-4 space-y-2.5 text-sm text-white/70">
                 <p>{process.env.NEXT_PUBLIC_SUPPORT_EMAIL || "support@ddvs.rw"}</p>
@@ -558,7 +529,7 @@ export default function HomePage() {
             </div>
           </div>
           <div className="mt-12 border-t border-white/10 pt-6 text-xs text-white/40">
-            © {new Date().getFullYear()} Digital Document Verification System · Republic of Rwanda
+            {t("home.copyright", { year: new Date().getFullYear() })}
           </div>
         </div>
       </footer>

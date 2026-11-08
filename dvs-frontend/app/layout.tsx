@@ -1,7 +1,9 @@
 import "./globals.css";
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
+import LanguageSwitcher from "@/components/LanguageSwitcher";
 import NavLinks from "@/components/NavLinks";
+import { LanguageProvider } from "@/lib/i18n/LanguageProvider";
 import PublicAnnouncements from "@/components/PublicAnnouncements";
 import Toast from "@/components/Toast";
 import { SessionUserProvider } from "@/lib/session-user";
@@ -92,6 +94,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         </a>
 
         <SessionUserProvider>
+          <LanguageProvider>
           <NextTopLoader
             color="#3b82f6"
             initialPosition={0.08}
@@ -112,7 +115,10 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
               <div className="flex items-center justify-between gap-3 min-w-0">
                 <BrandLogo size="sm" className="shrink-0 md:hidden" />
                 <BrandLogo descriptor className="hidden min-w-0 md:flex" />
-                <NavLinks />
+                <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+                  <NavLinks />
+                  <LanguageSwitcher />
+                </div>
               </div>
             </div>
           </header>
@@ -125,6 +131,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           </main>
 
           <Toast />
+          </LanguageProvider>
         </SessionUserProvider>
       </body>
     </html>
