@@ -35,7 +35,7 @@ export default function AdminMobileNav({ activeTab }: AdminMobileNavProps) {
     <nav
       ref={navRef}
       aria-label="Administration"
-      className="scroll-fade-x flex gap-2 border-b border-slate-200 bg-white px-3 py-2 lg:hidden"
+      className="scroll-fade-x flex gap-2 border-b border-slate-200 bg-white px-3 py-2 lg:hidden print:hidden"
     >
       {items.map((item) => {
         const active = activeTab === item.id;

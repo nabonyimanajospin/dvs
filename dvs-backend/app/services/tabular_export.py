@@ -8,6 +8,7 @@ from __future__ import annotations
 import csv
 import io
 from collections.abc import Iterable, Sequence
+from pathlib import Path
 
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
@@ -16,6 +17,8 @@ from openpyxl.utils import get_column_letter
 from app.services.bulk_document_service import sanitize_csv_cell
 
 XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+# The DDVS shield, rendered from the website's brand/ddvs-icon.svg (960 x 1040, transparent).
+LOGO_PATH = Path(__file__).resolve().parents[1] / "static" / "brand" / "ddvs-icon.png"
 
 OUTCOME_LABELS = {
     "VERIFIED": "Genuine",
@@ -210,7 +213,7 @@ def summary_to_pdf(summary: dict, institution_name: str, *, generated_by: str | 
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.lib.units import mm
-    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
     styles = getSampleStyleSheet()
     heading = ParagraphStyle("h", parent=styles["Heading2"], textColor=colors.HexColor("#0B3D6B"), spaceBefore=10, spaceAfter=4)
@@ -231,9 +234,27 @@ def summary_to_pdf(summary: dict, institution_name: str, *, generated_by: str | 
         canvas.drawRightString(A4[0] - 18 * mm, 10 * mm, f"Page {document.page}")
         canvas.restoreState()
 
-    story = [
-        Paragraph(title, styles["Title"]),
+    # The DDVS shield top left, as on the website, so the report is recognisable as coming from DDVS.
+    brand = ParagraphStyle("brand", parent=body, fontSize=8, textColor=colors.HexColor("#0B3D6B"), leading=10)
+    heading_title = ParagraphStyle("report-title", parent=styles["Title"], alignment=0, fontSize=18, leading=22, spaceAfter=2)
+    header_text = [
+        Paragraph("<b>DDVS</b> · Digital Document Verification System", brand),
+        Paragraph(title, heading_title),
         Paragraph(_latin(f"<b>{_escape(institution_name)}</b>"), body),
+    ]
+    if LOGO_PATH.exists():
+        header = Table([[Image(str(LOGO_PATH), width=15 * mm, height=16.25 * mm), header_text]], colWidths=[20 * mm, width - 20 * mm])
+        header.setStyle(TableStyle([
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 0),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+            ("LINEBELOW", (0, 0), (-1, 0), 0.75, colors.HexColor("#2F6FEA")),
+        ]))
+        story = [header]
+    else:
+        story = header_text
+    story += [
+        Spacer(1, 6),
         Paragraph(f"Period: {period}", body),
         Paragraph(_latin(f"Generated: {_escape(_generated_line(generated_by))}"), small),
         Spacer(1, 6),

@@ -60,7 +60,7 @@ export default function DashboardSidebar() {
 
   return (
     <aside
-      className={`hidden shrink-0 border-r border-slate-200 bg-white lg:block ${
+      className={`hidden shrink-0 border-r border-slate-200 bg-white lg:block print:hidden ${
         isExpanded ? "w-60" : "w-[4.5rem]"
       } transition-[width] duration-200 ease-out motion-reduce:transition-none`}
       onPointerEnter={onPointerEnter}

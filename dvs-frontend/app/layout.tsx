@@ -109,7 +109,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
 
           <header
             role="banner"
-            className="sticky top-0 z-50 flex h-[var(--ddvs-header-h)] shrink-0 items-center border-b border-slate-200 bg-white md:bg-white/95 md:backdrop-blur-[2px]"
+            className="sticky top-0 z-50 flex h-[var(--ddvs-header-h)] print:hidden shrink-0 items-center border-b border-slate-200 bg-white md:bg-white/95 md:backdrop-blur-[2px]"
           >
             <div className="relative mx-auto flex h-full w-full max-w-6xl flex-col justify-center px-4 sm:px-6 lg:px-8">
               <div className="flex items-center justify-between gap-3 min-w-0">

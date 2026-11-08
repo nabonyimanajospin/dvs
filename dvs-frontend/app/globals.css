@@ -99,12 +99,21 @@ button,
 
 /* Print Styling — hides navigation, footers, and page surrounding chrome */
 @media print {
-  body * {
+  /* "Print proof" on a verification result prints only the result card. Every other page (reports, for example)
+     prints normally: the rule applies only when the page holds a result card. */
+  body:has(#verification-result-card) * {
     visibility: hidden;
   }
-  #verification-result-card,
-  #verification-result-card * {
+  /* Same :has() prefix, so this rule outranks the one above (":has(#id)" counts as an id selector). */
+  body:has(#verification-result-card) #verification-result-card,
+  body:has(#verification-result-card) #verification-result-card * {
     visibility: visible;
+  }
+  /* Keep each card, chart and table whole on one page instead of splitting it across two. */
+  .card,
+  section,
+  table {
+    break-inside: avoid;
   }
   #verification-result-card {
     position: absolute;

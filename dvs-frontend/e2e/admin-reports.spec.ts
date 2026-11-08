@@ -56,3 +56,41 @@ test("the platform report shows every institution's figures and downloads the ch
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(1);
 });
+
+test("printing a report prints the report, not a blank page, and leaves the menus out", async ({ page, context }) => {
+  await context.addCookies([{ name: "access_token", value: "test.access.token", url: "http://localhost:3000" }]);
+  await page.route("**/api/v1/**", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith("/auth/me")) {
+      return route.fulfill({ json: { success: true, data: {
+        id: "test-admin", email: "admin@example.test", role: "super_admin", institution_id: null, terms_agreed: true, must_change_password: false,
+      } } });
+    }
+    if (url.pathname.endsWith("/admin/reports/summary")) return route.fulfill({ json: { success: true, data: REPORT } });
+    return route.fulfill({ status: 503, json: { success: false } });
+  });
+
+  await page.goto("/admin?tab=reports");
+  await expect(page.getByRole("heading", { name: "Platform report" })).toBeVisible();
+  await page.emulateMedia({ media: "print" });
+  await expect(page.getByRole("heading", { name: "Platform report" })).toBeVisible();
+  await expect(page.getByRole("table").getByText("First Polytechnic")).toBeVisible();
+  await expect(page.getByRole("banner")).toBeHidden();
+});
+
+test("print proof on a verification result still prints only the result card", async ({ page }) => {
+  await page.route("**/api/v1/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/verification/KLI-CRT-2026-0001")) {
+      return route.fulfill({ json: { success: true, data: {
+        status: "VERIFIED", public_document_id: "KLI-CRT-2026-0001", institution_name: "Kigali Learning Institute", details_locked: true,
+      } } });
+    }
+    return route.fulfill({ status: 503, json: { success: false } });
+  });
+  await page.goto("/verify/KLI-CRT-2026-0001");
+  await expect(page.locator("#verification-result-card")).toBeVisible();
+  await page.emulateMedia({ media: "print" });
+  await expect(page.locator("#verification-result-card")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Verify another document" })).toBeHidden();
+});
