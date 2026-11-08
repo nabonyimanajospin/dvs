@@ -10,36 +10,8 @@ import { useCollapsibleSidebar } from "@/lib/hooks/useCollapsibleSidebar";
 import { useInstitutionSettings } from "@/lib/hooks/useInstitutionSettings";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
 
-import {
-  LayoutDashboard,
-  FileText,
-  UploadCloud,
-  FolderPlus,
-  Clock,
-  Users,
-  CheckCircle2,
-  ClipboardList,
-  ShieldCheck,
-  BarChart3,
-  UserCheck,
-  Layers,
-  type LucideIcon,
-} from "lucide-react";
-
-const NAV_ICONS: Record<string, LucideIcon> = {
-  "/dashboard": LayoutDashboard,
-  "/dashboard/documents": FileText,
-  "/dashboard/documents/new": UploadCloud,
-  "/dashboard/documents/bulk": FolderPlus,
-  "/dashboard/documents/pending": Clock,
-  "/dashboard/students": Users,
-  "/dashboard/verifications": CheckCircle2,
-  "/dashboard/audit-logs": ClipboardList,
-  "/dashboard/integrity": ShieldCheck,
-  "/dashboard/reports": BarChart3,
-  "/dashboard/users": UserCheck,
-  "/dashboard/templates": Layers,
-};
+import { FileText } from "lucide-react";
+import { DASHBOARD_NAV_ICONS } from "@/lib/dashboard-nav-icons";
 
 export default function DashboardSidebar() {
   const pathname = usePathname();
@@ -79,7 +51,7 @@ export default function DashboardSidebar() {
         <nav id="institution-dashboard-navigation" aria-label="Dashboard sections" className="space-y-0.5">
           {items.map((item) => {
             const active = isDashboardNavActive(pathname, item.href, item.alsoActiveFor);
-            const Icon = NAV_ICONS[item.href] || FileText;
+            const Icon = DASHBOARD_NAV_ICONS[item.href] || FileText;
             return (
               <Link
                 key={item.href}

@@ -1,8 +1,8 @@
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 
 import BackendStatusBanner from "@/components/BackendStatusBanner";
 import DashboardRoleGuard from "@/components/DashboardRoleGuard";
-import DashboardMobileNav from "@/components/dashboard/DashboardMobileNav";
+import DashboardTabBar from "@/components/dashboard/DashboardTabBar";
 import DashboardSidebarGate from "@/components/dashboard/DashboardSidebarGate";
 import SupportContactGate from "@/components/dashboard/SupportContactGate";
 import GlobalSearch from "@/components/dashboard/GlobalSearch";
@@ -10,6 +10,10 @@ import AnnouncementFeed from "@/components/dashboard/AnnouncementFeed";
 import PageBackLink from "@/components/PageBackLink";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { DashboardAuthProvider } from "@/lib/dashboard-auth";
+import { ACCOUNT_MENU_ITEMS, DASHBOARD_NAV_ITEMS } from "@/lib/permissions";
+
+// Main sections are one tap away in the phone tab bar, so their "back to overview" link is only shown on larger screens.
+const SECTION_PATHS = [...DASHBOARD_NAV_ITEMS, ...ACCOUNT_MENU_ITEMS].map((item) => item.href.split("?")[0]);
 import { BillingProvider } from "@/lib/billing-context";
 
 export default function DashboardLayout({ children }: { children: ReactNode }) {
@@ -19,7 +23,9 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
         <BackendStatusBanner />
         <DashboardRoleGuard>
           <BillingProvider>
-            <DashboardMobileNav />
+            <Suspense fallback={null}>
+              <DashboardTabBar />
+            </Suspense>
             <div className="border-b border-slate-200 bg-white px-3 py-2 lg:hidden">
               <GlobalSearch />
             </div>
@@ -31,10 +37,10 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
                     <GlobalSearch />
                   </div>
                 </header>
-                {/* pb-20 on phones: room for the floating chat button, so it never sits on the last button */}
-                <div className="flex-1 pb-20 lg:pb-0">
+                {/* Room on phones for the bottom tab bar and the chat button above it, so neither covers the last button */}
+                <div className="flex-1 pb-[calc(9rem+env(safe-area-inset-bottom))] lg:pb-0">
                   <AnnouncementFeed />
-                  <PageBackLink root="/dashboard" rootLabel="overview" />
+                  <PageBackLink root="/dashboard" rootLabel="overview" hideOnPhoneFor={SECTION_PATHS} />
                   <ErrorBoundary>
                     {children}
                   </ErrorBoundary>

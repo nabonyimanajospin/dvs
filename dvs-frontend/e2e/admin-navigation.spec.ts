@@ -6,30 +6,46 @@ test("admin sections remain reachable and follow browser history", async ({ page
     const path = new URL(route.request().url()).pathname;
     const data = path.endsWith("/auth/me")
       ? { id: "test-admin", email: "admin@example.test", role: "super_admin", institution_id: null, terms_agreed: true, must_change_password: false }
-      : path.includes("/admin/institutions/") ? [] : null;
+      : path.includes("/admin/institutions/") && !path.endsWith("/analytics") ? [] : null;
     return route.fulfill(data === null
       ? { status: 503, json: { success: false } }
       : { json: { success: true, data } });
   });
   await page.goto("/admin");
   await expect(page.getByRole("heading", { name: "DDVS Admin Console" })).toBeVisible();
-  const nav = page.getByRole("navigation", { name: "Administration", exact: true });
-  if (!isMobile) await expect(nav.getByRole("link")).toHaveCount(16);
-  await expect(nav.getByRole("link", { name: "System & health", exact: true })).toBeVisible();
-  await nav.getByRole("link", { name: "Pending applications" }).click();
+  const nav = page.getByRole("navigation", { name: "Administration", exact: true }).filter({ visible: true });
+  // Phones: four tabs and "More"; every other section sits in the More sheet. Wide screens: the full sidebar.
+  const open = async (name: string, tab?: string) => {
+    if (!isMobile) return nav.getByRole("link", { name, exact: true }).click();
+    if (tab) return nav.getByRole("link", { name: tab, exact: true }).click();
+    await nav.getByRole("button", { name: "More" }).click();
+    await page.getByRole("dialog").getByRole("link", { name, exact: true }).click();
+  };
+  if (isMobile) {
+    await expect(nav.getByRole("link")).toHaveCount(4);
+    await nav.getByRole("button", { name: "More" }).click();
+    await expect(page.getByRole("dialog").getByRole("link", { name: "System & health", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Close" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  } else {
+    await expect(nav.getByRole("link")).toHaveCount(16);
+    await expect(nav.getByRole("link", { name: "System & health", exact: true })).toBeVisible();
+  }
+  await open("Pending applications", "Applications");
   await expect(page).toHaveURL(/tab=pending$/);
   await expect(page.getByRole("heading", { name: "Pending Institutions", exact: true })).toBeVisible();
   await expect(page.getByText("All caught up", { exact: true })).toBeVisible();
   // Closed action dialogs must not spill their contents below the page.
   await expect(page.getByRole("heading", { name: "Delete Institution", exact: true })).not.toBeVisible();
 
-  await page.getByRole("navigation", { name: "Administration", exact: true }).getByRole("link", { name: "Approved institutions", exact: true }).click();
+  await open("Approved institutions");
   await expect(page.getByRole("heading", { name: "Approved Institutions", exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.goBack();
   await expect(page.getByRole("heading", { name: "Pending Institutions", exact: true })).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(/\/admin$/);
-  await expect(page.getByRole("navigation", { name: "Administration", exact: true }).getByRole("link", { name: "Overview", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(nav.getByRole("link", { name: "Overview", exact: true })).toHaveAttribute("aria-current", "page");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
@@ -39,15 +55,21 @@ test("archived institutions tab is in the admin nav and renders", async ({ page,
     const path = new URL(route.request().url()).pathname;
     const data = path.endsWith("/auth/me")
       ? { id: "test-admin", email: "admin@example.test", role: "super_admin", institution_id: null, terms_agreed: true, must_change_password: false }
-      : path.includes("/admin/institutions/") ? [] : null;
+      : path.includes("/admin/institutions/") && !path.endsWith("/analytics") ? [] : null;
     return route.fulfill(data === null
       ? { status: 503, json: { success: false } }
       : { json: { success: true, data } });
   });
   await page.goto("/admin?tab=archived");
-  const nav = page.getByRole("navigation", { name: "Administration", exact: true });
-  await expect(nav.getByRole("link", { name: "Archived institutions", exact: true })).toBeVisible();
-  if (!isMobile) {
+  const nav = page.getByRole("navigation", { name: "Administration", exact: true }).filter({ visible: true });
+  if (isMobile) {
+    // Not a bottom tab, so "More" is marked as the current place and the sheet highlights the section.
+    await expect(nav.getByRole("button", { name: "More" })).toHaveAttribute("aria-current", "page");
+    await nav.getByRole("button", { name: "More" }).click();
+    await expect(page.getByRole("dialog").getByRole("link", { name: "Archived institutions", exact: true })).toHaveAttribute("aria-current", "page");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  } else {
     await expect(nav.getByRole("link", { name: "Archived institutions", exact: true })).toHaveAttribute("aria-current", "page");
   }
   await expect(page.getByRole("heading", { name: "Archived Institutions", exact: true })).toBeVisible();
@@ -61,7 +83,7 @@ test("archived institution row offers Restore with a confirmation", async ({ pag
     const data = path.endsWith("/auth/me")
       ? { id: "test-admin", email: "admin@example.test", role: "super_admin", institution_id: null, terms_agreed: true, must_change_password: false }
       : path.endsWith("/admin/institutions/archived") ? [row]
-      : path.includes("/admin/institutions/") ? [] : null;
+      : path.includes("/admin/institutions/") && !path.endsWith("/analytics") ? [] : null;
     return route.fulfill(data === null
       ? { status: 503, json: { success: false } }
       : { json: { success: true, data } });
@@ -99,7 +121,7 @@ test("audit filters are applied by the API and the CSV export follows them", asy
           { id: "inst-1", name: "Alpha College", code: "ALPHA", official_email: "a@example.org", status: "approved", created_at: "2026-01-01T00:00:00" },
           { id: "inst-2", name: "Beta Institute", code: "BETA", official_email: "b@example.org", status: "suspended", created_at: "2026-01-01T00:00:00" },
         ]
-      : path.includes("/admin/institutions/") ? [] : null;
+      : path.includes("/admin/institutions/") && !path.endsWith("/analytics") ? [] : null;
     return route.fulfill(data === null
       ? { status: 503, json: { success: false } }
       : { json: { success: true, data } });

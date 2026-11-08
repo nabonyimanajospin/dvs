@@ -40,7 +40,7 @@ export default function InstitutionActivity() {
   const rows = useMemo(() => {
     if (!data) return [];
     const needle = query.trim().toLowerCase();
-    return [...data.institutions]
+    return [...(data.institutions ?? [])]
       .filter((row) => !needle || row.name.toLowerCase().includes(needle) || row.code.toLowerCase().includes(needle))
       .sort((a, b) => b.total_documents - a.total_documents || a.name.localeCompare(b.name));
   }, [data, query]);
@@ -70,7 +70,7 @@ export default function InstitutionActivity() {
           <h3 className="text-sm font-semibold text-slate-900">
             Documents by institution <span className="font-normal text-slate-500">({data.total_institutions})</span>
           </h3>
-          {data.institutions.length > FIRST_ROWS && (
+          {(data.institutions?.length ?? 0) > FIRST_ROWS && (
             <label className="min-w-[12rem]">
               <span className="sr-only">Search institutions</span>
               <input type="search" className="input w-full" placeholder="Search by name or code" value={query} onChange={(event) => setQuery(event.target.value)} />

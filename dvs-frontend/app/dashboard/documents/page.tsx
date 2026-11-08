@@ -173,7 +173,7 @@ export default function DocumentsPage() {
           subtitle="Upload, stamp, approve, download, and manage every document your institution protects with DDVS."
           action={
             <div className="flex flex-wrap items-center gap-2">
-              <Link href="/dashboard" className="btn btn-outline text-sm">← Dashboard</Link>
+              <Link href="/dashboard" className="btn btn-outline text-sm !hidden lg:!inline-flex">← Dashboard</Link>
               <Link href="/dashboard/documents/new" className="btn btn-primary text-sm">Register One by One</Link>
               <Link href="/dashboard/documents/bulk" className="btn btn-outline text-sm">Bulk Register</Link>
             </div>

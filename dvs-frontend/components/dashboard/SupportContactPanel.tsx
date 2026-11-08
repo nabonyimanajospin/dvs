@@ -40,7 +40,7 @@ export default function SupportContactPanel() {
           setOpen(true);
           setSent(false);
         }}
-        className="fixed bottom-4 right-4 z-40 flex h-12 w-12 items-center justify-center gap-2 rounded-full bg-brand-700 text-sm font-semibold text-white shadow-lg hover:bg-brand-800 transition-colors sm:h-auto sm:w-auto sm:px-4 sm:py-3 md:bottom-6 md:right-6"
+        className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 z-40 flex h-12 w-12 items-center justify-center gap-2 rounded-full bg-brand-700 text-sm font-semibold text-white shadow-lg hover:bg-brand-800 transition-colors sm:h-auto sm:w-auto sm:px-4 sm:py-3 md:right-6 lg:bottom-6"
         aria-label="Want to talk to admin?"
       >
         <span aria-hidden className="text-lg">💬</span>
