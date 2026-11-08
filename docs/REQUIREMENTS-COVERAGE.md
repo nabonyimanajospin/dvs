@@ -71,7 +71,7 @@ Issuance history (**All Credentials**), verification history (**Verifications**)
 Institution overview: KPI cards, line chart of issued and checked per day (hover or arrow keys, with a table view), tamper alerts, donut of check results, recent documents. Platform overview: institution and document totals, security alerts, recent verifications, institution activity.
 
 ## 12. Reporting
-**Reports**: issuance, verification and audit reports for any period, with charts. Download as **PDF, Excel or CSV** (the summary) or Excel or CSV (the lists). **Scheduled reports**: an administrator chooses weekly or monthly and up to ten recipients; the email carries totals only. Print or save as PDF.
+**Reports**: issuance, verification and audit reports for any period, with charts. The platform administrator has the same for every institution at once (**Reports** in the admin console: line chart, results donut, institutions by status, activity by institution). Download as **PDF, Excel or CSV** (the summary) or Excel or CSV (the lists). **Scheduled reports**: an administrator chooses weekly or monthly and up to ten recipients; the email carries totals only. Print or save as PDF.
 
 ## 13. Audit & Traceability
 Hash-chained audit log for every issue, change, download, export, sign-in and administrator action; chain verification; daily external anchor; filters; CSV and Excel export; the platform view of everything.

@@ -33,6 +33,34 @@ export async function getReportSummary(dateFrom?: string, dateTo?: string): Prom
   return res.data;
 }
 
+export type InstitutionActivityRow = {
+  name: string;
+  code: string;
+  status: string;
+  issued: number;
+  checks: number;
+  warnings: number;
+};
+
+/** The platform administrator's report: the same figures across every institution, plus each institution's share. */
+export type PlatformReportSummary = ReportSummary & {
+  institutions: {
+    total: number;
+    new_applications: number;
+    by_status: Record<string, number>;
+    activity: InstitutionActivityRow[];
+  };
+};
+
+export async function getPlatformReportSummary(dateFrom?: string, dateTo?: string): Promise<PlatformReportSummary> {
+  const params = new URLSearchParams();
+  if (dateFrom) params.set("date_from", dateFrom);
+  if (dateTo) params.set("date_to", dateTo);
+  const query = params.toString();
+  const res = await apiFetchWithAuth<ApiEnvelope<PlatformReportSummary>>(`/admin/reports/summary${query ? `?${query}` : ""}`);
+  if (!res.success) throw new Error(res.error?.message || "Could not load the platform report");
+  return res.data;
+}
 
 export type CheckRow = { document_id: string; outcome: string; ip: string | null; checked_at: string };
 export type CheckPage = { total: number; limit: number; offset: number; items: CheckRow[] };

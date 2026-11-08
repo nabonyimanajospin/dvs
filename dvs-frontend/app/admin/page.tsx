@@ -13,6 +13,10 @@ import type { AdminStats } from "@/components/admin/AdminOverviewTab";
 
 // All tab components are lazy-loaded: only the active tab's bundle is fetched.
 // This cuts the initial admin page JS payload by ~65%.
+const AdminReportsTab = dynamic(
+  () => import("@/components/admin/AdminReportsTab"),
+  { loading: () => <CardSkeleton /> }
+);
 const AdminAuditTab = dynamic(
   () => import("@/components/admin/AdminAuditTab"),
   { loading: () => <CardSkeleton /> }
@@ -93,9 +97,9 @@ import type { UserRole } from "@/lib/services/auth";
 import { showToast } from "@/lib/toast";
 
 type Stats = AdminStats;
-type Tab = "overview" | "pending" | "approved" | "suspended" | "archived" | "disputes" | "support" | "announcements" | "audit" | "manage_users" | "users" | "billing" | "documents" | "security" | "system";
+type Tab = "overview" | "reports" | "pending" | "approved" | "suspended" | "archived" | "disputes" | "support" | "announcements" | "audit" | "manage_users" | "users" | "billing" | "documents" | "security" | "system";
 
-const VALID_TABS: Tab[] = ["overview", "pending", "approved", "suspended", "archived", "disputes", "support", "announcements", "audit", "manage_users", "users", "billing", "documents", "security", "system"];
+const VALID_TABS: Tab[] = ["overview", "reports", "pending", "approved", "suspended", "archived", "disputes", "support", "announcements", "audit", "manage_users", "users", "billing", "documents", "security", "system"];
 
 /** Data that each tab shows. Only these are fetched, and only when the tab is opened. */
 type Section = "stats" | "pending" | "approved" | "suspended" | "audit";
@@ -596,6 +600,12 @@ function AdminPageContent() {
                   onVerifyChain={() => void handleVerifyChain()}
                   onRetry={() => void loadAdminData()}
                 />
+              </AdminTabErrorBoundary>
+            )}
+
+            {activeTab === "reports" && (
+              <AdminTabErrorBoundary tabName="Reports" onRetry={() => void loadAdminData()}>
+                <AdminReportsTab />
               </AdminTabErrorBoundary>
             )}
 

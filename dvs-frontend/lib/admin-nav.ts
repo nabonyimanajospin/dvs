@@ -1,6 +1,7 @@
 import type { UserRole } from "@/lib/services/auth";
 import {
   Archive,
+  BarChart3,
   Bell,
   Building2,
   CirclePause,
@@ -33,7 +34,10 @@ export type AdminNavGroup = {
 export const ADMIN_NAV_GROUPS = [
   {
     label: "Workspace",
-    items: [{ id: "overview", label: "Overview", icon: LayoutDashboard, roles: ["super_admin"] }],
+    items: [
+      { id: "overview", label: "Overview", icon: LayoutDashboard, roles: ["super_admin"] },
+      { id: "reports", label: "Reports", icon: BarChart3, roles: ["super_admin"] },
+    ],
   },
   {
     label: "Institutions",

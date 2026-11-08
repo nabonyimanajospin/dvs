@@ -284,6 +284,63 @@ def list_audit_logs(
 
 # ── Stats ─────────────────────────────────────────────────────────────────────
 
+@router.get("/reports/summary")
+def platform_report_summary(
+    request: Request,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    """Issuance and verification numbers across every institution over a period (default: last 30 days)."""
+    from app.api.v1.endpoints.documents import _report_period
+    from app.services.report_service import compute_platform_report_summary
+
+    start, end = _report_period(date_from, date_to)
+    return success_response(
+        data=compute_platform_report_summary(db, start, end),
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+@router.get("/reports/summary/export")
+def export_platform_report_summary(
+    date_from: str | None = None,
+    date_to: str | None = None,
+    file_format: str = Query("pdf", alias="format"),
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    """The platform report as a file: PDF to read and print, Excel to work with, CSV to import elsewhere."""
+    from fastapi.responses import Response
+
+    from app.api.exports import check_file_format
+    from app.api.v1.endpoints.documents import _report_period
+    from app.services.audit import write_audit_log
+    from app.services.report_service import compute_platform_report_summary
+    from app.services.tabular_export import XLSX_MEDIA_TYPE, summary_to_csv, summary_to_pdf, summary_to_xlsx
+
+    file_format = check_file_format(file_format, ("pdf", "xlsx", "csv"))
+    start, end = _report_period(date_from, date_to)
+    summary = compute_platform_report_summary(db, start, end)
+    scope = "All institutions"
+    if file_format == "pdf":
+        content, media_type = summary_to_pdf(summary, scope, generated_by=actor.email), "application/pdf"
+    elif file_format == "xlsx":
+        content, media_type = summary_to_xlsx(summary, scope, generated_by=actor.email), XLSX_MEDIA_TYPE
+    else:
+        content, media_type = summary_to_csv(summary, scope, generated_by=actor.email).encode("utf-8-sig"), "text/csv"
+    period = summary["period"]
+    write_audit_log(
+        db, action="export.platform_report", target_type="platform", target_id=None,
+        actor_user_id=actor.id, actor_role=actor.role.value,
+        metadata={"format": file_format, "period": f"{period['from']}..{period['to']}"},
+    )
+    db.commit()
+    filename = f"dvs_platform_report_{period['from']}_{period['to']}.{file_format}"
+    return Response(content=content, media_type=media_type, headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
 @router.get("/stats")
 def get_stats(
     request: Request,

@@ -14,7 +14,7 @@ test("admin sections remain reachable and follow browser history", async ({ page
   await page.goto("/admin");
   await expect(page.getByRole("heading", { name: "DDVS Admin Console" })).toBeVisible();
   const nav = page.getByRole("navigation", { name: "Administration", exact: true });
-  if (!isMobile) await expect(nav.getByRole("link")).toHaveCount(15);
+  if (!isMobile) await expect(nav.getByRole("link")).toHaveCount(16);
   await expect(nav.getByRole("link", { name: "System & health", exact: true })).toBeVisible();
   await nav.getByRole("link", { name: "Pending applications" }).click();
   await expect(page).toHaveURL(/tab=pending$/);

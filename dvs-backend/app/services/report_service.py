@@ -1,7 +1,8 @@
-"""The issuance and verification figures an institution sees in its reports, from one place.
+"""The issuance and verification figures in reports, from one place.
 
-The reports screen, the downloadable files and the scheduled emails all call `compute_report_summary`, so they can
-never disagree with each other.
+An institution's reports screen, its downloadable files and the scheduled emails call `compute_report_summary`; the
+platform administrator's report calls `compute_platform_report_summary`. Both are built by the same code, so the
+figures can never disagree with each other.
 """
 from __future__ import annotations
 
@@ -13,7 +14,8 @@ from sqlalchemy.orm import Session
 
 from app.core.clock import utc_today
 from app.models.document import Document
-from app.models.enums import DocumentStatus
+from app.models.enums import DocumentStatus, InstitutionStatus
+from app.models.institution import Institution
 from app.models.logs import VerificationLog
 
 WARNING_OUTCOMES = ("TAMPERED", "REVOKED", "KEY_REVOKED", "ISSUER_SUSPENDED")
@@ -39,12 +41,70 @@ def previous_days(days: int) -> tuple[datetime, datetime]:
 
 def compute_report_summary(db: Session, institution_id: UUID, start: datetime, end: datetime) -> dict:
     """Issuance and verification numbers for one institution over [start, end)."""
+    return _compute_summary(db, start, end, institution_id)
+
+
+def compute_platform_report_summary(db: Session, start: datetime, end: datetime) -> dict:
+    """The same numbers across every institution, plus how many institutions there are and what each one did."""
+    summary = _compute_summary(db, start, end, None)
+    by_status = {
+        (status.value if hasattr(status, "value") else str(status)): count
+        for status, count in db.query(Institution.status, func.count(Institution.id)).group_by(Institution.status).all()
+    }
+    new_applications = db.query(func.count(Institution.id)).filter(
+        Institution.created_at >= start, Institution.created_at < end,
+    ).scalar() or 0
+
+    issued = dict(
+        db.query(Document.institution_id, func.count(Document.id)).filter(
+            Document.deleted_at.is_(None),
+            Document.status != DocumentStatus.pending_approval,
+            Document.created_at >= start,
+            Document.created_at < end,
+        ).group_by(Document.institution_id).all()
+    )
+    checks = db.query(VerificationLog.institution_id, VerificationLog.outcome, func.count(VerificationLog.id)).filter(
+        VerificationLog.institution_id.isnot(None),
+        VerificationLog.checked_at >= start,
+        VerificationLog.checked_at < end,
+    ).group_by(VerificationLog.institution_id, VerificationLog.outcome).all()
+    checked: dict = {}
+    warned: dict = {}
+    for institution_id, outcome, count in checks:
+        checked[institution_id] = checked.get(institution_id, 0) + count
+        if outcome in WARNING_OUTCOMES:
+            warned[institution_id] = warned.get(institution_id, 0) + count
+
+    activity = []
+    applicants = (InstitutionStatus.pending, InstitutionStatus.needs_info)  # not issuing yet, and not public
+    for institution in db.query(Institution).filter(Institution.status.notin_(applicants)).all():
+        activity.append({
+            "name": institution.name,
+            "code": institution.code,
+            "status": institution.status.value if hasattr(institution.status, "value") else str(institution.status),
+            "issued": issued.get(institution.id, 0),
+            "checks": checked.get(institution.id, 0),
+            "warnings": warned.get(institution.id, 0),
+        })
+    activity.sort(key=lambda row: (-row["issued"], -row["checks"], row["name"].lower()))
+    summary["institutions"] = {
+        "by_status": by_status,
+        "total": sum(by_status.values()),
+        "new_applications": new_applications,
+        "activity": activity,
+    }
+    return summary
+
+
+def _compute_summary(db: Session, start: datetime, end: datetime, institution_id: UUID | None) -> dict:
+    """One institution's numbers, or (``institution_id`` None) the whole platform's."""
     documents = db.query(Document).filter(
-        Document.institution_id == institution_id,
         Document.deleted_at.is_(None),
         Document.created_at >= start,
         Document.created_at < end,
     )
+    if institution_id is not None:
+        documents = documents.filter(Document.institution_id == institution_id)
     # "Issued" means issued: a submission waiting for approval has no stamp yet and is reported separately.
     issued_docs = documents.filter(Document.status != DocumentStatus.pending_approval)
     by_type = dict(
@@ -67,10 +127,11 @@ def compute_report_summary(db: Session, institution_id: UUID, start: datetime, e
     ]
 
     checks = db.query(VerificationLog).filter(
-        VerificationLog.institution_id == institution_id,
         VerificationLog.checked_at >= start,
         VerificationLog.checked_at < end,
     )
+    if institution_id is not None:
+        checks = checks.filter(VerificationLog.institution_id == institution_id)
     by_outcome = dict(
         checks.with_entities(VerificationLog.outcome, func.count(VerificationLog.id)).group_by(VerificationLog.outcome).all()
     )
