@@ -65,6 +65,20 @@ def queue_transactional_email(
     return outbox_entry
 
 
+def queue_email_after_commit(db: Session, recipient: str, subject: str, body: str, kind: str) -> None:
+    """Queue an email right after the action it reports was committed, and commit it. Never fails the caller.
+
+    The outbox then retries delivery, so a mail-server outage delays the email instead of losing it. If even queueing
+    fails, the action stays done and the problem is logged.
+    """
+    try:
+        queue_transactional_email(db, recipient, subject, body, {"kind": kind})
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        logger.error("Could not queue the %s email (%s)", kind, type(exc).__name__)
+
+
 def queue_document_issued_notice(
     db: Session,
     *,

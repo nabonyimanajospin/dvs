@@ -244,8 +244,7 @@ def test_dispute_revoked_document(client):
 
     with (
         patch("app.services.document_service.write_audit_log"),
-        patch("app.services.document_service.send_document_disputed_institution_notice") as mock_notify,
-        patch("threading.Thread", side_effect=lambda target, kwargs=None, **_: MagicMock(start=lambda: target(**(kwargs or {})))),
+        patch("app.services.document_service.queue_email_after_commit") as mock_notify,
     ):
         response = client.post(f"/api/v1/student-portal/documents/{doc.public_document_id}/dispute")
 
@@ -253,3 +252,4 @@ def test_dispute_revoked_document(client):
     assert response.json()["data"]["status"] == "disputed"
     assert doc.status == DocumentStatus.disputed
     mock_notify.assert_called_once()
+    assert mock_notify.call_args.kwargs["kind"] == "document_disputed"

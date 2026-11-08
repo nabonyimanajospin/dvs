@@ -13,10 +13,11 @@ from app.models.support import SupportMessage, SupportReply
 from app.models.user import User
 from app.services.audit import write_audit_log
 from app.services.email_service import (
-    send_admin_support_alert,
-    send_support_message_received,
-    send_support_reply_notification,
+    build_admin_support_alert,
+    build_support_message_received,
+    build_support_reply_notification,
 )
+from app.services.outbox_service import queue_email_after_commit
 
 SUPPORT_MESSAGES_PER_HOUR = 10
 _STAFF_ROLES = {UserRole.institution_admin, UserRole.registrar, UserRole.auditor}
@@ -94,26 +95,14 @@ def create_support_message(
     db.commit()
     db.refresh(row)
 
-    try:
-        send_support_message_received(
-            institution_name=inst.name,
-            to_email=inst.official_email,
-            subject=subject,
+    if inst.official_email:
+        queue_email_after_commit(
+            db, inst.official_email, *build_support_message_received(inst.name, subject), kind="support_message_received",
         )
-    except Exception as e:
-        import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
-
-    try:
-        send_admin_support_alert(
-            institution_name=inst.name,
-            institution_code=inst.code,
-            sender_email=sender.email,
-            subject=subject,
-            body=body,
-            admin_email=settings.SUPER_ADMIN_EMAIL,
-        )
-    except Exception as e:
-        import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
+    queue_email_after_commit(
+        db, settings.SUPER_ADMIN_EMAIL, *build_admin_support_alert(inst.name, inst.code, sender.email, subject, body),
+        kind="support_admin_alert",
+    )
 
     return _message_to_dict(row, inst_name=inst.name, sender_email=sender.email, replies=[])
 
@@ -234,16 +223,11 @@ def reply_to_support_message(db: Session, message_id: UUID, *, actor: User, body
 
     inst = db.query(Institution).filter(Institution.id == row.institution_id).first()
     sender = db.query(User).filter(User.id == row.sender_user_id).first()
-    try:
-        if sender and sender.email:
-            send_support_reply_notification(
-                to_email=sender.email,
-                institution_name=inst.name if inst else "",
-                subject=row.subject,
-                reply_body=body,
-            )
-    except Exception as e:
-        import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
+    if sender and sender.email:
+        queue_email_after_commit(
+            db, sender.email, *build_support_reply_notification(inst.name if inst else "", row.subject, body),
+            kind="support_reply",
+        )
 
     return _admin_message_dict(db, row)
 

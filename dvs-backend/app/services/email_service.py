@@ -157,17 +157,21 @@ def send_institution_reactivated(institution_name: str, to_email: str) -> None:
     _send_email(to_email, *build_institution_reactivated(institution_name))
 
 
-def send_institution_registration_received(institution_name: str, to_email: str) -> None:
+def build_institution_registration_received(institution_name: str) -> tuple[str, str]:
     subject = "We received your DDVS registration request"
     body = f"""
-    <p>Dear {institution_name} team,</p>
+    <p>Dear {escape(institution_name)} team,</p>
     <p>Thank you for submitting your registration request to the Digital Document Verification System (DDVS).</p>
     <p>Our admin team will review your application and contact you once a decision has been made.</p>
     <p>If you have any questions in the meantime, contact us at <a href="mailto:{settings.SUPPORT_EMAIL}">{settings.SUPPORT_EMAIL}</a>.</p>
     <br>
     <p>DDVS Team</p>
     """
-    _send_email(to_email, subject, body)
+    return subject, body
+
+
+def send_institution_registration_received(institution_name: str, to_email: str) -> None:
+    _send_email(to_email, *build_institution_registration_received(institution_name))
 
 
 def build_institution_rejected(institution_name: str, reason: str = "") -> tuple[str, str]:
@@ -188,20 +192,19 @@ def send_institution_rejected(institution_name: str, to_email: str, reason: str 
     _send_email(to_email, *build_institution_rejected(institution_name, reason))
 
 
-def send_document_revoked_holder_notice(
+def build_document_revoked_holder_notice(
     holder_name: str,
-    to_email: str,
     public_document_id: str,
     institution_name: str,
     reason: str = "",
-) -> None:
+) -> tuple[str, str]:
     subject = f"Important: Your document {public_document_id} has been revoked"
-    reason_line = f"<p><strong>Reason given by institution:</strong> {reason}</p>" if reason else ""
+    reason_line = f"<p><strong>Reason given by institution:</strong> {escape(reason)}</p>" if reason else ""
     body = f"""
-    <p>Dear {holder_name},</p>
-    <p>We are writing to inform you that the following document issued by <strong>{institution_name}</strong>
+    <p>Dear {escape(holder_name)},</p>
+    <p>We are writing to inform you that the following document issued by <strong>{escape(institution_name)}</strong>
     has been <strong>revoked</strong> on the Digital Document Verification System (DDVS).</p>
-    <p><strong>Document ID:</strong> {public_document_id}</p>
+    <p><strong>Document ID:</strong> {escape(public_document_id)}</p>
     {reason_line}
     <p>If you believe this revocation is incorrect, you can visit the DDVS verification page for your document
     and use the <em>Flag as Disputed</em> option, or contact the issuing institution directly.</p>
@@ -209,7 +212,40 @@ def send_document_revoked_holder_notice(
     <br>
     <p>DDVS Team</p>
     """
-    _send_email(to_email, subject, body)
+    return subject, body
+
+
+def send_document_revoked_holder_notice(
+    holder_name: str,
+    to_email: str,
+    public_document_id: str,
+    institution_name: str,
+    reason: str = "",
+) -> None:
+    _send_email(to_email, *build_document_revoked_holder_notice(holder_name, public_document_id, institution_name, reason))
+
+
+def build_document_disputed_institution_notice(
+    institution_name: str,
+    public_document_id: str,
+    holder_name: str,
+) -> tuple[str, str]:
+    subject = f"DDVS: Document {public_document_id} has been disputed"
+    body = f"""
+    <p>Dear {escape(institution_name)} team,</p>
+    <p>The following document issued by your institution has been <strong>flagged as disputed</strong>
+    by the document holder on the Digital Document Verification System (DDVS).</p>
+    <ul>
+      <li><strong>Document ID:</strong> {escape(public_document_id)}</li>
+      <li><strong>Holder Name:</strong> {escape(holder_name)}</li>
+    </ul>
+    <p>The holder believes the revocation of this document is incorrect.
+    Please review the case and take appropriate action in your DDVS dashboard.</p>
+    <p>If you need assistance, contact us at <a href="mailto:{settings.SUPPORT_EMAIL}">{settings.SUPPORT_EMAIL}</a>.</p>
+    <br>
+    <p>DDVS Team</p>
+    """
+    return subject, body
 
 
 def send_document_disputed_institution_notice(
@@ -218,22 +254,7 @@ def send_document_disputed_institution_notice(
     public_document_id: str,
     holder_name: str,
 ) -> None:
-    subject = f"DDVS: Document {public_document_id} has been disputed"
-    body = f"""
-    <p>Dear {institution_name} team,</p>
-    <p>The following document issued by your institution has been <strong>flagged as disputed</strong>
-    by the document holder on the Digital Document Verification System (DDVS).</p>
-    <ul>
-      <li><strong>Document ID:</strong> {public_document_id}</li>
-      <li><strong>Holder Name:</strong> {holder_name}</li>
-    </ul>
-    <p>The holder believes the revocation of this document is incorrect.
-    Please review the case and take appropriate action in your DDVS dashboard.</p>
-    <p>If you need assistance, contact us at <a href="mailto:{settings.SUPPORT_EMAIL}">{settings.SUPPORT_EMAIL}</a>.</p>
-    <br>
-    <p>DDVS Team</p>
-    """
-    _send_email(to_email, subject, body)
+    _send_email(to_email, *build_document_disputed_institution_notice(institution_name, public_document_id, holder_name))
 
 
 def send_new_user_welcome(
@@ -395,6 +416,34 @@ def send_document_verification_notice(
     _send_email(to_email, subject, body)
 
 
+def build_document_pending_approval_admin_notice(
+    institution_name: str,
+    holder_name: str,
+    document_type: str,
+    public_document_id: str,
+    submitted_by_email: str,
+    dashboard_url: str,
+) -> tuple[str, str]:
+    """Tell the institution admin that a registrar has submitted a document for approval."""
+    subject = f"Action required: New document pending your approval — {public_document_id}"
+    body = f"""
+    <p>Dear {escape(institution_name)} Admin,</p>
+    <p>A registrar has submitted a new document that requires your review and approval before it becomes active on DDVS.</p>
+    <ul>
+      <li><strong>Document ID:</strong> {escape(public_document_id)}</li>
+      <li><strong>Holder Name:</strong> {escape(holder_name)}</li>
+      <li><strong>Document Type:</strong> {escape(document_type)}</li>
+      <li><strong>Submitted by:</strong> {escape(submitted_by_email)}</li>
+    </ul>
+    <p>Please log in to your dashboard to review and approve or reject this document:</p>
+    <p><a href="{escape(dashboard_url, quote=True)}" style="display:inline-block;padding:10px 20px;background:#2563eb;color:#fff;text-decoration:none;border-radius:8px;font-weight:bold;">Review Pending Documents</a></p>
+    <p>Until approved, this document will not be publicly visible or verifiable.</p>
+    <br>
+    <p>DDVS Team</p>
+    """
+    return subject, body
+
+
 def send_document_pending_approval_admin_notice(
     institution_name: str,
     to_email: str,
@@ -404,24 +453,9 @@ def send_document_pending_approval_admin_notice(
     submitted_by_email: str,
     dashboard_url: str,
 ) -> None:
-    """Notify institution admin that a registrar has submitted a document for approval."""
-    subject = f"Action required: New document pending your approval — {public_document_id}"
-    body = f"""
-    <p>Dear {institution_name} Admin,</p>
-    <p>A registrar has submitted a new document that requires your review and approval before it becomes active on DDVS.</p>
-    <ul>
-      <li><strong>Document ID:</strong> {public_document_id}</li>
-      <li><strong>Holder Name:</strong> {holder_name}</li>
-      <li><strong>Document Type:</strong> {document_type}</li>
-      <li><strong>Submitted by:</strong> {submitted_by_email}</li>
-    </ul>
-    <p>Please log in to your dashboard to review and approve or reject this document:</p>
-    <p><a href="{dashboard_url}" style="display:inline-block;padding:10px 20px;background:#2563eb;color:#fff;text-decoration:none;border-radius:8px;font-weight:bold;">Review Pending Documents</a></p>
-    <p>Until approved, this document will not be publicly visible or verifiable.</p>
-    <br>
-    <p>DDVS Team</p>
-    """
-    _send_email(to_email, subject, body)
+    _send_email(to_email, *build_document_pending_approval_admin_notice(
+        institution_name, holder_name, document_type, public_document_id, submitted_by_email, dashboard_url,
+    ))
 
 
 def send_bulk_pending_approval_admin_notice(
@@ -431,7 +465,18 @@ def send_bulk_pending_approval_admin_notice(
     submitted_by_email: str,
     dashboard_url: str,
 ) -> None:
-    """Notify an institution admin once after a registrar bulk submission commits."""
+    _send_email(to_email, *build_bulk_pending_approval_admin_notice(
+        institution_name, pending_count, submitted_by_email, dashboard_url,
+    ))
+
+
+def build_bulk_pending_approval_admin_notice(
+    institution_name: str,
+    pending_count: int,
+    submitted_by_email: str,
+    dashboard_url: str,
+) -> tuple[str, str]:
+    """Tell an institution admin once after a registrar's bulk submission commits."""
     safe_institution_name = escape(institution_name)
     safe_submitted_by_email = escape(submitted_by_email)
     safe_dashboard_url = escape(dashboard_url, quote=True)
@@ -447,7 +492,7 @@ def send_bulk_pending_approval_admin_notice(
     <br>
     <p>DDVS Team</p>
     """
-    _send_email(to_email, subject, body)
+    return subject, body
 
 
 def document_rejected_notice(
@@ -568,16 +613,20 @@ def send_password_reset_email(to_email: str, reset_url: str) -> None:
     _send_email(to_email, subject, body)
 
 
-def send_support_message_received(institution_name: str, to_email: str, subject: str) -> None:
+def build_support_message_received(institution_name: str, subject: str) -> tuple[str, str]:
     subject_line = "We received your message — DDVS support"
     body = f"""
-    <p>Dear {institution_name} team,</p>
-    <p>Thank you for contacting DDVS. We received your message: <strong>{subject}</strong>.</p>
+    <p>Dear {escape(institution_name)} team,</p>
+    <p>Thank you for contacting DDVS. We received your message: <strong>{escape(subject)}</strong>.</p>
     <p>Our administration team will review it and respond as soon as possible.</p>
     <br>
     <p>DDVS Team</p>
     """
-    _send_email(to_email, subject_line, body)
+    return subject_line, body
+
+
+def send_support_message_received(institution_name: str, to_email: str, subject: str) -> None:
+    _send_email(to_email, *build_support_message_received(institution_name, subject))
 
 
 def send_admin_support_alert(
@@ -588,19 +637,21 @@ def send_admin_support_alert(
     body: str,
     admin_email: str,
 ) -> None:
-    def _esc(value: str) -> str:
-        return (
-            value.replace("&", "&amp;")
-            .replace("<", "&lt;")
-            .replace(">", "&gt;")
-            .replace('"', "&quot;")
-        )
+    _send_email(admin_email, *build_admin_support_alert(institution_name, institution_code, sender_email, subject, body))
 
-    safe_name = _esc(institution_name)
-    safe_code = _esc(institution_code)
-    safe_sender = _esc(sender_email)
-    safe_subject = _esc(subject)
-    safe_body = _esc(body).replace("\n", "<br>")
+
+def build_admin_support_alert(
+    institution_name: str,
+    institution_code: str,
+    sender_email: str,
+    subject: str,
+    body: str,
+) -> tuple[str, str]:
+    safe_name = escape(institution_name)
+    safe_code = escape(institution_code)
+    safe_sender = escape(sender_email)
+    safe_subject = escape(subject)
+    safe_body = escape(body).replace("\n", "<br>")
     subject_line = f"[DDVS Support] {institution_name}: {subject}"
     html = f"""
     <p><strong>New institution support message</strong></p>
@@ -612,7 +663,7 @@ def send_admin_support_alert(
     <p>{safe_body}</p>
     <p>Log in to the DDVS admin portal to view and mark as read.</p>
     """
-    _send_email(admin_email, subject_line, html)
+    return subject_line, html
 
 
 def send_support_reply_notification(
@@ -621,8 +672,10 @@ def send_support_reply_notification(
     subject: str,
     reply_body: str,
 ) -> None:
-    from html import escape
+    _send_email(to_email, *build_support_reply_notification(institution_name, subject, reply_body))
 
+
+def build_support_reply_notification(institution_name: str, subject: str, reply_body: str) -> tuple[str, str]:
     safe_name = escape(institution_name or "your institution")
     safe_subject = escape(subject or "")
     safe_body = escape(reply_body or "").replace("\n", "<br>")
@@ -635,7 +688,7 @@ def send_support_reply_notification(
     <br>
     <p>DDVS Team</p>
     """
-    _send_email(to_email, subject_line, html)
+    return subject_line, html
 
 
 def send_subscription_reminder(

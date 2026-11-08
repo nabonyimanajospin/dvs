@@ -43,7 +43,7 @@ Last reviewed: 2026-11-07
 | Backup and restore | Run `infra/backup/backup.sh` then `restore_drill.sh`; record time and result in `docs/BACKUP-RESTORE-DRILL.md` |
 | Load (local baseline only) | On this PC, 10 users at a time for 20 s gave about 47 requests/s, 0 errors, median 79-93 ms, 95th percentile 530-560 ms: not representative (low memory, dev setup). Run `scripts/verify_load.py` against staging (budget: verify by ID p95 under 300 ms; the script exits 1 when missed). Login and 100-document batch still need their own runs. The older `load_test.py` and `locustfile.py` are not real load tests (in-process, wrong endpoint, demo users that do not exist) |
 | Super-admin MFA requirement on a real instance | Built and tested (2026-10-21): `REQUIRE_SUPER_ADMIN_MFA`, on by default in the production stack, never locks anyone out. Still to do: rehearse recovery codes and `--reset-mfa` once on the real server |
-| Other direct-send emails (welcome, revoked/disputed notices, support alerts, bulk notices) | Move to the outbox one at a time |
+| Emails that still go out directly | Done 2026-11-08 for the revoked and disputed notices, pending-approval (single and bulk), registration received and the three support emails: they are queued on the outbox and retried, and every value they show is escaped (`tests/test_email_outbox_moves.py`). Sent directly on purpose: one-time codes, password-reset links and welcome emails with a temporary password (they would otherwise sit readable in `email_outbox`, and the person can ask again), and rate-limiter security alerts, which run outside a database session |
 | Real email delivery | Staging click-through with a real SMTP account |
 
 ## Known operating limits

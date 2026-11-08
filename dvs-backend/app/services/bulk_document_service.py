@@ -23,10 +23,8 @@ from app.models.student import Student
 from app.models.user import User
 from app.services import upload_validation
 from app.services.document_service import create_document_record
-from app.services.email_service import (
-    dispatch_email_async,
-    send_bulk_pending_approval_admin_notice,
-)
+from app.services.email_service import build_bulk_pending_approval_admin_notice
+from app.services.outbox_service import queue_email_after_commit
 from app.services.storage import storage
 
 REQUIRED_COLUMNS = {
@@ -82,20 +80,6 @@ def _cleanup_storage_artifacts(keys: list[str]) -> None:
             backend.delete(key)
         except Exception as exc:
             logger.error("Unable to remove staged bulk document object (%s)", type(exc).__name__)
-
-
-def _send_bulk_notification_safely(sender, **kwargs) -> None:
-    try:
-        sender(**kwargs)
-    except Exception as exc:
-        logger.error("Bulk document notification failed (%s)", type(exc).__name__)
-
-
-def _queue_bulk_notification(sender, **kwargs) -> None:
-    try:
-        dispatch_email_async(_send_bulk_notification_safely, sender, **kwargs)
-    except Exception as exc:
-        logger.error("Unable to queue bulk document notification (%s)", type(exc).__name__)
 
 
 def bulk_result(total: int, registered: list[dict], failed: list[dict], matched_students: int = 0, new_students: int = 0) -> dict:
@@ -601,13 +585,11 @@ def register_bulk_documents(
             and getattr(actor.institution, "official_email", None)
         ):
             base_url = settings.VERIFY_BASE_URL.removesuffix("/verify").rstrip("/")
-            _queue_bulk_notification(
-                send_bulk_pending_approval_admin_notice,
+            queue_email_after_commit(db, actor.institution.official_email, *build_bulk_pending_approval_admin_notice(
                 institution_name=actor.institution.name,
-                to_email=actor.institution.official_email,
                 pending_count=pending_approval_count,
                 submitted_by_email=getattr(actor, "email", "Unknown User"),
                 dashboard_url=f"{base_url}/dashboard/documents/pending",
-            )
+            ), kind="bulk_pending_approval")
 
     return bulk_result(total_rows, registered, sorted(failed, key=lambda x: x["row"]), matched_students, new_students)

@@ -516,7 +516,7 @@ def test_registrar_bulk_registration_sends_one_admin_notice_after_commit():
 
     with (
         patch("app.services.bulk_document_service.create_document_record", side_effect=create_document),
-        patch("app.services.bulk_document_service.dispatch_email_async", side_effect=record_notification) as dispatch,
+        patch("app.services.bulk_document_service.queue_email_after_commit", side_effect=record_notification) as queue_email,
     ):
         result = register_bulk_documents(
             db=db,
@@ -529,11 +529,12 @@ def test_registrar_bulk_registration_sends_one_admin_notice_after_commit():
 
     assert result["registered_count"] == 2
     assert event_order == ["commit", "notification"]
-    dispatch.assert_called_once()
-    assert dispatch.call_args.args[1].__name__ == "send_bulk_pending_approval_admin_notice"
-    assert dispatch.call_args.kwargs["pending_count"] == 2
-    assert dispatch.call_args.kwargs["to_email"] == actor.institution.official_email
-    assert dispatch.call_args.kwargs["dashboard_url"].endswith("/dashboard/documents/pending")
+    queue_email.assert_called_once()
+    _db, to_email, subject, body = queue_email.call_args.args
+    assert to_email == actor.institution.official_email
+    assert "2 new documents" in subject
+    assert "/dashboard/documents/pending" in body
+    assert queue_email.call_args.kwargs["kind"] == "bulk_pending_approval"
 
 
 def test_bulk_template_includes_pdf_filename(client):

@@ -458,13 +458,16 @@ def test_revoke_sends_holder_email_when_holder_email_set():
 
     with (
         patch("app.services.document_service.write_audit_log"),
-        patch("app.services.document_service.send_document_revoked_holder_notice") as mock_email,
-        patch("threading.Thread") as mock_thread,
+        patch("app.services.document_service.queue_email_after_commit") as queue_email,
     ):
-        mock_thread.return_value.start = MagicMock()
         revoke_document_record(db, actor, doc.public_document_id, "Test reason")
 
-    mock_thread.assert_called_once()
+    # The holder's notice goes on the outbox (retried), not a thread that can lose it.
+    queue_email.assert_called_once()
+    _db, to_email, subject, body = queue_email.call_args.args
+    assert to_email == doc.holder_email
+    assert doc.public_document_id in subject and "Test reason" in body
+    assert queue_email.call_args.kwargs["kind"] == "document_revoked"
 
 
 # ─── Unit: dispute_document_record ───────────────────────────────────────────

@@ -15,12 +15,13 @@ from app.models.enums import DocumentStatus, InstitutionStatus, UserRole
 from app.models.user import User
 from app.services.audit import write_audit_log
 from app.services.document_id import generate_public_document_id
-from app.services.email_service import (
-    send_document_disputed_institution_notice,
-    send_document_pending_approval_admin_notice,
-    send_document_revoked_holder_notice,
-)
 from app.services.document_register import issuance_metadata
+from app.services.email_service import (
+    build_document_disputed_institution_notice,
+    build_document_pending_approval_admin_notice,
+    build_document_revoked_holder_notice,
+)
+from app.services.outbox_service import queue_email_after_commit
 from app.services.evidence_metadata import metadata_canonical_hash, validate_metadata
 from app.services.file_integrity import sha256_bytes
 from app.services.image_pdf import ensure_pdf_bytes, stored_pdf_name
@@ -525,26 +526,15 @@ def create_document_record(
             # Notify institution admin that a registrar submitted a document awaiting review
             inst_email = getattr(actor.institution, "official_email", None)
             if inst_email:
-                import threading
                 dashboard_url = f"{settings.VERIFY_BASE_URL.replace('/verify', '')}/dashboard/documents/pending"
-                def _send_pending_notice(**kwargs):
-                    try:
-                        send_document_pending_approval_admin_notice(**kwargs)
-                    except Exception as exc:
-                        logger.error("Failed to send pending approval notice to admin: %s", exc)
-                threading.Thread(
-                    target=_send_pending_notice,
-                    kwargs={
-                        "institution_name": actor.institution.name,
-                        "to_email": inst_email,
-                        "holder_name": row.holder_name,
-                        "document_type": row.document_type,
-                        "public_document_id": row.public_document_id,
-                        "submitted_by_email": getattr(actor, "email", "Unknown User"),
-                        "dashboard_url": dashboard_url,
-                    },
-                    daemon=True,
-                ).start()
+                queue_email_after_commit(db, inst_email, *build_document_pending_approval_admin_notice(
+                    institution_name=actor.institution.name,
+                    holder_name=row.holder_name,
+                    document_type=row.document_type,
+                    public_document_id=row.public_document_id,
+                    submitted_by_email=getattr(actor, "email", "Unknown User"),
+                    dashboard_url=dashboard_url,
+                ), kind="document_pending_approval")
     else:
         db.flush()
     return row
@@ -998,23 +988,12 @@ def revoke_document_record(db: Session, actor: User, public_document_id: str, re
     # Notify the document holder if their email is registered
     holder_email = row.holder_email or (row.student.email if row.student else None)
     if holder_email:
-        import threading
-        def _send_revoked_notice(**kwargs):
-            try:
-                send_document_revoked_holder_notice(**kwargs)
-            except Exception as exc:
-                logger.error("Failed to send document revoked notice: %s", exc)
-        threading.Thread(
-            target=_send_revoked_notice,
-            kwargs={
-                "holder_name": row.holder_name,
-                "to_email": holder_email,
-                "public_document_id": public_document_id,
-                "institution_name": row.institution.name,
-                "reason": reason.strip(),
-            },
-            daemon=True,
-        ).start()
+        queue_email_after_commit(db, holder_email, *build_document_revoked_holder_notice(
+            holder_name=row.holder_name,
+            public_document_id=public_document_id,
+            institution_name=row.institution.name,
+            reason=reason.strip(),
+        ), kind="document_revoked")
 
     return row
 
@@ -1388,22 +1367,12 @@ def dispute_document_record(
     db.commit()
     _invalidate_document_read_caches(public_document_id, _document_institution_id(row))
 
-    import threading
-    def _send_disputed_notice(**kwargs):
-        try:
-            send_document_disputed_institution_notice(**kwargs)
-        except Exception as exc:
-            logger.error("Failed to send document disputed notice: %s", exc)
-    threading.Thread(
-        target=_send_disputed_notice,
-        kwargs={
-            "institution_name": row.institution.name,
-            "to_email": row.institution.official_email,
-            "public_document_id": public_document_id,
-            "holder_name": row.holder_name,
-        },
-        daemon=True,
-    ).start()
+    if row.institution.official_email:
+        queue_email_after_commit(db, row.institution.official_email, *build_document_disputed_institution_notice(
+            institution_name=row.institution.name,
+            public_document_id=public_document_id,
+            holder_name=row.holder_name,
+        ), kind="document_disputed")
 
     return row
 
