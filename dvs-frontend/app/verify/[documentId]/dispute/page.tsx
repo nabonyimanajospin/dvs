@@ -11,6 +11,7 @@ import {
   type VerifyData,
 } from "@/lib/services/verification";
 import { errorToUserMessage, toUserFacingError } from "@/lib/user-facing-errors";
+import { useLanguage } from "@/lib/i18n/LanguageProvider";
 
 type ApiEnvelope<T> = {
   success: boolean;
@@ -24,6 +25,7 @@ export default function DisputePage({
   params: Promise<{ documentId: string }>;
 }) {
   const { documentId } = use(params);
+  const { t } = useLanguage();
   const [data, setData] = useState<VerifyData | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -58,7 +60,7 @@ export default function DisputePage({
   const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
     if (pinInput.length !== 6) {
-      setUnlockError("Verification PIN must be 6 digits.");
+      setUnlockError(t("result.pinDigits"));
       return;
     }
     setIsUnlocking(true);
@@ -67,12 +69,12 @@ export default function DisputePage({
       const updatedData = await verifyDocument(documentId, pinInput);
       setData(updatedData);
       if (updatedData.details_locked) {
-        setUnlockError("Incorrect Verification PIN.");
+        setUnlockError(t("result.pinWrong"));
       } else {
         setPinInput("");
       }
     } catch (err) {
-      setUnlockError(err instanceof Error ? err.message : "Unlock failed");
+      setUnlockError(err instanceof Error ? err.message : t("result.unlockFailed"));
     } finally {
       setIsUnlocking(false);
     }
@@ -86,7 +88,7 @@ export default function DisputePage({
       setOtpChallengeId(result.challenge_id);
       setOtpRequested(true);
     } catch (err) {
-      setUnlockError(err instanceof Error ? err.message : "Failed to request OTP code");
+      setUnlockError(err instanceof Error ? err.message : t("result.otpRequestFailed"));
     } finally {
       setIsRequestingOtp(false);
     }
@@ -95,11 +97,11 @@ export default function DisputePage({
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (otpInput.length !== 6) {
-      setUnlockError("Verification code must be 6 digits.");
+      setUnlockError(t("result.codeDigits"));
       return;
     }
     if (!otpChallengeId) {
-      setUnlockError("Please request a new verification code first.");
+      setUnlockError(t("result.requestFirst"));
       return;
     }
     setIsUnlocking(true);
@@ -108,7 +110,7 @@ export default function DisputePage({
       const updatedData = await verifyDocumentOtp(documentId, otpInput, otpChallengeId);
       setData(updatedData);
       if (updatedData.details_locked) {
-        setUnlockError("Incorrect or expired verification code.");
+        setUnlockError(t("result.codeWrong"));
       } else {
         setOtpInput("");
         setOtpChallengeId(null);
@@ -122,7 +124,7 @@ export default function DisputePage({
 
   async function handleDispute() {
     if (!contactEmail.trim()) {
-      setError("Please provide your contact email so the institution can reach you.");
+      setError(t("dispute.emailNeeded"));
       return;
     }
     setLoading(true);
@@ -135,7 +137,7 @@ export default function DisputePage({
           contact_email: contactEmail.trim(),
         }),
       });
-      if (!res.success) throw new Error(res.error?.message || "Failed to submit dispute");
+      if (!res.success) throw new Error(res.error?.message || t("dispute.failed"));
       setDone(true);
     } catch (err) {
       setError(errorToUserMessage(err, "verify"));
@@ -148,10 +150,10 @@ export default function DisputePage({
     return (
       <div className="container-page">
         <div className="card mx-auto max-w-md text-center">
-          <h1 className="mt-3 text-xl font-bold text-slate-700">Could not load dispute</h1>
+          <h1 className="mt-3 text-xl font-bold text-slate-700">{t("dispute.loadFailed")}</h1>
           <p className="mt-2 text-sm text-slate-500">{toUserFacingError(error, "verify")}</p>
           <Link href={`/verify/${encodeURIComponent(documentId)}`} className="btn btn-outline mt-4">
-            Back to Document
+            {t("dispute.back")}
           </Link>
         </div>
       </div>
@@ -161,7 +163,7 @@ export default function DisputePage({
   if (!data) {
     return (
       <div className="container-page">
-        <div className="mx-auto max-w-md" role="status" aria-label="Loading document status">
+        <div className="mx-auto max-w-md" role="status" aria-label={t("dispute.loadingAria")}>
           <CardSkeleton />
         </div>
       </div>
@@ -173,13 +175,13 @@ export default function DisputePage({
       <div className="container-page">
         <div className="card mx-auto max-w-md text-center">
           
-          <h1 className="mt-3 text-xl font-bold text-slate-700">Cannot Dispute Document</h1>
+          <h1 className="mt-3 text-xl font-bold text-slate-700">{t("dispute.cannotTitle")}</h1>
           <p className="mt-2 text-sm text-slate-500">
-            Only revoked documents can be disputed. Current document status is: <strong className="text-blue-700">{data.status}</strong>.
+            {t("dispute.cannotText")} <strong className="text-blue-700">{data.status}</strong>.
           </p>
           <div className="mt-6">
             <Link href={`/verify/${encodeURIComponent(documentId)}`} className="btn btn-outline">
-              Back to Document
+              {t("dispute.back")}
             </Link>
           </div>
         </div>
@@ -192,17 +194,16 @@ export default function DisputePage({
       <div className="container-page">
         <div className="card mx-auto max-w-md text-center">
           
-          <h1 className="mt-3 text-2xl font-bold text-orange-800">Dispute Submitted</h1>
+          <h1 className="mt-3 text-2xl font-bold text-orange-800">{t("dispute.doneTitle")}</h1>
           <p className="mt-3 text-slate-600">
-            Your dispute has been recorded. Anyone verifying this document will now see
-            that the revocation is being contested.
+            {t("dispute.doneText")}
           </p>
           <p className="mt-2 text-sm text-slate-500">
-            Contact the issuing institution directly to resolve this matter.
+            {t("dispute.doneContact")}
           </p>
           <div className="mt-6">
             <Link href={`/verify/${encodeURIComponent(documentId)}`} className="btn btn-outline">
-              Back to Document
+              {t("dispute.back")}
             </Link>
           </div>
         </div>
@@ -215,13 +216,12 @@ export default function DisputePage({
       <div className="card mx-auto max-w-md space-y-6">
         <div className="text-center">
           
-          <h1 className="mt-3 text-2xl font-bold text-orange-800">Dispute This Revocation</h1>
+          <h1 className="mt-3 text-2xl font-bold text-orange-800">{t("dispute.title")}</h1>
           <p className="mt-3 text-slate-600">
-            Document ID: <span className="font-mono text-sm">{documentId}</span>
+            {t("dispute.documentId")} <span className="font-mono text-sm">{documentId}</span>
           </p>
           <p className="mt-3 text-sm text-slate-500">
-            By submitting this dispute, you are stating that you believe the revocation
-            of this document is incorrect.
+            {t("dispute.statement")}
           </p>
         </div>
 
@@ -232,9 +232,9 @@ export default function DisputePage({
                 
               </div>
               <div>
-                <h3 className="text-sm font-semibold text-amber-900">Verification Required</h3>
+                <h3 className="text-sm font-semibold text-amber-900">{t("dispute.verifyTitle")}</h3>
                 <p className="mt-1 text-xs text-amber-700">
-                  You must verify your identity as the document owner to proceed with this dispute.
+                  {t("dispute.verifyText")}
                 </p>
               </div>
 
@@ -246,11 +246,11 @@ export default function DisputePage({
                     onClick={handleRequestOtp}
                     className="btn btn-primary mx-auto"
                   >
-                    {isRequestingOtp ? "Requesting..." : otpRequested ? "Resend Code" : "Request Code"}
+                    {isRequestingOtp ? t("dispute.requesting") : otpRequested ? t("dispute.resend") : t("dispute.request")}
                   </button>
                   {otpRequested && (
                     <p className="text-xs text-slate-600">
-                      A one-time code has been sent to the registered email address.
+                      {t("dispute.codeSent")}
                     </p>
                   )}
                   <form onSubmit={handleVerifyOtp} className="mx-auto flex max-w-xs gap-2">
@@ -258,15 +258,15 @@ export default function DisputePage({
                       type="text"
                       maxLength={6}
                       pattern="[0-9]{6}"
-                      placeholder="Verification code"
-                      aria-label="Verification code"
+                      placeholder={t("dispute.code")}
+                      aria-label={t("dispute.code")}
                       value={otpInput}
                       onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, ""))}
                       className="input text-center font-mono font-bold tracking-[0.06em] placeholder:tracking-normal w-full"
                       required
                     />
                     <button type="submit" disabled={isUnlocking} className="btn btn-primary px-4 whitespace-nowrap">
-                      {isUnlocking ? "Verifying..." : "Verify"}
+                      {isUnlocking ? t("dispute.verifying") : t("dispute.verify")}
                     </button>
                   </form>
                 </>
@@ -276,15 +276,15 @@ export default function DisputePage({
                     type="text"
                     maxLength={6}
                     pattern="[0-9]{6}"
-                    placeholder="PIN"
-                    aria-label="Verification PIN"
+                    placeholder={t("dispute.pinPlaceholder")}
+                    aria-label={t("dispute.pinAria")}
                     value={pinInput}
                     onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ""))}
                     className="input text-center font-mono font-bold tracking-[0.06em] placeholder:tracking-normal w-full"
                     required
                   />
                   <button type="submit" disabled={isUnlocking} className="btn btn-primary px-4 whitespace-nowrap">
-                    {isUnlocking ? "Unlocking..." : "Unlock"}
+                    {isUnlocking ? t("result.unlocking") : t("result.unlock")}
                   </button>
                 </form>
               )}
@@ -292,14 +292,14 @@ export default function DisputePage({
               {unlockError && <p className="text-xs font-semibold text-red-600">{unlockError}</p>}
             </div>
             <Link href={`/verify/${encodeURIComponent(documentId)}`} className="btn btn-outline w-full text-center">
-              Cancel
+              {t("dispute.cancel")}
             </Link>
           </div>
         ) : (
           <div className="flex flex-col gap-3">
             {error && <p role="alert" className="text-sm text-red-700">{toUserFacingError(error, "verify")}</p>}
             <label className="block text-sm font-medium text-slate-700">
-              Your contact email
+              {t("dispute.email")}
               <input
                 type="email"
                 className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-orange-400 focus:outline-none"
@@ -315,10 +315,10 @@ export default function DisputePage({
               disabled={loading}
               type="button"
             >
-              {loading ? "Submitting..." : "Confirm — Flag as Disputed"}
+              {loading ? t("dispute.submitting") : t("dispute.confirm")}
             </button>
             <Link href={`/verify/${encodeURIComponent(documentId)}`} className="btn btn-outline w-full text-center">
-              Cancel
+              {t("dispute.cancel")}
             </Link>
           </div>
         )}

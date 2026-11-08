@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { X, QrCode, Copy, Check, Download } from "lucide-react";
 import { resolveBackendOrigin } from "@/lib/api";
+import { useLanguage } from "@/lib/i18n/LanguageProvider";
 
 type VerificationQrModalProps = {
   isOpen: boolean;
@@ -19,6 +20,7 @@ export default function VerificationQrModal({
   institutionName,
   holderName,
 }: VerificationQrModalProps) {
+  const { t } = useLanguage();
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -65,7 +67,7 @@ export default function VerificationQrModal({
           type="button"
           onClick={onClose}
           className="absolute top-4 right-4 p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
-          aria-label="Close modal"
+          aria-label={t("qrModal.close")}
         >
           <X className="w-5 h-5" />
         </button>
@@ -75,10 +77,10 @@ export default function VerificationQrModal({
           <QrCode className="w-6 h-6" />
         </div>
         <h2 className="text-xl font-black text-slate-900 tracking-tight">
-          Scan to Verify Credential
+          {t("qrModal.title")}
         </h2>
         <p className="mt-1 text-xs text-slate-500 max-w-xs mx-auto">
-          Scan this QR code with any smartphone camera to open this document's check page straight from the DDVS registry.
+          {t("qrModal.text")}
         </p>
 
         {/* Document Quick Metadata */}
@@ -98,7 +100,7 @@ export default function VerificationQrModal({
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={qrImageUrl}
-              alt={`Verification QR Code for ${documentId}`}
+              alt={t("qrModal.alt", { id: documentId })}
               className="w-48 h-48 sm:w-56 sm:h-56 object-contain rounded-lg"
               loading="eager"
             />
@@ -115,12 +117,12 @@ export default function VerificationQrModal({
             {copied ? (
               <>
                 <Check className="w-4 h-4" />
-                <span>Link Copied to Clipboard!</span>
+                <span>{t("qrModal.copied")}</span>
               </>
             ) : (
               <>
                 <Copy className="w-4 h-4" />
-                <span>Copy Verification Link</span>
+                <span>{t("qrModal.copy")}</span>
               </>
             )}
           </button>
@@ -131,7 +133,7 @@ export default function VerificationQrModal({
             className="w-full flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold py-2 px-4 text-xs transition"
           >
             <Download className="w-4 h-4 text-slate-500" />
-            <span>Download High-Res QR Image</span>
+            <span>{t("qrModal.download")}</span>
           </a>
         </div>
       </div>

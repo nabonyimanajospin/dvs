@@ -5,6 +5,8 @@ import Link from "next/link";
 import InstitutionLogo from "@/components/InstitutionLogo";
 import { CardSkeleton } from "@/components/Skeleton";
 import { apiFetch } from "@/lib/api";
+import { useLanguage } from "@/lib/i18n/LanguageProvider";
+import type { MessageKey } from "@/lib/i18n/messages";
 
 type Institution = {
   name: string;
@@ -17,9 +19,10 @@ type Institution = {
 type ApiEnvelope<T> = { success: boolean; data: T };
 
 export default function InstitutionsDirectoryPage() {
+  const { t } = useLanguage();
   const [institutions, setInstitutions] = useState<Institution[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<MessageKey | null>(null);
   const [search, setSearch] = useState("");
 
   const loadInstitutions = useCallback(async () => {
@@ -30,10 +33,10 @@ export default function InstitutionsDirectoryPage() {
       if (res.success) {
         setInstitutions(res.data);
       } else {
-        setError("Could not load approved institutions.");
+        setError("inst.loadFailed");
       }
     } catch {
-      setError("Unable to connect to the DDVS server. Please verify the backend is running.");
+      setError("inst.noServer");
     } finally {
       setLoading(false);
     }
@@ -56,14 +59,14 @@ export default function InstitutionsDirectoryPage() {
       <div className="mx-auto max-w-4xl space-y-6">
         <div className="mb-2">
           <Link href="/" className="tap inline-flex items-center gap-1 text-sm text-slate-500 hover:text-brand-700 transition-colors">
-            ← Back to Home
+            {t("inst.back")}
           </Link>
         </div>
 
         <div className="text-center">
-          <h1 className="text-3xl font-extrabold text-brand-900">Approved Institutions</h1>
+          <h1 className="text-3xl font-extrabold text-brand-900">{t("inst.title")}</h1>
           <p className="mt-2 text-slate-500 max-w-xl mx-auto text-sm leading-relaxed">
-            Every institution listed here has been officially reviewed and granted authority by DDVS to issue tamper-evident credentials.
+            {t("inst.intro")}
           </p>
         </div>
 
@@ -71,14 +74,14 @@ export default function InstitutionsDirectoryPage() {
           <input
             type="text"
             className="input w-full"
-            placeholder="Search by name or code (e.g. RTB)"
+            placeholder={t("inst.search")}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
 
         {loading && (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2" role="status" aria-label="Loading institutions">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2" role="status" aria-label={t("inst.loading")}>
             {[...Array(4)].map((_, i) => (
               <CardSkeleton key={i} />
             ))}
@@ -87,12 +90,12 @@ export default function InstitutionsDirectoryPage() {
 
         {error && !loading && (
           <div className="card text-center py-8 space-y-3 border-amber-200 bg-amber-50/50">
-            <p className="text-sm font-semibold text-amber-900">{error}</p>
+            <p className="text-sm font-semibold text-amber-900">{t(error)}</p>
             <button
               onClick={() => void loadInstitutions()}
               className="btn btn-outline text-xs text-amber-800 border-amber-300 hover:bg-amber-100"
             >
-              Retry Loading
+              {t("inst.retry")}
             </button>
           </div>
         )}
@@ -101,12 +104,12 @@ export default function InstitutionsDirectoryPage() {
           <div className="card text-center text-slate-500 py-12 space-y-4">
             <p className="text-sm">
               {search.trim()
-                ? `No institutions found matching "${search}".`
-                : "No approved institutions are currently listed."}
+                ? t("inst.noMatch", { search })
+                : t("inst.none")}
             </p>
             <div>
               <Link href="/register" className="btn btn-primary text-xs">
-                Register An Institution
+                {t("inst.register")}
               </Link>
             </div>
           </div>
@@ -115,8 +118,8 @@ export default function InstitutionsDirectoryPage() {
         {!loading && !error && filtered.length > 0 && (
           <>
             <div className="flex items-center justify-between text-xs text-slate-400 px-1">
-              <span>{filtered.length} approved institution{filtered.length !== 1 ? "s" : ""}</span>
-              <span>Registry Status: Active</span>
+              <span>{filtered.length === 1 ? t("inst.countOne") : t("inst.countMany", { count: filtered.length })}</span>
+              <span>{t("inst.registryActive")}</span>
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {filtered.map((inst) => (
@@ -148,10 +151,10 @@ export default function InstitutionsDirectoryPage() {
                     <p className="font-mono text-xs text-slate-400 mt-0.5">{inst.code}</p>
                     <div className="mt-1 flex flex-wrap gap-1.5">
                       <span className="inline-block rounded-full bg-green-50 border border-green-200 px-2 py-0.5 text-[11px] font-semibold text-green-700">
-                        ✓ Approved Issuer
+                        {t("inst.approvedIssuer")}
                       </span>
                       <span className="inline-block rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-semibold text-brand-700">
-                        {inst.holder_label || "Student"}
+                        {inst.holder_label || t("inst.studentDefault")}
                       </span>
                     </div>
                   </div>
@@ -162,9 +165,9 @@ export default function InstitutionsDirectoryPage() {
         )}
 
         <div className="text-center pt-6 border-t border-slate-200">
-          <p className="text-xs text-slate-500 mb-3">Are you an educational or professional body looking to issue verifiable credentials?</p>
+          <p className="text-xs text-slate-500 mb-3">{t("inst.joinQuestion")}</p>
           <Link href="/register" className="btn btn-primary text-xs">
-            Apply to Join the Registry →
+            {t("inst.apply")}
           </Link>
         </div>
       </div>

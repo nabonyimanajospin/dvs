@@ -1,5 +1,7 @@
 import React from "react";
 import type { VerifyData } from "@/lib/services/verification";
+import { useLanguage } from "@/lib/i18n/LanguageProvider";
+import { isMessageKey } from "@/lib/i18n/messages";
 
 export const DOCUMENT_TYPE_LABELS: Record<string, string> = {
   DEG: "Bachelor Degree",
@@ -45,8 +47,14 @@ export function MetaRow({ label, value }: { label: string; value: unknown }) {
 }
 
 export default function EvidenceSections({ data }: { data: VerifyData }) {
+  const { t } = useLanguage();
   const meta = (data.document_metadata ?? {}) as Record<string, unknown>;
-  const holderLabel = data.holder_label || "Holder";
+  // The holder label ("Student", "Trainee"…) is the institution's own word, so it is shown as the institution wrote it.
+  const holderLabel = data.holder_label || t("ev.holderDefault");
+  const typeLabel = (value?: string | null) => {
+    const key = `doctype.${(value ?? "").trim().toUpperCase()}`;
+    return isMessageKey(key) ? t(key) : documentTypeLabel(value);
+  };
   const et = data.evidence_type;
 
   if (et === "full_transcript") {
@@ -56,43 +64,43 @@ export default function EvidenceSections({ data }: { data: VerifyData }) {
       <>
         {hasStudent && (
           <div>
-            <SectionLabel>{holderLabel} Information</SectionLabel>
+            <SectionLabel>{t("ev.holderInformation", { holder: holderLabel })}</SectionLabel>
             <table className="w-full">
               <tbody>
-                <Row label="Full Name" value={<span className="font-semibold">{data.holder_name}</span>} />
-                <Row label={`${holderLabel} Number`} value={<span className="font-mono">{data.student_number}</span>} />
-                <Row label="Program" value={data.student_program} />
-                <Row label="Department" value={data.student_department} />
-                <Row label="Level" value={data.student_level} />
-                <Row label="Enrolled" value={data.enrollment_year} />
-                <Row label="Graduated" value={data.graduation_year} />
+                <Row label={t("ev.fullName")} value={<span className="font-semibold">{data.holder_name}</span>} />
+                <Row label={t("ev.holderNumber", { holder: holderLabel })} value={<span className="font-mono">{data.student_number}</span>} />
+                <Row label={t("ev.program")} value={data.student_program} />
+                <Row label={t("ev.department")} value={data.student_department} />
+                <Row label={t("ev.level")} value={data.student_level} />
+                <Row label={t("ev.enrolled")} value={data.enrollment_year} />
+                <Row label={t("ev.graduated")} value={data.graduation_year} />
               </tbody>
             </table>
           </div>
         )}
         <div>
-          <SectionLabel>Document Details</SectionLabel>
+          <SectionLabel>{t("ev.documentDetails")}</SectionLabel>
           <table className="w-full">
             <tbody>
-              {!hasStudent && <Row label="Holder Name" value={<span className="font-semibold">{data.holder_name}</span>} />}
-              <Row label="Document Type" value={documentTypeLabel(data.document_type)} />
-              {!hasStudent && <Row label="Department" value={data.department} />}
-              <Row label="Grade / Class" value={data.grade_class} />
-              <Row label="Issue Year" value={data.issue_year} />
+              {!hasStudent && <Row label={t("ev.holderName")} value={<span className="font-semibold">{data.holder_name}</span>} />}
+              <Row label={t("ev.documentType")} value={typeLabel(data.document_type)} />
+              {!hasStudent && <Row label={t("ev.department")} value={data.department} />}
+              <Row label={t("ev.gradeClass")} value={data.grade_class} />
+              <Row label={t("ev.issueYear")} value={data.issue_year} />
             </tbody>
           </table>
         </div>
         {hasAcademicRecords && (
           <div>
-            <SectionLabel>Academic Records</SectionLabel>
+            <SectionLabel>{t("ev.academicRecords")}</SectionLabel>
             {/* Phones: one card per course with the grade up front (a wide table hides the grade off-screen) */}
-            <ul className="space-y-2 sm:hidden" aria-label="Academic records">
+            <ul className="space-y-2 sm:hidden" aria-label={t("ev.academicRecordsAria")}>
               {data.academic_records!.map((r, i) => (
                 <li key={i} className="flex items-start justify-between gap-3 rounded-lg border border-slate-200 bg-white px-3.5 py-3">
                   <div className="min-w-0">
                     <p className="text-sm font-semibold leading-snug text-slate-800">{r.course_name}</p>
                     <p className="mt-0.5 text-xs text-slate-500">
-                      {[r.course_code, r.academic_year, r.semester ? `Semester ${r.semester}` : null]
+                      {[r.course_code, r.academic_year, r.semester ? t("ev.semester", { n: r.semester }) : null]
                         .filter(Boolean)
                         .join(" · ") || "—"}
                     </p>
@@ -117,12 +125,12 @@ export default function EvidenceSections({ data }: { data: VerifyData }) {
                   <table className="min-w-full text-sm">
                     <thead className="bg-slate-50 text-slate-500">
                       <tr>
-                        <th className="px-4 py-2 text-left font-medium whitespace-nowrap">Course</th>
-                        <th className="px-4 py-2 text-left font-medium whitespace-nowrap">Grade</th>
-                        <th className="px-4 py-2 text-left font-medium whitespace-nowrap">Score</th>
-                        <th className="px-4 py-2 text-left font-medium whitespace-nowrap">Code</th>
-                        <th className="px-4 py-2 text-left font-medium whitespace-nowrap">Year</th>
-                        <th className="px-4 py-2 text-left font-medium whitespace-nowrap">Semester</th>
+                        <th className="px-4 py-2 text-left font-medium whitespace-nowrap">{t("ev.course")}</th>
+                        <th className="px-4 py-2 text-left font-medium whitespace-nowrap">{t("ev.grade")}</th>
+                        <th className="px-4 py-2 text-left font-medium whitespace-nowrap">{t("ev.score")}</th>
+                        <th className="px-4 py-2 text-left font-medium whitespace-nowrap">{t("ev.code")}</th>
+                        <th className="px-4 py-2 text-left font-medium whitespace-nowrap">{t("ev.year")}</th>
+                        <th className="px-4 py-2 text-left font-medium whitespace-nowrap">{t("ev.semesterHeader")}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -156,16 +164,16 @@ export default function EvidenceSections({ data }: { data: VerifyData }) {
   if (et === "training_record") {
     return (
       <div>
-        <SectionLabel>{holderLabel} & Training Details</SectionLabel>
+        <SectionLabel>{t("ev.trainingDetails", { holder: holderLabel })}</SectionLabel>
         <table className="w-full">
           <tbody>
             <Row label={holderLabel} value={<span className="font-semibold">{data.holder_name}</span>} />
-            {data.student_number && <Row label={`${holderLabel} ID`} value={<span className="font-mono">{data.student_number}</span>} />}
-            <Row label="Document Type" value={documentTypeLabel(data.document_type)} />
-            <Row label="Issue Year" value={data.issue_year} />
-            <MetaRow label="Duration" value={meta.duration} />
-            <MetaRow label="Sessions" value={meta.sessions} />
-            <MetaRow label="Certified by" value={meta.assessor_name} />
+            {data.student_number && <Row label={t("ev.holderId", { holder: holderLabel })} value={<span className="font-mono">{data.student_number}</span>} />}
+            <Row label={t("ev.documentType")} value={typeLabel(data.document_type)} />
+            <Row label={t("ev.issueYear")} value={data.issue_year} />
+            <MetaRow label={t("ev.duration")} value={meta.duration} />
+            <MetaRow label={t("ev.sessions")} value={meta.sessions} />
+            <MetaRow label={t("ev.certifiedBy")} value={meta.assessor_name} />
           </tbody>
         </table>
       </div>
@@ -175,15 +183,15 @@ export default function EvidenceSections({ data }: { data: VerifyData }) {
   if (et === "completion") {
     return (
       <div>
-        <SectionLabel>{holderLabel} & Completion Details</SectionLabel>
+        <SectionLabel>{t("ev.completionDetails", { holder: holderLabel })}</SectionLabel>
         <table className="w-full">
           <tbody>
             <Row label={holderLabel} value={<span className="font-semibold">{data.holder_name}</span>} />
-            {data.student_number && <Row label={`${holderLabel} ID`} value={<span className="font-mono">{data.student_number}</span>} />}
-            <Row label="Document Type" value={documentTypeLabel(data.document_type)} />
-            <Row label="Issue Year" value={data.issue_year} />
-            <MetaRow label="Duration" value={meta.duration} />
-            <MetaRow label="Certified by" value={meta.assessor_name} />
+            {data.student_number && <Row label={t("ev.holderId", { holder: holderLabel })} value={<span className="font-mono">{data.student_number}</span>} />}
+            <Row label={t("ev.documentType")} value={typeLabel(data.document_type)} />
+            <Row label={t("ev.issueYear")} value={data.issue_year} />
+            <MetaRow label={t("ev.duration")} value={meta.duration} />
+            <MetaRow label={t("ev.certifiedBy")} value={meta.assessor_name} />
           </tbody>
         </table>
       </div>
@@ -193,16 +201,16 @@ export default function EvidenceSections({ data }: { data: VerifyData }) {
   if (et === "attendance") {
     return (
       <div>
-        <SectionLabel>Attendance Details</SectionLabel>
+        <SectionLabel>{t("ev.attendanceDetails")}</SectionLabel>
         <table className="w-full">
           <tbody>
             <Row label={holderLabel} value={<span className="font-semibold">{data.holder_name}</span>} />
-            <MetaRow label="Event" value={meta.event_name} />
-            <MetaRow label="Event Date" value={meta.event_date} />
-            <MetaRow label="Attendance Duration" value={meta.attendance_duration} />
-            <MetaRow label="Confirmation Method" value={meta.confirmation_method} />
-            <MetaRow label="Reference Number" value={meta.reference_number} />
-            <Row label="Document Type" value={documentTypeLabel(data.document_type)} />
+            <MetaRow label={t("ev.event")} value={meta.event_name} />
+            <MetaRow label={t("ev.eventDate")} value={meta.event_date} />
+            <MetaRow label={t("ev.attendanceDuration")} value={meta.attendance_duration} />
+            <MetaRow label={t("ev.confirmationMethod")} value={meta.confirmation_method} />
+            <MetaRow label={t("ev.referenceNumber")} value={meta.reference_number} />
+            <Row label={t("ev.documentType")} value={typeLabel(data.document_type)} />
           </tbody>
         </table>
       </div>
@@ -213,25 +221,25 @@ export default function EvidenceSections({ data }: { data: VerifyData }) {
     const ms = data.membership_status;
     return (
       <div>
-        <SectionLabel>Membership Details</SectionLabel>
+        <SectionLabel>{t("ev.membershipDetails")}</SectionLabel>
         <table className="w-full">
           <tbody>
             <Row label={holderLabel} value={<span className="font-semibold">{data.holder_name}</span>} />
-            {data.student_number && <Row label={`${holderLabel} ID`} value={<span className="font-mono">{data.student_number}</span>} />}
-            <MetaRow label="Membership Type" value={meta.membership_type} />
-            <MetaRow label="Valid From" value={meta.valid_from} />
-            <MetaRow label="Valid Until" value={meta.valid_until} />
+            {data.student_number && <Row label={t("ev.holderId", { holder: holderLabel })} value={<span className="font-mono">{data.student_number}</span>} />}
+            <MetaRow label={t("ev.membershipType")} value={meta.membership_type} />
+            <MetaRow label={t("ev.validFrom")} value={meta.valid_from} />
+            <MetaRow label={t("ev.validUntil")} value={meta.valid_until} />
             {ms && (
               <Row
-                label="Membership Status"
+                label={t("ev.membershipStatus")}
                 value={
                   <span className={ms === "ACTIVE" ? "font-semibold text-green-700" : "font-semibold text-red-700"}>
-                    {ms === "ACTIVE" ? "✓ ACTIVE" : "✗ EXPIRED"}
+                    {ms === "ACTIVE" ? t("ev.active") : t("ev.expired")}
                   </span>
                 }
               />
             )}
-            <Row label="Document Type" value={documentTypeLabel(data.document_type)} />
+            <Row label={t("ev.documentType")} value={typeLabel(data.document_type)} />
           </tbody>
         </table>
       </div>
@@ -242,25 +250,25 @@ export default function EvidenceSections({ data }: { data: VerifyData }) {
     const cs = data.clearance_status;
     return (
       <div>
-        <SectionLabel>Clearance Details</SectionLabel>
+        <SectionLabel>{t("ev.clearanceDetails")}</SectionLabel>
         <table className="w-full">
           <tbody>
             <Row label={holderLabel} value={<span className="font-semibold">{data.holder_name}</span>} />
-            <MetaRow label="Clearance Type" value={meta.clearance_type} />
-            <MetaRow label="Issue Date" value={meta.issue_date} />
-            <MetaRow label="Valid Until" value={meta.valid_until} />
+            <MetaRow label={t("ev.clearanceType")} value={meta.clearance_type} />
+            <MetaRow label={t("ev.issueDate")} value={meta.issue_date} />
+            <MetaRow label={t("ev.validUntil")} value={meta.valid_until} />
             {cs && (
               <Row
-                label="Status"
+                label={t("ev.status")}
                 value={
                   <span className={cs === "VALID" ? "font-semibold text-green-700" : "font-semibold text-red-700"}>
-                    {cs === "VALID" ? "✓ VALID" : "✗ EXPIRED"}
+                    {cs === "VALID" ? t("ev.valid") : t("ev.expired")}
                   </span>
                 }
               />
             )}
-            <Row label="Document Type" value={documentTypeLabel(data.document_type)} />
-            <Row label="Issue Year" value={data.issue_year} />
+            <Row label={t("ev.documentType")} value={typeLabel(data.document_type)} />
+            <Row label={t("ev.issueYear")} value={data.issue_year} />
           </tbody>
         </table>
       </div>
@@ -269,14 +277,14 @@ export default function EvidenceSections({ data }: { data: VerifyData }) {
 
   return (
     <div>
-      <SectionLabel>Document Details</SectionLabel>
+      <SectionLabel>{t("ev.documentDetails")}</SectionLabel>
       <table className="w-full">
         <tbody>
           <Row label={holderLabel} value={<span className="font-semibold">{data.holder_name}</span>} />
-          <Row label="Document Type" value={documentTypeLabel(data.document_type)} />
-          <Row label="Department" value={data.department} />
-          <Row label="Grade / Class" value={data.grade_class} />
-          <Row label="Issue Year" value={data.issue_year} />
+          <Row label={t("ev.documentType")} value={typeLabel(data.document_type)} />
+          <Row label={t("ev.department")} value={data.department} />
+          <Row label={t("ev.gradeClass")} value={data.grade_class} />
+          <Row label={t("ev.issueYear")} value={data.issue_year} />
         </tbody>
       </table>
     </div>

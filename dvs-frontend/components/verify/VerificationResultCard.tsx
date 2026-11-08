@@ -24,6 +24,8 @@ import {
 import InstitutionLogo from "@/components/InstitutionLogo";
 import { resolveApiBase } from "@/lib/api";
 import { verifyHref, type VerifyData } from "@/lib/services/verification";
+import { useLanguage } from "@/lib/i18n/LanguageProvider";
+import { isMessageKey, type MessageKey } from "@/lib/i18n/messages";
 
 type VerificationResultCardProps = {
   data: VerifyData;
@@ -34,11 +36,7 @@ type VerificationResultCardProps = {
 
 // A scan or a typed number finds the record; it cannot read the paper someone is holding. Saying "this document is
 // genuine" there invites trusting a fake paper that carries a copied QR code, so the wording is about the record.
-const LOOKED_UP_VERIFIED = {
-  title: "This record is genuine.",
-  description:
-    "It was issued by the institution named below and has not been changed since. Looking it up cannot check the paper in your hand, so compare your paper with the details on this page.",
-};
+// (the words are card.lookedUpTitle and card.lookedUpDescription in lib/i18n/messages.ts)
 
 type Tone = "success" | "danger" | "warning" | "neutral" | "info";
 
@@ -155,49 +153,47 @@ const TONE_STYLES: Record<Tone, { tint: string; seal: string; ring: string; word
 };
 
 /** What a person should do next, when the answer is not a plain yes. */
-const NEXT_STEPS: Partial<Record<string, string[]>> = {
-  NOT_FOUND: [
-    "Check the document number for typing mistakes and spaces. It looks like RTB-DIP-2026-000001.",
-    "If you have the paper copy, scan the QR code printed on it with your phone camera.",
-    "If you uploaded a PDF, use the stamped copy the institution gave out, not a photo or scan of it.",
-    "Ask the institution if you still believe it should be there.",
-  ],
-  TAMPERED: [
-    "Ask the holder for the stamped PDF straight from the institution.",
-    "Contact the institution to confirm what it issued.",
-  ],
+const NEXT_STEPS: Partial<Record<string, MessageKey[]>> = {
+  NOT_FOUND: ["card.stepNotFound1", "card.stepNotFound2", "card.stepNotFound3", "card.stepNotFound4"],
+  TAMPERED: ["card.stepTampered1", "card.stepTampered2"],
 };
 
 // An uploaded file that names a real document but is not the issued file. It may be forged, or only re-saved or
 // compressed by an app on the way, so the answer is "not this copy", and the document itself can still be checked.
-const FILE_DIFFERS_CONFIG = {
-  title: "This file is not the exact file that was issued.",
-  description:
-    "Its content may have been edited, or the file may only have been re-saved or compressed, for example when sent through a messaging app. Either way, this copy can't be trusted as it is.",
-};
-const FILE_DIFFERS_STEPS = [
-  "Check the document itself by its number, with the button below.",
-  "Ask the holder for the original PDF from the institution, not a forwarded copy.",
-];
+// (the words are card.fileDiffersTitle and card.fileDiffersDescription in lib/i18n/messages.ts)
+const FILE_DIFFERS_STEPS: MessageKey[] = ["card.stepDiffers1", "card.stepDiffers2"];
 
-function formatDate(value: string | null | undefined) {
+function formatDate(value: string | null | undefined, locale?: string) {
   const parsed = value ? new Date(value) : null;
   if (!parsed || Number.isNaN(parsed.getTime())) return null;
-  return parsed.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+  return parsed.toLocaleDateString(locale, { year: "numeric", month: "long", day: "numeric" });
 }
 
 export default function VerificationResultCard({ data, onOpenQrModal, lookedUp = false }: VerificationResultCardProps) {
+  const { t, lang } = useLanguage();
+  // Statuses keep their English source in STATUS_CONFIG; the shown text comes from the dictionaries.
+  const statusText = (status: string, field: "label" | "title" | "description", english: string) => {
+    const key = `status.${status}.${field}`;
+    return isMessageKey(key) ? t(key) : english;
+  };
   const [copied, setCopied] = useState(false);
   const [showTechDetails, setShowTechDetails] = useState(false);
 
   const fileDiffers = data.status === "TAMPERED" && data.file_differs === true;
   const isVerified = data.status === "VERIFIED";
   const baseConfig = STATUS_CONFIG[data.status] || STATUS_CONFIG["NOT_FOUND"];
+  const statusKey = STATUS_CONFIG[data.status] ? data.status : "NOT_FOUND";
+  const translated = {
+    ...baseConfig,
+    label: statusText(statusKey, "label", baseConfig.label),
+    title: statusText(statusKey, "title", baseConfig.title),
+    description: statusText(statusKey, "description", baseConfig.description),
+  };
   const config = fileDiffers
-    ? { ...baseConfig, ...FILE_DIFFERS_CONFIG }
+    ? { ...translated, title: t("card.fileDiffersTitle"), description: t("card.fileDiffersDescription") }
     : isVerified && lookedUp
-      ? { ...baseConfig, ...LOOKED_UP_VERIFIED }
-      : baseConfig;
+      ? { ...translated, title: t("card.lookedUpTitle"), description: t("card.lookedUpDescription") }
+      : translated;
   const StatusIcon = config.icon;
   const tone = TONE_STYLES[config.tone];
 
@@ -214,10 +210,10 @@ export default function VerificationResultCard({ data, onOpenQrModal, lookedUp =
     }
   };
 
-  const registeredOn = formatDate(data.created_at);
+  const registeredOn = formatDate(data.created_at, lang === "fr" ? "fr-FR" : lang === "rw" ? "rw-RW" : undefined);
   const canNativeShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
   const shareResult = () => {
-    navigator.share({ title: "DDVS verification result", url: permalink }).catch(() => {});
+    navigator.share({ title: t("card.shareTitle"), url: permalink }).catch(() => {});
   };
 
   const officialPdfUrl = data.stamped_pdf_url
@@ -229,11 +225,11 @@ export default function VerificationResultCard({ data, onOpenQrModal, lookedUp =
     isVerified && data.signature_verified === true
       ? lookedUp
         ? data.has_pdf === true
-          ? "We checked the institution's digital signature, and the official PDF stored with this record is unchanged. That is the institution's copy, not the paper you are holding."
-          : "We checked the institution's digital signature on this record, and it is valid. That does not check the paper you are holding."
+          ? t("card.howSignaturePdfLookedUp")
+          : t("card.howSignatureLookedUp")
         : data.has_pdf === true
-          ? "We checked the institution's digital signature, and the PDF is identical to the copy the institution registered."
-          : "We checked the institution's digital signature on this record, and it is valid."
+          ? t("card.howSignaturePdf")
+          : t("card.howSignature")
       : null;
 
   // The issuer's own words are worth showing for a withdrawal; the system's stock sentence is not.
@@ -244,9 +240,9 @@ export default function VerificationResultCard({ data, onOpenQrModal, lookedUp =
   // Where to go next: the corrected document, or a check of the named document by its number.
   const nextCheck =
     data.status === "REPLACED" && data.replaced_by
-      ? { id: data.replaced_by, label: "Check the new document" }
+      ? { id: data.replaced_by, label: t("card.checkNew") }
       : fileDiffers && data.public_document_id
-        ? { id: data.public_document_id, label: "Check this document by its number" }
+        ? { id: data.public_document_id, label: t("card.checkByNumber") }
         : null;
 
   const actionClass = "btn btn-outline px-3 py-2 text-xs";
@@ -273,13 +269,13 @@ export default function VerificationResultCard({ data, onOpenQrModal, lookedUp =
           <p className="mt-2 max-w-prose text-base leading-relaxed text-slate-700">{config.description}</p>
           {issuerReason && (
             <p className="mt-3 max-w-prose text-base leading-relaxed text-slate-700">
-              <span className="font-semibold text-slate-900">The institution says: </span>
+              <span className="font-semibold text-slate-900">{t("card.institutionSays")}</span>
               {issuerReason}
             </p>
           )}
           {archiveNote && (
             <p className="mt-3 max-w-prose text-base leading-relaxed text-slate-700">
-              <span className="font-semibold text-slate-900">Note from the archive: </span>
+              <span className="font-semibold text-slate-900">{t("card.archiveNote")}</span>
               {archiveNote}
             </p>
           )}
@@ -289,12 +285,12 @@ export default function VerificationResultCard({ data, onOpenQrModal, lookedUp =
       {/* The record, set out like the line items on a receipt */}
       <dl className="mx-5 divide-y divide-slate-100 border-y border-slate-100 sm:mx-6">
         <div className="grid gap-1 py-3 sm:grid-cols-[9rem_1fr] sm:gap-4">
-          <dt className={labelClass}>Document number</dt>
+          <dt className={labelClass}>{t("card.documentNumber")}</dt>
           <dd className="break-all font-mono text-sm font-semibold text-slate-900">{data.public_document_id}</dd>
         </div>
         {data.institution_name && (
           <div className="grid gap-1 py-3 sm:grid-cols-[9rem_1fr] sm:gap-4">
-            <dt className={labelClass}>Issued by</dt>
+            <dt className={labelClass}>{t("card.issuedBy")}</dt>
             <dd className="flex min-w-0 items-center gap-2 text-sm font-semibold text-slate-900">
               {data.institution_logo_url && (
                 <InstitutionLogo
@@ -312,8 +308,8 @@ export default function VerificationResultCard({ data, onOpenQrModal, lookedUp =
                   target="_blank"
                   rel="noreferrer"
                   className="shrink-0 text-brand-700 hover:text-brand-900"
-                  title="Visit the institution's website"
-                  aria-label="Visit the institution's website"
+                  title={t("card.visitWebsite")}
+                  aria-label={t("card.visitWebsite")}
                 >
                   <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                 </a>
@@ -323,7 +319,7 @@ export default function VerificationResultCard({ data, onOpenQrModal, lookedUp =
         )}
         {registeredOn && (
           <div className="grid gap-1 py-3 sm:grid-cols-[9rem_1fr] sm:gap-4">
-            <dt className={labelClass}>Registered on</dt>
+            <dt className={labelClass}>{t("card.registeredOn")}</dt>
             <dd className="text-sm text-slate-900">{registeredOn}</dd>
           </div>
         )}
@@ -332,7 +328,7 @@ export default function VerificationResultCard({ data, onOpenQrModal, lookedUp =
       {howWeKnow && (
         <section className="px-5 pt-4 sm:px-6" aria-labelledby="how-we-know">
           <h2 id="how-we-know" className="text-sm font-semibold text-slate-900">
-            How we know
+            {t("card.howWeKnow")}
           </h2>
           <p className="mt-1 max-w-prose text-sm leading-relaxed text-slate-700">{howWeKnow}</p>
         </section>
@@ -341,11 +337,11 @@ export default function VerificationResultCard({ data, onOpenQrModal, lookedUp =
       {steps && (
         <section className="px-5 pt-4 sm:px-6" aria-labelledby="next-steps">
           <h2 id="next-steps" className="text-sm font-semibold text-slate-900">
-            What you can do
+            {t("card.whatYouCanDo")}
           </h2>
           <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-slate-700">
             {steps.map((step) => (
-              <li key={step}>{step}</li>
+              <li key={step}>{t(step)}</li>
             ))}
           </ul>
         </section>
@@ -368,40 +364,40 @@ export default function VerificationResultCard({ data, onOpenQrModal, lookedUp =
         {officialPdfUrl && (
           <a href={officialPdfUrl} target="_blank" rel="noreferrer" className="btn btn-primary px-3 py-2 text-xs">
             <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-            Official PDF
+            {t("card.officialPdf")}
           </a>
         )}
-        <button type="button" onClick={copyPermalink} className={actionClass} title="Copy verification link">
+        <button type="button" onClick={copyPermalink} className={actionClass} title={t("card.copyLinkTitle")}>
           {copied ? (
             <>
               <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
               <span className="text-emerald-700" role="status">
-                Link copied
+                {t("card.linkCopied")}
               </span>
             </>
           ) : (
             <>
               <Copy className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-              <span>Copy link</span>
+              <span>{t("card.copyLink")}</span>
             </>
           )}
         </button>
         {canNativeShare && isVerified && (
-          <button type="button" onClick={shareResult} className={actionClass} title="Share this verification result">
+          <button type="button" onClick={shareResult} className={actionClass} title={t("card.shareTitleButton")}>
             <Share2 className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-            <span>Share</span>
+            <span>{t("card.share")}</span>
           </button>
         )}
         {onOpenQrModal && isVerified && (
-          <button type="button" onClick={onOpenQrModal} className={actionClass} title="Show the verification QR code">
+          <button type="button" onClick={onOpenQrModal} className={actionClass} title={t("card.showQrTitle")}>
             <QrCode className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-            <span>Show QR</span>
+            <span>{t("card.showQr")}</span>
           </button>
         )}
         {isVerified && typeof window !== "undefined" && (
-          <button type="button" onClick={() => window.print()} className={actionClass} title="Print verification receipt">
+          <button type="button" onClick={() => window.print()} className={actionClass} title={t("card.printTitle")}>
             <Printer className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-            <span>Print proof</span>
+            <span>{t("card.print")}</span>
           </button>
         )}
       </div>
@@ -418,13 +414,13 @@ export default function VerificationResultCard({ data, onOpenQrModal, lookedUp =
               className={`h-3.5 w-3.5 transition-transform duration-150 ${showTechDetails ? "rotate-180" : ""}`}
               aria-hidden="true"
             />
-            <span>File fingerprint (SHA-256)</span>
+            <span>{t("card.fingerprint")}</span>
           </button>
           {showTechDetails && (
             <div className="mt-2 rounded-md bg-slate-50 p-3 text-xs text-slate-700">
               <p className="select-all break-all font-mono">{data.file_sha256}</p>
               <p className="mt-2 text-slate-500">
-                Anyone can compute the SHA-256 of a downloaded copy and compare it with this value.
+                {t("card.fingerprintHelp")}
               </p>
             </div>
           )}

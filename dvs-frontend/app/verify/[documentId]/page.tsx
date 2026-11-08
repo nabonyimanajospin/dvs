@@ -13,8 +13,11 @@ import { requestDocumentOtp, verifyDocument, verifyDocumentOtp, type VerifyData,
 import { errorToUserMessage, toUserFacingError } from "@/lib/user-facing-errors";
 
 import EvidenceSections, { Row, SectionLabel } from "@/components/verify/EvidenceSections";
+import { useLanguage } from "@/lib/i18n/LanguageProvider";
 
 function VerifyDetailPageContent() {
+  const { t, lang } = useLanguage();
+  const dateLocale = lang === "fr" ? "fr-FR" : lang === "rw" ? "rw-RW" : "en-GB";
   const params = useParams();
   const documentId = params.documentId as string;
   // The DDVS pages add ?via=id or ?via=qr. Without it, the page was opened from a link: the QR code on a paper
@@ -85,7 +88,7 @@ function VerifyDetailPageContent() {
   const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
     if (pinInput.length !== 6) {
-      setUnlockError("Verification PIN must be 6 digits.");
+      setUnlockError(t("result.pinDigits"));
       return;
     }
     setIsUnlocking(true);
@@ -94,12 +97,12 @@ function VerifyDetailPageContent() {
       const updatedData = await verifyDocument(documentId, pinInput);
       setData(updatedData);
       if (updatedData.details_locked) {
-        setUnlockError("Incorrect Verification PIN.");
+        setUnlockError(t("result.pinWrong"));
       } else {
         setPinInput("");
       }
     } catch (err) {
-      setUnlockError(err instanceof Error ? err.message : "Unlock failed");
+      setUnlockError(err instanceof Error ? err.message : t("result.unlockFailed"));
     } finally {
       setIsUnlocking(false);
     }
@@ -113,7 +116,7 @@ function VerifyDetailPageContent() {
       setOtpChallengeId(result.challenge_id);
       setOtpRequested(true);
     } catch (err) {
-      setUnlockError(err instanceof Error ? err.message : "Failed to request OTP code");
+      setUnlockError(err instanceof Error ? err.message : t("result.otpRequestFailed"));
     } finally {
       setIsRequestingOtp(false);
     }
@@ -122,11 +125,11 @@ function VerifyDetailPageContent() {
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (otpInput.length !== 6) {
-      setUnlockError("Verification code must be 6 digits.");
+      setUnlockError(t("result.codeDigits"));
       return;
     }
     if (!otpChallengeId) {
-      setUnlockError("Please request a new verification code first.");
+      setUnlockError(t("result.requestFirst"));
       return;
     }
     setIsUnlocking(true);
@@ -135,13 +138,13 @@ function VerifyDetailPageContent() {
       const updatedData = await verifyDocumentOtp(documentId, otpInput, otpChallengeId);
       setData(updatedData);
       if (updatedData.details_locked) {
-        setUnlockError("Incorrect or expired verification code.");
+        setUnlockError(t("result.codeWrong"));
       } else {
         setOtpInput("");
         setOtpChallengeId(null);
       }
     } catch (err) {
-      setUnlockError(err instanceof Error ? err.message : "OTP verification failed");
+      setUnlockError(err instanceof Error ? err.message : t("result.otpFailed"));
     } finally {
       setIsUnlocking(false);
     }
@@ -155,9 +158,9 @@ function VerifyDetailPageContent() {
             <WifiOff className="h-8 w-8 text-amber-600" aria-hidden="true" />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-slate-800">Registry not responding</h1>
+            <h1 className="text-xl font-bold text-slate-800">{t("result.slowTitle")}</h1>
             <p className="mt-2 text-sm leading-relaxed text-slate-500">
-              The DDVS registry is taking too long to respond. This is usually a temporary network issue — try again in a moment.
+              {t("result.slowText")}
             </p>
           </div>
           <div className="flex flex-wrap justify-center gap-3">
@@ -167,9 +170,9 @@ function VerifyDetailPageContent() {
               className="btn btn-primary gap-2"
             >
               <RefreshCw className="h-4 w-4" aria-hidden="true" />
-              Try again
+              {t("result.tryAgain")}
             </button>
-            <Link href="/verify" className="btn btn-outline">← Back to Verify</Link>
+            <Link href="/verify" className="btn btn-outline">{t("result.backToVerify")}</Link>
           </div>
         </div>
       </div>
@@ -184,13 +187,13 @@ function VerifyDetailPageContent() {
             <WifiOff className="h-8 w-8 text-slate-500" aria-hidden="true" />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-slate-800">Could not verify this document</h1>
+            <h1 className="text-xl font-bold text-slate-800">{t("result.errorTitle")}</h1>
             <p className="mt-2 text-sm leading-relaxed text-slate-500">{toUserFacingError(error, "verify")}</p>
             <p className="mt-3 text-xs text-slate-400">
-              If the service is working, a wrong ID returns a red <strong>NOT FOUND</strong> result — not this screen. This usually means the device could not reach the DDVS server.
+              {t("result.errorHelp")}
             </p>
           </div>
-          <Link href="/verify" className="btn btn-outline">Try again</Link>
+          <Link href="/verify" className="btn btn-outline">{t("result.tryAgain")}</Link>
         </div>
       </div>
     );
@@ -198,7 +201,7 @@ function VerifyDetailPageContent() {
 
   if (!data) {
     return (
-      <div className="container-page" role="status" aria-live="polite" aria-label="Checking document">
+      <div className="container-page" role="status" aria-live="polite" aria-label={t("result.checkingAria")}>
         <div className="mx-auto w-full max-w-2xl space-y-5">
           {/* Skeleton header */}
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -230,9 +233,9 @@ function VerifyDetailPageContent() {
             />
             <p className="text-sm font-medium text-slate-500">
               {isSlow ? (
-                <span className="text-amber-600">Taking longer than usual — please keep this page open.</span>
+                <span className="text-amber-600">{t("result.slow")}</span>
               ) : (
-                "Checking against the DDVS registry…"
+                t("result.checking")
               )}
             </p>
           </div>
@@ -253,7 +256,7 @@ function VerifyDetailPageContent() {
           href="/verify"
           className="tap inline-flex items-center gap-1 text-sm font-medium text-slate-500 transition-colors hover:text-brand-700 print:hidden"
         >
-          ← Verify another
+          {t("result.verifyAnotherShort")}
         </Link>
 
         {/* Upgraded Verification Result Card */}
@@ -267,7 +270,7 @@ function VerifyDetailPageContent() {
         {data.status === "VERIFIED" && !data.details_locked && data.department_mismatch && (
           <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs text-amber-700">
             <span className="font-semibold">
-              Note: Document department ({data.department}) differs from the student profile.
+              {t("result.departmentMismatch", { department: data.department ?? "" })}
             </span>
           </div>
         )}
@@ -283,11 +286,10 @@ function VerifyDetailPageContent() {
                     <Lock className="mt-0.5 h-5 w-5 shrink-0 text-slate-500" aria-hidden="true" />
                     <div>
                       <h2 id="locked-heading" className="text-base font-semibold text-slate-900">
-                        Full details are protected
+                        {t("result.protectedTitle")}
                       </h2>
                       <p className="mt-1 text-sm leading-relaxed text-slate-600">
-                        This credential is valid. The holder&apos;s transcript and grades are only shown to someone with a
-                        one-time code or the verification PIN.
+                        {t("result.protectedText")}
                       </p>
                     </div>
                   </div>
@@ -296,10 +298,10 @@ function VerifyDetailPageContent() {
                     <div className="mt-4 border-t border-slate-200 pt-4">
                       <h3 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
                         <KeyRound className="h-4 w-4 text-slate-500" aria-hidden="true" />
-                        Get a one-time code
+                        {t("result.otpTitle")}
                       </h3>
                       <p className="mt-1 text-sm text-slate-600">
-                        We email a 6-digit code to the address registered for this document. It is valid for 15 minutes.
+                        {t("result.otpText")}
                       </p>
                       <button
                         type="button"
@@ -307,16 +309,16 @@ function VerifyDetailPageContent() {
                         onClick={handleRequestOtp}
                         className="btn btn-outline mt-3 px-3 py-2 text-xs"
                       >
-                        {isRequestingOtp ? "Sending code..." : otpRequested ? "Send the code again" : "Email me a code"}
+                        {isRequestingOtp ? t("result.sending") : otpRequested ? t("result.sendAgain") : t("result.emailMe")}
                       </button>
                       {otpRequested && (
                         <p className="mt-3 text-sm text-emerald-700" role="status">
-                          Code sent to the registered email address.
+                          {t("result.codeSent")}
                         </p>
                       )}
                       <form onSubmit={handleVerifyOtp} className="mt-4 flex max-w-xs gap-2">
                         <label htmlFor="otp-code" className="sr-only">
-                          6-digit code
+                          {t("result.codeLabel")}
                         </label>
                         <input
                           id="otp-code"
@@ -325,14 +327,14 @@ function VerifyDetailPageContent() {
                           autoComplete="one-time-code"
                           maxLength={6}
                           pattern="[0-9]{6}"
-                          placeholder="6-digit code"
+                          placeholder={t("result.codeLabel")}
                           value={otpInput}
                           onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, ""))}
                           className="input w-full text-center font-mono font-semibold tracking-[0.06em] placeholder:font-sans placeholder:tracking-normal"
                           required
                         />
                         <button type="submit" disabled={isUnlocking} className="btn btn-primary whitespace-nowrap px-4 text-xs">
-                          {isUnlocking ? "Checking..." : "Unlock"}
+                          {isUnlocking ? t("result.checkingShort") : t("result.unlock")}
                         </button>
                       </form>
                       {unlockError && (
@@ -345,14 +347,14 @@ function VerifyDetailPageContent() {
                     <div className="mt-4 border-t border-slate-200 pt-4">
                       <h3 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
                         <Lock className="h-4 w-4 text-slate-500" aria-hidden="true" />
-                        Enter the 6-digit PIN
+                        {t("result.pinTitle")}
                       </h3>
                       <p className="mt-1 text-sm text-slate-600">
-                        Use the verification PIN printed on the holder&apos;s credential letter.
+                        {t("result.pinText")}
                       </p>
                       <form onSubmit={handleUnlock} className="mt-3 flex max-w-xs gap-2">
                         <label htmlFor="verification-pin" className="sr-only">
-                          6-digit PIN
+                          {t("result.pinLabel")}
                         </label>
                         <input
                           id="verification-pin"
@@ -360,14 +362,14 @@ function VerifyDetailPageContent() {
                           inputMode="numeric"
                           maxLength={6}
                           pattern="[0-9]{6}"
-                          placeholder="6-digit PIN"
+                          placeholder={t("result.pinLabel")}
                           value={pinInput}
                           onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ""))}
                           className="input w-full text-center font-mono font-semibold tracking-[0.06em] placeholder:font-sans placeholder:tracking-normal"
                           required
                         />
                         <button type="submit" disabled={isUnlocking} className="btn btn-primary whitespace-nowrap px-4 text-xs">
-                          {isUnlocking ? "Unlocking..." : "Unlock"}
+                          {isUnlocking ? t("result.unlocking") : t("result.unlock")}
                         </button>
                       </form>
                       {unlockError && (
@@ -382,12 +384,12 @@ function VerifyDetailPageContent() {
                               href={`mailto:${data.institution_email}?subject=Request Verification PIN for document ${data.public_document_id}&body=Hello,%0A%0AI need the verification PIN for document ID: ${data.public_document_id}%0A%0AThank you.`}
                               className="font-semibold text-brand-700 underline hover:text-brand-900"
                             >
-                              Contact {data.institution_name}
+                              {t("result.contact", { institution: data.institution_name })}
                             </a>
                           ) : (
-                            <span className="font-semibold">Contact {data.institution_name}</span>
+                            <span className="font-semibold">{t("result.contact", { institution: data.institution_name })}</span>
                           )}{" "}
-                          to request access.
+                          {t("result.toRequest")}
                         </p>
                       )}
                     </div>
@@ -401,26 +403,26 @@ function VerifyDetailPageContent() {
                 {/* Record History */}
                 {data.created_at && (
                   <div>
-                    <SectionLabel>Record History</SectionLabel>
+                    <SectionLabel>{t("result.history")}</SectionLabel>
                     <table className="w-full">
                       <tbody>
                         <Row
-                          label="Registered"
-                          value={new Date(data.created_at).toLocaleDateString("en-GB", {
+                          label={t("result.registered")}
+                          value={new Date(data.created_at).toLocaleDateString(dateLocale, {
                             day: "numeric", month: "long", year: "numeric",
                           })}
                         />
                         <Row
-                          label="Last Modified"
+                          label={t("result.lastModified")}
                           value={
                             data.last_modified_at ? (
                               <span className="text-amber-700">
-                                {new Date(data.last_modified_at).toLocaleDateString("en-GB", {
+                                {new Date(data.last_modified_at).toLocaleDateString(dateLocale, {
                                   day: "numeric", month: "long", year: "numeric",
                                 })}
                               </span>
                             ) : (
-                              <span className="text-green-700">Never modified</span>
+                              <span className="text-green-700">{t("result.neverModified")}</span>
                             )
                           }
                         />
@@ -432,15 +434,15 @@ function VerifyDetailPageContent() {
                 {/* Expiry / Revocation */}
                 {(data.expires_at || data.revoked_at) && (
                   <div>
-                    <SectionLabel>Validity</SectionLabel>
+                    <SectionLabel>{t("result.validity")}</SectionLabel>
                     <table className="w-full">
                       <tbody>
                         {data.expires_at && (
                           <Row
-                            label="Expires"
+                            label={t("result.expires")}
                             value={
                               <span className="text-amber-700">
-                                {new Date(data.expires_at).toLocaleDateString("en-GB", {
+                                {new Date(data.expires_at).toLocaleDateString(dateLocale, {
                                   day: "numeric", month: "long", year: "numeric",
                                 })}
                               </span>
@@ -449,10 +451,10 @@ function VerifyDetailPageContent() {
                         )}
                         {data.revoked_at && (
                           <Row
-                            label="Revoked On"
+                            label={t("result.revokedOn")}
                             value={
                               <span className="text-red-700">
-                                {new Date(data.revoked_at).toLocaleDateString("en-GB", {
+                                {new Date(data.revoked_at).toLocaleDateString(dateLocale, {
                                   day: "numeric", month: "long", year: "numeric",
                                 })}
                               </span>
@@ -467,28 +469,28 @@ function VerifyDetailPageContent() {
                 {/* Official PDF */}
                 {officialPdfUrl && (
                   <div>
-                    <SectionLabel>Official Document</SectionLabel>
+                    <SectionLabel>{t("result.officialDocument")}</SectionLabel>
                     <a
                       href={officialPdfUrl}
                       target="_blank"
                       rel="noreferrer"
                       className="btn btn-outline text-sm"
                     >
-                      View Official Document PDF
+                      {t("result.viewPdf")}
                     </a>
                     <p className="mt-2 text-xs text-slate-400">
-                      This is the institution&apos;s official copy stored in DDVS — not the holder&apos;s personal copy.
+                      {t("result.officialCopy")}
                     </p>
                     {data.file_sha256 && (
                       <details className="mt-3">
                         <summary className="cursor-pointer text-xs text-slate-400 hover:text-slate-600 select-none">
-                          Technical details (for auditors)
+                          {t("result.technical")}
                         </summary>
                         <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
-                          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1">PDF Integrity Hash (SHA-256)</p>
+                          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1">{t("result.hashTitle")}</p>
                           <p className="font-mono text-xs text-slate-600 break-all">{data.file_sha256}</p>
                           <p className="mt-1 text-xs text-slate-400">
-                            Download the PDF and compute its SHA-256 hash to independently confirm the file has not been replaced.
+                            {t("result.hashText")}
                           </p>
                         </div>
                       </details>
@@ -505,22 +507,22 @@ function VerifyDetailPageContent() {
         {/* Dispute option */}
         {data.status === "REVOKED" && (
           <div className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-700">
-            <p className="font-semibold text-slate-900">Are you the document holder?</p>
+            <p className="font-semibold text-slate-900">{t("result.holderQuestion")}</p>
             <p className="mt-1">
-              If you believe this revocation is incorrect, you can flag it as disputed.
+              {t("result.disputeText")}
             </p>
             <Link
               href={`/verify/${encodeURIComponent(data.public_document_id)}/dispute`}
               className="btn btn-outline mt-3 text-xs"
             >
-              Flag as disputed
+              {t("result.dispute")}
             </Link>
           </div>
         )}
 
         <div className="flex justify-center pt-2 print:hidden">
           <Link href="/verify" className="btn btn-outline text-sm">
-            Verify another document
+            {t("result.verifyAnother")}
           </Link>
         </div>
       </div>

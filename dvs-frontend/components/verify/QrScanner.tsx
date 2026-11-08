@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Camera, X } from "lucide-react";
 import { documentIdFromScan } from "@/lib/scanned-id";
+import { useLanguage } from "@/lib/i18n/LanguageProvider";
+import type { MessageKey } from "@/lib/i18n/messages";
 
 type QrScannerProps = {
   /** Called once with the document ID found in the QR code. */
@@ -12,29 +14,30 @@ type QrScannerProps = {
 const FRAME_DELAY_MS = 120; // about 8 looks a second: quick for a person, gentle on the battery
 const MAX_FRAME_WIDTH = 640;
 
-function cameraMessage(error: unknown): string {
+function cameraMessage(error: unknown): MessageKey {
   const name = error instanceof DOMException ? error.name : "";
   if (name === "NotAllowedError" || name === "SecurityError") {
-    return "Camera access was blocked. Allow the camera for this site, or type the document ID instead.";
+    return "qr.blocked";
   }
   if (name === "NotFoundError" || name === "OverconstrainedError") {
-    return "No camera was found on this device. Type the document ID instead.";
+    return "qr.noCamera";
   }
   if (name === "NotReadableError") {
-    return "The camera is being used by another app. Close it and try again, or type the document ID.";
+    return "qr.busy";
   }
-  return "The camera could not be started. Type the document ID instead.";
+  return "qr.failed";
 }
 
 /** Reads a DDVS QR code with the phone's camera. Works in any modern browser (no special API needed). */
 export default function QrScanner({ onDetected }: QrScannerProps) {
+  const { t } = useLanguage();
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const runningRef = useRef(false);
   const [state, setState] = useState<"idle" | "starting" | "scanning">("idle");
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState<MessageKey | "">("");
   const [cameraUsable, setCameraUsable] = useState(true);
   const [unrecognised, setUnrecognised] = useState(false);
 
@@ -108,8 +111,7 @@ export default function QrScanner({ onDetected }: QrScannerProps) {
   if (!cameraUsable) {
     return (
       <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
-        Camera scanning is not available here (it needs a secure https page). Scan the QR code with your phone&apos;s
-        normal camera app instead, or type the document ID below.
+        {t("qr.unavailable")}
       </p>
     );
   }
@@ -119,34 +121,34 @@ export default function QrScanner({ onDetected }: QrScannerProps) {
       {state === "idle" ? (
         <button type="button" className="btn btn-primary w-full gap-2 py-3 text-base" onClick={() => void start()}>
           <Camera className="h-5 w-5" aria-hidden="true" />
-          Scan the QR code with your camera
+          {t("qr.start")}
         </button>
       ) : (
         <div className="space-y-2">
           <div className="relative overflow-hidden rounded-lg bg-slate-900">
-            <video ref={videoRef} playsInline muted className="aspect-[4/3] w-full object-cover" aria-label="Camera view" />
+            <video ref={videoRef} playsInline muted className="aspect-[4/3] w-full object-cover" aria-label={t("qr.cameraView")} />
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center" aria-hidden="true">
               <div className="h-1/2 w-1/2 rounded-lg border-2 border-white/80 shadow-[0_0_0_9999px_rgba(15,23,42,0.45)]" />
             </div>
           </div>
           <p role="status" aria-live="polite" className="text-center text-sm text-slate-600">
-            {state === "starting" ? "Starting the camera…" : "Point the camera at the QR code on the certificate."}
+            {state === "starting" ? t("qr.starting") : t("qr.point")}
           </p>
           {unrecognised && (
             <p role="alert" className="text-center text-xs text-amber-800">
-              That QR code is not a DDVS certificate. Try the code stamped on the document.
+              {t("qr.notOurs")}
             </p>
           )}
           <button type="button" className="btn btn-outline mx-auto gap-2 text-sm" onClick={stop}>
             <X className="h-4 w-4" aria-hidden="true" />
-            Cancel
+            {t("qr.cancel")}
           </button>
         </div>
       )}
       <canvas ref={canvasRef} className="hidden" aria-hidden="true" />
       {state === "idle" && message && (
         <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs font-medium text-amber-800">
-          {message}
+          {message && t(message)}
         </p>
       )}
     </div>
