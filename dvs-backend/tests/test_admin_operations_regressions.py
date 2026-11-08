@@ -239,3 +239,41 @@ def test_a_plan_edit_that_breaks_the_ladder_is_refused(state):
     with pytest.raises(HTTPException) as caught:
         admin_update_plan(db, "free", document_limit_monthly=999, actor=admin)
     assert caught.value.status_code == 404
+
+
+def test_the_paid_month_counts_from_the_admin_activation_and_both_issuing_checks_agree(state, monkeypatch):
+    """MoMo: the institution claims a payment, the super admin activates later. The 30 days start at the activation,
+    issuing is allowed during them, and both issuing checks (trial record and subscription) block once they end."""
+    from app.services.billing_service import assert_can_issue_document
+    from app.services.trial_service import check_issuance_permitted
+
+    db, inst, admin, staff = state
+    seed_subscription_plans(db)
+    monkeypatch.setattr(settings, "BILLING_CHARGES_ENABLED", False)  # no card account yet: MoMo only
+    inst.last_payment_date = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=4)  # claimed 4 days ago
+    db.commit()
+
+    before = datetime.now(timezone.utc).replace(tzinfo=None)
+    confirm_institution_payment_claim(db, inst.id, "MOMO-ACTIVATE-1", "momo_personal", actor=admin)
+    sub = db.query(InstitutionSubscription).filter_by(institution_id=inst.id).one()
+    assert sub.current_period_start >= before  # the activation, not the claim four days earlier
+    assert (sub.current_period_end - sub.current_period_start).days == 30
+
+    check_issuance_permitted(inst)
+    assert_can_issue_document(db, inst.id)  # both allow issuing during the paid month
+
+    sub.current_period_end = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=1)
+    db.commit()
+    with pytest.raises(HTTPException) as subscription_block:
+        assert_can_issue_document(db, inst.id)
+    assert subscription_block.value.status_code == 402  # issuing runs this check first, so it is refused here
+    db.rollback()  # as a refused request does
+
+    from app.services.billing_service import process_subscription_reminders_and_expiry
+    process_subscription_reminders_and_expiry(db)  # the daily billing job records the expiry
+    db.refresh(inst)
+    assert inst.billing_status == "expired"
+    db.refresh(sub)
+    assert sub.plan.slug == "free"  # back on the free plan, whose limits the trial record enforces
+    with pytest.raises(HTTPException):
+        check_issuance_permitted(inst)  # so issuing stays refused until the next activation
