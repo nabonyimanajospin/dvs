@@ -48,7 +48,7 @@ const REQUEST = {
   requested_by_email: "registrar@example.test",
 };
 
-test("a registrar asks for a revocation in one step and the document is not revoked", async ({ page }) => {
+test("a registrar asks for a revocation in one step and the document is not revoked", async ({ page, isMobile }) => {
   const sent: string[] = [];
   await signIn(page, REGISTRAR, (path, method, body) => {
     if (path.endsWith("/revoke") && method === "POST") {
@@ -60,7 +60,13 @@ test("a registrar asks for a revocation in one step and the document is not revo
   });
   await page.goto("/dashboard/documents");
   await expect(page.getByRole("button", { name: "Revoke", exact: true })).toHaveCount(0); // not an instant action for a registrar
-  await page.getByRole("button", { name: "Request revocation" }).first().click();
+  if (isMobile) {
+    await page.getByRole("button", { name: `More actions for ${DOC.holder_name}` }).click();
+    await expect(page.getByRole("menuitem", { name: "Revoke", exact: true })).toHaveCount(0);
+    await page.getByRole("menuitem", { name: "Request revocation" }).click();
+  } else {
+    await page.getByRole("button", { name: "Request revocation" }).first().click();
+  }
 
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByText(/stays valid and verifiable/)).toBeVisible();
@@ -78,6 +84,7 @@ test("a document with an open request is marked and cannot be requested twice", 
   await page.goto("/dashboard/documents");
   await expect(page.getByText("Revocation requested")).toBeVisible();
   await expect(page.getByRole("button", { name: "Request revocation" })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Request revocation" })).toHaveCount(0);
 });
 
 test("an admin sees the waiting requests and approving one sends the decision", async ({ page }) => {
@@ -165,7 +172,6 @@ test.describe("phone width (375px)", () => {
   test.use({ viewport: { width: 375, height: 812 } });
 
   for (const route of [
-    "/dashboard/documents",
     "/dashboard/documents/pending",
     "/dashboard/verifications",
     "/dashboard/audit-logs",
@@ -192,10 +198,36 @@ test.describe("phone width (375px)", () => {
     });
   }
 
-  test("search is available on a phone", async ({ page }) => {
+  test("documents are one line each, like a chat list, and fit the screen", async ({ page }) => {
     await signIn(page, ADMIN, (path) => staffApi(path));
     await page.goto("/dashboard/documents");
+    const list = page.getByRole("list", { name: "Documents" });
+    await expect(list.getByRole("listitem")).toHaveCount(2);
+    await expect(page.locator("table")).toHaveCount(0);
+    const first = list.getByRole("listitem").first();
+    await expect(first.getByText("AM", { exact: true })).toBeVisible(); // initials avatar
+    await expect(first.getByText(DOC.public_document_id)).toBeVisible();
+    await expect(first.getByRole("button", { name: "Approve" })).toBeVisible(); // a decision waiting is a button on the row
+    await expect(list.getByText("Revocation requested")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  });
+
+  test("search is available on a phone, and a list shows only its own search", async ({ page }) => {
+    await signIn(page, ADMIN, (path) => staffApi(path));
+    await page.goto("/dashboard/verifications");
     await expect(page.getByRole("searchbox", { name: /Search students or credentials/ })).toBeVisible();
+
+    const listRequests: string[] = [];
+    page.on("request", (request) => { if (/\/documents\?/.test(request.url())) listRequests.push(request.url()); });
+    await page.goto("/dashboard/documents");
+    const search = page.getByRole("searchbox", { name: "Search name or ID" });
+    await expect(search).toBeVisible();
+    await expect(page.getByRole("searchbox", { name: /Search students or credentials/ })).toHaveCount(0);
+    await search.fill("Aline");
+    await expect.poll(() => listRequests.some((url) => url.includes("search=Aline"))).toBe(true);
+    await page.getByRole("button", { name: "Pending", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Pending", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(() => listRequests.some((url) => url.includes("status=pending_approval"))).toBe(true);
   });
 
   test("a verified result is one clear card that fits the screen", async ({ page }) => {

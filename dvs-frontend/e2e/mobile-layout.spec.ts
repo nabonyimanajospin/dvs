@@ -76,9 +76,9 @@ test("the document and report headers keep every button on screen on a phone", a
   });
 
   await page.goto("/dashboard/documents");
-  await expect(page.getByRole("link", { name: "Bulk Register" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Bulk/ })).toBeVisible();
   await nothingBeyondTheScreen(page, "/dashboard/documents");
-  const bulk = await page.getByRole("link", { name: "Bulk Register" }).boundingBox();
+  const bulk = await page.getByRole("link", { name: /^Bulk/ }).boundingBox();
   expect(bulk!.x + bulk!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
 
   await page.goto("/dashboard/reports");

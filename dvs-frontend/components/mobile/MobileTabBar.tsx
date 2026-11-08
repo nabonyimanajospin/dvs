@@ -18,18 +18,24 @@ export type TabItem = {
 
 export type MoreGroup = { label: string; items: TabItem[] };
 
-/** True on screens where the tab bar is shown (below Tailwind's `lg`), so badge counts are only fetched there. */
-export function usePhoneWidth(): boolean {
-  const [phone, setPhone] = useState(false);
+/** Whether a media query matches, following changes (rotation, resizing). False until the page has loaded. */
+export function useMediaQuery(media: string): boolean {
+  const [matches, setMatches] = useState(false);
   useEffect(() => {
-    const query = window.matchMedia("(max-width: 1023.98px)");
-    const update = () => setPhone(query.matches);
+    const query = window.matchMedia(media);
+    const update = () => setMatches(query.matches);
     update();
     query.addEventListener("change", update);
     return () => query.removeEventListener("change", update);
-  }, []);
-  return phone;
+  }, [media]);
+  return matches;
 }
+
+/** True on screens where the tab bar is shown (below Tailwind's `lg`), so badge counts are only fetched there. */
+export const usePhoneWidth = () => useMediaQuery("(max-width: 1023.98px)");
+
+/** True below Tailwind's `md`, where lists are shown as chat rows instead of tables. */
+export const useListAsRows = () => useMediaQuery("(max-width: 767.98px)");
 
 function Badge({ count, label }: { count?: number; label: string }) {
   if (!count) return null;

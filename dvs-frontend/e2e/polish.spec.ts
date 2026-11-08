@@ -14,7 +14,7 @@ async function signIn(page: Page, user: Record<string, unknown>, handler: (path:
   });
 }
 
-test("revoking a document takes two deliberate steps and nothing is sent until the second", async ({ page }) => {
+test("revoking a document takes two deliberate steps and nothing is sent until the second", async ({ page, isMobile }) => {
   const revoked: string[] = [];
   await signIn(page, ADMIN, (path, method) => {
     if (path.endsWith("/revoke") && method === "POST") { revoked.push(path); return { success: true, data: { status: "revoked" } }; }
@@ -27,7 +27,13 @@ test("revoking a document takes two deliberate steps and nothing is sent until t
     return undefined;
   });
   await page.goto("/dashboard/documents");
-  await page.getByRole("button", { name: "Revoke" }).first().click();
+  if (isMobile) {
+    // On a phone, revoking is a rare, risky action, so it sits behind the row's "⋯" menu.
+    await page.getByRole("button", { name: "More actions for Aline Mukamana" }).click();
+    await page.getByRole("menuitem", { name: "Revoke" }).click();
+  } else {
+    await page.getByRole("button", { name: "Revoke" }).first().click();
+  }
   await page.getByPlaceholder(/reason for revocation/i).fill("Issued by mistake");
   await page.getByRole("button", { name: "Continue" }).click();
 

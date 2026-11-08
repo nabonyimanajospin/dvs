@@ -1,13 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { UserRound } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Plus, UserRound } from "lucide-react";
 import EmptyState from "@/components/EmptyState";
 import PageHeader from "@/components/PageHeader";
 import { TableSkeleton } from "@/components/Skeleton";
 import StatusBadge from "@/components/StatusBadge";
 import Modal from "@/components/ui/Modal";
+import { useListAsRows } from "@/components/mobile/MobileTabBar";
+import { ChatChip, ChatList, ChatRow, PhoneListSearch, type ChipTone } from "@/components/mobile/ChatList";
+import { chatDate } from "@/lib/chat-date";
 import RejectDocumentDialog from "@/components/dashboard/RejectDocumentDialog";
 import DisputeDecisionDialog from "@/components/dashboard/DisputeDecisionDialog";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
@@ -34,8 +38,25 @@ const STATUS_FILTERS: { value: "" | DocumentListItem["status"]; label: string }[
   { value: "expired", label: "Expired" },
 ];
 
+/** One short, small status per row on a phone; the full badge stays on the desktop table and the detail page. */
+const PHONE_STATUS: Record<DocumentListItem["status"], { label: string; tone: ChipTone }> = {
+  active: { label: "Active", tone: "green" },
+  pending_approval: { label: "Pending", tone: "amber" },
+  revoked: { label: "Revoked", tone: "red" },
+  disputed: { label: "Disputed", tone: "orange" },
+  expired: { label: "Expired", tone: "slate" },
+};
+
+/** The same filters as chips on a phone, with shorter names. */
+const STATUS_CHIPS = STATUS_FILTERS.map((opt) => ({
+  value: opt.value,
+  label: opt.value === "" ? "All" : opt.value === "pending_approval" ? "Pending" : opt.label,
+}));
+
 export default function DocumentsPage() {
   const { user: currentUser } = useDashboardAuth();
+  const router = useRouter();
+  const asRows = useListAsRows();
   const [documents, setDocuments] = useState<DocumentListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -75,9 +96,15 @@ export default function DocumentsPage() {
     }
   }, []);
 
-  useEffect(() => { void loadDocuments(); }, [loadDocuments]);
-
+  // The first load is immediate; later typing and filter changes wait a moment. Loading only once on open also keeps the
+  // list (and any menu opened on it) from being swapped out a fraction of a second after it appears.
+  const firstLoad = useRef(true);
   useEffect(() => {
+    if (firstLoad.current) {
+      firstLoad.current = false;
+      void loadDocuments(search, 0, statusFilter);
+      return;
+    }
     const timeout = setTimeout(() => { void loadDocuments(search, 0, statusFilter); }, 300);
     return () => clearTimeout(timeout);
   }, [search, statusFilter, loadDocuments]);
@@ -159,6 +186,52 @@ export default function DocumentsPage() {
   const canAttachPdf = isAdmin || effectiveRole === "registrar";
   const hasActionColumn = canRevoke || canApprove;
   const canRemovePending = (item: DocumentListItem) => item.status === "pending_approval" && (isAdmin || item.created_by_me === true);
+  const showRevoke = (item: DocumentListItem) => item.status === "active" && canRevoke && !item.revoke_requested;
+
+  /** The buttons for anything waiting on a decision; the same on desktop and on a phone. */
+  function decisionActions(item: DocumentListItem) {
+    return (
+      <>
+        {item.status === "pending_approval" && canAttachPdf && !item.has_source_file && (
+          <label className={`btn btn-outline text-xs ${attaching === item.public_document_id ? "pointer-events-none opacity-60" : "cursor-pointer"}`}>
+            {attaching === item.public_document_id ? "Attaching..." : "Attach PDF"}
+            <input
+              type="file"
+              accept="application/pdf"
+              className="hidden"
+              disabled={attaching === item.public_document_id}
+              onChange={(e) => void handleAttachPdf(item.public_document_id, e.target.files?.[0] || null)}
+            />
+          </label>
+        )}
+        {item.status === "disputed" && isAdmin && (
+          <button className="btn btn-primary text-xs" type="button" onClick={() => setDisputeTarget(item.public_document_id)}>
+            Decide dispute
+          </button>
+        )}
+        {canRemovePending(item) && (
+          <button
+            className="btn btn-outline text-xs"
+            type="button"
+            onClick={() => setRejectTarget({ id: item.public_document_id, mode: isAdmin ? "reject" : "withdraw" })}
+          >
+            {isAdmin ? "Reject" : "Withdraw"}
+          </button>
+        )}
+        {item.status === "pending_approval" && canApprove && item.has_source_file !== false && (
+          <button className="btn btn-primary text-xs" type="button" disabled={approving === item.public_document_id} onClick={() => void handleApprove(item.public_document_id)}>
+            {approving === item.public_document_id ? "Approving..." : "Approve"}
+          </button>
+        )}
+      </>
+    );
+  }
+  const needsDecision = (item: DocumentListItem) =>
+    (item.status === "pending_approval" && ((canAttachPdf && !item.has_source_file) || canApprove || canRemovePending(item))) ||
+    (item.status === "disputed" && isAdmin);
+  const downloadHref = (item: DocumentListItem) =>
+    `${resolveApiBase()}/documents/${encodeURIComponent(item.public_document_id)}/download`;
+
   const statusFor = (status: DocumentListItem["status"]) =>
     status === "active" ? "VERIFIED" :
     status === "revoked" ? "REVOKED" :
@@ -174,13 +247,29 @@ export default function DocumentsPage() {
           action={
             <div className="flex flex-wrap items-center gap-2">
               <Link href="/dashboard" className="btn btn-outline text-sm !hidden lg:!inline-flex">← Dashboard</Link>
-              <Link href="/dashboard/documents/new" className="btn btn-primary text-sm">Register One by One</Link>
-              <Link href="/dashboard/documents/bulk" className="btn btn-outline text-sm">Bulk Register</Link>
+              <Link href="/dashboard/documents/new" className="btn btn-primary text-sm">
+                <Plus className="h-4 w-4 md:hidden" aria-hidden="true" />
+                <span className="md:hidden">Register</span>
+                <span className="hidden md:inline">Register One by One</span>
+              </Link>
+              <Link href="/dashboard/documents/bulk" className="btn btn-outline text-sm">
+                <span className="md:hidden">Bulk</span>
+                <span className="hidden md:inline">Bulk Register</span>
+              </Link>
             </div>
           }
         />
 
-        <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
+        <PhoneListSearch
+          value={search}
+          onChange={setSearch}
+          placeholder="Search name or ID"
+          chips={STATUS_CHIPS}
+          chip={statusFilter}
+          onChip={setStatusFilter}
+        />
+
+        <div className="mt-4 hidden gap-2 md:flex md:flex-row md:items-center">
           <input
             className="input sm:max-w-sm"
             placeholder="Search documents"
@@ -209,7 +298,7 @@ export default function DocumentsPage() {
           )}
         </div>
 
-        {loading && <div className="mt-6"><TableSkeleton rows={6} /></div>}
+        {loading && documents.length === 0 && <div className="mt-6"><TableSkeleton rows={6} /></div>}
 
         {!loading && !error && documents.length === 0 && (
           <EmptyState
@@ -220,8 +309,45 @@ export default function DocumentsPage() {
           />
         )}
 
-        {!loading && !error && documents.length > 0 && (
-          <div className="mt-6">
+        {!error && documents.length > 0 && (
+          asRows ? (
+          <div className={`mt-1 transition-opacity ${loading ? "opacity-60" : ""}`} aria-busy={loading}>
+            <ChatList label="Documents">
+              {documents.map((item) => (
+                <ChatRow
+                  key={item.id}
+                  href={documentPageHref(item.public_document_id)}
+                  name={item.holder_name}
+                  subtitle={
+                    <>
+                      <span className="font-mono text-[12px]">{item.public_document_id}</span>
+                      {item.status === "pending_approval" && !item.has_source_file ? " · Missing PDF" : ` · ${item.document_type}`}
+                    </>
+                  }
+                  meta={chatDate(item.created_at)}
+                  chip={
+                    item.revoke_requested
+                      ? <ChatChip tone="amber">Revocation requested</ChatChip>
+                      : <ChatChip tone={PHONE_STATUS[item.status].tone}>{PHONE_STATUS[item.status].label}</ChatChip>
+                  }
+                  actions={needsDecision(item) ? decisionActions(item) : undefined}
+                  menu={[
+                    ...(item.stamped_pdf_key
+                      ? [{ label: "Download PDF", onSelect: () => window.open(downloadHref(item), "_blank", "noopener") }]
+                      : []),
+                    ...(item.student_id
+                      ? [{ label: "Open holder profile", onSelect: () => router.push(`/dashboard/students/${item.student_id}`) }]
+                      : []),
+                    ...(showRevoke(item)
+                      ? [{ label: isAdmin ? "Revoke" : "Request revocation", onSelect: () => openRevoke(item.public_document_id), danger: true }]
+                      : []),
+                  ]}
+                />
+              ))}
+            </ChatList>
+          </div>
+          ) : (
+          <div className={`mt-6 transition-opacity ${loading ? "opacity-60" : ""}`} aria-busy={loading}>
             <table className="table-stack min-w-full text-left text-sm">
               <thead>
                 <tr>
@@ -274,7 +400,7 @@ export default function DocumentsPage() {
                     <td data-label="Registered" className="text-slate-500">{new Date(item.created_at).toLocaleDateString()}</td>
                     <td data-label="PDF">
                       {item.stamped_pdf_key && (
-                        <a href={`${resolveApiBase()}/documents/${encodeURIComponent(item.public_document_id)}/download`} target="_blank" rel="noreferrer" className="tap text-xs font-medium text-brand-700 underline" download>PDF</a>
+                        <a href={downloadHref(item)} target="_blank" rel="noreferrer" className="tap text-xs font-medium text-brand-700 underline" download>PDF</a>
                       )}
                       {item.status === "pending_approval" && !item.has_source_file && (
                         <span className="text-xs font-medium text-amber-700">Missing PDF</span>
@@ -283,42 +409,12 @@ export default function DocumentsPage() {
                     {hasActionColumn && (
                       <td data-label="">
                         <div className="flex flex-wrap gap-2">
-                          {item.status === "active" && canRevoke && !item.revoke_requested && (
+                          {showRevoke(item) && (
                             <button className="btn btn-danger text-xs" type="button" onClick={() => openRevoke(item.public_document_id)}>
                               {isAdmin ? "Revoke" : "Request revocation"}
                             </button>
                           )}
-                          {item.status === "pending_approval" && canAttachPdf && !item.has_source_file && (
-                            <label className={`btn btn-outline text-xs ${attaching === item.public_document_id ? "pointer-events-none opacity-60" : "cursor-pointer"}`}>
-                              {attaching === item.public_document_id ? "Attaching..." : "Attach PDF"}
-                              <input
-                                type="file"
-                                accept="application/pdf"
-                                className="hidden"
-                                disabled={attaching === item.public_document_id}
-                                onChange={(e) => void handleAttachPdf(item.public_document_id, e.target.files?.[0] || null)}
-                              />
-                            </label>
-                          )}
-                          {item.status === "disputed" && isAdmin && (
-                            <button className="btn btn-primary text-xs" type="button" onClick={() => setDisputeTarget(item.public_document_id)}>
-                              Decide dispute
-                            </button>
-                          )}
-                          {canRemovePending(item) && (
-                            <button
-                              className="btn btn-outline text-xs"
-                              type="button"
-                              onClick={() => setRejectTarget({ id: item.public_document_id, mode: isAdmin ? "reject" : "withdraw" })}
-                            >
-                              {isAdmin ? "Reject" : "Withdraw"}
-                            </button>
-                          )}
-                          {item.status === "pending_approval" && canApprove && item.has_source_file !== false && (
-                            <button className="btn btn-primary text-xs" type="button" disabled={approving === item.public_document_id} onClick={() => void handleApprove(item.public_document_id)}>
-                              {approving === item.public_document_id ? "Approving..." : "Approve"}
-                            </button>
-                          )}
+                          {decisionActions(item)}
                         </div>
                       </td>
                     )}
@@ -327,9 +423,10 @@ export default function DocumentsPage() {
               </tbody>
             </table>
           </div>
+          )
         )}
 
-        {!loading && !error && total > 0 && (
+        {!error && documents.length > 0 && total > 0 && (
           <div className="mt-4 flex flex-col gap-3 border-t border-slate-100 pt-4 text-sm text-slate-500 sm:flex-row sm:items-center sm:justify-between">
             <span>
               Showing {offset + 1}-{Math.min(offset + documents.length, total)} of {total} documents

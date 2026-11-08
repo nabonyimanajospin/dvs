@@ -2,9 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Plus } from "lucide-react";
 import EmptyState from "@/components/EmptyState";
 import PageHeader from "@/components/PageHeader";
 import { TableSkeleton } from "@/components/Skeleton";
+import { ChatList, ChatRow, PhoneListSearch } from "@/components/mobile/ChatList";
+import { useListAsRows } from "@/components/mobile/MobileTabBar";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
 import { useInstitutionSettings } from "@/lib/hooks/useInstitutionSettings";
 import { hasPermission } from "@/lib/permissions";
@@ -16,6 +20,8 @@ const PAGE_SIZE = 50;
 
 export default function StudentsPage() {
   const { user: currentUser } = useDashboardAuth();
+  const router = useRouter();
+  const asRows = useListAsRows();
   const { holderLabel, holderLabelPlural } = useInstitutionSettings();
   const [students, setStudents] = useState<StudentListItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -52,21 +58,27 @@ export default function StudentsPage() {
   return (
     <div className="container-page">
       <div className="mx-auto max-w-6xl space-y-5">
-        <section className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+        <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:p-8">
           <PageHeader
             title={`${holderLabelPlural} Registry`}
             subtitle={`Find a ${holderLabel.toLowerCase()}, check their workspace, then issue a credential from the same workflow.`}
             action={
               canWrite ? (
                 <div className="flex flex-wrap items-center gap-2">
-                  <Link href="/dashboard/students/bulk" className="btn btn-outline text-sm">Bulk import</Link>
-                  <Link href="/dashboard/students/new" className="btn btn-primary">New {holderLabel}</Link>
+                  <Link href="/dashboard/students/bulk" className="btn btn-outline text-sm">
+                    <span className="md:hidden">Import</span>
+                    <span className="hidden md:inline">Bulk import</span>
+                  </Link>
+                  <Link href="/dashboard/students/new" className="btn btn-primary">
+                    <Plus className="h-4 w-4 md:hidden" aria-hidden="true" />
+                    New {holderLabel}
+                  </Link>
                 </div>
               ) : undefined
             }
           />
 
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <div className="hidden gap-3 md:grid md:grid-cols-3">
             <div className="rounded-lg border border-brand-100 bg-brand-50 p-4">
               <p className="text-xs font-semibold uppercase tracking-[0.06em] text-brand-700">Best path</p>
               <p className="mt-2 text-sm font-semibold text-slate-900">Register holder first</p>
@@ -84,9 +96,12 @@ export default function StudentsPage() {
             </div>
           </div>
 
-          <div className="mt-6 flex flex-col gap-2 sm:flex-row">
+          <PhoneListSearch value={search} onChange={setSearch} placeholder={`Search name or ${holderLabel.toLowerCase()} number`} />
+
+          <div className="mt-6 hidden gap-2 md:flex">
             <input
               className="input sm:max-w-sm"
+              aria-label={`Search ${holderLabelPlural.toLowerCase()}`}
               placeholder={`Search by name or ${holderLabel.toLowerCase()} number...`}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -109,48 +124,33 @@ export default function StudentsPage() {
             />
           )}
 
-          {!loading && students.length > 0 && (
-            <>
-              {/* ── Mobile cards (< sm) ── */}
-              <div className="mt-6 space-y-3 sm:hidden">
-                {students.map((s) => (
-                  <div key={s.id} className="mobile-card">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-slate-900">{s.full_name}</p>
-                        <p className="mt-0.5 font-mono text-[11px] text-slate-400">{s.student_number}</p>
-                        {s.program && <p className="mt-1 text-xs text-slate-500">{s.program}</p>}
-                        {s.department && (
-                          <p className="mt-0.5 text-xs text-slate-400">
-                            {s.department}{s.level ? ` · ${s.level}` : ""}
-                          </p>
-                        )}
-                        {(s.enrollment_year || s.graduation_year) && (
-                          <p className="mt-0.5 text-xs text-slate-400">
-                            {s.enrollment_year ?? ""}{s.graduation_year ? ` – ${s.graduation_year}` : ""}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <Link href={`/dashboard/students/${s.id}`} className="btn btn-outline text-xs py-1.5 px-3">
-                        Workspace
-                      </Link>
-                      {canIssue && (
-                        <Link
-                          href={`/dashboard/documents/new?studentId=${encodeURIComponent(s.id)}`}
-                          className="btn btn-primary text-xs py-1.5 px-3"
-                        >
-                          Issue document
-                        </Link>
-                      )}
-                    </div>
-                  </div>
-                ))}
+          {/* Phones: one line per person, like a chat list. Wider screens: the table. */}
+          {!loading && students.length > 0 && (asRows ? (
+              <div className="mt-1">
+                <ChatList label={holderLabelPlural}>
+                  {students.map((s) => (
+                    <ChatRow
+                      key={s.id}
+                      href={`/dashboard/students/${s.id}`}
+                      name={s.full_name}
+                      subtitle={
+                        <>
+                          <span className="font-mono text-[12px]">{s.student_number}</span>
+                          {s.program ? ` · ${s.program}` : s.department ? ` · ${s.department}` : ""}
+                        </>
+                      }
+                      meta={s.graduation_year ? `Class of ${s.graduation_year}` : s.enrollment_year ? `Since ${s.enrollment_year}` : undefined}
+                      menu={
+                        canIssue
+                          ? [{ label: "Issue document", onSelect: () => router.push(`/dashboard/documents/new?studentId=${encodeURIComponent(s.id)}`) }]
+                          : undefined
+                      }
+                    />
+                  ))}
+                </ChatList>
               </div>
-
-              {/* ── Desktop table (sm+) ── */}
-              <div className="mt-6 hidden overflow-x-auto sm:block">
+            ) : (
+              <div className="mt-6 overflow-x-auto">
                 <table className="min-w-full text-left text-sm">
                   <thead className="border-b border-slate-200 text-slate-500">
                     <tr>
@@ -193,8 +193,7 @@ export default function StudentsPage() {
                   </tbody>
                 </table>
               </div>
-            </>
-          )}
+            ))}
 
           {!loading && total > 0 && (
             <div className="mt-4 flex flex-col gap-3 border-t border-slate-100 pt-4 text-sm text-slate-500 sm:flex-row sm:items-center sm:justify-between">
