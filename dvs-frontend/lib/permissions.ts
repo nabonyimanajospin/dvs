@@ -154,6 +154,36 @@ export function getDashboardNavItems(role: UserRole, holderLabelPlural?: string)
   );
 }
 
+/** How the sections are grouped in the sidebar, like the platform console: by what the work is about. */
+const DASHBOARD_NAV_GROUPS: Array<{ label: string; hrefs: string[] }> = [
+  { label: "Workspace", hrefs: ["/dashboard", "/dashboard/workflow"] },
+  {
+    label: "Credentials",
+    hrefs: ["/dashboard/documents", "/dashboard/documents/new", "/dashboard/documents/pending", "/dashboard/templates"],
+  },
+  { label: "People", hrefs: ["/dashboard/students", "/dashboard/users"] },
+  {
+    label: "Insight & security",
+    hrefs: ["/dashboard/verifications", "/dashboard/reports", "/dashboard/audit-logs", "/dashboard/integrity"],
+  },
+];
+
+export type DashboardNavGroup = { label: string; items: DashboardNavItem[] };
+
+/** The sections this role may open, in their groups; a group with nothing for the role is left out. */
+export function getDashboardNavGroups(role: UserRole, holderLabelPlural?: string): DashboardNavGroup[] {
+  const items = getDashboardNavItems(role, holderLabelPlural);
+  const grouped = DASHBOARD_NAV_GROUPS.map((group) => ({
+    label: group.label,
+    items: group.hrefs.map((href) => items.find((item) => item.href === href)).filter((item): item is DashboardNavItem => Boolean(item)),
+  }));
+  // Anything added to the menu but not yet placed in a group still shows, at the end, rather than disappearing.
+  const placed = new Set(DASHBOARD_NAV_GROUPS.flatMap((group) => group.hrefs));
+  const rest = items.filter((item) => !placed.has(item.href));
+  if (rest.length) grouped.push({ label: "More", items: rest });
+  return grouped.filter((group) => group.items.length > 0);
+}
+
 export function requiredPermissionForPath(pathname: string): DashboardPermission | null {
   const match = [...DASHBOARD_ROUTE_RULES]
     .sort((a, b) => b.prefix.length - a.prefix.length)

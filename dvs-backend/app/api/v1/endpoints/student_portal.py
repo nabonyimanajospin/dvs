@@ -2,11 +2,12 @@ import logging
 import re
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse  # noqa: F401
 from pydantic import BaseModel, EmailStr
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
+from app.core.responses import UTCJSONResponse
 from app.api.deps import get_current_student_email
 from app.core.config import settings
 from app.core.cookies import clear_student_session_cookies, set_student_session_cookies
@@ -67,7 +68,7 @@ def _student_cookie_response(data: dict, student_token: str) -> JSONResponse:
     does not mistakenly throw "Verification failed" despite valid cookies.
     """
     content = success_response(data=data)
-    resp = JSONResponse(content=content)
+    resp = UTCJSONResponse(content=content)
     set_student_session_cookies(resp, student_token)
     return resp
 
@@ -432,6 +433,6 @@ def logout_student(
             pass
 
     content = success_response(data={"status": "success", "message": "Logged out successfully"})
-    resp = JSONResponse(content=content)
+    resp = UTCJSONResponse(content=content)
     clear_student_session_cookies(resp)
     return resp

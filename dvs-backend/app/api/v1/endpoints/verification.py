@@ -15,6 +15,7 @@ from fastapi import (
 from fastapi.responses import Response as _FastAPIResponse
 from sqlalchemy.orm import Session
 
+from app.core.responses import UTCJSONResponse
 from app.core.config import settings
 from app.core.cookies import PROOF_ACCESS_COOKIE, set_proof_access_cookies
 from app.core.database import get_db
@@ -90,8 +91,8 @@ _public_institutions_limiter = (
 )
 
 def _json_with_cache(payload: dict, cache_control: str) -> Response:
-    from fastapi.responses import JSONResponse
-    return JSONResponse(content=payload, headers={"Cache-Control": cache_control})
+    from fastapi.responses import JSONResponse  # noqa: F401
+    return UTCJSONResponse(content=payload, headers={"Cache-Control": cache_control})
 
 
 @router.get("/public/stats")

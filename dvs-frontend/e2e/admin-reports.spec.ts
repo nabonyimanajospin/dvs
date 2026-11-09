@@ -50,8 +50,13 @@ test("the platform report shows every institution's figures and downloads the ch
   await expect(table.getByText("Second University")).toBeVisible();
   await expect(table.getByText("First Polytechnic")).toHaveCount(0);
 
-  await page.getByRole("group", { name: "Download this report" }).getByRole("button", { name: "PDF" }).click();
+  // One "Download" button; the formats are in its menu.
+  await page.getByRole("button", { name: "Download" }).click();
+  const menu = page.getByRole("menu", { name: "Download" });
+  await expect(menu.getByRole("menuitem")).toHaveText([/^PDF/, /^Excel/, /^CSV/, /^Print this page/]);
+  await menu.getByRole("menuitem", { name: /PDF/ }).click();
   await expect.poll(() => downloads).toEqual(["pdf"]);
+  await expect(menu).toHaveCount(0);
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(1);
@@ -93,4 +98,55 @@ test("print proof on a verification result still prints only the result card", a
   await page.emulateMedia({ media: "print" });
   await expect(page.locator("#verification-result-card")).toBeVisible();
   await expect(page.getByRole("link", { name: "Verify another document" })).toBeHidden();
+});
+
+test("one institution's report can be opened from the list or the picker, and downloaded on its own", async ({ page, context }) => {
+  const asked: string[] = [];
+  const exported: string[] = [];
+  await context.addCookies([{ name: "access_token", value: "test.access.token", url: "http://localhost:3000" }]);
+  await page.route("**/api/v1/**", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith("/auth/me")) {
+      return route.fulfill({ json: { success: true, data: {
+        id: "test-admin", email: "admin@example.test", role: "super_admin", institution_id: null, terms_agreed: true, must_change_password: false,
+      } } });
+    }
+    if (url.pathname.endsWith("/admin/reports/summary/export")) {
+      exported.push(url.search);
+      return route.fulfill({ status: 200, contentType: "application/pdf", body: "%PDF" });
+    }
+    if (url.pathname.endsWith("/admin/reports/summary")) {
+      const code = url.searchParams.get("institution");
+      asked.push(code ?? "all");
+      if (!code) return route.fulfill({ json: { success: true, data: REPORT } });
+      const { institutions: _all, ...figures } = REPORT;
+      return route.fulfill({ json: { success: true, data: {
+        ...figures,
+        issued: { ...REPORT.issued, total: 2, by_department: { Science: 2 } },
+        institution: { name: "First Polytechnic", code, status: "approved" },
+      } } });
+    }
+    return route.fulfill({ status: 503, json: { success: false } });
+  });
+
+  await page.goto("/admin?tab=reports");
+  await expect(page.getByRole("heading", { name: "Platform report" })).toBeVisible();
+  // The name opens the report (on wide screens there is also a "Report" button at the end of the row).
+  await page.getByRole("table").getByRole("button", { name: "First Polytechnic", exact: true }).click();
+
+  await expect(page.getByRole("heading", { name: "Report: First Polytechnic" })).toBeVisible();
+  await expect(page.getByText("Issued, by department")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Activity by institution" })).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Institution", exact: true })).toHaveValue("FPOLY");
+  expect(asked).toContain("FPOLY");
+
+  await page.getByRole("button", { name: "Download" }).click();
+  await page.getByRole("menuitem", { name: /PDF/ }).click();
+  await expect.poll(() => exported.length).toBe(1);
+  expect(exported[0]).toContain("institution=FPOLY");
+
+  await page.getByRole("button", { name: "Back to all institutions" }).click();
+  await expect(page.getByRole("heading", { name: "Platform report" })).toBeVisible();
+  await page.getByRole("combobox", { name: "Institution", exact: true }).selectOption("SUNI");
+  await expect.poll(() => asked.at(-1)).toBe("SUNI");
 });

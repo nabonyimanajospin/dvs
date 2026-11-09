@@ -146,3 +146,36 @@ def test_only_the_platform_administrator_can_see_or_download_it_and_a_download_i
                                          AuditLog.actor_user_id == world["super_admin"].id).count() == 1
     finally:
         app.dependency_overrides.clear()
+
+
+def test_the_administrator_can_see_one_institution_with_the_same_figures_it_sees_itself(db, world):
+    app.dependency_overrides[deps.get_db] = lambda: db
+    app.dependency_overrides[deps.get_current_user] = lambda: world["super_admin"]
+    client = TestClient(app, raise_server_exceptions=False)
+    period = {"date_from": (NOW - timedelta(days=30)).date().isoformat(), "date_to": NOW.date().isoformat()}
+    try:
+        code = world["first"].code
+        one = client.get("/api/v1/admin/reports/summary", params={**period, "institution": code.lower()}).json()["data"]
+        assert one["institution"] == {"name": "First Polytechnic", "code": code, "status": "approved"}
+        assert one["issued"]["total"] == 2 and one["issued"]["waiting_approval"] == 1
+        assert one["verifications"]["total"] == 2
+        assert "activity" not in one.get("institutions", {})  # one institution: no platform-wide table
+
+        own = compute_report_summary(db, world["first"].id, *_period_bounds(period))
+        assert one["issued"] == own["issued"] and one["verifications"] == own["verifications"]
+
+        file = client.get("/api/v1/admin/reports/summary/export", params={**period, "institution": code, "format": "csv"})
+        assert file.status_code == 200
+        assert f"dvs_report_{code}_" in file.headers["content-disposition"]
+        assert "First Polytechnic" in file.content.decode("utf-8-sig")
+
+        missing = client.get("/api/v1/admin/reports/summary", params={**period, "institution": "NOPE-NOT-REAL"})
+        assert missing.status_code == 404
+    finally:
+        app.dependency_overrides.clear()
+
+
+def _period_bounds(period):
+    from app.api.v1.endpoints.documents import _report_period
+
+    return _report_period(period["date_from"], period["date_to"])

@@ -9,7 +9,7 @@ import { apiFetchWithAuth } from "@/lib/api";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
 import { ACCOUNT_ICONS, DASHBOARD_NAV_ICONS } from "@/lib/dashboard-nav-icons";
 import { useInstitutionSettings } from "@/lib/hooks/useInstitutionSettings";
-import { getAccountMenuItems, getDashboardNavItems, isDashboardNavActive } from "@/lib/permissions";
+import { getAccountMenuItems, getDashboardNavGroups, getDashboardNavItems, isDashboardNavActive } from "@/lib/permissions";
 import { getEffectiveRole } from "@/lib/services/auth";
 
 /** The places that earn a bottom tab, most important first. Each role gets the first four it is allowed to open. */
@@ -75,11 +75,13 @@ export default function DashboardTabBar() {
     const item = items.find((entry) => entry.href === href)!;
     return toTab(href, SHORT_LABELS[href] ?? item.label);
   });
+  // The same sections as the sidebar, without the ones already at the bottom of the screen.
+  const workGroups: MoreGroup[] = getDashboardNavGroups(role, holderLabelPlural).map((group) => ({
+    label: group.label,
+    items: group.items.filter((item) => !tabHrefs.includes(item.href)).map((item) => toTab(item.href, item.label)),
+  }));
   const more: MoreGroup[] = [
-    {
-      label: "Work",
-      items: items.filter((item) => !tabHrefs.includes(item.href)).map((item) => toTab(item.href, item.label)),
-    },
+    ...workGroups,
     {
       label: "Your account",
       items: getAccountMenuItems(role).map((item) => {

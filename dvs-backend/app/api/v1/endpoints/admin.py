@@ -284,23 +284,44 @@ def list_audit_logs(
 
 # ── Stats ─────────────────────────────────────────────────────────────────────
 
+def _report_scope(db: Session, start, end, institution: str | None) -> tuple[dict, str]:
+    """The platform report, or (``institution`` given, by code) the same report for that one institution.
+
+    One institution's figures come from the very function its own reports screen uses, so the two always agree.
+    """
+    from app.services.report_service import compute_platform_report_summary, compute_report_summary
+
+    code = (institution or "").strip()
+    if not code:
+        return compute_platform_report_summary(db, start, end), "All institutions"
+    inst = db.query(InstitutionModel).filter(func.lower(InstitutionModel.code) == code.lower()).first()
+    if not inst:
+        raise HTTPException(status_code=404, detail="No institution has this code.")
+    summary = compute_report_summary(db, inst.id, start, end)
+    summary["institution"] = {
+        "name": inst.name,
+        "code": inst.code,
+        "status": inst.status.value if hasattr(inst.status, "value") else str(inst.status),
+    }
+    return summary, inst.name
+
+
 @router.get("/reports/summary")
 def platform_report_summary(
     request: Request,
     date_from: str | None = None,
     date_to: str | None = None,
+    institution: str | None = Query(default=None, max_length=50),
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.super_admin)),
 ):
-    """Issuance and verification numbers across every institution over a period (default: last 30 days)."""
+    """Issuance and verification numbers over a period (default: last 30 days), across every institution or, with
+    ``institution`` (its code), for that one."""
     from app.api.v1.endpoints.documents import _report_period
-    from app.services.report_service import compute_platform_report_summary
 
     start, end = _report_period(date_from, date_to)
-    return success_response(
-        data=compute_platform_report_summary(db, start, end),
-        request_id=getattr(request.state, "request_id", None),
-    )
+    summary, _scope = _report_scope(db, start, end, institution)
+    return success_response(data=summary, request_id=getattr(request.state, "request_id", None))
 
 
 @router.get("/reports/summary/export")
@@ -308,6 +329,7 @@ def export_platform_report_summary(
     date_from: str | None = None,
     date_to: str | None = None,
     file_format: str = Query("pdf", alias="format"),
+    institution: str | None = Query(default=None, max_length=50),
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.super_admin)),
 ):
@@ -317,13 +339,11 @@ def export_platform_report_summary(
     from app.api.exports import check_file_format
     from app.api.v1.endpoints.documents import _report_period
     from app.services.audit import write_audit_log
-    from app.services.report_service import compute_platform_report_summary
     from app.services.tabular_export import XLSX_MEDIA_TYPE, summary_to_csv, summary_to_pdf, summary_to_xlsx
 
     file_format = check_file_format(file_format, ("pdf", "xlsx", "csv"))
     start, end = _report_period(date_from, date_to)
-    summary = compute_platform_report_summary(db, start, end)
-    scope = "All institutions"
+    summary, scope = _report_scope(db, start, end, institution)
     if file_format == "pdf":
         content, media_type = summary_to_pdf(summary, scope, generated_by=actor.email), "application/pdf"
     elif file_format == "xlsx":
@@ -334,11 +354,100 @@ def export_platform_report_summary(
     write_audit_log(
         db, action="export.platform_report", target_type="platform", target_id=None,
         actor_user_id=actor.id, actor_role=actor.role.value,
-        metadata={"format": file_format, "period": f"{period['from']}..{period['to']}"},
+        metadata={
+            "format": file_format,
+            "period": f"{period['from']}..{period['to']}",
+            "institution": summary.get("institution", {}).get("code") or "all",
+        },
     )
     db.commit()
-    filename = f"dvs_platform_report_{period['from']}_{period['to']}.{file_format}"
+    code = summary.get("institution", {}).get("code")
+    stem = f"dvs_report_{code}" if code else "dvs_platform_report"
+    filename = f"{stem}_{period['from']}_{period['to']}.{file_format}"
     return Response(content=content, media_type=media_type, headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+@router.get("/search")
+def admin_global_search(
+    request: Request,
+    q: str = Query(default="", max_length=100),
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.super_admin)),
+):
+    """One search box for the whole platform: institutions (name, code, email), users (email) and documents (number
+    or holder name). A few of each, best first, so the console can jump straight to the right page."""
+    term_text = q.strip()
+    empty = {"institutions": [], "users": [], "documents": []}
+    if len(term_text) < 2:
+        return success_response(data=empty, request_id=getattr(request.state, "request_id", None))
+    term = like_contains(term_text)
+    limit = 6
+
+    institutions = (
+        db.query(InstitutionModel)
+        .filter(or_(
+            InstitutionModel.name.ilike(term, escape=LIKE_ESCAPE),
+            InstitutionModel.code.ilike(term, escape=LIKE_ESCAPE),
+            InstitutionModel.official_email.ilike(term, escape=LIKE_ESCAPE),
+        ))
+        .order_by(InstitutionModel.name)
+        .limit(limit)
+        .all()
+    )
+    users = (
+        db.query(User)
+        .filter(User.deleted_at.is_(None), User.email.ilike(term, escape=LIKE_ESCAPE))
+        .order_by(User.email)
+        .limit(limit)
+        .all()
+    )
+    documents = (
+        db.query(Document)
+        .filter(
+            Document.deleted_at.is_(None),
+            or_(
+                Document.public_document_id.ilike(term, escape=LIKE_ESCAPE),
+                Document.holder_name.ilike(term, escape=LIKE_ESCAPE),
+            ),
+        )
+        .order_by(Document.created_at.desc())
+        .limit(limit)
+        .all()
+    )
+    institution_ids = {u.institution_id for u in users if u.institution_id} | {d.institution_id for d in documents}
+    names = dict(
+        db.query(InstitutionModel.id, InstitutionModel.name).filter(InstitutionModel.id.in_(institution_ids)).all()
+    ) if institution_ids else {}
+
+    def _value(enum_or_text):
+        return enum_or_text.value if hasattr(enum_or_text, "value") else str(enum_or_text)
+
+    data = {
+        "institutions": [
+            {"id": str(i.id), "name": i.name, "code": i.code, "status": _value(i.status)} for i in institutions
+        ],
+        "users": [
+            {
+                "id": str(u.id),
+                "email": u.email,
+                "role": _value(u.role),
+                "is_active": u.is_active,
+                "institution_name": names.get(u.institution_id),
+            }
+            for u in users
+        ],
+        "documents": [
+            {
+                "public_document_id": d.public_document_id,
+                "holder_name": d.holder_name,
+                "document_type": d.document_type,
+                "status": _value(d.status),
+                "institution_name": names.get(d.institution_id),
+            }
+            for d in documents
+        ],
+    }
+    return success_response(data=data, request_id=getattr(request.state, "request_id", None))
 
 
 @router.get("/stats")

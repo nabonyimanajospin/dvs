@@ -167,9 +167,12 @@ async def lifespan(app: FastAPI):
 # The interactive API documentation lists every endpoint and field, which is useful to developers and just as useful to an
 # attacker. It is available while developing and switched off in production.
 _serve_api_docs = not (settings.ENV and settings.ENV.lower() == "production")
+from app.core.responses import UTCJSONResponse  # noqa: E402
+
 app = FastAPI(
     title=settings.APP_NAME,
     lifespan=lifespan,
+    default_response_class=UTCJSONResponse,
     docs_url=None,
     redoc_url="/redoc" if _serve_api_docs else None,
     openapi_url="/openapi.json" if _serve_api_docs else None,

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import AdminActionDialog from "@/components/admin/AdminActionDialog";
 import StatusBadge from "@/components/StatusBadge";
 import { TableSkeleton } from "@/components/Skeleton";
@@ -34,11 +35,13 @@ export default function AdminDocumentsTab() {
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState("");
+  const searchParams = useSearchParams();
+  const linkedSearch = searchParams.get("q") ?? "";
+  const [search, setSearch] = useState(linkedSearch);
   const [statusFilter, setStatusFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
 
-  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState(linkedSearch);
   const [loadError, setLoadError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
   const [action, setAction] = useState<{ type: "revoke" | "approve"; document: AdminGlobalDocumentItem } | null>(null);
@@ -50,6 +53,11 @@ export default function AdminDocumentsTab() {
     const timeout = setTimeout(() => { setDebouncedSearch(search); setOffset(0); }, 300);
     return () => clearTimeout(timeout);
   }, [search]);
+
+  // A new search from the console search box, while this list is already open.
+  useEffect(() => {
+    if (linkedSearch) setSearch(linkedSearch);
+  }, [linkedSearch]);
 
   useEffect(() => {
     let current = true;

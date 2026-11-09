@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 
 import AdminActionDialog from "@/components/admin/AdminActionDialog";
 import PageHeader from "@/components/PageHeader";
@@ -44,7 +45,13 @@ export default function AdminManageUsersTab({
   togglingUserId,
   onToggleUser,
 }: AdminManageUsersTabProps) {
-  const [search, setSearch] = useState("");
+  const searchParams = useSearchParams();
+  const linkedSearch = searchParams.get("q") ?? "";
+  const [search, setSearch] = useState(linkedSearch);
+  // A new search from the console search box, while this list is already open.
+  useEffect(() => {
+    if (linkedSearch) setSearch(linkedSearch);
+  }, [linkedSearch]);
   const [resetModal, setResetModal] = useState<{ userId: string; email: string; newPassword: string; submitting: boolean; error?: string } | null>(null);
   const [confirmPassword, setConfirmPassword] = useState("");
 

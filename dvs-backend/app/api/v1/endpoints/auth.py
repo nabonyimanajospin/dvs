@@ -6,11 +6,12 @@ from uuid import UUID
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse  # noqa: F401
 from jose import JWTError
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.core.responses import UTCJSONResponse
 from app.api.deps import get_current_user
 from app.core.config import settings
 from app.core.cookies import clear_staff_session_cookies, set_staff_session_cookies
@@ -124,7 +125,7 @@ class RefreshRequest(BaseModel):
 
 
 def _staff_cookie_response(content: dict, access_token: str, refresh_token: str | None = None) -> JSONResponse:
-    resp = JSONResponse(content=content)
+    resp = UTCJSONResponse(content=content)
     set_staff_session_cookies(resp, access_token, refresh_token)
     return resp
 
@@ -233,7 +234,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
             },
             request_id=getattr(request.state, "request_id", None),
         )
-        return JSONResponse(content=content, status_code=202)
+        return UTCJSONResponse(content=content, status_code=202)
 
     from app.services.refresh_session_service import issue_refresh_token
 
@@ -352,7 +353,7 @@ async def google_login(payload: GoogleLoginRequest, request: Request, db: Sessio
             },
             request_id=getattr(request.state, "request_id", None),
         )
-        return JSONResponse(content=content, status_code=202)
+        return UTCJSONResponse(content=content, status_code=202)
 
     from app.services.refresh_session_service import issue_refresh_token
 
@@ -526,7 +527,7 @@ def logout(request: Request, db: Session = Depends(get_db)):
         data={"status": "logged_out"},
         request_id=getattr(request.state, "request_id", None),
     )
-    resp = JSONResponse(content=content)
+    resp = UTCJSONResponse(content=content)
     clear_staff_session_cookies(resp)
     return resp
 

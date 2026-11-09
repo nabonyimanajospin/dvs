@@ -15,10 +15,11 @@ from fastapi import (
     Request,
     UploadFile,
 )
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.core.responses import UTCJSONResponse
 from app.api.deps import require_compliant_roles
 from app.core.database import get_db
 from app.core.responses import success_response
@@ -247,7 +248,7 @@ async def upload_files_endpoint(
     if result["analysis_started"]:
         background_tasks.add_task(analyze_batch_job, str(batch.id), str(actor.id))
     status = 202 if result["analysis_started"] else 200
-    return JSONResponse(status_code=status, content=success_response(result, request_id=_request_id(request)))
+    return UTCJSONResponse(status_code=status, content=success_response(result, request_id=_request_id(request)))
 
 
 @router.get("/{batch_id}/items")

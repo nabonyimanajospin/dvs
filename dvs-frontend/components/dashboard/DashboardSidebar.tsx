@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-import { getDashboardNavItems, isDashboardNavActive } from "@/lib/permissions";
+import { getDashboardNavGroups, isDashboardNavActive } from "@/lib/permissions";
 import { getEffectiveRole } from "@/lib/services/auth";
 import SidebarPinButton from "@/components/SidebarPinButton";
 import { useCollapsibleSidebar } from "@/lib/hooks/useCollapsibleSidebar";
@@ -17,7 +17,7 @@ export default function DashboardSidebar() {
   const pathname = usePathname();
   const { user } = useDashboardAuth();
   const { holderLabelPlural } = useInstitutionSettings();
-  const items = getDashboardNavItems(getEffectiveRole(user), holderLabelPlural);
+  const groups = getDashboardNavGroups(getEffectiveRole(user), holderLabelPlural);
   const {
     isPinned,
     isExpanded,
@@ -48,30 +48,40 @@ export default function DashboardSidebar() {
           <SidebarPinButton isPinned={isPinned} isExpanded={isExpanded} controls="institution-dashboard-navigation" onToggle={togglePinned} />
         </div>
 
-        <nav id="institution-dashboard-navigation" aria-label="Dashboard sections" className="space-y-0.5">
-          {items.map((item) => {
-            const active = isDashboardNavActive(pathname, item.href, item.alsoActiveFor);
-            const Icon = DASHBOARD_NAV_ICONS[item.href] || FileText;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                aria-label={item.label}
-                aria-current={active ? "page" : undefined}
-                title={isExpanded ? undefined : item.label}
-                className={`group flex min-h-10 items-center rounded-lg text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500 ${
-                  isExpanded ? "gap-2.5 px-3" : "justify-center px-2"
-                } ${
-                  active
-                    ? "border-l-[3px] border-brand-500 bg-brand-50 text-brand-700 font-semibold"
-                    : "border-l-[3px] border-transparent text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-                }`}
-              >
-                <Icon className={`h-4 w-4 shrink-0 ${active ? "text-brand-600" : "text-slate-400 group-hover:text-slate-600"}`} aria-hidden="true" />
-                {isExpanded && <span className="truncate">{item.label}</span>}
-              </Link>
-            );
-          })}
+        <nav id="institution-dashboard-navigation" aria-label="Dashboard sections" className="space-y-3">
+          {groups.map((group) => (
+            <div key={group.label}>
+              <p className={`mb-1 px-3 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500 ${isExpanded ? "" : "sr-only"}`}>
+                {group.label}
+              </p>
+              <ul className="space-y-0.5">
+                {group.items.map((item) => {
+                  const active = isDashboardNavActive(pathname, item.href, item.alsoActiveFor);
+                  const Icon = DASHBOARD_NAV_ICONS[item.href] || FileText;
+                  return (
+                    <li key={item.href}>
+                      <Link
+                        href={item.href}
+                        aria-label={item.label}
+                        aria-current={active ? "page" : undefined}
+                        title={isExpanded ? undefined : item.label}
+                        className={`group flex min-h-10 items-center rounded-lg text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500 ${
+                          isExpanded ? "gap-2.5 px-3" : "justify-center px-2"
+                        } ${
+                          active
+                            ? "border-l-[3px] border-brand-500 bg-brand-50 text-brand-700 font-semibold"
+                            : "border-l-[3px] border-transparent text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                        }`}
+                      >
+                        <Icon className={`h-4 w-4 shrink-0 ${active ? "text-brand-600" : "text-slate-400 group-hover:text-slate-600"}`} aria-hidden="true" />
+                        {isExpanded && <span className="truncate">{item.label}</span>}
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
         </nav>
 
         <div className={`mt-auto border-t border-slate-100 pt-4 ${isExpanded ? "px-2" : "px-1"}`}>

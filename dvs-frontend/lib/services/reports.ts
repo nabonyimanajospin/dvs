@@ -44,7 +44,10 @@ export type InstitutionActivityRow = {
 
 /** The platform administrator's report: the same figures across every institution, plus each institution's share. */
 export type PlatformReportSummary = ReportSummary & {
-  institutions: {
+  /** Present when the report covers one institution only. */
+  institution?: { name: string; code: string; status: string };
+  /** Present for the report across every institution. */
+  institutions?: {
     total: number;
     new_applications: number;
     by_status: Record<string, number>;
@@ -52,10 +55,12 @@ export type PlatformReportSummary = ReportSummary & {
   };
 };
 
-export async function getPlatformReportSummary(dateFrom?: string, dateTo?: string): Promise<PlatformReportSummary> {
+/** The platform report, or with `institutionCode` the same report for that one institution. */
+export async function getPlatformReportSummary(dateFrom?: string, dateTo?: string, institutionCode?: string): Promise<PlatformReportSummary> {
   const params = new URLSearchParams();
   if (dateFrom) params.set("date_from", dateFrom);
   if (dateTo) params.set("date_to", dateTo);
+  if (institutionCode) params.set("institution", institutionCode);
   const query = params.toString();
   const res = await apiFetchWithAuth<ApiEnvelope<PlatformReportSummary>>(`/admin/reports/summary${query ? `?${query}` : ""}`);
   if (!res.success) throw new Error(res.error?.message || "Could not load the platform report");

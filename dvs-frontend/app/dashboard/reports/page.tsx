@@ -2,11 +2,11 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Printer } from "lucide-react";
 import { useDebounce } from "use-debounce";
 import BarList from "@/components/charts/BarList";
 import EmptyState from "@/components/EmptyState";
 import PageHeader from "@/components/PageHeader";
+import DownloadMenu from "@/components/ui/DownloadMenu";
 import { CardSkeleton } from "@/components/Skeleton";
 import { DOCUMENT_TYPE_LABELS } from "@/components/verify/EvidenceSections";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
@@ -151,28 +151,14 @@ export default function ReportsPage() {
             title="Reports"
             subtitle="How many documents your institution issued and how often they were checked, for any period."
             action={
-              <div className="flex flex-wrap gap-2 print:hidden">
-                {canExport && (
-                  <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Download this report">
-                    <span className="text-sm text-slate-600">{exporting ? "Preparing…" : "Download as"}</span>
-                    {(tab === "summary" ? (["xlsx", "csv", "pdf"] as const) : (["xlsx", "csv"] as const)).map((format) => (
-                      <button
-                        key={format}
-                        type="button"
-                        className="btn btn-outline px-3 py-2 text-xs"
-                        disabled={exporting || !periodOk || (tab === "summary" && !report)}
-                        onClick={() => void exportCurrent(format)}
-                      >
-                        {format === "xlsx" ? "Excel" : format === "csv" ? "CSV" : "PDF"}
-                      </button>
-                    ))}
-                  </div>
-                )}
-                <button type="button" className="btn btn-outline gap-2 text-sm" onClick={() => window.print()}>
-                  <Printer className="h-4 w-4" aria-hidden="true" />
-                  Print or save as PDF
-                </button>
-              </div>
+              <DownloadMenu
+                formats={canExport ? (tab === "summary" ? ["pdf", "xlsx", "csv"] : ["xlsx", "csv"]) : []}
+                busy={exporting}
+                disabled={!periodOk || (tab === "summary" && !report)}
+                onDownload={(format) => void exportCurrent(format)}
+                onPrint={() => window.print()}
+                printLabel="Print or save as PDF"
+              />
             }
           />
           <div className="mt-4 flex flex-wrap items-end gap-3 print:hidden">

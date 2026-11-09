@@ -50,6 +50,7 @@ def _create_user(role: UserRole, inst_id: uuid.UUID | None = None, is_active: bo
         ("GET", "/api/v1/admin/audit-logs/verify-chain"),
         ("GET", "/api/v1/admin/audit-logs/export"),
         ("GET", "/api/v1/admin/stats"),
+        ("GET", "/api/v1/admin/search?q=ab"),
         ("GET", "/api/v1/admin/institutions/all"),
         ("GET", "/api/v1/admin/institutions/pending"),
         ("GET", "/api/v1/admin/institutions/approved"),

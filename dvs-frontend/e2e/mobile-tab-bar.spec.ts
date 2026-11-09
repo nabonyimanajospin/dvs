@@ -38,7 +38,10 @@ test("an institution administrator gets four tabs, the approvals count, and More
 
   await bar.getByRole("button", { name: "More" }).click();
   const sheet = page.getByRole("dialog");
-  await expect(sheet.getByRole("region", { name: "Work" })).toBeVisible();
+  // The same sections as the sidebar, without what is already at the bottom.
+  await expect(sheet.getByRole("region", { name: "Credentials" }).getByRole("link", { name: /Register documents/ })).toBeVisible();
+  await expect(sheet.getByRole("region", { name: "Insight & security" }).getByRole("link", { name: /Reports/ })).toBeVisible();
+  await expect(sheet.getByRole("link", { name: "All Credentials" })).toHaveCount(0); // it is a bottom tab
   await expect(sheet.getByRole("region", { name: "Your account" }).getByRole("link", { name: /Change password/i })).toBeVisible();
   await sheet.getByRole("link", { name: /Usage/ }).click();
   await expect(page).toHaveURL(/\/dashboard\/usage/);

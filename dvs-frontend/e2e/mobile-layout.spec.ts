@@ -82,6 +82,9 @@ test("the document and report headers keep every button on screen on a phone", a
   expect(bulk!.x + bulk!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
 
   await page.goto("/dashboard/reports");
-  await expect(page.getByRole("button", { name: /Print or save as PDF/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Download" })).toBeVisible();
   await nothingBeyondTheScreen(page, "/dashboard/reports");
+  await page.getByRole("button", { name: "Download" }).click(); // the menu opens on a tap and stays on the screen
+  await expect(page.getByRole("menuitem", { name: /Print or save as PDF/ })).toBeVisible();
+  await nothingBeyondTheScreen(page, "/dashboard/reports with the download menu open");
 });

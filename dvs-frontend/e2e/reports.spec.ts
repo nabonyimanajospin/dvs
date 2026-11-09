@@ -60,7 +60,8 @@ test("reports: summary, issuance, verification and audit each show real tables, 
   await expect(page.getByText("document · create")).toBeVisible();
 
   // The spreadsheet is the whole period of the tab that is open.
-  await page.getByRole("button", { name: "Excel" }).click();
+  await page.getByRole("button", { name: "Download" }).click();
+  await page.getByRole("menuitem", { name: /Excel/ }).click();
   await expect.poll(() => downloads.length).toBe(1);
   expect(downloads[0]).toMatch(/^\/audit-logs\/export\?date_from=\d{4}-\d{2}-\d{2}&date_to=\d{4}-\d{2}-\d{2}&format=xlsx$/);
 
@@ -95,10 +96,12 @@ test("reports: the summary offers PDF, Excel and CSV, and an administrator can s
   });
 
   await page.goto("/dashboard/reports");
-  await expect(page.getByRole("group", { name: "Download this report" })).toBeVisible();
-  for (const label of ["Excel", "CSV", "PDF"]) await expect(page.getByRole("button", { name: label, exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "PDF", exact: true }).click();
-  await page.getByRole("button", { name: "Excel", exact: true }).click();
+  const download = page.getByRole("button", { name: "Download" });
+  await download.click();
+  for (const label of [/^PDF/, /^Excel/, /^CSV/, /^Print or save as PDF/]) await expect(page.getByRole("menuitem", { name: label })).toBeVisible();
+  await page.getByRole("menuitem", { name: /^PDF/ }).click();
+  await download.click();
+  await page.getByRole("menuitem", { name: /^Excel/ }).click();
   await expect.poll(() => asked.join(",")).toBe("pdf,xlsx");
 
   await expect(page.getByRole("heading", { name: "Scheduled reports" })).toBeVisible();

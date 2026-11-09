@@ -66,6 +66,7 @@ const AdminSupportTab = dynamic(
   { loading: () => <CardSkeleton /> }
 );
 import { useAdminAuth } from "@/lib/admin-auth";
+import AdminGlobalSearch from "@/components/admin/AdminGlobalSearch";
 import { apiFetchWithAuth } from "@/lib/api";
 import type { ApiEnvelope } from "@/lib/api-types";
 import {
@@ -577,7 +578,11 @@ function AdminPageContent() {
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">DDVS Admin Console</h1>
           <p className="mt-2 text-sm text-slate-500">Manage institutions, credentials and platform operations.</p>
         </div>
-        <Link href="/verify" className="btn btn-outline">Public verification</Link>
+        <div className="flex items-center gap-3">
+          {/* The server answers searches only once the administrator is fully signed in (password and two-step set). */}
+          {!mustChangePassword && !mustEnrollMfa && <AdminGlobalSearch />}
+          <Link href="/verify" className="btn btn-outline">Public verification</Link>
+        </div>
       </header>
       <div className="space-y-5">
         <div className="space-y-4">

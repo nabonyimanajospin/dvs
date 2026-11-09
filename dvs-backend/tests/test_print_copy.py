@@ -74,7 +74,11 @@ def two_documents(db):
         app.dependency_overrides.clear()
 
 
-def test_uploading_a_print_copy_explains_it_and_is_not_counted_as_tampering(db, two_documents):
+def test_uploading_a_print_copy_explains_it_and_is_not_counted_as_tampering(db, two_documents, monkeypatch):
+    from app.api.v1.endpoints import verification as verification_endpoints
+
+    # Not part of what is tested here, and it must not use up the shared upload allowance other tests count on.
+    monkeypatch.setattr(verification_endpoints._verify_file_limiter, "allow_request", lambda _ip: True)
     pack = build_print_pdf(Collected(files=[
         StampedFile(two_documents[0], "Alice", _pdf("a")),
         StampedFile(two_documents[1], "Bob", _pdf("b")),
