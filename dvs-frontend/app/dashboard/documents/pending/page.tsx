@@ -4,6 +4,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
+import { ChatList, ChatRow, PhoneListSearch } from "@/components/mobile/ChatList";
+import { useListAsRows } from "@/components/mobile/MobileTabBar";
+import { chatDate } from "@/lib/chat-date";
 import { TableSkeleton } from "@/components/Skeleton";
 import EmptyState from "@/components/EmptyState";
 import RevokeRequestsPanel from "./RevokeRequestsPanel";
@@ -13,6 +16,7 @@ import { getEffectiveRole } from "@/lib/services/auth";
 import {
   approveDocument,
   approveDocumentsBulk,
+  documentPageHref,
   listDocumentPage,
   type BulkApproveResult,
   type DocumentListItem,
@@ -27,6 +31,7 @@ export default function PendingDocumentsPage() {
   const router = useRouter();
   const { user: currentUser } = useDashboardAuth();
   const [docs, setDocs] = useState<DocumentListItem[]>([]);
+  const asRows = useListAsRows();
   const [loading, setLoading] = useState(true);
   const [approvingId, setApprovingId] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -157,6 +162,40 @@ export default function PendingDocumentsPage() {
     }
   }
 
+  function rowActions(doc: DocumentListItem) {
+    return (
+      <>
+        {canApprove && (
+          <button
+            type="button"
+            className="btn btn-primary text-xs"
+            disabled={
+              bulkWorking ||
+              doc.has_source_file === false ||
+              approvingId === doc.public_document_id ||
+              approvingId !== null
+            }
+            onClick={() => void handleApprove(doc.public_document_id)}
+          >
+            {doc.has_source_file === false
+              ? "Needs PDF"
+              : approvingId === doc.public_document_id ? "Approving..." : "Approve"}
+          </button>
+        )}
+        {(canApprove || doc.created_by_me) && (
+          <button
+            type="button"
+            className="btn btn-outline text-xs"
+            disabled={bulkWorking}
+            onClick={() => setRejectTarget({ id: doc.public_document_id, mode: canApprove ? "reject" : "withdraw" })}
+          >
+            {canApprove ? "Reject" : "Withdraw"}
+          </button>
+        )}
+      </>
+    );
+  }
+
   const pendingCount = total;
   const newestDoc = docs[0];
 
@@ -172,7 +211,7 @@ export default function PendingDocumentsPage() {
           }
         />
 
-        <div className="mt-4 flex flex-wrap gap-3">
+        <div className="mt-4 hidden flex-wrap gap-3 md:flex">
           <Link href="/dashboard" className="btn btn-outline">
             Back to Dashboard
           </Link>
@@ -203,7 +242,11 @@ export default function PendingDocumentsPage() {
           </div>
         )}
 
-        <div className="mt-4">
+        <div className="mt-2">
+          <PhoneListSearch value={search} onChange={setSearch} placeholder="Search name, ID or department" />
+        </div>
+
+        <div className="mt-4 hidden md:block">
           <input
             type="search"
             className="input"
@@ -282,7 +325,42 @@ export default function PendingDocumentsPage() {
           />
         )}
 
-        {!loading && docs.length > 0 && (
+        {!loading && docs.length > 0 && asRows && (
+          <div className="mt-2">
+            <ChatList label="Waiting for approval">
+              {docs.map((doc) => (
+                <ChatRow
+                  key={doc.id}
+                  href={documentPageHref(doc.public_document_id)}
+                  name={doc.holder_name}
+                  leading={
+                    canApprove ? (
+                      <input
+                        type="checkbox"
+                        className="h-5 w-5"
+                        aria-label={`Select ${doc.public_document_id}`}
+                        checked={selected.has(doc.public_document_id)}
+                        disabled={bulkWorking || doc.has_source_file === false}
+                        onChange={() => toggleOne(doc.public_document_id)}
+                      />
+                    ) : undefined
+                  }
+                  subtitle={
+                    <>
+                      <span className="font-mono text-[12px]">{doc.public_document_id}</span>
+                      {` · ${doc.document_type}`}
+                      {doc.department ? ` · ${doc.department}` : ""}
+                    </>
+                  }
+                  meta={chatDate(doc.created_at)}
+                  actions={showActions ? rowActions(doc) : undefined}
+                />
+              ))}
+            </ChatList>
+          </div>
+        )}
+
+        {!loading && docs.length > 0 && !asRows && (
           <div className="mt-6">
             <table className="table-stack min-w-full text-left text-sm">
               <thead>
@@ -330,33 +408,7 @@ export default function PendingDocumentsPage() {
                     {showActions && (
                       <td data-label="">
                         <div className="flex flex-wrap gap-2">
-                          {canApprove && (
-                            <button
-                              type="button"
-                              className="btn btn-primary text-xs"
-                              disabled={
-                                bulkWorking ||
-                                doc.has_source_file === false ||
-                                approvingId === doc.public_document_id ||
-                                approvingId !== null
-                              }
-                              onClick={() => void handleApprove(doc.public_document_id)}
-                            >
-                              {doc.has_source_file === false
-                                ? "Needs PDF"
-                                : approvingId === doc.public_document_id ? "Approving..." : "Approve"}
-                            </button>
-                          )}
-                          {(canApprove || doc.created_by_me) && (
-                            <button
-                              type="button"
-                              className="btn btn-outline text-xs"
-                              disabled={bulkWorking}
-                              onClick={() => setRejectTarget({ id: doc.public_document_id, mode: canApprove ? "reject" : "withdraw" })}
-                            >
-                              {canApprove ? "Reject" : "Withdraw"}
-                            </button>
-                          )}
+                          {rowActions(doc)}
                         </div>
                       </td>
                     )}

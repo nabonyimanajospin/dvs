@@ -212,9 +212,22 @@ test.describe("phone width (375px)", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   });
 
+  test("approvals are one line each, can be chosen together, and fit the screen", async ({ page }) => {
+    await signIn(page, ADMIN, (path) => staffApi(path));
+    await page.goto("/dashboard/documents/pending");
+    const list = page.getByRole("list", { name: "Waiting for approval" });
+    await expect(list.getByRole("listitem").first()).toBeVisible();
+    await expect(list.getByRole("button", { name: "Approve", exact: true }).first()).toBeVisible();
+    await list.getByRole("checkbox").first().check();
+    await expect(page.getByRole("button", { name: "Approve selected (1)" })).toBeEnabled();
+    await expect(page.getByRole("searchbox")).toHaveCount(1); // only the list's own search
+    await expect(page.getByRole("link", { name: "Back to Dashboard" })).toBeHidden(); // the tab bar does that job
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  });
+
   test("search is available on a phone, and a list shows only its own search", async ({ page }) => {
     await signIn(page, ADMIN, (path) => staffApi(path));
-    await page.goto("/dashboard/verifications");
+    await page.goto("/dashboard");
     await expect(page.getByRole("searchbox", { name: /Search students or credentials/ })).toBeVisible();
 
     const listRequests: string[] = [];

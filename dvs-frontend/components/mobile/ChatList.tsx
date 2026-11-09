@@ -122,6 +122,7 @@ export function ChatRow({
   chip,
   actions,
   menu,
+  leading,
 }: {
   href: string;
   /** Used for the avatar initials and the accessible names. */
@@ -132,10 +133,13 @@ export function ChatRow({
   chip?: ReactNode;
   actions?: ReactNode;
   menu?: ChatMenuItem[];
+  /** A control before the avatar, such as a checkbox for choosing several rows. */
+  leading?: ReactNode;
 }) {
   return (
     <li className="relative">
       <div className="flex items-start gap-3 px-1 py-3">
+        {leading && <div className="flex h-11 shrink-0 items-center">{leading}</div>}
         <Link href={href} className="flex min-w-0 flex-1 items-start gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 rounded-lg">
           <ChatAvatar name={name} />
           <span className="min-w-0 flex-1">
@@ -151,7 +155,7 @@ export function ChatRow({
         </Link>
         {menu && menu.length > 0 && <RowMenu label={name} items={menu} />}
       </div>
-      {actions && <div className="-mt-1 flex flex-wrap gap-2 pb-3 pl-[3.75rem] pr-1">{actions}</div>}
+      {actions && <div className={`-mt-1 flex flex-wrap gap-2 pb-3 pr-1 ${leading ? "pl-[5.5rem]" : "pl-[3.75rem]"}`}>{actions}</div>}
     </li>
   );
 }
