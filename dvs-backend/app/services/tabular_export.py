@@ -24,6 +24,7 @@ OUTCOME_LABELS = {
     "VERIFIED": "Genuine",
     "NOT_FOUND": "Not found",
     "TAMPERED": "Altered file",
+    "PRINT_COPY": "Print copy uploaded (not an issued file)",
     "REVOKED": "Withdrawn",
     "REPLACED": "Replaced by a corrected version",
     "EXPIRED": "Expired",

@@ -12,6 +12,7 @@ import { resolveApiBase, resolveBackendOrigin } from "@/lib/api";
 import { canRegisterDocuments } from "@/lib/services/auth";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
 import { registerDocument } from "@/lib/services/documents";
+import { STUDENT_LEVELS, missingForNewStudent } from "@/lib/student-levels";
 import QrPositionPicker from "@/components/dashboard/QrPositionPicker";
 import { listStudentPage, getStudent, registerStudent, type StudentListItem } from "@/lib/services/students";
 import { getInstitutionSettings, type InstitutionSettings } from "@/lib/services/institutions";
@@ -100,12 +101,20 @@ function RegisterDocumentWizardPage() {
   const [selectedStudentId, setSelectedStudentId] = useState("");
   const [studentSearch, setStudentSearch] = useState("");
 
-  const [newStudent, setNewStudent] = useState({
+  const [newStudent, setNewStudentState] = useState({
     student_number: "",
     full_name: "",
     email: "",
     department: "",
+    program: "",
+    level: "",
   });
+  // The student made by this wizard, kept so that trying again after a failed step never creates them twice.
+  const [createdStudent, setCreatedStudent] = useState<{ id: string; full_name: string; email: string | null } | null>(null);
+  const setNewStudent: typeof setNewStudentState = (update) => {
+    setCreatedStudent(null); // the details changed, so the next attempt creates the student as now written
+    setNewStudentState(update);
+  };
 
   const [unlinkedHolder, setUnlinkedHolder] = useState({
     full_name: "",
@@ -260,13 +269,12 @@ function RegisterDocumentWizardPage() {
       }
       setDocDetails((prev) => ({
         ...prev,
-        department: selectedStudent.department || prev.department,
+        department: selectedStudent.department || selectedStudent.program || prev.department,
       }));
     } else if (holderMode === "new") {
-      if (!newStudent.full_name.trim()) { setError("Student full name is required."); return; }
-      if (!newStudent.student_number.trim()) { setError("Student number is required."); return; }
-      if (newStudent.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newStudent.email)) { setError("Invalid email format."); return; }
-      setDocDetails((prev) => ({ ...prev, department: newStudent.department || prev.department }));
+      const problem = missingForNewStudent(newStudent);
+      if (problem) { setError(problem); return; }
+      setDocDetails((prev) => ({ ...prev, department: newStudent.department || newStudent.program || prev.department }));
     } else {
       if (!unlinkedHolder.full_name.trim()) { setError("Holder name is required."); return; }
       if (unlinkedHolder.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(unlinkedHolder.email)) { setError("Invalid email format."); return; }
@@ -350,14 +358,18 @@ function RegisterDocumentWizardPage() {
         finalStudentId = selectedStudentId;
         finalHolderName = selectedStudent?.full_name || "";
       } else if (holderMode === "new") {
-        // Create the student inline via API
-        const created = await registerStudent({
-          student_number: newStudent.student_number.trim(),
-          full_name: newStudent.full_name.trim(),
-          email: newStudent.email.trim() || undefined,
-          department: newStudent.department.trim() || undefined,
-          program: newStudent.department.trim() || undefined,
-        });
+        // Create the student once; if a later step fails, trying again reuses the same student.
+        const created =
+          createdStudent ??
+          (await registerStudent({
+            student_number: newStudent.student_number.trim() || undefined,
+            full_name: newStudent.full_name.trim(),
+            email: newStudent.email.trim(),
+            department: newStudent.department.trim() || undefined,
+            program: newStudent.program.trim(),
+            level: newStudent.level,
+          }));
+        if (!createdStudent) setCreatedStudent({ id: created.id, full_name: created.full_name, email: created.email ?? null });
         finalStudentId = created.id;
         finalHolderName = created.full_name;
         finalHolderEmail = created.email || "";
@@ -450,7 +462,7 @@ function RegisterDocumentWizardPage() {
     setStep(1);
     setHolderMode("existing");
     setSelectedStudentId("");
-    setNewStudent({ student_number: "", full_name: "", email: "", department: "" });
+    setNewStudent({ student_number: "", full_name: "", email: "", department: "", program: "", level: "" });
     setUnlinkedHolder({ full_name: "", email: "" });
     setDocDetails({ document_type: "", department: "", issue_year: String(new Date().getFullYear()), grade_class: "" });
     setShowAdvanced(false);
@@ -471,7 +483,7 @@ function RegisterDocumentWizardPage() {
         : "—";
     }
     if (holderMode === "new") {
-      return `${newStudent.full_name} (${newStudent.student_number}) — new profile`;
+      return `${newStudent.full_name} (${newStudent.student_number.trim() || "number given automatically"}) — new profile`;
     }
     return unlinkedHolder.full_name || "—";
   }
@@ -654,12 +666,30 @@ function RegisterDocumentWizardPage() {
             {holderMode === "new" && (
               <div className="space-y-4">
                 <p className="text-sm text-slate-500 mb-2">This will create a new student profile and link it to the document.</p>
-                <TextField label="Full Name *" value={newStudent.full_name} onChange={(v) => setNewStudent(p => ({...p, full_name: v}))} placeholder="e.g. Jean Pierre Habimana" />
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <TextField label="Student Number *" value={newStudent.student_number} onChange={(v) => setNewStudent(p => ({...p, student_number: v}))} placeholder="e.g. 2300123" />
-                  <TextField label="Email (Optional)" type="email" value={newStudent.email} onChange={(v) => setNewStudent(p => ({...p, email: v}))} placeholder="For OTP verification" />
+                  <TextField label="Full Name *" value={newStudent.full_name} onChange={(v) => setNewStudent(p => ({...p, full_name: v}))} placeholder="e.g. Jean Pierre Habimana" />
+                  <TextField label="Program / Course *" value={newStudent.program} onChange={(v) => setNewStudent(p => ({...p, program: v}))} placeholder="e.g. BSc Information Technology" />
                 </div>
-                <TextField label="Department (Optional)" value={newStudent.department} onChange={(v) => setNewStudent(p => ({...p, department: v}))} placeholder="e.g. Computer Science" />
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="new-student-level" className="mb-1 block text-sm font-medium">Level *</label>
+                    <select
+                      id="new-student-level"
+                      className="input"
+                      value={newStudent.level}
+                      onChange={(e) => setNewStudent(p => ({...p, level: e.target.value}))}
+                    >
+                      <option value="">Select level</option>
+                      {STUDENT_LEVELS.map((level) => <option key={level} value={level}>{level}</option>)}
+                    </select>
+                  </div>
+                  <TextField label="Email *" type="email" value={newStudent.email} onChange={(v) => setNewStudent(p => ({...p, email: v}))} placeholder="student@email.com" />
+                </div>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <TextField label="Student Number" value={newStudent.student_number} onChange={(v) => setNewStudent(p => ({...p, student_number: v}))} placeholder="Leave empty for an automatic number" />
+                  <TextField label="Department" value={newStudent.department} onChange={(v) => setNewStudent(p => ({...p, department: v}))} placeholder="e.g. School of Computing" />
+                </div>
+                <p className="text-xs text-slate-500">The email lets the student open their documents. Leave the number empty and the system gives the next one.</p>
               </div>
             )}
 

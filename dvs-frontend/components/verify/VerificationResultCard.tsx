@@ -74,6 +74,14 @@ export const STATUS_CONFIG: Record<
       "It differs from what the institution registered, so it has been altered or replaced. Please do not rely on it.",
     icon: ShieldAlert,
   },
+  PRINT_COPY: {
+    tone: "info",
+    label: "Print copy",
+    title: "This is a print copy, not an issued file.",
+    description:
+      "DDVS joined several documents into this one file so they could be printed on paper. No holder was given this file, so it cannot be confirmed by upload. Check each document by its number below.",
+    icon: Printer,
+  },
   REVOKED: {
     tone: "danger",
     label: "Withdrawn",
@@ -180,6 +188,7 @@ export default function VerificationResultCard({ data, onOpenQrModal, lookedUp =
   const [showTechDetails, setShowTechDetails] = useState(false);
 
   const fileDiffers = data.status === "TAMPERED" && data.file_differs === true;
+  const printCopy = data.status === "PRINT_COPY";
   const isVerified = data.status === "VERIFIED";
   const baseConfig = STATUS_CONFIG[data.status] || STATUS_CONFIG["NOT_FOUND"];
   const statusKey = STATUS_CONFIG[data.status] ? data.status : "NOT_FOUND";
@@ -284,10 +293,12 @@ export default function VerificationResultCard({ data, onOpenQrModal, lookedUp =
 
       {/* The record, set out like the line items on a receipt */}
       <dl className="mx-5 divide-y divide-slate-100 border-y border-slate-100 sm:mx-6">
-        <div className="grid gap-1 py-3 sm:grid-cols-[9rem_1fr] sm:gap-4">
-          <dt className={labelClass}>{t("card.documentNumber")}</dt>
-          <dd className="break-all font-mono text-sm font-semibold text-slate-900">{data.public_document_id}</dd>
-        </div>
+        {!printCopy && (
+          <div className="grid gap-1 py-3 sm:grid-cols-[9rem_1fr] sm:gap-4">
+            <dt className={labelClass}>{t("card.documentNumber")}</dt>
+            <dd className="break-all font-mono text-sm font-semibold text-slate-900">{data.public_document_id}</dd>
+          </div>
+        )}
         {data.institution_name && (
           <div className="grid gap-1 py-3 sm:grid-cols-[9rem_1fr] sm:gap-4">
             <dt className={labelClass}>{t("card.issuedBy")}</dt>
@@ -344,6 +355,34 @@ export default function VerificationResultCard({ data, onOpenQrModal, lookedUp =
               <li key={step}>{t(step)}</li>
             ))}
           </ul>
+        </section>
+      )}
+
+      {printCopy && (
+        <section className="px-5 pt-4 sm:px-6 print:hidden" aria-labelledby="print-copy-documents">
+          <h2 id="print-copy-documents" className="text-sm font-semibold text-slate-900">
+            {t("card.printCopyDocuments")}
+          </h2>
+          {data.document_ids && data.document_ids.length > 0 ? (
+            <ul className="mt-2 divide-y divide-slate-100 rounded-lg border border-slate-200">
+              {data.document_ids.map((id) => (
+                <li key={id}>
+                  <Link
+                    href={verifyHref(id, "id")}
+                    className="flex min-h-[48px] items-center justify-between gap-3 px-3 py-2 text-sm hover:bg-slate-50"
+                  >
+                    <span className="min-w-0 break-all font-mono font-semibold text-slate-900">{id}</span>
+                    <span className="flex shrink-0 items-center gap-1 text-brand-700">
+                      {t("card.checkThisOne")}
+                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-1 text-sm text-slate-700">{t("card.printCopyNone")}</p>
+          )}
         </section>
       )}
 

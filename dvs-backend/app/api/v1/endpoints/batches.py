@@ -51,6 +51,7 @@ from app.services.batch_zip import inspect_loose_pdfs, inspect_zip
 from app.services.bulk_download import (
     MAX_DOCUMENTS,
     build_print_pdf,
+    print_file_name,
     build_zip_file,
     collect_stamped_pdfs,
     response_headers,
@@ -434,5 +435,5 @@ def download_batch_print_pdf(
     return Response(
         content=build_print_pdf(collected),
         media_type="application/pdf",
-        headers=response_headers(collected, f"{_safe_batch_name(batch)}_to_print.pdf"),
+        headers=response_headers(collected, print_file_name(collected, f"{_safe_batch_name(batch)}_to_print.pdf")),
     )

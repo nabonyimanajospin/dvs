@@ -191,7 +191,8 @@ test("a batch bigger than what is left can be previewed, but Generate explains a
   await page.getByRole("button", { name: /^Generate 1 document/ }).click();
 
   await expect(page.getByText(/1 document registered/)).toBeVisible();
-  await expect(page.getByRole("button", { name: /Download one PDF to print/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Download the official PDF" })).toBeVisible(); // one document: its own file
+  await expect(page.getByRole("button", { name: /for printing only/ })).toHaveCount(0);
   await expectNoSidewaysScroll(page, "download step");
   await shot(page, "5-download", isMobile);
   expect(seen.registered).toHaveLength(1);

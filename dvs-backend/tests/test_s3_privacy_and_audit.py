@@ -101,6 +101,7 @@ def test_bulk_downloads_are_audited_with_the_count(world, monkeypatch):
     monkeypatch.setattr(bulk_download, "collect_stamped_pdfs", lambda *a, **k: [object()])
     monkeypatch.setattr(bulk_download, "build_zip_file", lambda collected: (io.BytesIO(b"zip"), 3))
     monkeypatch.setattr(bulk_download, "build_print_pdf", lambda collected: b"%PDF")
+    monkeypatch.setattr(bulk_download, "print_file_name", lambda collected, name: name)
     monkeypatch.setattr(bulk_download, "response_headers", lambda collected, name: {"Content-Disposition": f'attachment; filename="{name}"'})
     client = _as(world["admin"])
     ids = {"public_document_ids": [world["doc"].public_document_id]}
@@ -122,6 +123,7 @@ def test_batch_downloads_are_audited(world, monkeypatch):
     monkeypatch.setattr(batch_endpoints, "collect_stamped_pdfs", lambda *a, **k: [object()])
     monkeypatch.setattr(batch_endpoints, "build_zip_file", lambda collected: (io.BytesIO(b"zip"), 3))
     monkeypatch.setattr(batch_endpoints, "build_print_pdf", lambda collected: b"%PDF")
+    monkeypatch.setattr(batch_endpoints, "print_file_name", lambda collected, name: name)
     monkeypatch.setattr(batch_endpoints, "response_headers", lambda collected, name: {"Content-Disposition": f'attachment; filename="{name}"'})
     client = _as(admin)
     assert client.get(f"/api/v1/batches/{batch.id}/download-zip").status_code == 200

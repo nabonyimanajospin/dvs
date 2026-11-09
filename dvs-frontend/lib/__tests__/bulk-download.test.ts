@@ -5,7 +5,7 @@ describe("describeDownload", () => {
   it("is a plain success when everything was included", () => {
     expect(describeDownload({ included: 12, missing: 0 }, "print")).toEqual({
       ok: true,
-      text: "Your PDF with 12 documents is ready. Open it and print it from your PDF viewer.",
+      text: "Your printing PDF with 12 documents is ready. Print it from your PDF viewer; give holders their own official files.",
     });
     expect(describeDownload({ included: 1, missing: 0 }, "zip").text).toBe("Your ZIP with 1 document was downloaded.");
   });

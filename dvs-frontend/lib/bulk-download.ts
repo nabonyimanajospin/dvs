@@ -18,7 +18,9 @@ export function describeDownload(outcome: DownloadOutcome, kind: DownloadKind): 
     ok: true,
     text:
       kind === "print"
-        ? `Your PDF with ${count} is ready. Open it and print it from your PDF viewer.`
+        ? outcome.included === 1
+          ? "The official PDF was downloaded. It is the issued file: you can send it to the holder or print it."
+          : `Your printing PDF with ${count} is ready. Print it from your PDF viewer; give holders their own official files.`
         : `Your ZIP with ${count} was downloaded.`,
   };
 }

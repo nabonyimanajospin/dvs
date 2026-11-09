@@ -78,12 +78,78 @@ async def data_error_handler(request: Request, exc: DataError) -> JSONResponse:
     return JSONResponse(status_code=400, content=payload)
 
 
+# Field names people see on the forms, where the API name is not already plain English.
+_FIELD_NAMES = {
+    "full_name": "Full name",
+    "student_number": "Student number",
+    "program": "Program or course",
+    "level": "Level",
+    "email": "Email",
+    "holder_name": "Holder name",
+    "holder_email": "Holder email",
+    "document_type": "Document type",
+    "issue_year": "Issue year",
+    "date_of_birth": "Date of birth",
+    "enrollment_year": "Enrollment year",
+    "graduation_year": "Graduation year",
+    "national_id": "National ID",
+    "official_email": "Official email",
+    "logo_url": "Logo link",
+}
+
+
+def _field_label(loc) -> str:
+    parts = [str(part) for part in (loc or []) if part not in ("body", "query", "path", "form") and not isinstance(part, int)]
+    if not parts:
+        return "A value"
+    name = parts[-1]
+    return _FIELD_NAMES.get(name, name.replace("_", " ").capitalize())
+
+
+def plain_validation_message(errors: list[dict]) -> str:
+    """One sentence a person can act on ("Please check the form: Level is required."), built only from field names
+    and the rule that failed. The submitted values are never included, so nothing typed is ever echoed back."""
+    reasons: list[str] = []
+    for err in errors:
+        label = _field_label(err.get("loc"))
+        kind = str(err.get("type") or "")
+        ctx = err.get("ctx") or {}
+        if kind == "missing":
+            reason = f"{label} is required"
+        elif kind in ("string_too_short", "too_short"):
+            minimum = ctx.get("min_length")
+            reason = f"{label} is required" if minimum in (None, 1) else f"{label} must be at least {minimum} characters"
+        elif kind in ("string_too_long", "too_long"):
+            reason = f"{label} is too long (at most {ctx.get('max_length')} characters)" if ctx.get("max_length") else f"{label} is too long"
+        elif kind == "value_error" and "email" in str(err.get("msg", "")).lower():
+            reason = f"{label}: enter a valid email address"
+        elif kind == "value_error":
+            # Our own validators already speak plainly ("Date of birth cannot be in the future").
+            msg = str(err.get("msg", "")).removeprefix("Value error, ").strip()
+            reason = msg.rstrip(".") if msg else f"{label} is not valid"
+        elif kind.startswith(("int_", "float_", "decimal_")):
+            reason = f"{label} must be a number"
+        elif kind.startswith(("date", "datetime")):
+            reason = f"{label} must be a valid date"
+        elif kind.startswith(("greater_than", "less_than")):
+            reason = f"{label} is out of range"
+        else:
+            reason = f"{label} is not valid"
+        if reason not in reasons:
+            reasons.append(reason)
+        if len(reasons) == 3:
+            break
+    if not reasons:
+        return "Please check the form and try again."
+    return "Please check the form: " + "; ".join(reasons) + "."
+
+
 async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
     request_id = getattr(request.state, "request_id", None)
     from app.core.config import settings
 
     payload = error_response(
-        message="Validation failed",
+        message=plain_validation_message(exc.errors()),
         code="VALIDATION_ERROR",
         request_id=request_id,
     )

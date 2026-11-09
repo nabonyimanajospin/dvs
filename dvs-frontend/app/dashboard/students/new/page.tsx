@@ -9,8 +9,9 @@ import TextField from "@/components/form/TextField";
 import { registerStudent } from "@/lib/services/students";
 import { studentCreateSchema } from "@/lib/schemas/student";
 import { showToast } from "@/lib/toast";
+import { STUDENT_LEVELS } from "@/lib/student-levels";
 
-const LEVELS = ["Undergraduate", "Postgraduate", "Doctoral", "Diploma", "Certificate", "Short Course"];
+const LEVELS = STUDENT_LEVELS;
 
 export default function RegisterStudentPage() {
   const router = useRouter();

@@ -32,6 +32,10 @@ MAX_PRINT_BYTES = 60 * 1024 * 1024
 # A ZIP is built in a temporary file once it passes this size, then streamed, so it is never one big byte string.
 SPOOL_BYTES = 16 * 1024 * 1024
 NOTES_FILE = "NOT-INCLUDED.txt"
+# Written into a combined print file, naming the documents in it. It is a label, never proof: anyone could add it,
+# so it only lets the upload check explain "this is a print copy" instead of a bare "does not match".
+PRINT_PACK_KEY = "/DDVSPrintPack"
+PRINT_PACK_ID = re.compile(r"^[A-Za-z0-9\-_/]{3,100}$")
 
 
 @dataclass
@@ -153,12 +157,41 @@ def build_print_pdf(collected: Collected) -> bytes:
                 "or print them in smaller groups."
             ),
         )
+    if len(collected.files) == 1:
+        # One document needs no joining: hand over the issued file itself, byte for byte, so it still passes an
+        # upload check if it is sent on instead of being printed.
+        return collected.files[0].data
     writer = PdfWriter()
     for item in collected.files:
         writer.append(PdfReader(io.BytesIO(item.data)))
+    writer.add_metadata({
+        "/Title": f"DDVS print copy ({len(collected.files)} documents)",
+        "/Subject": "For printing on paper only. Each document is checked by its number or by its own issued file.",
+        PRINT_PACK_KEY: ",".join(item.public_document_id for item in collected.files),
+    })
     out = io.BytesIO()
     writer.write(out)
     return out.getvalue()
+
+
+def print_pack_document_ids(content: bytes) -> list[str] | None:
+    """The document numbers named in a DDVS print copy, or None when the file is not one. Never raises."""
+    try:
+        info = PdfReader(io.BytesIO(content)).metadata or {}
+        raw = info.get(PRINT_PACK_KEY)
+    except Exception:
+        return None
+    if not raw:
+        return None
+    ids = [part.strip() for part in str(raw).split(",")]
+    return [part for part in ids if PRINT_PACK_ID.match(part)][:MAX_DOCUMENTS]
+
+
+def print_file_name(collected: Collected, combined_name: str) -> str:
+    """A single document keeps its own file name (it is the issued file); a combined print copy says what it is."""
+    if len(collected.files) == 1:
+        return collected.files[0].file_name
+    return combined_name
 
 
 def response_headers(collected: Collected, filename: str) -> dict[str, str]:

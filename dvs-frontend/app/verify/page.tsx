@@ -109,6 +109,7 @@ function VerifyIndexContent() {
       if (
         verifyData.status === "NOT_FOUND" ||
         verifyData.status === "TAMPERED" ||
+        verifyData.status === "PRINT_COPY" ||
         verifyData.status === "REVOKED" ||
         verifyData.status === "REPLACED" ||
         verifyData.status === "EXPIRED"

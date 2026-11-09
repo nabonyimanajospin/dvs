@@ -18,7 +18,7 @@ export type AcademicRecordItem = {
 };
 
 export type VerifyData = {
-  status: "VERIFIED" | "NOT_FOUND" | "REVOKED" | "REPLACED" | "EXPIRED" | "DISPUTED" | "TAMPERED" | "RATE_LIMITED" | "STORAGE_UNAVAILABLE" | "ISSUER_SUSPENDED" | "ISSUER_ARCHIVED" | "KEY_REVOKED";
+  status: "VERIFIED" | "NOT_FOUND" | "REVOKED" | "REPLACED" | "EXPIRED" | "DISPUTED" | "TAMPERED" | "PRINT_COPY" | "RATE_LIMITED" | "STORAGE_UNAVAILABLE" | "ISSUER_SUSPENDED" | "ISSUER_ARCHIVED" | "KEY_REVOKED";
   reason?: string;
   archive_reason?: string | null;
   public_document_id: string;
@@ -64,6 +64,8 @@ export type VerifyData = {
   replaced_by?: string | null;
   /** An uploaded file that names a real document but is not the issued file (edited, or only re-saved). */
   file_differs?: boolean | null;
+  /** PRINT_COPY: the documents joined in a print copy, each checked by its own number. */
+  document_ids?: string[] | null;
 };
 
 /** How the verifier started the check, so the institution can see how its documents are checked. */

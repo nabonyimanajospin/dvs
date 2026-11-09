@@ -1352,6 +1352,7 @@ def download_print_pdf(
     """The chosen documents in ONE PDF, sorted by holder name, ready to print."""
     from app.services.bulk_download import (
         build_print_pdf,
+        print_file_name,
         collect_stamped_pdfs,
         response_headers,
     )
@@ -1362,7 +1363,7 @@ def download_print_pdf(
     return Response(
         content=build_print_pdf(collected),
         media_type="application/pdf",
-        headers=response_headers(collected, f"to_print_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.pdf"),
+        headers=response_headers(collected, print_file_name(collected, f"to_print_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.pdf")),
     )
 
 

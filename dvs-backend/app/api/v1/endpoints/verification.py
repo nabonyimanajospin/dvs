@@ -593,6 +593,42 @@ def verify_file(
             ),
         )
 
+    # A print copy (several documents joined for printing) is not any holder's issued file, so it can never match.
+    # Say what it is, and point to each document, instead of calling it altered. It is not counted as tampering.
+    from app.services.bulk_download import print_pack_document_ids
+
+    pack_ids = print_pack_document_ids(contents)
+    if pack_ids is not None:
+        owners = dict(
+            db.query(Document.public_document_id, Document.institution_id)
+            .filter(Document.public_document_id.in_(pack_ids), Document.deleted_at.is_(None))
+            .all()
+        )
+        known = sorted(owners, key=pack_ids.index)
+        for public_id in known[:50]:
+            db.add(VerificationLog(
+                public_document_id=public_id,
+                institution_id=owners.get(public_id),
+                outcome="PRINT_COPY",
+                requester_ip=client_ip,
+                user_agent=user_agent,
+                method="file",
+            ))
+        db.commit()
+        return success_response(
+            data={
+                "status": "PRINT_COPY",
+                "reason": (
+                    "This is a DDVS print copy: several documents joined into one file for printing on paper. It is "
+                    "not the file any holder was given, so it cannot be confirmed by upload. Check each document by "
+                    "its number, or upload that document's own issued PDF."
+                ),
+                "public_document_id": known[0] if known else None,
+                "document_ids": known,
+            },
+            request_id=getattr(request.state, "request_id", None),
+        )
+
     extracted_doc_id = None
     try:
         from pypdf import PdfReader

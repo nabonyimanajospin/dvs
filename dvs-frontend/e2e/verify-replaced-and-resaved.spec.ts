@@ -75,3 +75,26 @@ test("a re-saved copy of a real document is explained plainly, with a check by n
   await expect(page).toHaveURL(new RegExp(`/verify/${OLD_ID}\\?via=id$`));
   await expect(page.getByRole("heading", { name: "This record is genuine." })).toBeVisible();
 });
+
+test("a print copy is called a print copy, not an altered file, and each document in it can be checked", async ({ page }) => {
+  await fakeRegistry(page, {
+    "verify-file": { status: "PRINT_COPY", public_document_id: OLD_ID, document_ids: [OLD_ID, NEW_ID],
+      reason: "This is a DDVS print copy." },
+    [NEW_ID]: { ...BASE, status: "VERIFIED", public_document_id: NEW_ID },
+  });
+
+  await page.goto("/verify");
+  await page.getByRole("tab", { name: "By PDF Upload" }).click();
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "to_print.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 a print copy"),
+  });
+
+  await expect(page.getByRole("heading", { name: "This is a print copy, not an issued file." })).toBeVisible();
+  await expect(page.getByText("Does not match")).toHaveCount(0);
+  const list = page.getByRole("region", { name: "Documents in this print copy" });
+  await expect(list.getByRole("link")).toHaveCount(2);
+
+  await list.getByRole("link", { name: new RegExp(NEW_ID) }).click();
+  await expect(page).toHaveURL(new RegExp(`/verify/${NEW_ID}\\?via=id$`));
+  await expect(page.getByRole("heading", { name: "This record is genuine." })).toBeVisible();
+});
