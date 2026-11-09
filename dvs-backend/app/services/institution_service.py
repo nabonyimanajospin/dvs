@@ -173,7 +173,14 @@ def update_institution_settings(db: Session, actor: User, payload: InstitutionSe
         changed["default_qr_position"] = inst.default_qr_position
 
     if payload.logo_url is not None:
-        inst.logo_url = payload.logo_url.strip() or None
+        new_logo = payload.logo_url.strip() or None
+        # A DDVS-stored logo may only be this institution's own upload, never another institution's file.
+        if new_logo and new_logo.startswith("/assets/logos/") and not new_logo.startswith(f"/assets/logos/{inst.id}."):
+            raise HTTPException(
+                status_code=422,
+                detail="Upload your logo with the Upload logo button, or paste a link that starts with https://",
+            )
+        inst.logo_url = new_logo
         changed["logo_url"] = inst.logo_url
 
     if payload.website is not None:

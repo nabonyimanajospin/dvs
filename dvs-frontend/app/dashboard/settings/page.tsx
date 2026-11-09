@@ -41,6 +41,9 @@ export default function InstitutionSettingsPage() {
   const [defaultEvidenceType, setDefaultEvidenceType] = useState("full_transcript");
   const [defaultQrPosition, setDefaultQrPosition] = useState("bottom_right");
   const [logoUrl, setLogoUrl] = useState("");
+  // A logo uploaded here is kept on DDVS under /assets/logos/; it is not a link to type or paste, so the link box
+  // stays empty for it.
+  const usingUploadedLogo = logoUrl.startsWith("/assets/logos/");
   const [website, setWebsite] = useState("");
   const [allowPublicPdf, setAllowPublicPdf] = useState(true);
   const [uploadingLogo, setUploadingLogo] = useState(false);
@@ -111,7 +114,7 @@ export default function InstitutionSettingsPage() {
         holder_label: holderLabel.trim() || "Student",
         default_evidence_type: defaultEvidenceType,
         default_qr_position: defaultQrPosition,
-        logo_url: logoUrl.trim() || null,
+        logo_url: logoUrl.trim(),
         website: website.trim() || null,
         allow_public_pdf: allowPublicPdf,
       });
@@ -299,6 +302,18 @@ export default function InstitutionSettingsPage() {
                         code={settings?.code}
                         size="lg"
                       />
+                      {logoUrl.trim() && (
+                        <button
+                          type="button"
+                          className="mt-3 text-xs font-medium text-red-700 underline underline-offset-2"
+                          onClick={() => {
+                            setLogoUrl("");
+                            showToast("Logo removed. Save settings to apply.", "info");
+                          }}
+                        >
+                          Remove logo
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -308,9 +323,12 @@ export default function InstitutionSettingsPage() {
                   </label>
                   <input
                     className="input"
-                    value={logoUrl}
+                    type="url"
+                    inputMode="url"
+                    aria-label="Logo link"
+                    value={usingUploadedLogo ? "" : logoUrl}
                     onChange={(e) => setLogoUrl(e.target.value)}
-                    placeholder="https://your-institution.rw/logo.png"
+                    placeholder={usingUploadedLogo ? "Using your uploaded logo" : "https://your-institution.rw/logo.png"}
                     maxLength={500}
                   />
                   <p className="mt-1 text-xs text-slate-400">

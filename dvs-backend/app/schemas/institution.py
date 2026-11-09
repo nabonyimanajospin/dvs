@@ -2,7 +2,7 @@ import re
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, ValidationInfo, field_validator
 
 
 INSTITUTION_TYPES = (
@@ -62,6 +62,10 @@ class InstitutionCreate(BaseModel):
         return v.strip()
 
 
+# Where an uploaded logo is served from (see institution_service.upload_institution_logo).
+STORED_LOGO_PATH = re.compile(r"/assets/logos/[0-9A-Fa-f-]{8,64}\.(?:png|jpg|webp)")
+
+
 class InstitutionSettingsUpdate(BaseModel):
     """All fields optional — PATCH semantics, only provided fields are updated."""
     has_students: bool | None = None
@@ -103,12 +107,17 @@ class InstitutionSettingsUpdate(BaseModel):
 
     @field_validator("logo_url", "website")
     @classmethod
-    def validate_safe_url(cls, v: str | None) -> str | None:
+    def validate_safe_url(cls, v: str | None, info: ValidationInfo) -> str | None:
+        # None leaves the value as it is; an empty string clears it.
         if v is None:
             return None
         s = v.strip()
         if not s:
-            return None
+            return ""
+        # A logo uploaded to DDVS is stored as a path on this server. Whether it is this institution's own file is
+        # checked when the settings are saved.
+        if info.field_name == "logo_url" and STORED_LOGO_PATH.fullmatch(s):
+            return s
         lower = s.lower()
         if not (lower.startswith("http://") or lower.startswith("https://")):
             raise ValueError("URL must start with http:// or https://")
