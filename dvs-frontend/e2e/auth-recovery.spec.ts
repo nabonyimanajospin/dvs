@@ -68,3 +68,24 @@ test("temporary server failure offers retry without redirecting to login", async
   await page.getByRole("button", { name: "Try again", exact: true }).click();
   await expect(page.getByRole("heading", { name: "DDVS Admin Console" })).toBeVisible();
 });
+
+test("the sign-in form appears even when the session check gets no answer", async ({ page }) => {
+  await page.route("**/api/v1/**", route => new URL(route.request().url()).pathname.endsWith("/auth/me")
+    ? new Promise<void>(() => { /* the server never answers */ })
+    : route.fulfill({ status: 503, json: { success: false } }));
+  await page.goto("/login");
+  await expect(page.getByLabel(/^Password/)).toBeVisible({ timeout: 4000 });
+  await assertNoOverflow(page);
+});
+
+test("a session confirmed late still leads to the dashboard", async ({ page, context }) => {
+  await context.addCookies([{ name: "access_token", value: "test.access.token", url: process.env.PLAYWRIGHT_TEST_BASE_URL ?? "http://localhost:3000" }]);
+  await page.route("**/api/v1/**", async route => {
+    if (!new URL(route.request().url()).pathname.endsWith("/auth/me")) return route.fulfill({ status: 503, json: { success: false } });
+    await new Promise(done => setTimeout(done, 3500));
+    return route.fulfill({ json: envelope({ ...user, role: "registrar", institution_id: "test-institution" }) });
+  });
+  await page.goto("/login");
+  await expect(page.getByLabel(/^Password/)).toBeVisible({ timeout: 3000 });
+  await expect(page).toHaveURL(/\/dashboard/, { timeout: 10000 });
+});

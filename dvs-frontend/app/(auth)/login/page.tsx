@@ -18,6 +18,8 @@ import { knownMessageKey } from "@/lib/i18n/account";
 import GoogleSignInButton from "@/components/auth/GoogleSignInButton";
 import MfaLoginForm from "@/components/auth/MfaLoginForm";
 
+const SESSION_CHECK_WAIT_MS = 1500;
+
 function LoginPageContent() {
   const { t } = useLanguage();
   const inMyLanguage = (message: string) => {
@@ -74,8 +76,12 @@ function LoginPageContent() {
         }),
     );
 
+    // On a slow connection, do not keep the form away: the check goes on, and a valid session still leads on.
+    const showFormAnyway = setTimeout(() => setRestoringSession(false), SESSION_CHECK_WAIT_MS);
+
     return () => {
       cancelled = true;
+      clearTimeout(showFormAnyway);
     };
   }, [router, nextPath]);
 
