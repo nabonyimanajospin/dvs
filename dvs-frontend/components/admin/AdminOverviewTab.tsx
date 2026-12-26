@@ -10,7 +10,7 @@ export type AdminStats = {
   documents: { total: number; active: number; revoked: number; disputed: number; pending_approval: number };
   verifications: { total: number; verified: number; not_found: number };
   recent_verifications: { document_id: string; outcome: string; ip: string | null; checked_at: string }[];
-  emails?: { pending: number; failed: number };
+  emails?: { pending: number; failed: number; not_sent?: number };
 };
 
 // ─── helpers ─────────────────────────────────────────────────────────────────

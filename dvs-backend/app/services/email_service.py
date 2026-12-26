@@ -1,10 +1,11 @@
 import logging
+import re
 import smtplib
 import time
 from concurrent.futures import ThreadPoolExecutor
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
-from html import escape
+from html import escape, unescape
 
 from app.core.config import settings
 
@@ -49,26 +50,28 @@ def dispatch_email_async(func, *args, **kwargs) -> None:
 
 
 def _smtp_configured() -> bool:
-
     return bool(settings.SMTP_HOST and settings.SMTP_USER and settings.SMTP_PASSWORD)
 
 
-def _send_email(to: str, subject: str, body: str) -> None:
+def _print_for_developer(to: str, subject: str, body: str) -> None:
+    """Show an email in the terminal, links included, so sign-in codes can be read without a mail server."""
+    with_links = re.sub(r"""<a\s[^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>""", r"\2 (\1)", body, flags=re.S)
+    plain_text = unescape(re.sub(r"<[^>]+>", "", with_links)).strip()
+    line = "=" * 60
+    print(f"\n{line}\nEMAIL NOT SENT (no mail server set up). To: {to}\nSubject: {subject}\n{plain_text}\n{line}\n", flush=True)
+
+
+def _send_email(to: str, subject: str, body: str) -> bool:
+    """Send one email. True: the mail server accepted it. False: no mail server is set up, so nothing was sent.
+
+    Raises when a mail server is set up but did not accept the message. The content can hold a one-time code or a
+    reset link, so it is only ever printed on a developer's own machine.
+    """
     if not _smtp_configured():
-        logger.warning(
-            f"[EMAIL - disabled] SMTP not configured; no mail will be sent. "
-            f"To: {to} | Subject: {subject}"
-        )
-        import re
-        import sys
-        plain_text = re.sub(r"<[^>]+>", "", body).strip()
-        print("\n============================================================", file=sys.stdout)
-        print(f"MOCK EMAIL SENT TO: {to}", file=sys.stdout)
-        print(f"Subject: {subject}", file=sys.stdout)
-        print(f"Content:\n{plain_text}", file=sys.stdout)
-        print("============================================================\n", file=sys.stdout)
-        sys.stdout.flush()
-        return
+        logger.warning("Email not sent: SMTP is not configured. To: %s | Subject: %s", to, subject)
+        if settings.ENV.strip().lower() == "development":
+            _print_for_developer(to, subject, body)
+        return False
 
     msg = MIMEMultipart("alternative")
     msg["Subject"] = subject
@@ -82,6 +85,7 @@ def _send_email(to: str, subject: str, body: str) -> None:
             server.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
             server.sendmail(settings.SMTP_FROM, to, msg.as_string())
         logger.info(f"Email sent to {to}: {subject}")
+        return True
     except Exception as e:
         logger.error(f"Failed to send email to {to}: {e}")
         raise
@@ -262,7 +266,7 @@ def send_new_user_welcome(
     institution_name: str,
     role: str,
     temp_password: str,
-) -> None:
+) -> bool:
     role_label = role.replace("_", " ").title()
     subject = f"Welcome to DDVS — your {role_label} account is ready"
     body = f"""
@@ -279,7 +283,7 @@ def send_new_user_welcome(
     <br>
     <p>DDVS Team</p>
     """
-    _send_email(to_email, subject, body)
+    return _send_email(to_email, subject, body)
 
 
 def send_admin_security_alert(subject: str, body: str) -> None:

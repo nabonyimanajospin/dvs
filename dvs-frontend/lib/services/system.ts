@@ -14,6 +14,8 @@ export type SystemOverview = {
     max_age_hours: number;
     reporting_enabled: boolean;
   };
+  /** Outbox counts. "not_sent" means no mail server was set up, so the email never went anywhere. */
+  emails?: { pending: number; failed: number; not_sent: number };
   integrations: { name: string; connected: boolean; detail: string }[];
   security_policy: { name: string; value: string; good: boolean }[];
   app: { name: string; environment: string };

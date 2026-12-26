@@ -22,7 +22,7 @@ def test_integration_health_and_metrics_contract():
     assert "ddvs_up 1" in res_metrics.text
 
 
-def test_integration_transactional_outbox_flow(db):
+def test_integration_transactional_outbox_flow(db, monkeypatch):
     """Verify outbox queueing, persistence, and worker dispatch in transactional flow."""
     queue_transactional_email(
         db=db,
@@ -36,6 +36,7 @@ def test_integration_transactional_outbox_flow(db):
     assert pending is not None
     assert pending.status == "pending"
 
+    monkeypatch.setattr("app.services.outbox_service._send_email", lambda **_: True)  # a mail server that accepts it
     processed = process_pending_outbox_emails(db=db, limit=5)
     assert processed >= 1
 

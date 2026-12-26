@@ -40,10 +40,9 @@ def _deliver_temp_password(*, to_email: str, institution_name: str, role: str, t
     password had been emailed. Sending inside the request lets the admin know and try again.
     """
     try:
-        send_new_user_welcome(
+        return send_new_user_welcome(
             to_email=to_email, institution_name=institution_name, role=role, temp_password=temp_password,
-        )
-        return True
+        ) is not False  # False means no mail server is set up, so nothing went out
     except Exception as exc:
         logger.error("Failed to send temporary password email to %s: %s", to_email, exc)
         return False

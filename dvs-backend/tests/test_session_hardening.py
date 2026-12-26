@@ -115,27 +115,19 @@ def test_r02_jwt_claim_parse_errors_return_401(client: TestClient, db):
     assert r2.status_code == 401
 
 
-def test_r03_reset_atomicity_and_outbox(client: TestClient, db):
+def test_r03_reset_atomicity_and_outbox(client: TestClient, db, monkeypatch):
     user = _create_user(db, "reset_atomicity@test.ac.rw", "OldPassword123!")
 
-    # Request password reset
-    from app.services.password_reset_service import request_password_reset
-    request_password_reset(db, "reset_atomicity@test.ac.rw")
+    # Request password reset; the link goes straight to the mail sender, never into the outbox table
+    from app.services import password_reset_service
+    sent = []
+    monkeypatch.setattr(password_reset_service, "dispatch_email_async", lambda _func, to, url: sent.append((to, url)))
+    password_reset_service.request_password_reset(db, "reset_atomicity@test.ac.rw")
 
-    # Verify EmailOutbox has entry
-    outbox_entry = (
-        db.query(EmailOutbox)
-        .filter(EmailOutbox.recipient == "reset_atomicity@test.ac.rw")
-        .first()
-    )
-    assert outbox_entry is not None
-    assert "reset-password?token=" in outbox_entry.body
-
-    # Extract raw token from reset URL
-    import re
-    match = re.search(r"token=([A-Za-z0-9_\-]+)", outbox_entry.body)
-    assert match is not None
-    raw_token = match.group(1)
+    assert db.query(EmailOutbox).filter(EmailOutbox.recipient == "reset_atomicity@test.ac.rw").first() is None
+    (recipient, reset_url), = sent
+    assert recipient == "reset_atomicity@test.ac.rw"
+    raw_token = reset_url.split("/reset-password?token=")[1]
 
     # Perform password reset
     from app.services.password_reset_service import reset_password_with_token

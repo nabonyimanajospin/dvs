@@ -19,6 +19,7 @@ from app.models.enums import DocumentStatus
 from app.models.student import Student
 from app.schemas.common import ApiResponse
 from app.services.document_service import dispute_document_record
+from app.services.email_service import dispatch_email_async, send_student_portal_login_otp
 from app.services.otp_service import (
     generate_otp_code,
     store_otp_code,
@@ -98,21 +99,8 @@ def request_student_login_otp(
     if student_exists or doc_exists:
         otp_code = generate_otp_code()
         store_otp_code(f"student_portal:{email}", otp_code)
-        from app.services.outbox_service import queue_transactional_email
-        otp_body = (
-            f"<p>Dear Student / Graduate,</p>"
-            f"<p>Your one-time login code for the Digital Document Verification System (DDVS) Student Portal is:</p>"
-            f"<h2 style='letter-spacing: 4px; font-family: monospace;'>{otp_code}</h2>"
-            f"<p>This code expires in 15 minutes. Do not share it with anyone.</p>"
-        )
-        queue_transactional_email(
-            db,
-            recipient=email,
-            subject="Your DDVS Student Portal Access Code",
-            body=otp_body,
-            metadata={"type": "student_portal_otp", "email": email},
-        )
-        db.commit()
+        # Sent directly, never through the outbox: the code would stay readable in the database and its backups.
+        dispatch_email_async(send_student_portal_login_otp, email, otp_code)
 
     # Q15: Always return a successful response to prevent email enumeration
     return success_response(
