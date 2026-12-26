@@ -11,7 +11,7 @@ const DEFAULT_API_BASE =
 
 /**
  * In the browser, call same-origin `/api/v1` (Next.js rewrites to the backend).
- * Auth cookies then stay on the page host, so middleware can see them after login
+ * Auth cookies then stay on the page host, so proxy.ts can see them after login
  * (fixes localhost vs 127.0.0.1 bounce back to the sign-in form).
  */
 export function resolveApiBase(): string {
