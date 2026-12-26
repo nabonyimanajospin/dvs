@@ -32,6 +32,7 @@ class Session:
     def __init__(self, base: str):
         self.base = base.rstrip("/")
         self.cookies: dict[str, str] = {}
+        self.timeout = 60
 
     def request(self, method: str, path: str, *, json_body=None, form=None, files=None, raw=None, headers=None):
         url = f"{self.base}{path}"
@@ -57,7 +58,7 @@ class Session:
             hdrs["X-CSRF-Token"] = urllib.parse.unquote(self.cookies["csrf_token"])
         req = urllib.request.Request(url, data=data, method=method, headers=hdrs)
         try:
-            with urllib.request.urlopen(req, timeout=60) as response:
+            with urllib.request.urlopen(req, timeout=self.timeout) as response:
                 status, body, rheaders = response.status, response.read(), response.headers
         except urllib.error.HTTPError as error:
             status, body, rheaders = error.code, error.read(), error.headers

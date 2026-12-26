@@ -17,7 +17,7 @@ Last reviewed: 2026-11-07. "Needed to run" means the product breaks without it.
 | `.github/` | CI: runs every check on each push (tests, security scans, browser tests, images, the whole production stack) |
 | `docker-compose.yml` | The development stack |
 | `docker-compose.ci.yml` | Used only by CI: the production stack without nginx, plus a small test storage server |
-| `scripts/` | `setup.ps1` (first-time setup on a new PC), start/stop helpers, `e2e_business_flow.py` (the whole journey, 18 steps), `security_probe.py` (attacks the running system from outside), `stack_smoke_test.py`, `verify_load.py` (load test), `inventory-endpoints.py`, `fetch_jobs.py` (reads CI results) |
+| `scripts/` | `setup.ps1` (first-time setup on a new PC), start/stop helpers, `e2e_business_flow.py` (the whole journey, 18 steps), `security_probe.py` (attacks the running system from outside), `stack_smoke_test.py`, `verify_load.py` (speed of public checks under load), `measure_speed.py` (sign-in and batch issuing times), `inventory-endpoints.py`, `fetch_jobs.py` (reads CI results) |
 | `verify_deployment.py` | Run after a deployment to check the configuration and security posture (see RUNBOOK) |
 | `run-dev.bat` | Starts the app on your PC |
 
@@ -37,6 +37,6 @@ Last reviewed: 2026-11-07. "Needed to run" means the product breaks without it.
 |------|------------|--------|
 | `prototype/` | A clickable demo (Vite, no server, about 80 files) that was the design target; `docs/guider.md` refers to it | **Not needed to run the product** and nothing builds from it. Keep it as a sales/presentation demo, or move it to its own repository when you want a cleaner product repository |
 | `Future-Improvements.md` | A long wish list | Fine to keep; archive it if it stops being updated |
-| `dvs-backend/scripts/load_test.py`, `scripts/load_test.py`, `scripts/locustfile.py`, `scripts/container_smoke_test.py` | Older, weaker checks, replaced by `scripts/verify_load.py` and `scripts/stack_smoke_test.py` | Safe to remove once you no longer want them for reference |
+| `scripts/container_smoke_test.py` | An older, weaker check, replaced by `scripts/stack_smoke_test.py` | Safe to remove |
 
 Never commit: `.env` files, `venv/`, `node_modules/`, `storage/`, `backups/`, logs, `*.db`, test output. They are already ignored.
