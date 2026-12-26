@@ -127,7 +127,7 @@ def embed_qr_in_pdf(pdf_bytes: bytes, qr_bytes: bytes, document_id: str, positio
     """
     Embed the QR code stamp into one of four corners of the first page of the PDF.
     Valid positions: "bottom_right" (default), "bottom_left", "top_left", "top_right".
-    Includes a white background, thin border, DVS label, and document ID.
+    Includes a white background, thin border, DDVS label, and document ID.
     Returns the modified PDF as bytes.
     """
 
@@ -139,10 +139,10 @@ def embed_qr_in_pdf(pdf_bytes: bytes, qr_bytes: bytes, document_id: str, positio
         c.setStrokeColorRGB(0.7, 0.7, 0.7)
         c.roundRect(box_x, box_y, box_w, box_h, 4, fill=1, stroke=1)
 
-        # "DVS Verified" label at top of box
+        # "DDVS Verified" label at top of box
         c.setFillColorRGB(0.05, 0.43, 0.72)
         c.setFont("Helvetica-Bold", 6)
-        c.drawCentredString(box_x + box_w / 2, box_y + box_h - _LABEL_H + 0.05 * cm, "DVS VERIFIED")
+        c.drawCentredString(box_x + box_w / 2, box_y + box_h - _LABEL_H + 0.05 * cm, "DDVS VERIFIED")
 
         # QR image
         from reportlab.lib.utils import ImageReader
@@ -168,7 +168,7 @@ def embed_qr_in_pdf(pdf_bytes: bytes, qr_bytes: bytes, document_id: str, positio
         c.setFillAlpha(0.04)
         c.translate(page_width / 2, page_height / 2)
         c.rotate(45)
-        c.drawCentredString(0, 0, "DVS VERIFIED")
+        c.drawCentredString(0, 0, "DDVS VERIFIED")
         c.restoreState()
 
     return _merge_overlay(pdf_bytes, draw)

@@ -37,7 +37,7 @@ class LoginRateLimiter:
             threading.Thread(
                 target=send_admin_security_alert,
                 kwargs={
-                    "subject": f"DVS Security Alert: Login brute force blocked - {key}",
+                    "subject": f"DDVS Security Alert: Login brute force blocked - {key}",
                     "body": (
                         "<p>A login brute force attempt was detected and blocked.</p>"
                         f"<ul><li><strong>Key (IP:email):</strong> {key}</li>"

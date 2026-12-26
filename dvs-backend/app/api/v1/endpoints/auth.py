@@ -211,7 +211,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         if inst and inst.status == InstitutionStatus.suspended:
             raise HTTPException(
                 status_code=403,
-                detail="Your institution has been suspended. Contact DVS support.",
+                detail="Your institution has been suspended. Contact DDVS support.",
             )
         if inst and inst.status == InstitutionStatus.archived:
             raise HTTPException(
@@ -338,7 +338,7 @@ async def google_login(payload: GoogleLoginRequest, request: Request, db: Sessio
         if not inst:
             inst = db.query(Institution).filter(Institution.id == institution_id).first()
         if inst and inst.status == InstitutionStatus.suspended:
-            raise HTTPException(status_code=403, detail="Your institution has been suspended. Contact DVS support.")
+            raise HTTPException(status_code=403, detail="Your institution has been suspended. Contact DDVS support.")
         if inst and inst.status == InstitutionStatus.archived:
             raise HTTPException(status_code=403, detail="Your institution has been archived. Access is restricted.")
 

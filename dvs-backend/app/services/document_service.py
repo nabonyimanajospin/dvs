@@ -182,7 +182,7 @@ def _resolve_public_document_id(db: Session, actor: User, document_type: str, is
     if db.query(Document).filter(Document.public_document_id == public_id).first():
         raise HTTPException(
             status_code=409,
-            detail="This Document ID is already registered on DVS. Please use a different one.",
+            detail="This Document ID is already registered on DDVS. Please use a different one.",
         )
     return public_id
 

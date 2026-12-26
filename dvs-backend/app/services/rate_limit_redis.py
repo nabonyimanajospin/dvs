@@ -80,7 +80,7 @@ class RedisRateLimiter:
             threading.Thread(
                 target=send_admin_security_alert,
                 kwargs={
-                    "subject": f"DVS Security Alert: Verification rate limit repeated - {key}",
+                    "subject": f"DDVS Security Alert: Verification rate limit repeated - {key}",
                     "body": (
                         "<p>A public verification requester was rate limited repeatedly.</p>"
                         f"<ul><li><strong>Requester IP:</strong> {key}</li>"

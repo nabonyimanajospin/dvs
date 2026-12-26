@@ -760,7 +760,7 @@ def verify_document_and_log(
         queue_transactional_email(
             db,
             recipient=_cfg.SUPPORT_EMAIL,
-            subject=f"DVS Security Alert: Tampered document detected - {public_document_id}",
+            subject=f"DDVS Security Alert: Tampered document detected - {public_document_id}",
             body=tamper_body,
             metadata={"type": "security_alert", "public_document_id": public_document_id},
         )

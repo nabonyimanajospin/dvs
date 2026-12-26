@@ -27,7 +27,7 @@ def validate_institution_request(db: Session, payload: InstitutionCreate) -> Non
     ).first()
     if existing_name:
         if existing_name.status == InstitutionStatus.suspended:
-            raise HTTPException(status_code=409, detail="This institution has been suspended. Please contact DVS support to reactivate your account.")
+            raise HTTPException(status_code=409, detail="This institution has been suspended. Please contact DDVS support to reactivate your account.")
         raise HTTPException(status_code=409, detail="An institution with this name already exists")
 
     existing_code = db.query(Institution).filter(
@@ -35,7 +35,7 @@ def validate_institution_request(db: Session, payload: InstitutionCreate) -> Non
     ).first()
     if existing_code:
         if existing_code.status == InstitutionStatus.suspended:
-            raise HTTPException(status_code=409, detail="This institution has been suspended. Please contact DVS support to reactivate your account.")
+            raise HTTPException(status_code=409, detail="This institution has been suspended. Please contact DDVS support to reactivate your account.")
         raise HTTPException(status_code=409, detail="This institution code is already taken")
 
     existing_email = db.query(Institution).filter(
@@ -43,7 +43,7 @@ def validate_institution_request(db: Session, payload: InstitutionCreate) -> Non
     ).first()
     if existing_email:
         if existing_email.status == InstitutionStatus.suspended:
-            raise HTTPException(status_code=409, detail="This institution has been suspended. Please contact DVS support to reactivate your account.")
+            raise HTTPException(status_code=409, detail="This institution has been suspended. Please contact DDVS support to reactivate your account.")
         raise HTTPException(status_code=409, detail="This email address is already registered")
 
     if db.query(User).filter(
