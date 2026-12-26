@@ -10,22 +10,26 @@ import { CardSkeleton, TableSkeleton } from "@/components/Skeleton";
 import StatusBadge from "@/components/StatusBadge";
 import {
   getStudentDocuments,
+  getRecentChecks,
   resolveStudentSession,
   disputeStudentDocument,
   logoutStudent,
   studentDocumentPdfUrl,
   type StudentMeResponse,
   type StudentDocument,
+  type StudentCheck,
 } from "@/lib/services/student_portal";
 import { notifyStudentAuthChanged } from "@/lib/student-auth";
 import { showToast } from "@/lib/toast";
+import { isMessageKey } from "@/lib/i18n/messages";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 
 export default function StudentDashboardPage() {
   const router = useRouter();
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const [session, setSession] = useState<StudentMeResponse | null>(null);
   const [documents, setDocuments] = useState<StudentDocument[]>([]);
+  const [checks, setChecks] = useState<{ total: number; items: StudentCheck[] } | null>(null);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [disputeTarget, setDisputeTarget] = useState<string | null>(null);
@@ -38,6 +42,8 @@ export default function StudentDashboardPage() {
         return;
       }
       setSession(student);
+      // Extra information: if it cannot be loaded, the section is left out and the documents still show.
+      void getRecentChecks().then(setChecks).catch(() => setChecks(null));
 
       try {
         const docs = await getStudentDocuments();
@@ -230,7 +236,7 @@ export default function StudentDashboardPage() {
                           <Link href={`/verify/${encodeURIComponent(d.public_document_id)}`} target="_blank" className="btn btn-outline text-xs">
                             {t("mine.verify")}
                           </Link>
-                          {d.has_pdf && d.status !== "pending_approval" && (
+                          {d.has_pdf && d.status === "active" && (
                             <a href={studentDocumentPdfUrl(d.public_document_id)} target="_blank" rel="noreferrer" className="btn btn-primary text-xs" download>
                               {t("mine.download")}
                             </a>
@@ -255,6 +261,30 @@ export default function StudentDashboardPage() {
           )}
         </section>
       </ErrorBoundary>
+
+      {checks && (
+        <section className="space-y-3" aria-labelledby="checks-heading">
+          <div>
+            <h2 id="checks-heading" className="text-lg font-semibold text-slate-900">{t("mine.checks")}</h2>
+            <p className="mt-1 text-sm text-slate-500">{checks.total === 0 ? t("mine.checksNone") : t("mine.checksText", { total: checks.total })}</p>
+          </div>
+          {checks.items.length > 0 && (
+            <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
+              {checks.items.map((check) => {
+                const key = `status.${check.outcome}.label`;
+                return (
+                  <li key={check.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-4 py-3 text-sm">
+                    <span className="break-all font-mono text-xs font-semibold text-slate-900">{check.document_id}</span>
+                    <span className="text-slate-600">
+                      {isMessageKey(key) ? t(key) : check.outcome} · {new Date(check.checked_at).toLocaleString(lang === "rw" ? "en-GB" : lang, { dateStyle: "medium", timeStyle: "short" })}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      )}
     </div>
   );
 }

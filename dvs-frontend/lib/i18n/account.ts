@@ -130,6 +130,9 @@ export const accountEn = {
   "mine.cancel": "Cancel",
   "mine.disputed": "Revocation disputed. The institution has been notified.",
   "mine.disputeFailed": "Failed to dispute revocation.",
+  "mine.checks": "Recent checks",
+  "mine.checksText": "Checks of your documents so far: {total}. The latest:",
+  "mine.checksNone": "Nobody has checked your documents yet.",
   "mine.s.active": "Active",
   "mine.s.revoked": "Revoked",
   "mine.s.disputed": "Disputed",
@@ -264,7 +267,7 @@ export const accountEn = {
     "To issue documents and to let anyone confirm that a document is genuine.\nTo let you see, share and download your own documents.\nTo find fraud and misuse, and to show who did what.\nTo send service emails, such as codes, reset links and notices about your documents.",
   "privacy.see.title": "Who can see it",
   "privacy.see.body":
-    "Anyone who has a document number sees whether it is genuine, who issued it, its type and year, and the holder's name with most letters hidden.\nThe full name, grades and details, and the PDF, are shown only after a one-time code sent to the holder's email, or a PIN given by the institution.\nIf the institution registered no email for the holder and set no PIN, there is nowhere to send a code, so the full name, details and PDF are shown to anyone who has the document number.\nStaff of the issuing institution see their own institution's records, never another institution's.\nInstitutions see the checks made on their documents, including the internet address of the person who checked.\nDDVS platform administrators can see records when they run the service or answer a support request.",
+    "Anyone who has a document number sees whether it is genuine, who issued it, its type and year, and the holder's name with most letters hidden.\nThe full name, grades and details, and the PDF, are shown only after a one-time code sent to the holder's email, or a PIN given by the institution.\nIf the institution registered no email for the holder and set no PIN, there is nowhere to send a code, so the full name, details and PDF are shown to anyone who has the document number.\nStaff of the issuing institution see their own institution's records, never another institution's.\nInstitutions, and holders, can see the checks made on their documents, including the internet address of the person who checked.\nDDVS platform administrators can see records when they run the service or answer a support request.",
   "privacy.keep.title": "How long we keep it",
   "privacy.keep.body":
     "Issued documents and the record of actions are kept without an end date, because a certificate may need checking many years later.\nOther records, such as checks, sign-ins and sent emails, are not deleted automatically today. Time limits for them are being decided.\nPrepared batches that are not finished are cancelled after 14 days and their unregistered files are deleted.",
@@ -431,6 +434,9 @@ export const accountFr: AccountMessages = {
   "mine.cancel": "Annuler",
   "mine.disputed": "Révocation contestée. L'établissement a été averti.",
   "mine.disputeFailed": "Impossible de contester la révocation.",
+  "mine.checks": "Vérifications récentes",
+  "mine.checksText": "Nombre de vérifications de vos documents : {total}. Les plus récentes :",
+  "mine.checksNone": "Personne n'a encore vérifié vos documents.",
   "mine.s.active": "Actif",
   "mine.s.revoked": "Révoqué",
   "mine.s.disputed": "Contesté",
@@ -565,7 +571,7 @@ export const accountFr: AccountMessages = {
     "Pour délivrer des documents et permettre à chacun de confirmer qu'un document est authentique.\nPour vous permettre de consulter, partager et télécharger vos documents.\nPour détecter les fraudes et les abus, et savoir qui a fait quoi.\nPour envoyer les e-mails du service : codes, liens de réinitialisation et avis concernant vos documents.",
   "privacy.see.title": "Qui peut les voir",
   "privacy.see.body":
-    "Toute personne ayant un numéro de document voit s'il est authentique, qui l'a délivré, son type et son année, et le nom du titulaire avec la plupart des lettres masquées.\nLe nom complet, les notes, les détails et le PDF ne s'affichent qu'après un code à usage unique envoyé à l'e-mail du titulaire, ou un PIN donné par l'établissement.\nSi l'établissement n'a enregistré ni e-mail du titulaire ni PIN, aucun code ne peut être envoyé : le nom complet, les détails et le PDF sont alors visibles par toute personne ayant le numéro du document.\nLe personnel de l'établissement émetteur voit les dossiers de son établissement, jamais ceux d'un autre.\nLes établissements voient les vérifications faites sur leurs documents, y compris l'adresse internet de la personne qui a vérifié.\nLes administrateurs de la plateforme DDVS peuvent voir les dossiers pour faire fonctionner le service ou répondre à une demande d'assistance.",
+    "Toute personne ayant un numéro de document voit s'il est authentique, qui l'a délivré, son type et son année, et le nom du titulaire avec la plupart des lettres masquées.\nLe nom complet, les notes, les détails et le PDF ne s'affichent qu'après un code à usage unique envoyé à l'e-mail du titulaire, ou un PIN donné par l'établissement.\nSi l'établissement n'a enregistré ni e-mail du titulaire ni PIN, aucun code ne peut être envoyé : le nom complet, les détails et le PDF sont alors visibles par toute personne ayant le numéro du document.\nLe personnel de l'établissement émetteur voit les dossiers de son établissement, jamais ceux d'un autre.\nLes établissements et les titulaires peuvent voir les vérifications faites sur leurs documents, y compris l'adresse internet de la personne qui a vérifié.\nLes administrateurs de la plateforme DDVS peuvent voir les dossiers pour faire fonctionner le service ou répondre à une demande d'assistance.",
   "privacy.keep.title": "Combien de temps nous les conservons",
   "privacy.keep.body":
     "Les documents délivrés et le journal des actions sont conservés sans date de fin, car un certificat peut devoir être vérifié bien des années plus tard.\nLes autres données, comme les vérifications, les connexions et les e-mails envoyés, ne sont pas supprimées automatiquement aujourd'hui. Des durées sont en cours de définition.\nLes lots préparés mais non terminés sont annulés après 14 jours et leurs fichiers non enregistrés sont supprimés.",
@@ -724,6 +730,9 @@ export const accountRw: AccountMessages = {
   "mine.cancel": "Reka",
   "mine.disputed": "Ubujurire bwoherejwe. Ikigo cyabimenyeshejwe.",
   "mine.disputeFailed": "Kujurira ntibyakunze.",
+  "mine.checks": "Igenzura riheruka",
+  "mine.checksText": "Inyandiko zawe zagenzuwe inshuro {total}. Iziheruka:",
+  "mine.checksNone": "Nta muntu uragenzura inyandiko zawe.",
   "mine.s.active": "Irakora",
   "mine.s.revoked": "Yasheshwe",
   "mine.s.disputed": "Yajuririwe",
@@ -857,7 +866,7 @@ export const accountRw: AccountMessages = {
     "Gutanga inyandiko no kwemerera uwo ari we wese kwemeza ko inyandiko ari iy'ukuri.\nKugufasha kureba, gusangiza no kumanura inyandiko zawe.\nGutahura uburiganya no gukoresha nabi, no kwerekana uwakoze iki.\nKohereza imeli za serivisi: kode, imirongo yo guhindura ijambo ry'ibanga n'amatangazo ku nyandiko zawe.",
   "privacy.see.title": "Ababona ayo makuru",
   "privacy.see.body":
-    "Ufite nimero y'inyandiko abona niba ari iy'ukuri, uwayitanze, ubwoko n'umwaka, n'izina rya nyirayo inyuguti nyinshi zihishe.\nIzina ryuzuye, amanota, ibisobanuro na PDF bigaragara gusa nyuma ya kode y'inshuro imwe yoherejwe kuri imeli ya nyirayo, cyangwa PIN yatanzwe n'ikigo.\nNiba ikigo kitanditse imeli ya nyirayo kandi nticyashyiraho PIN, nta ho kode yoherezwa, bityo izina ryuzuye, ibisobanuro na PDF bibonwa n'umuntu wese ufite nimero y'inyandiko.\nAbakozi b'ikigo cyatanze inyandiko babona iby'ikigo cyabo gusa, ntibabona iby'ikindi.\nIbigo bibona igenzura ryakozwe ku nyandiko zabyo, harimo aderesi ya interineti y'uwagenzuye.\nAbayobozi b'urubuga rwa DDVS bashobora kubona amakuru iyo bakoresha serivisi cyangwa basubiza usaba ubufasha.",
+    "Ufite nimero y'inyandiko abona niba ari iy'ukuri, uwayitanze, ubwoko n'umwaka, n'izina rya nyirayo inyuguti nyinshi zihishe.\nIzina ryuzuye, amanota, ibisobanuro na PDF bigaragara gusa nyuma ya kode y'inshuro imwe yoherejwe kuri imeli ya nyirayo, cyangwa PIN yatanzwe n'ikigo.\nNiba ikigo kitanditse imeli ya nyirayo kandi nticyashyiraho PIN, nta ho kode yoherezwa, bityo izina ryuzuye, ibisobanuro na PDF bibonwa n'umuntu wese ufite nimero y'inyandiko.\nAbakozi b'ikigo cyatanze inyandiko babona iby'ikigo cyabo gusa, ntibabona iby'ikindi.\nIbigo na ba nyir'inyandiko bashobora kubona igenzura ryakozwe ku nyandiko zabo, harimo aderesi ya interineti y'uwagenzuye.\nAbayobozi b'urubuga rwa DDVS bashobora kubona amakuru iyo bakoresha serivisi cyangwa basubiza usaba ubufasha.",
   "privacy.keep.title": "Igihe tuyabika",
   "privacy.keep.body":
     "Inyandiko zatanzwe n'urutonde rw'ibikorwa bibikwa nta gihe ntarengwa, kuko impamyabushobozi ishobora gukenera kugenzurwa nyuma y'imyaka myinshi.\nAndi makuru, nk'igenzura, uko abantu binjiye na imeli zoherejwe, ntasibwa mu buryo bwikora uyu munsi. Igihe azajya abikwa kiracyagenwa.\nAmatsinda y'inyandiko atarangiye ahagarikwa nyuma y'iminsi 14, dosiye zitanditswe zigasibwa.",
