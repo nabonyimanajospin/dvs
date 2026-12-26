@@ -195,7 +195,11 @@ def load_pdfs_from_zip(zip_bytes: bytes) -> dict[str, bytes]:
             if ext in {".jpg", ".jpeg", ".png", ".webp"}:
                 try:
                     from PIL import Image
-                    img = Image.open(io.BytesIO(data))
+                    from app.services.image_pdf import MAX_IMAGE_PIXELS
+                    # Only the formats the file name promises: a renamed TIFF or GIF never reaches its decoder.
+                    img = Image.open(io.BytesIO(data), formats=("JPEG", "PNG", "WEBP"))
+                    if img.width * img.height > MAX_IMAGE_PIXELS:
+                        raise ValueError("the picture is too large")
                     if img.mode in ("RGBA", "P"):
                         img = img.convert("RGB")
                     buf = io.BytesIO()

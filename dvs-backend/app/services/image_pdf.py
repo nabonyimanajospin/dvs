@@ -32,7 +32,7 @@ def is_supported_image(data: bytes) -> bool:
 def image_to_pdf(data: bytes) -> bytes:
     """One page, sized A4 to the picture's orientation, picture centred. Raises ValueError."""
     try:
-        image = Image.open(io.BytesIO(data))
+        image = Image.open(io.BytesIO(data), formats=("JPEG", "PNG"))
         if image.width * image.height > MAX_IMAGE_PIXELS:
             raise ValueError("the picture is too large")
         image = ImageOps.exif_transpose(image)  # phone photos carry their rotation in metadata
