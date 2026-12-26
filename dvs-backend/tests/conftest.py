@@ -140,7 +140,9 @@ def _db_engine():
     the module-level mock exists only so importing the app needs no database."""
     from app.core.database import Base
 
-    engine = _real_create_engine(_test_database_url(), pool_pre_ping=True)
+    # UTC, as in app/core/database.py: otherwise times are saved in this computer's own timezone, and tests that ask
+    # for "today" fail between midnight and 02:00 in Kigali.
+    engine = _real_create_engine(_test_database_url(), pool_pre_ping=True, connect_args={"options": "-c timezone=UTC"})
     # The URL is guarded to a database whose name ends in "test", so rebuilding it is safe and
     # stops an old copy of the tables (missing a newer column) from breaking the run.
     Base.metadata.drop_all(engine)
