@@ -1000,9 +1000,16 @@ def record_manual_institution_payment(
         raise HTTPException(status_code=400, detail="Payment reference is required (min 3 characters)")
 
     plan = _validate_paid_plan_slug(db, plan_slug)
-    inst = db.query(Institution).filter(Institution.id == institution_id).first()
+    # Locked, so that two clicks at the same moment are handled one after the other.
+    inst = db.query(Institution).filter(Institution.id == institution_id).with_for_update().first()
     if not inst:
         raise HTTPException(status_code=404, detail="Institution not found")
+    if db.query(BillingRecord).filter(
+        BillingRecord.provider_reference == reference,
+        BillingRecord.status == BillingRecordStatus.paid,
+    ).first():
+        # One payment buys one month: the same reference twice would give a second month for free.
+        raise HTTPException(status_code=409, detail="This payment reference has already been recorded")
 
     now = _now()
     period_end = _compute_period_end(now, plan, is_comped=False)

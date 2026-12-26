@@ -435,7 +435,7 @@ def reject_payment_claim(
     """Superadmin rejects payment claim, returning paid_status to unpaid with rejection reason."""
     import uuid
     target_uuid = uuid.UUID(str(institution_id)) if isinstance(institution_id, str) else institution_id
-    institution = db.query(Institution).filter(Institution.id == target_uuid).first()
+    institution = db.query(Institution).filter(Institution.id == target_uuid).with_for_update().first()
     if not institution:
         raise HTTPException(status_code=404, detail="Institution not found")
 
