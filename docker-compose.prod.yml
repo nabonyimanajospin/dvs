@@ -109,6 +109,8 @@ services:
       SEED_DEMO_DATA: "false"
       # R17: Audit integrity HMAC key — must be set to a strong random value in production.
       AUDIT_HMAC_KEY: ${AUDIT_HMAC_KEY}
+      # Only after AUDIT_HMAC_KEY was changed: the old key, so that older entries can still be checked (RUNBOOK.md, 5).
+      AUDIT_HMAC_LEGACY_KEYS: ${AUDIT_HMAC_LEGACY_KEYS:-}
       # R18: Metrics scraping token — required for /api/v1/metrics access.
       METRICS_TOKEN: ${METRICS_TOKEN:-}
       # "Sign in with Google" (optional). The backend checks every Google sign-in was made for THIS id.
