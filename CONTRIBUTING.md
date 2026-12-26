@@ -5,7 +5,7 @@ Thank you for improving DDVS. Follow these steps to keep changes safe and review
 ## Prerequisites
 
 - Python 3.12
-- Node.js 20
+- Node.js 22 (the version CI and the Docker image use)
 - PostgreSQL 16 (local or Docker)
 
 ## Backend setup
