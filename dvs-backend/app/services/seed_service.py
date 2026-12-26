@@ -63,144 +63,99 @@ def seed_super_admin(db: Session) -> None:
             raise
 
 
+# Everything below is invented. No name, code, address or logo belongs to a real institution or person.
+DEMO_PASSWORD_NOTE = "password logged once only"
+DEMO_DOCUMENT_ID = "DTC-DIP-2026-000001"
+DEMO_HOLDER = "Aline Demo"
+DEMO_INSTITUTIONS = (
+    # code, name, email, grades shown, usual evidence, logo colour
+    ("DTC", "Demo Technical College", "admin@dtc.example.com", True, "full_transcript", "#1d4ed8"),
+    ("DUN", "Demo University", "info@dun.example.com", True, "full_transcript", "#0f766e"),
+    ("DBS", "Demo Business School", "info@dbs.example.com", False, "completion", "#9a3412"),
+    ("DHI", "Demo Health Institute", "info@dhi.example.com", False, "completion", "#6d28d9"),
+)
+
+
+def _write_demo_logo(inst: Institution, colour: str) -> None:
+    """Draw a plain logo with the institution's initials, so the demo needs no internet and borrows nobody's logo."""
+    from pathlib import Path
+
+    from PIL import Image, ImageDraw, ImageFont
+
+    image = Image.new("RGB", (256, 256), colour)
+    ImageDraw.Draw(image).text((128, 128), inst.code, fill="white", font=ImageFont.load_default(size=96), anchor="mm")
+    folder = Path(settings.LOGO_DIR)
+    folder.mkdir(parents=True, exist_ok=True)
+    image.save(folder / f"{inst.id}.png")
+    inst.logo_url = f"/assets/logos/{inst.id}.png"
+
+
+def _demo_institution(db: Session, code: str, name: str, email: str, grades: bool, evidence: str, colour: str) -> Institution:
+    inst = db.query(Institution).filter(Institution.code == code).first()
+    if inst is None:
+        inst = Institution(
+            name=name,
+            code=code,
+            official_email=email,
+            status=InstitutionStatus.approved,
+            has_students=True,
+            has_courses=True,
+            has_grades=grades,
+            holder_label="Student",
+            default_evidence_type=evidence,
+            allow_public_pdf=True,
+        )
+        db.add(inst)
+        db.flush()
+        _write_demo_logo(inst, colour)
+    return inst
+
+
+def _demo_user(db: Session, inst: Institution, email: str, role: UserRole) -> User:
+    user = db.query(User).filter(User.email == email).first()
+    if user is None:
+        password = getattr(settings, "SEED_DEMO_PASSWORD", None) or secrets.token_urlsafe(16)
+        user = User(email=email, password_hash=hash_password(password), role=role, institution_id=inst.id, is_active=True)
+        db.add(user)
+        db.flush()
+        logger.info("Demo %s created: %s — %s: %s", role.value, email, DEMO_PASSWORD_NOTE, password)
+    if user.password_changed_at is None:
+        user.password_changed_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    return user
+
+
 def seed_demo_data(db: Session) -> None:
     """
-    Seed initial institutions, demo users, sample students, and a signed diploma for development.
-    Only executed in development/demo environments.
+    Add invented institutions, demo users, a sample student and a signed diploma, for development.
+    Only for development, and only for a database that holds nothing but this demo data.
     """
     if settings.ENV.lower() == "production":
         logger.warning("seed_demo_data invoked in production — refusing to execute.")
         return
 
     try:
-        # 1. Check or create demo approved institutions
-        rtb = db.query(Institution).filter(Institution.code == "RTB").first()
-        if not rtb:
-            rtb = Institution(
-                name="Rwanda TVET Board",
-                code="RTB",
-                official_email="admin@rtb.gov.rw",
-                status=InstitutionStatus.approved,
-                has_students=True,
-                has_courses=True,
-                has_grades=True,
-                holder_label="Student",
-                default_evidence_type="full_transcript",
-                website="https://www.rtb.gov.rw",
-                logo_url="https://www.rtb.gov.rw/typo3conf/ext/rtb/Resources/Public/Images/logo.png",
-                allow_public_pdf=True,
-            )
-            db.add(rtb)
-            db.flush()
+        # A database that already has other institutions (real ones, or an older version of this demo) is left as it is.
+        demo_codes = [row[0] for row in DEMO_INSTITUTIONS]
+        if db.query(Institution.id).filter(Institution.code.notin_(demo_codes)).first() is not None:
+            logger.info("Demo data not added: this database already has institutions of its own.")
+            return
 
-        if not rtb.terms_agreed_at:
-            rtb.terms_agreed_at = datetime.now(timezone.utc).replace(tzinfo=None)
-
-        # Additional approved demo institutions
-        ur = db.query(Institution).filter(Institution.code == "UR").first()
-        if not ur:
-            ur = Institution(
-                name="University of Rwanda",
-                code="UR",
-                official_email="info@ur.ac.rw",
-                status=InstitutionStatus.approved,
-                has_students=True,
-                has_courses=True,
-                has_grades=True,
-                holder_label="Student",
-                default_evidence_type="full_transcript",
-                website="https://ur.ac.rw",
-                logo_url=None,
-                allow_public_pdf=True,
-            )
-            db.add(ur)
-
-        cmua = db.query(Institution).filter(Institution.code == "CMUA").first()
-        if not cmua:
-            cmua = Institution(
-                name="Carnegie Mellon University Africa",
-                code="CMUA",
-                official_email="africa-info@andrew.cmu.edu",
-                status=InstitutionStatus.approved,
-                has_students=True,
-                has_courses=True,
-                has_grades=False,
-                holder_label="Student",
-                default_evidence_type="completion",
-                website="https://www.africa.engineering.cmu.edu",
-                logo_url=None,
-                allow_public_pdf=True,
-            )
-            db.add(cmua)
-
-        alu = db.query(Institution).filter(Institution.code == "ALU").first()
-        if not alu:
-            alu = Institution(
-                name="African Leadership University",
-                code="ALU",
-                official_email="info@alueducation.com",
-                status=InstitutionStatus.approved,
-                has_students=True,
-                has_courses=True,
-                has_grades=False,
-                holder_label="Student",
-                default_evidence_type="completion",
-                website="https://www.alueducation.com",
-                logo_url=None,
-                allow_public_pdf=True,
-            )
-            db.add(alu)
-
+        college = [_demo_institution(db, *row) for row in DEMO_INSTITUTIONS][0]
+        if not college.terms_agreed_at:
+            college.terms_agreed_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        ensure_institution_signing_keys(db, college)
         db.flush()
 
-        # Generate Ed25519 signing keys for RTB if not present
-        ensure_institution_signing_keys(db, rtb)
-        db.flush()
+        admin_user = _demo_user(db, college, "admin@dtc.example.com", UserRole.institution_admin)
+        _demo_user(db, college, "registrar@dtc.example.com", UserRole.registrar)
 
-        # 2. Check or create the admin user
-        admin_user = db.query(User).filter(User.email == "admin@rtb.gov.rw").first()
-        if not admin_user:
-            _demo_pw = getattr(settings, "SEED_DEMO_PASSWORD", None) or secrets.token_urlsafe(16)
-            admin_user = User(
-                email="admin@rtb.gov.rw",
-                password_hash=hash_password(_demo_pw),
-                role=UserRole.institution_admin,
-                institution_id=rtb.id,
-                is_active=True,
-            )
-            db.add(admin_user)
-            db.flush()
-            logger.info("Demo admin created: admin@rtb.gov.rw — password logged once only: %s", _demo_pw)
-
-        if admin_user.password_changed_at is None:
-            admin_user.password_changed_at = datetime.now(timezone.utc).replace(tzinfo=None)
-
-        # 3. Check or create the registrar user
-        registrar_user = db.query(User).filter(User.email == "registrar@rtb.gov.rw").first()
-        if not registrar_user:
-            _reg_pw = getattr(settings, "SEED_DEMO_PASSWORD", None) or secrets.token_urlsafe(16)
-            registrar_user = User(
-                email="registrar@rtb.gov.rw",
-                password_hash=hash_password(_reg_pw),
-                role=UserRole.registrar,
-                institution_id=rtb.id,
-                is_active=True,
-            )
-            db.add(registrar_user)
-            db.flush()
-            logger.info("Demo registrar created: registrar@rtb.gov.rw — password logged once only: %s", _reg_pw)
-
-        if registrar_user.password_changed_at is None:
-            registrar_user.password_changed_at = datetime.now(timezone.utc).replace(tzinfo=None)
-
-        # 4. Check or create Jospin as a student
-        jospin = db.query(Student).filter(Student.student_number == "2026-RTB-001", Student.institution_id == rtb.id).first()
-        if not jospin:
-            jospin = Student(
-                institution_id=rtb.id,
-                student_number="2026-RTB-001",
-                full_name="Jospin Nabonyimana",
-                email="jospin.n@rtb.gov.rw",
+        holder = db.query(Student).filter(Student.student_number == "2026-DTC-001", Student.institution_id == college.id).first()
+        if not holder:
+            holder = Student(
+                institution_id=college.id,
+                student_number="2026-DTC-001",
+                full_name=DEMO_HOLDER,
+                email="aline.demo@example.com",
                 program="Advanced Diploma in Software Development",
                 department="Information Technology",
                 level="Undergraduate",
@@ -208,21 +163,19 @@ def seed_demo_data(db: Session) -> None:
                 graduation_year=2026,
                 created_by=admin_user.id,
             )
-            db.add(jospin)
+            db.add(holder)
             db.flush()
 
-        # 5. Check or create Jospin's diploma document
-        doc = db.query(Document).filter(Document.public_document_id == "RTB-DIP-2026-000001").first()
+        doc = db.query(Document).filter(Document.public_document_id == DEMO_DOCUMENT_ID).first()
 
         file_empty_or_missing = True
         try:
-            if storage().exists("stamped/RTB-DIP-2026-000001.pdf"):
-                content = storage().read("stamped/RTB-DIP-2026-000001.pdf")
+            if storage().exists(f"stamped/{DEMO_DOCUMENT_ID}.pdf"):
+                content = storage().read(f"stamped/{DEMO_DOCUMENT_ID}.pdf")
                 if len(content) > 100:
                     file_empty_or_missing = False
         except Exception as e:
-            import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
-            pass
+            logger.exception("Could not read the demo document: %s", e)
 
         if not doc or file_empty_or_missing:
             from reportlab.pdfgen import canvas
@@ -245,27 +198,27 @@ def seed_demo_data(db: Session) -> None:
             pdf_buf = io.BytesIO()
             c = canvas.Canvas(pdf_buf)
             c.setFont("Helvetica-Bold", 16)
-            c.drawString(100, 700, "RWANDA TVET BOARD")
+            c.drawString(100, 700, "DEMO TECHNICAL COLLEGE")
             c.setFont("Helvetica", 12)
             c.drawString(100, 660, "DIPLOMA IN SOFTWARE DEVELOPMENT")
-            c.drawString(100, 620, "Holder Name: Jospin Nabonyimana")
-            c.drawString(100, 580, "Document ID: RTB-DIP-2026-000001")
+            c.drawString(100, 620, f"Holder Name: {DEMO_HOLDER}")
+            c.drawString(100, 580, f"Document ID: {DEMO_DOCUMENT_ID}")
             c.drawString(100, 540, "Issue Year: 2026")
             c.save()
             pdf_bytes = pdf_buf.getvalue()
 
-            verify_url = f"{settings.VERIFY_BASE_URL}/RTB-DIP-2026-000001"
+            verify_url = f"{settings.VERIFY_BASE_URL}/{DEMO_DOCUMENT_ID}"
             qr_bytes = generate_qr_bytes(verify_url)
-            stamped_bytes = embed_qr_in_pdf(pdf_bytes, qr_bytes, "RTB-DIP-2026-000001")
+            stamped_bytes = embed_qr_in_pdf(pdf_bytes, qr_bytes, DEMO_DOCUMENT_ID)
 
             file_hash = hashlib.sha256(stamped_bytes).hexdigest()
             meta_hash = metadata_canonical_hash(doc_metadata)
 
             signature = sign_document_for_institution(
                 db=db,
-                institution=rtb,
-                public_document_id="RTB-DIP-2026-000001",
-                holder_name="Jospin Nabonyimana",
+                institution=college,
+                public_document_id=DEMO_DOCUMENT_ID,
+                holder_name=DEMO_HOLDER,
                 document_type="DIP",
                 department="Information Technology",
                 issue_year=2026,
@@ -279,9 +232,9 @@ def seed_demo_data(db: Session) -> None:
                 doc.signature = signature
             else:
                 doc = Document(
-                    public_document_id="RTB-DIP-2026-000001",
-                    institution_id=rtb.id,
-                    holder_name="Jospin Nabonyimana",
+                    public_document_id=DEMO_DOCUMENT_ID,
+                    institution_id=college.id,
+                    holder_name=DEMO_HOLDER,
                     document_type="DIP",
                     department="Information Technology",
                     issue_year=2026,
@@ -289,22 +242,21 @@ def seed_demo_data(db: Session) -> None:
                     evidence_type="full_transcript",
                     document_metadata=doc_metadata,
                     status=DocumentStatus.active,
-                    qr_code_path="/assets/stamped/RTB-DIP-2026-000001.png",
-                    file_object_key="stamped/RTB-DIP-2026-000001.pdf",
+                    qr_code_path=f"/assets/stamped/{DEMO_DOCUMENT_ID}.png",
+                    file_object_key=f"stamped/{DEMO_DOCUMENT_ID}.pdf",
                     file_sha256=file_hash,
-                    stamped_pdf_key="stamped/RTB-DIP-2026-000001.pdf",
+                    stamped_pdf_key=f"stamped/{DEMO_DOCUMENT_ID}.pdf",
                     stamped_file_sha256=file_hash,
                     signature=signature,
                     created_by=admin_user.id,
-                    student_id=jospin.id,
+                    student_id=holder.id,
                 )
                 db.add(doc)
 
             try:
-                storage().save("stamped/RTB-DIP-2026-000001.pdf", stamped_bytes)
+                storage().save(f"stamped/{DEMO_DOCUMENT_ID}.pdf", stamped_bytes)
             except Exception as e:
-                import logging; logging.getLogger(__name__).exception("Unhandled exception: %s", e)
-                pass
+                logger.exception("Could not save the demo document: %s", e)
 
         # The daily register check expects every signed document to have a matching issuance entry in the audit trail.
         if doc is not None and doc.signature:
@@ -322,12 +274,12 @@ def seed_demo_data(db: Session) -> None:
                     target_id=doc.public_document_id,
                     actor_user_id=admin_user.id,
                     actor_role=UserRole.institution_admin.value,
-                    metadata={"institution_id": str(rtb.id), "status": "active", "demo_seed": True, **fingerprint},
+                    metadata={"institution_id": str(college.id), "status": "active", "demo_seed": True, **fingerprint},
                 )
 
         db.commit()
         invalidate_public_institutions()
-        logger.debug("Demo seed check completed (RTB sample data).")
+        logger.debug("Demo seed check completed (invented sample data).")
     except Exception as e:
         db.rollback()
         logger.error(f"Error seeding demo data: {e}")

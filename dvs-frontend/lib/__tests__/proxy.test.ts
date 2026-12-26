@@ -39,7 +39,7 @@ describe("sign-in guard", () => {
     expect(redirectOf(visit("/student/dashboard", { student_access_token: JWT }))).toBeNull();
   });
 
-  it.each(["/", "/verify", "/verify/RTB-DIP-2026-000001", "/institutions", "/trust", "/register"])("never asks for sign-in on %s", (path) => {
+  it.each(["/", "/verify", "/verify/DTC-DIP-2026-000001", "/institutions", "/trust", "/register"])("never asks for sign-in on %s", (path) => {
     expect(redirectOf(visit(path))).toBeNull();
   });
 });

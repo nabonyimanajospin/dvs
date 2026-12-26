@@ -5,7 +5,7 @@ import { getVerificationVerdict } from "../verification-verdict";
 
 describe("how a check was started", () => {
   it("builds the page address with the way in, and keeps odd IDs intact", () => {
-    expect(verifyHref("RTB-DIP-2026-000001", "id")).toBe("/verify/RTB-DIP-2026-000001?via=id");
+    expect(verifyHref("DTC-DIP-2026-000001", "id")).toBe("/verify/DTC-DIP-2026-000001?via=id");
     expect(verifyHref("A/B 1", "qr")).toBe("/verify/A%2FB%201?via=qr");
   });
 

@@ -55,7 +55,7 @@ cd dvs
 The script asks for your PostgreSQL password, installs the packages (a few minutes the first time), writes
 `dvs-backend\.env` with fresh random secrets, creates the `dvs` database, applies every migration and creates the
 restricted database role. It prints the super-admin password once; write it down. `-Demo` adds demo institutions and
-one demo document (`RTB-DIP-2026-000001`); leave it out for an empty system. If PowerShell refuses to run the script,
+one demo document (`DTC-DIP-2026-000001`); leave it out for an empty system. If PowerShell refuses to run the script,
 run `Set-ExecutionPolicy -Scope Process Bypass` first. Safe to run twice: an existing `.env` is kept (`-Force` writes a
 new one and saves the old one as `.env.bak`).
 
@@ -65,7 +65,7 @@ new one and saves the old one as `.env.bak`).
 .\run-dev.bat
 ```
 
-Open the address it shows (normally **http://localhost:3000**) and verify `RTB-DIP-2026-000001`.
+Open the address it shows (normally **http://localhost:3000**) and verify `DTC-DIP-2026-000001`.
 To stop DDVS: `.\scripts\stop-all.ps1`. It stops only DDVS.
 
 - **Port 3000 or 8000 already used by another program?** `run-dev.bat` picks the next free port (for example 3010),

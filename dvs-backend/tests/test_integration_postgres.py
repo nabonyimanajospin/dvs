@@ -52,7 +52,7 @@ def test_integration_public_verification_flow(db):
     """Verify public document verification flow with valid/invalid document IDs."""
     app.dependency_overrides[get_deps_db] = lambda: db
     try:
-        res_valid = client.get("/api/v1/verification/public/RTB-DIP-2026-000001")
+        res_valid = client.get("/api/v1/verification/public/DTC-DIP-2026-000001")
         assert res_valid.status_code in [200, 404]  # 200 if seeded, 404 if clean
 
         res_invalid = client.get("/api/v1/verification/public/NON_EXISTENT_ID_999")

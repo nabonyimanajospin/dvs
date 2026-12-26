@@ -27,8 +27,8 @@ describe("Recent Verifications Manager Tests", () => {
   });
 
   it("stores and retrieves a document ID", () => {
-    rememberVerification("RTB-DIP-2026-000001");
-    expect(getRecentVerifications()).toEqual(["RTB-DIP-2026-000001"]);
+    rememberVerification("DTC-DIP-2026-000001");
+    expect(getRecentVerifications()).toEqual(["DTC-DIP-2026-000001"]);
   });
 
   it("limits recent verifications list to max 3 items, dropping oldest", () => {

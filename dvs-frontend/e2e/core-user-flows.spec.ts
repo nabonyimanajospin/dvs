@@ -10,7 +10,7 @@ test.describe('DDVS Core User Flows & Accessibility Baseline', () => {
     // Check search / input element presence
     const searchInput = page.locator('input[type="text"], input[placeholder*="ID"], input[placeholder*="search" i]').first();
     if (await searchInput.isVisible()) {
-      await searchInput.fill('RTB-DIP-2026-000001');
+      await searchInput.fill('DTC-DIP-2026-000001');
       const submitBtn = page.locator('button[type="submit"], button:has-text("Verify")').first();
       if (await submitBtn.isVisible()) {
         await submitBtn.click();
