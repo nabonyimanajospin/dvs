@@ -246,7 +246,6 @@ export default function DocumentsPage() {
           subtitle="Upload, stamp, approve, download, and manage every document your institution protects with DDVS."
           action={
             <div className="flex flex-wrap items-center gap-2">
-              <Link href="/dashboard" className="btn btn-outline text-sm !hidden lg:!inline-flex">← Dashboard</Link>
               <Link href="/dashboard/documents/new" className="btn btn-primary text-sm">
                 <Plus className="h-4 w-4 md:hidden" aria-hidden="true" />
                 <span className="md:hidden">Register</span>
@@ -408,7 +407,7 @@ export default function DocumentsPage() {
                     </td>
                     {hasActionColumn && (
                       <td data-label="">
-                        <div className="flex flex-wrap gap-2">
+                        <div className="flex flex-wrap gap-2 lg:flex-nowrap">
                           {showRevoke(item) && (
                             <button className="btn btn-danger text-xs" type="button" onClick={() => openRevoke(item.public_document_id)}>
                               {isAdmin ? "Revoke" : "Request revocation"}

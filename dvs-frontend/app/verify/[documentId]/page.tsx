@@ -33,6 +33,7 @@ function VerifyDetailPageContent() {
   const [isUnlocking, setIsUnlocking] = useState(false);
   const [isRequestingOtp, setIsRequestingOtp] = useState(false);
   const [otpRequested, setOtpRequested] = useState(false);
+  const [hasCode, setHasCode] = useState(false);
   const [otpChallengeId, setOtpChallengeId] = useState<string | null>(null);
   const [unlockError, setUnlockError] = useState<string | null>(null);
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
@@ -316,27 +317,38 @@ function VerifyDetailPageContent() {
                           {t("result.codeSent")}
                         </p>
                       )}
-                      <form onSubmit={handleVerifyOtp} className="mt-4 flex max-w-xs gap-2">
-                        <label htmlFor="otp-code" className="sr-only">
-                          {t("result.codeLabel")}
-                        </label>
-                        <input
-                          id="otp-code"
-                          type="text"
-                          inputMode="numeric"
-                          autoComplete="one-time-code"
-                          maxLength={6}
-                          pattern="[0-9]{6}"
-                          placeholder={t("result.codeLabel")}
-                          value={otpInput}
-                          onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, ""))}
-                          className="input w-full text-center font-mono font-semibold tracking-[0.06em] placeholder:font-sans placeholder:tracking-normal"
-                          required
-                        />
-                        <button type="submit" disabled={isUnlocking} className="btn btn-primary whitespace-nowrap px-4 text-xs">
-                          {isUnlocking ? t("result.checkingShort") : t("result.unlock")}
+                      {/* The box for the code appears once there is a code to type. */}
+                      {otpRequested || hasCode ? (
+                        <form onSubmit={handleVerifyOtp} className="mt-4 flex max-w-xs gap-2">
+                          <label htmlFor="otp-code" className="sr-only">
+                            {t("result.codeLabel")}
+                          </label>
+                          <input
+                            id="otp-code"
+                            type="text"
+                            inputMode="numeric"
+                            autoComplete="one-time-code"
+                            maxLength={6}
+                            pattern="[0-9]{6}"
+                            placeholder={t("result.codeLabel")}
+                            value={otpInput}
+                            onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, ""))}
+                            className="input w-full text-center font-mono font-semibold tracking-[0.06em] placeholder:font-sans placeholder:tracking-normal"
+                            required
+                          />
+                          <button type="submit" disabled={isUnlocking} className="btn btn-primary whitespace-nowrap px-4 text-xs">
+                            {isUnlocking ? t("result.checkingShort") : t("result.unlock")}
+                          </button>
+                        </form>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setHasCode(true)}
+                          className="tap mt-3 block text-sm font-medium text-brand-700 underline-offset-2 hover:underline"
+                        >
+                          {t("result.haveCode")}
                         </button>
-                      </form>
+                      )}
                       {unlockError && (
                         <p className="mt-3 text-sm font-medium text-rose-700" role="alert">
                           {unlockError}

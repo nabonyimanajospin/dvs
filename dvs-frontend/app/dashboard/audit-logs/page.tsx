@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import PageHeader from "@/components/PageHeader";
 import { TableSkeleton } from "@/components/Skeleton";
 import EmptyState from "@/components/EmptyState";
@@ -77,11 +76,10 @@ export default function AuditLogsPage() {
       <div className="card mx-auto max-w-5xl">
         <PageHeader
           title="Audit Logs"
-          subtitle="A record of all actions performed by your institution on DVS."
+          subtitle="A record of all actions performed by your institution on DDVS."
         />
 
         <div className="mt-4 flex flex-wrap gap-3">
-          <Link href="/dashboard" className="btn btn-outline">Back to Dashboard</Link>
           <button type="button" className="btn btn-primary" onClick={() => void handleExport()}>
             Export CSV
           </button>

@@ -35,18 +35,19 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
                   <div className="flex-1">
                     <GlobalSearch />
                   </div>
+                  <SupportContactGate className="ml-4 shrink-0" />
                 </header>
-                {/* Room on phones for the bottom tab bar and the chat button above it, so neither covers the last button */}
-                <div className="flex-1 pb-[calc(9rem+env(safe-area-inset-bottom))] lg:pb-0">
+                {/* Room on phones for the bottom tab bar, so it never covers the last button */}
+                <div className="flex-1 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-0">
                   <AnnouncementFeed />
                   <PageBackLink root="/dashboard" rootLabel="overview" hideOnPhoneFor={SECTION_PATHS} />
                   <ErrorBoundary>
                     {children}
                   </ErrorBoundary>
+                  <SupportContactGate className="flex justify-center px-4 pb-4 lg:hidden" />
                 </div>
               </div>
             </div>
-            <SupportContactGate />
           </BillingProvider>
         </DashboardRoleGuard>
       </ErrorBoundary>

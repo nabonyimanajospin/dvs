@@ -78,7 +78,7 @@ export default function AdminCreateUserTab({
   return (
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,32rem)_minmax(0,1fr)]">
     <div className="card w-full">
-      <PageHeader
+      <PageHeader as="h2"
         title="Create Institution User"
         subtitle="Provision an approved institution account with the right role. Share the temporary password securely."
       />

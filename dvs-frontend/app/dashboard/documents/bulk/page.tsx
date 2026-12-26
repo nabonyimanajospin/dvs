@@ -191,7 +191,6 @@ export default function BulkDocumentIssuancePage() {
           }
           action={
             <div className="flex flex-wrap gap-2">
-              <Link href="/dashboard/documents" className="btn btn-outline text-sm">← Back to Documents</Link>
               {mode === "csv" && (
                 <a
                   href={getBulkTemplateUrl()}

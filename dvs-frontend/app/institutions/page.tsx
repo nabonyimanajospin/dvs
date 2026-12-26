@@ -75,6 +75,7 @@ export default function InstitutionsDirectoryPage() {
             type="text"
             className="input w-full"
             placeholder={t("inst.search")}
+            aria-label={t("inst.search")}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />

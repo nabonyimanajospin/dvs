@@ -181,7 +181,7 @@ export default function AdminBillingTab() {
 
   return (
     <div className="space-y-8">
-      <PageHeader
+      <PageHeader as="h2"
         title="Payment & Trial Administration Console"
         subtitle="Verify self-reported MoMo payments, manage trial quotas, and review billing invoices."
       />
@@ -291,6 +291,7 @@ export default function AdminBillingTab() {
             type="text"
             className="input max-w-sm text-xs"
             placeholder="Search by name, code, email, or MoMo reference..."
+            aria-label="Search payments"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -466,8 +467,8 @@ export default function AdminBillingTab() {
 
             <div className="space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Payment Method</label>
-                <select
+                <label htmlFor="field-payment-method" className="block text-xs font-semibold text-slate-700 mb-1">Payment Method</label>
+                <select id="field-payment-method"
                   className="input text-xs w-full"
                   value={confirmModal.paymentMethod}
                   onChange={(e) => setConfirmModal({ ...confirmModal, paymentMethod: e.target.value })}
@@ -479,10 +480,10 @@ export default function AdminBillingTab() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label htmlFor="field-momo-transaction-reference-id" className="block text-xs font-semibold text-slate-700 mb-1">
                   MoMo Transaction Reference ID *
                 </label>
-                <input
+                <input id="field-momo-transaction-reference-id"
                   type="text"
                   className="input text-xs w-full font-mono"
                   placeholder="e.g. TRX-9048102381"
@@ -492,8 +493,8 @@ export default function AdminBillingTab() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Verification Notes</label>
-                <textarea
+                <label htmlFor="field-verification-notes" className="block text-xs font-semibold text-slate-700 mb-1">Verification Notes</label>
+                <textarea id="field-verification-notes"
                   className="input text-xs w-full h-16"
                   placeholder="e.g. MoMo statement verified on Sept 1..."
                   value={confirmModal.notes}
@@ -534,10 +535,10 @@ export default function AdminBillingTab() {
             </p>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label htmlFor="field-rejection-reason" className="block text-xs font-semibold text-slate-700 mb-1">
                 Rejection Reason *
               </label>
-              <textarea
+              <textarea id="field-rejection-reason"
                 required
                 className="input text-xs w-full h-20"
                 placeholder="e.g. MoMo transaction reference TRX-9048102381 was not found in statement..."
@@ -588,10 +589,10 @@ export default function AdminBillingTab() {
 
             <div className="space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label htmlFor="field-extra-days-to-add-1-365" className="block text-xs font-semibold text-slate-700 mb-1">
                   Extra Days to Add (1 - 365) *
                 </label>
-                <input
+                <input id="field-extra-days-to-add-1-365"
                   type="number"
                   min={1}
                   max={365}
@@ -602,10 +603,10 @@ export default function AdminBillingTab() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label htmlFor="field-justification-reason" className="block text-xs font-semibold text-slate-700 mb-1">
                   Justification Reason *
                 </label>
-                <textarea
+                <textarea id="field-justification-reason"
                   required
                   className="input text-xs w-full h-20"
                   placeholder="e.g. Granted 14 extra trial days as goodwill while MINEDUC accreditation verification is finalized..."

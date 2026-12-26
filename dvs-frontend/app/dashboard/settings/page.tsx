@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CardSkeleton } from "@/components/Skeleton";
 import PageHeader from "@/components/PageHeader";
@@ -140,12 +139,8 @@ export default function InstitutionSettingsPage() {
         <div className="card">
           <PageHeader
             title="Institution Settings"
-            subtitle="Configure how DVS presents your institution to registrars and public verifiers."
+            subtitle="Configure how DDVS presents your institution to registrars and public verifiers."
           />
-
-          <div className="mt-4">
-            <Link href="/dashboard" className="btn btn-outline">Back to Dashboard</Link>
-          </div>
 
           {settings && (
             <p className="mt-1 text-xs text-slate-400">
@@ -202,10 +197,10 @@ export default function InstitutionSettingsPage() {
 
             {/* Holder label */}
             <div>
-              <label className="mb-1 block text-sm font-medium text-slate-700">
+              <label htmlFor="field-what-do-you-call-the-people-you-" className="mb-1 block text-sm font-medium text-slate-700">
                 What do you call the people you issue documents to?
               </label>
-              <input
+              <input id="field-what-do-you-call-the-people-you-"
                 className="input"
                 value={holderLabel}
                 onChange={(e) => setHolderLabel(e.target.value)}
@@ -219,10 +214,10 @@ export default function InstitutionSettingsPage() {
 
             {/* Default evidence type */}
             <div>
-              <label className="mb-1 block text-sm font-medium text-slate-700">
+              <label htmlFor="field-default-evidence-type" className="mb-1 block text-sm font-medium text-slate-700">
                 Default Evidence Type
               </label>
-              <select
+              <select id="field-default-evidence-type"
                 className="input"
                 value={defaultEvidenceType}
                 onChange={(e) => setDefaultEvidenceType(e.target.value)}
@@ -280,10 +275,10 @@ export default function InstitutionSettingsPage() {
               <p className="text-sm font-semibold text-slate-700 mb-3">Institution Branding</p>
               <div className="space-y-4">
                 <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-                  <label className="mb-2 block text-sm font-medium text-slate-700">
+                  <label htmlFor="field-upload-logo-recommended" className="mb-2 block text-sm font-medium text-slate-700">
                     Upload logo (recommended)
                   </label>
-                  <input
+                  <input id="field-upload-logo-recommended"
                     type="file"
                     accept="image/png,image/jpeg,image/webp"
                     disabled={uploadingLogo}
@@ -318,14 +313,14 @@ export default function InstitutionSettingsPage() {
                   )}
                 </div>
                 <div>
-                  <label className="mb-1 block text-sm font-medium text-slate-700">
+                  <label htmlFor="field-or-paste-logo-url-optional" className="mb-1 block text-sm font-medium text-slate-700">
                     Or paste logo URL (optional)
                   </label>
-                  <input
+                  <input id="field-or-paste-logo-url-optional"
+                    aria-label="Logo link"
                     className="input"
                     type="url"
                     inputMode="url"
-                    aria-label="Logo link"
                     value={usingUploadedLogo ? "" : logoUrl}
                     onChange={(e) => setLogoUrl(e.target.value)}
                     placeholder={usingUploadedLogo ? "Using your uploaded logo" : "https://your-institution.rw/logo.png"}
@@ -336,8 +331,8 @@ export default function InstitutionSettingsPage() {
                   </p>
                 </div>
                 <div>
-                  <label className="mb-1 block text-sm font-medium text-slate-700">Official Website</label>
-                  <input
+                  <label htmlFor="field-official-website" className="mb-1 block text-sm font-medium text-slate-700">Official Website</label>
+                  <input id="field-official-website"
                     className="input"
                     value={website}
                     onChange={(e) => setWebsite(e.target.value)}

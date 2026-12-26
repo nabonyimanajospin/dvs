@@ -179,6 +179,7 @@ export default function GradeSpreadsheet({
                     className="w-full rounded border border-slate-200 bg-transparent px-2 py-1 text-xs focus:bg-white focus:ring-1 focus:ring-brand-500 font-mono"
                     placeholder="CS301"
                     value={row.course_code || ""}
+                    aria-label={`Course code, row ${index + 1}`}
                     onChange={(e) => updateCell(index, "course_code", e.target.value)}
                     disabled={readOnly}
                   />
@@ -189,6 +190,7 @@ export default function GradeSpreadsheet({
                     className="w-full rounded border border-slate-200 bg-transparent px-2 py-1 text-xs focus:bg-white focus:ring-1 focus:ring-brand-500 font-medium"
                     placeholder="e.g. Database Systems"
                     value={row.course_name}
+                    aria-label={`Course name, row ${index + 1}`}
                     onChange={(e) => updateCell(index, "course_name", e.target.value)}
                     required
                     disabled={readOnly}
@@ -200,6 +202,7 @@ export default function GradeSpreadsheet({
                     className="w-full rounded border border-slate-200 bg-transparent px-2 py-1 text-xs focus:bg-white focus:ring-1 focus:ring-brand-500"
                     placeholder="3"
                     value={row.credits !== undefined ? row.credits : ""}
+                    aria-label={`Credits, row ${index + 1}`}
                     onChange={(e) => updateCell(index, "credits", e.target.value ? parseInt(e.target.value) : undefined)}
                     disabled={readOnly}
                   />
@@ -210,6 +213,7 @@ export default function GradeSpreadsheet({
                     className="w-full rounded border border-slate-200 bg-transparent px-2 py-1 text-xs focus:bg-white focus:ring-1 focus:ring-brand-500 text-center font-bold"
                     placeholder="A"
                     value={row.grade || ""}
+                    aria-label={`Grade, row ${index + 1}`}
                     onChange={(e) => updateCell(index, "grade", e.target.value)}
                     disabled={readOnly}
                   />
@@ -221,6 +225,7 @@ export default function GradeSpreadsheet({
                     className="w-full rounded border border-slate-200 bg-transparent px-2 py-1 text-xs focus:bg-white focus:ring-1 focus:ring-brand-500"
                     placeholder="85"
                     value={row.score !== undefined ? row.score : ""}
+                    aria-label={`Score, row ${index + 1}`}
                     onChange={(e) => updateCell(index, "score", e.target.value ? parseFloat(e.target.value) : undefined)}
                     disabled={readOnly}
                   />
@@ -231,6 +236,7 @@ export default function GradeSpreadsheet({
                     className="w-full rounded border border-slate-200 bg-transparent px-2 py-1 text-xs focus:bg-white focus:ring-1 focus:ring-brand-500"
                     placeholder="Semester 1"
                     value={row.semester || ""}
+                    aria-label={`Semester, row ${index + 1}`}
                     onChange={(e) => updateCell(index, "semester", e.target.value)}
                     disabled={readOnly}
                   />
@@ -241,6 +247,7 @@ export default function GradeSpreadsheet({
                     className="w-full rounded border border-slate-200 bg-transparent px-2 py-1 text-xs focus:bg-white focus:ring-1 focus:ring-brand-500"
                     placeholder="2025-2026"
                     value={row.academic_year || ""}
+                    aria-label={`Academic year, row ${index + 1}`}
                     onChange={(e) => updateCell(index, "academic_year", e.target.value)}
                     disabled={readOnly}
                   />
@@ -252,6 +259,7 @@ export default function GradeSpreadsheet({
                       className="text-slate-400 hover:text-red-600 text-sm font-semibold p-1"
                       onClick={() => removeRow(index)}
                       title="Remove row"
+                      aria-label={`Remove row ${index + 1}`}
                     >
                       ×
                     </button>

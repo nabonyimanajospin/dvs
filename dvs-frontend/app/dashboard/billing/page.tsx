@@ -238,24 +238,15 @@ function InstitutionBillingPageContent() {
   return (
     <div className="container-page">
       <div className="mx-auto max-w-5xl space-y-6">
-        <div className="flex items-center justify-between">
-          <Link href="/dashboard" className="text-sm text-slate-500 hover:text-brand-700 transition-colors">
-            ← Dashboard
-          </Link>
-          <button
-            type="button"
-            onClick={() => void handleRefresh()}
-            disabled={refreshing || loading}
-            className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-brand-700 transition-colors disabled:opacity-50"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
-            {refreshing ? "Refreshing…" : "Refresh"}
-          </button>
-        </div>
-
         <PageHeader
           title={`${data.institution?.name || "Institution"} — Plan & Billing`}
           subtitle="Review your access, payment notices, usage, and renewal options."
+          action={
+            <button type="button" onClick={() => void handleRefresh()} disabled={refreshing || loading} className="btn btn-outline gap-1.5 text-sm">
+              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} aria-hidden="true" />
+              {refreshing ? "Refreshing…" : "Refresh"}
+            </button>
+          }
         />
 
         {(error || confirmationError) && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error || confirmationError}{data && " Your last loaded billing details are shown below."}</div>}

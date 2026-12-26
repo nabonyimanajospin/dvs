@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
 import { CardSkeleton, TableSkeleton } from "@/components/Skeleton";
@@ -91,9 +90,6 @@ export default function VerificationAnalyticsPage() {
             title="Verification Analytics"
             subtitle="See every time someone verified a document issued by your institution."
           />
-          <div className="mt-4 flex flex-wrap gap-3">
-            <Link href="/dashboard" className="btn btn-outline">Back to Dashboard</Link>
-          </div>
         </div>
 
         {loading && !data && (

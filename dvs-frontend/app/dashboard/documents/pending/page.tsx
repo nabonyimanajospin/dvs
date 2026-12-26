@@ -212,9 +212,6 @@ export default function PendingDocumentsPage() {
         />
 
         <div className="mt-4 hidden flex-wrap gap-3 md:flex">
-          <Link href="/dashboard" className="btn btn-outline">
-            Back to Dashboard
-          </Link>
           <Link href="/dashboard/documents" className="btn btn-outline">
             All Documents
           </Link>
@@ -407,7 +404,7 @@ export default function PendingDocumentsPage() {
                     </td>
                     {showActions && (
                       <td data-label="">
-                        <div className="flex flex-wrap gap-2">
+                        <div className="flex flex-wrap gap-2 lg:flex-nowrap">
                           {rowActions(doc)}
                         </div>
                       </td>

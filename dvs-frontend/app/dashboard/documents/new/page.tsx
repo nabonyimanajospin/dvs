@@ -506,11 +506,6 @@ function RegisterDocumentWizardPage() {
         {/* Progress Header */}
         {!registeredDoc && (
           <div className="mb-8">
-            <div className="flex items-center justify-between mb-4">
-              <Link href="/dashboard" className="tap text-sm text-slate-400 hover:text-brand-700 transition-colors">← Dashboard</Link>
-              <Link href="/dashboard/documents" className="tap text-sm text-slate-400 hover:text-brand-700 transition-colors">All Documents →</Link>
-            </div>
-
             {/* Primary Registration Choice (One by One vs. Bulk) */}
             <div className="flex rounded-lg bg-slate-100 p-1 text-sm font-medium border border-slate-200 shadow-inner max-w-md mx-auto mb-6">
               <div className="flex-1 py-2 text-center rounded-lg bg-white text-brand-700 shadow-sm font-semibold flex items-center justify-center gap-2">
@@ -612,6 +607,7 @@ function RegisterDocumentWizardPage() {
               <div className="space-y-4">
                 <input
                   className="input"
+                  aria-label="Search for a registered person"
                   placeholder={`Search by name, number, email, or department…`}
                   value={studentSearch}
                   onChange={(e) => setStudentSearch(e.target.value)}
@@ -718,8 +714,8 @@ function RegisterDocumentWizardPage() {
               
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-sm font-medium text-slate-800">Document Type *</label>
-                  <select
+                  <label htmlFor="field-document-type" className="mb-1 block text-sm font-medium text-slate-800">Document Type *</label>
+                  <select id="field-document-type"
                     className="input cursor-pointer bg-white text-slate-900 font-medium"
                     value={docDetails.document_type}
                     onChange={(e) => setDocDetails(p => ({...p, document_type: e.target.value}))}
@@ -756,8 +752,8 @@ function RegisterDocumentWizardPage() {
 
                     {/* Evidence Type */}
                     <div>
-                      <label className="mb-1 block text-sm font-medium">Evidence Type</label>
-                      <select className="input" value={evidenceType} onChange={(e) => { setEvidenceType(e.target.value); setMetadataValues({}); }}>
+                      <label htmlFor="field-evidence-type" className="mb-1 block text-sm font-medium">Evidence Type</label>
+                      <select id="field-evidence-type" className="input" value={evidenceType} onChange={(e) => { setEvidenceType(e.target.value); setMetadataValues({}); }}>
                         {EVIDENCE_TYPES.map((et) => <option key={et.value} value={et.value}>{et.label}</option>)}
                       </select>
                     </div>
@@ -804,7 +800,7 @@ function RegisterDocumentWizardPage() {
                     <div className="rounded-lg border border-blue-100 bg-blue-50 p-4 text-sm text-blue-800">
                       {!customIdPanelOpen && !customIdAgreed && (
                         <>
-                          <p className="font-semibold">DVS will automatically generate a secure Document ID.</p>
+                          <p className="font-semibold">DDVS will automatically generate a secure Document ID.</p>
                           <button type="button" className="mt-2 text-xs font-semibold text-brand-700 underline" onClick={() => setCustomIdPanelOpen(true)}>Need your own Document ID?</button>
                         </>
                       )}
@@ -813,7 +809,7 @@ function RegisterDocumentWizardPage() {
                           <h3 className="font-semibold text-slate-900">Custom Document ID — Please Read</h3>
                           <ul className="mt-2 list-disc space-y-1 pl-5 text-slate-700 text-xs">
                             <li>Permanent — cannot be changed after registration.</li>
-                            <li>Must be unique across the entire DVS platform.</li>
+                            <li>Must be unique across the entire DDVS platform.</li>
                           </ul>
                           <label className="flex items-start gap-2 text-sm text-slate-700">
                             <input type="checkbox" className="mt-1" checked={customIdTermsChecked} onChange={(e) => setCustomIdTermsChecked(e.target.checked)} />

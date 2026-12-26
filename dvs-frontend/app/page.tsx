@@ -443,7 +443,7 @@ export default function HomePage() {
                     )}
                     <div className="mt-1 flex items-center justify-between gap-1">
                       <span className="font-mono text-[11px] text-slate-400">{inst.code}</span>
-                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[9px] font-semibold text-slate-600 uppercase tracking-wide">
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 uppercase tracking-wide">
                         {inst.holder_label}
                       </span>
                     </div>
