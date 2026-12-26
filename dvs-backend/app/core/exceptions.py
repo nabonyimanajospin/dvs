@@ -37,7 +37,9 @@ def _safe_errors(errors: list[dict]) -> list[dict]:
         }
         if last_field.lower() not in _SENSITIVE_FIELDS:
             # Non-sensitive field: keep input for developer convenience (dev-only)
-            safe_entry["input"] = err.get("input")
+            value = err.get("input")
+            # A whole body can hold a password, and raw bytes cannot be written as JSON: name the kind instead.
+            safe_entry["input"] = value if value is None or isinstance(value, (str, int, float, bool)) else f"<{type(value).__name__}>"
         # Always omit 'ctx' which may contain full exception objects
         sanitized.append(safe_entry)
     return sanitized

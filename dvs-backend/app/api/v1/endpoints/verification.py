@@ -341,6 +341,17 @@ def verify_document_with_pin(
             request_id=getattr(request.state, "request_id", None),
         )
 
+    # Few tries per document, as for emailed codes: a six-digit PIN could otherwise be guessed with patience.
+    if not _otp_verify_limiter.allow_request(f"pin:{client_ip}:{public_document_id}"):
+        return success_response(
+            data={
+                "status": "RATE_LIMITED",
+                "reason": "Too many PIN attempts for this document. Try again in five minutes.",
+                "public_document_id": public_document_id,
+            },
+            request_id=getattr(request.state, "request_id", None),
+        )
+
     result = verify_document_and_log(
         db=db,
         public_document_id=public_document_id,
