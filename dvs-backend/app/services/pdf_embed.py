@@ -111,8 +111,9 @@ def _merge_overlay(pdf_bytes: bytes, draw) -> bytes:
     overlay_buffer.seek(0)
 
     matrix = _visible_to_page_matrix(rotation, left, bottom, stored_width, stored_height)
-    first_page.merge_transformed_page(PdfReader(overlay_buffer).pages[0], Transformation(matrix))
-    writer.add_page(first_page)
+    # The page joins the output first and is stamped there: pypdf 7 refuses to change a page that is still only being read.
+    stamped_page = writer.add_page(first_page)
+    stamped_page.merge_transformed_page(PdfReader(overlay_buffer).pages[0], Transformation(matrix))
     for page in reader.pages[1:]:
         writer.add_page(page)
 
