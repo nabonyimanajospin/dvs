@@ -6,8 +6,8 @@
 # (and never writes the "last success" mark) if ANY step fails, so a broken backup cannot
 # look like a good one.
 #
-# Needed on the server: docker compose, and for the off-site copy `age` (encryption) and the
-# `aws` command-line tool (any S3-compatible bucket). `mc` is used for the stored files.
+# Needed on the server: docker compose, `age` (encryption) and the `aws` command-line tool, which works
+# with any S3-compatible bucket. (The MinIO client `mc` is no longer used: its makers withdrew the download.)
 #
 # Settings come from the environment or from ./.env in the project folder:
 #   POSTGRES_USER            database owner used by docker-compose.prod.yml   (required)
@@ -15,7 +15,9 @@
 #   BACKUP_AGE_RECIPIENT     public key of the person who may decrypt         (required)
 #   BACKUP_S3_ENDPOINT       https address of the S3-compatible service       (required)
 #   BACKUP_S3_BUCKET         bucket name (use a bucket with Object Lock)      (required)
-#   MINIO_ALIAS / MINIO_BUCKET  where the stored PDFs live                    (dvs-minio / dvs-storage)
+#   BACKUP_S3_ACCESS_KEY / BACKUP_S3_SECRET_KEY  key that may add to that bucket (or AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY)
+#   MINIO_ENDPOINT / MINIO_ACCESS_KEY / MINIO_SECRET_KEY / MINIO_BUCKET / MINIO_SECURE
+#                            where the stored PDFs live: the same settings the application uses
 #   DDVS_API_URL + METRICS_TOKEN  where to report "backup done" (e.g. http://127.0.0.1:8000); optional but
 #                                 recommended, because the watchdog alerts you when a night is missed
 #
@@ -36,6 +38,10 @@ PG="${PG_CMD_PREFIX:-docker compose -f docker-compose.prod.yml exec -T postgres}
 DB_USER="${POSTGRES_USER:?POSTGRES_USER must be set}"
 DB_NAME="${POSTGRES_DB:-dvs}"
 KEEP_LOCAL_DAYS="${BACKUP_KEEP_LOCAL_DAYS:-7}"
+
+# S3-compatible services do not all know the newest upload checksums; without this some refuse the files.
+export AWS_REQUEST_CHECKSUM_CALCULATION=when_required AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
+export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-us-east-1}"
 
 fail() { echo "BACKUP FAILED: $*" >&2; exit 1; }
 warn() { echo "WARNING: $*" >&2; }
@@ -71,10 +77,17 @@ log "[3/5] Stored files"
 if [ "${BACKUP_SKIP_FILES:-0}" = "1" ]; then
   warn "BACKUP_SKIP_FILES=1: the stored certificate PDFs are NOT in this backup"
 else
-  command -v mc >/dev/null 2>&1 || fail "the MinIO client (mc) is not installed; install it or set BACKUP_SKIP_FILES=1"
+  command -v aws >/dev/null 2>&1 || fail "the aws command-line tool is not installed; install it or set BACKUP_SKIP_FILES=1"
+  : "${MINIO_ENDPOINT:?MINIO_ENDPOINT must be set}" "${MINIO_ACCESS_KEY:?MINIO_ACCESS_KEY must be set}" "${MINIO_SECRET_KEY:?MINIO_SECRET_KEY must be set}"
+  [ "${MINIO_SECURE:-true}" = "false" ] && SCHEME=http || SCHEME=https
   mkdir -p "${WORK}/files"
-  mc mirror --overwrite "${MINIO_ALIAS:-dvs-minio}/${MINIO_BUCKET:-dvs-storage}" "${WORK}/files" >/dev/null \
+  AWS_ACCESS_KEY_ID="$MINIO_ACCESS_KEY" AWS_SECRET_ACCESS_KEY="$MINIO_SECRET_KEY" \
+    aws s3 sync --only-show-errors --endpoint-url "${SCHEME}://${MINIO_ENDPOINT}" "s3://${MINIO_BUCKET:-dvs-storage}" "${WORK}/files" \
     || fail "could not copy the stored files"
+  FILES="$(find "${WORK}/files" -type f | wc -l | tr -d ' ')"
+  DOCS="$($PG psql -U "$DB_USER" -d "$DB_NAME" -At -c "select count(*) from documents where coalesce(stamped_pdf_key, '') <> ''" | tr -d '\r')"
+  [ "$FILES" -ge "$DOCS" ] || fail "the storage has ${FILES} files but the database expects at least ${DOCS} document PDFs"
+  log "      ${FILES} files for ${DOCS} documents with a PDF"
   tar -cf "${WORK}/files.tar" -C "${WORK}" files || fail "could not pack the stored files"
 fi
 
@@ -101,10 +114,11 @@ if [ "${BACKUP_LOCAL_ONLY:-0}" = "1" ]; then
 else
   command -v aws >/dev/null 2>&1 || fail "the aws command-line tool is not installed"
   : "${BACKUP_S3_ENDPOINT:?BACKUP_S3_ENDPOINT must be set}" "${BACKUP_S3_BUCKET:?BACKUP_S3_BUCKET must be set}"
-  aws s3 cp --endpoint-url "$BACKUP_S3_ENDPOINT" "$PACKAGE" "s3://${BACKUP_S3_BUCKET}/daily/$(basename "$PACKAGE")" \
+  export AWS_ACCESS_KEY_ID="${BACKUP_S3_ACCESS_KEY:-${AWS_ACCESS_KEY_ID:-}}" AWS_SECRET_ACCESS_KEY="${BACKUP_S3_SECRET_KEY:-${AWS_SECRET_ACCESS_KEY:-}}"
+  aws s3 cp --only-show-errors --endpoint-url "$BACKUP_S3_ENDPOINT" "$PACKAGE" "s3://${BACKUP_S3_BUCKET}/daily/$(basename "$PACKAGE")" \
     || fail "could not upload the backup"
   # The anchor is only a hash: stored separately and in the clear so it can be read without the key.
-  aws s3 cp --endpoint-url "$BACKUP_S3_ENDPOINT" "${WORK}/audit-head.txt" "s3://${BACKUP_S3_BUCKET}/anchors/audit-head-${STAMP}.txt" \
+  aws s3 cp --only-show-errors --endpoint-url "$BACKUP_S3_ENDPOINT" "${WORK}/audit-head.txt" "s3://${BACKUP_S3_BUCKET}/anchors/audit-head-${STAMP}.txt" \
     || fail "could not upload the audit-log anchor"
   log "      uploaded to ${BACKUP_S3_BUCKET}"
 fi
