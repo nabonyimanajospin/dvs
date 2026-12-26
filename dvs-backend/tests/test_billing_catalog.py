@@ -69,6 +69,11 @@ def test_institution_billing_is_free_with_no_period_expiry():
     assert payload["subscription"]["expires"] is False
     assert len(payload["available_plans"]) == 4
     assert "free" in payload["display_message"].lower()
+    assert "up to 150 documents" in payload["display_message"]
+
+    inst.trial_doc_quota = 500  # an administrator may give one institution a larger trial
+    db.commit()
+    assert "up to 500 documents" in get_institution_billing(db, inst.id)["display_message"]
     db.close()
 
 

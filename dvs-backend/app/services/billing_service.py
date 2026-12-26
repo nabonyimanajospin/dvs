@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
+from app.core.billing_config import DEFAULT_TRIAL_DOC_QUOTA
 from app.core.config import settings
 from app.models.billing import BillingRecord, InstitutionSubscription, SubscriptionPlan
 from app.models.document import Document
@@ -526,7 +527,6 @@ def document_allowance(db: Session, institution_id: UUID) -> dict:
     server's own refusal. ``kind`` is "plan" (a paid plan's monthly limit), "trial" (the free trial's
     quota) or "none" (nothing limits issuing). ``blocked`` means nothing at all can be issued now.
     """
-    from app.services.trial_service import DEFAULT_TRIAL_DOC_QUOTA
 
     align_subscription_to_confirmed_payment(db, institution_id)
     sub = ensure_institution_subscription(db, institution_id)
@@ -698,8 +698,8 @@ def get_institution_billing(db: Session, institution_id: UUID) -> dict:
     
     inst = db.query(Institution).filter(Institution.id == institution_id).first()
 
+    quota = inst.trial_doc_quota if inst and inst.trial_doc_quota is not None else DEFAULT_TRIAL_DOC_QUOTA
     if inst and plan.slug == "free" and inst.billing_status == "trial" and not inst.trial_paused:
-        quota = inst.trial_doc_quota if inst.trial_doc_quota is not None else 150
         if (inst.docs_issued_count or 0) >= quota or (inst.trial_end_date and _now() >= _naive_utc(inst.trial_end_date)):
             inst.billing_status = "expired"
             db.commit()
@@ -718,7 +718,7 @@ def get_institution_billing(db: Session, institution_id: UUID) -> dict:
         display_message = f"Your institution is on the {plan.name} plan. Billing is active."
     else:
         display_message = (
-            "Your institution is on a free trial: up to 150 documents or 90 days, whichever comes first. "
+            f"Your institution is on a free trial: up to {quota} documents or 90 days, whichever comes first. "
             "When either limit is reached, you will need to choose a paid plan to continue issuing documents. "
             "Verification of already-issued documents is always free."
         )
