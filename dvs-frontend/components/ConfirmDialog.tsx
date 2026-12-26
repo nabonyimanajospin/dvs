@@ -8,6 +8,7 @@ type ConfirmDialogProps = {
   title: string;
   message: string;
   confirmLabel?: string;
+  cancelLabel?: string;
   onConfirm: () => void;
   onCancel: () => void;
   danger?: boolean;
@@ -22,6 +23,7 @@ export default function ConfirmDialog({
   title,
   message,
   confirmLabel = "Confirm",
+  cancelLabel = "Cancel",
   onConfirm,
   onCancel,
   danger = false,
@@ -42,7 +44,7 @@ export default function ConfirmDialog({
       footer={
         <>
           <button className="btn btn-outline" type="button" onClick={onCancel} disabled={busy}>
-            Cancel
+            {cancelLabel}
           </button>
           <button
             className={`btn ${danger ? "btn-danger" : "btn-primary"}`}

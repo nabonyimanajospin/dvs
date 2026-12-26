@@ -40,6 +40,8 @@ export default function NavLinks() {
     pathname === "/register" ||
     pathname === "/institutions" ||
     pathname === "/trust" ||
+    pathname === "/privacy" ||
+    pathname === "/terms" ||
     pathname === "/login" ||
     pathname === "/dvs-admin" ||
     pathname === "/forgot-password" ||

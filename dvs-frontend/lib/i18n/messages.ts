@@ -8,7 +8,10 @@
  * official terms (verify, revoked, signature, holder).
  */
 
+import { accountEn, accountFr, accountRw } from "@/lib/i18n/account";
+
 const en = {
+  ...accountEn,
   "lang.label": "Language",
 
   "nav.verify": "Verify",
@@ -481,6 +484,7 @@ export type MessageKey = keyof typeof en;
 type Messages = Record<MessageKey, string>;
 
 const fr: Messages = {
+  ...accountFr,
   "lang.label": "Langue",
 
   "nav.verify": "Vérifier",
@@ -954,6 +958,7 @@ const fr: Messages = {
 };
 
 const rw: Messages = {
+  ...accountRw,
   "lang.label": "Ururimi",
 
   "nav.verify": "Kugenzura",

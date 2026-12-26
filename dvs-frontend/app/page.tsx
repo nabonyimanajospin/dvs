@@ -516,6 +516,12 @@ export default function HomePage() {
                 <Link href="/login" className="block text-sm text-white/70 hover:text-white">
                   {t("home.signIn")}
                 </Link>
+                <Link href="/privacy" className="block text-sm text-white/70 hover:text-white">
+                  {t("legal.privacy")}
+                </Link>
+                <Link href="/terms" className="block text-sm text-white/70 hover:text-white">
+                  {t("legal.terms")}
+                </Link>
               </div>
             </div>
             <div>

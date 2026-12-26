@@ -3,17 +3,7 @@
 import { usePathname } from "next/navigation";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { LANGUAGES } from "@/lib/i18n/messages";
-
-/** Pages whose words exist in every language. Elsewhere the switcher is hidden, so it never promises a change it cannot make. */
-export function isTranslatedPage(pathname: string): boolean {
-  return (
-    pathname === "/" ||
-    pathname === "/verify" ||
-    pathname.startsWith("/verify/") ||
-    pathname === "/trust" ||
-    pathname === "/institutions"
-  );
-}
+import { isTranslatedPage } from "@/lib/i18n/translated-pages";
 
 /** ENG · FRA · KIN, top right of the public pages. English unless the visitor picks another for this tab. */
 export default function LanguageSwitcher() {

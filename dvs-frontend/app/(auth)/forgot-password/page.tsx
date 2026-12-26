@@ -9,8 +9,10 @@ import { CardSkeleton } from "@/components/Skeleton";
 import { apiFetch } from "@/lib/api";
 import type { ApiEnvelope } from "@/lib/api-types";
 import { showToast } from "@/lib/toast";
+import { useLanguage } from "@/lib/i18n/LanguageProvider";
 
 function ForgotPasswordContent() {
+  const { t } = useLanguage();
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
@@ -24,11 +26,11 @@ function ForgotPasswordContent() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: email.trim().toLowerCase() }),
       });
-      if (!res.success) throw new Error(res.error?.message || "Request failed");
+      if (!res.success) throw new Error(res.error?.message || t("form.requestFailed"));
       setSent(true);
-      showToast(res.data.message, "success");
+      showToast(t("forgot.sentText"), "success");
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Request failed", "error");
+      showToast(err instanceof Error ? err.message : t("form.requestFailed"), "error");
     } finally {
       setLoading(false);
     }
@@ -39,31 +41,31 @@ function ForgotPasswordContent() {
       <div className="card w-full max-w-md">
         <div className="mb-4">
           <Link href="/login" className="tap text-sm text-slate-500 hover:text-brand-700">
-            ← Back to login
+            {t("forgot.back")}
           </Link>
         </div>
         <div className="text-center mb-6">
           <div className="mb-3 flex justify-center">
             <BrandLogo href={undefined} size="md" />
           </div>
-          <h1 className="text-2xl font-bold text-brand-900">Forgot password</h1>
+          <h1 className="text-2xl font-bold text-brand-900">{t("forgot.title")}</h1>
           <p className="mt-1 text-sm text-slate-500">
-            Enter your institution account email. If it exists, we send a reset link (valid 2 hours).
+            {t("forgot.text")}
           </p>
         </div>
 
         {sent ? (
           <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-4 text-sm text-emerald-800 text-center">
-            <p className="font-semibold">Check your email</p>
-            <p className="mt-1">If an account exists for that address, a reset link has been sent.</p>
+            <p className="font-semibold">{t("forgot.sentTitle")}</p>
+            <p className="mt-1">{t("forgot.sentText")}</p>
             <Link href="/login" className="btn btn-outline mt-4 inline-block">
-              Return to login
+              {t("forgot.return")}
             </Link>
           </div>
         ) : (
           <form className="space-y-4" onSubmit={onSubmit}>
             <TextField
-              label="Email"
+              label={t("form.email")}
               name="email"
               type="email"
               value={email}
@@ -71,7 +73,7 @@ function ForgotPasswordContent() {
               onChange={setEmail}
               required
             />
-            <SubmitButton label="Send reset link" loadingLabel="Sending…" isLoading={loading} className="w-full" />
+            <SubmitButton label={t("forgot.submit")} loadingLabel={t("forgot.submitting")} isLoading={loading} className="w-full" />
           </form>
         )}
       </div>
