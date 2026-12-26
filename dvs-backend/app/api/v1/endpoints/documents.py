@@ -731,7 +731,9 @@ def create_document(
     parsed_expires_at = None
     if expires_at and expires_at.strip():
         try:
-            parsed_expires_at = datetime.fromisoformat(expires_at.strip().replace("Z", "+00:00")).replace(tzinfo=None)
+            parsed_expires_at = datetime.fromisoformat(expires_at.strip().replace("Z", "+00:00"))
+            if parsed_expires_at.tzinfo:  # stored as UTC, so a time given for another timezone is converted first
+                parsed_expires_at = parsed_expires_at.astimezone(timezone.utc).replace(tzinfo=None)
         except ValueError:
             raise HTTPException(status_code=400, detail="Invalid expiry date format") from None
         if parsed_expires_at.date() < date(issue_year, 1, 1):

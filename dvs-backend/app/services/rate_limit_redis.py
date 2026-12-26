@@ -2,6 +2,7 @@ import threading
 import time
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+from uuid import uuid4
 
 try:
     import redis
@@ -45,7 +46,7 @@ class RedisRateLimiter:
             now = now_ns / 1_000_000_000
             cutoff = now - self._window_seconds
             redis_key = f"dvs:rate_limit:{key}"
-            member = str(now_ns)
+            member = f"{now_ns}:{uuid4().hex}"  # unique: requests in the same clock tick must each count
 
             pipe = self._client.pipeline()
             pipe.zremrangebyscore(redis_key, 0, cutoff)
