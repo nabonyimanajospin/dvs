@@ -285,3 +285,16 @@ def test_a_correction_keeps_the_pin_and_is_refused_when_nothing_could_open_it(cl
 
 
 # -- The holder's list of checks --------------------------------------------------------------------------------
+
+def test_a_holder_never_receives_the_internet_address_of_a_checker(client, world, files):  # noqa: F811
+    doc = _put_in_state(world, files, "VERIFIED", "email")
+    world["db"].add(VerificationLog(public_document_id=doc.public_document_id, institution_id=world["inst"].id,
+                                    outcome="VERIFIED", requester_ip="203.0.113.77", user_agent="Checker/1.0"))
+    world["db"].commit()
+    app.dependency_overrides[deps.get_current_student_email] = lambda: EMAIL
+    for page in ("verifications", "documents", "me"):
+        response = client.get(f"/api/v1/student-portal/{page}")
+        assert "203.0.113.77" not in response.text and "requester_ip" not in response.text
+    checks = client.get("/api/v1/student-portal/verifications").json()["data"]
+    assert checks["total"] == 1
+    assert set(checks["items"][0]) == {"id", "document_id", "outcome", "checked_at"}

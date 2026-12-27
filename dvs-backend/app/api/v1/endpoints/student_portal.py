@@ -380,7 +380,6 @@ def get_student_verification_history(
                     "id": v.id,
                     "document_id": v.public_document_id,
                     "outcome": v.outcome,
-                    "requester_ip": v.requester_ip,
                     "checked_at": v.checked_at.isoformat() if v.checked_at else "",
                 }
                 for v in rows
