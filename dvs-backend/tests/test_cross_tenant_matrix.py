@@ -162,6 +162,7 @@ ROUTES = [
     ("POST", "/institutions/users/{user}/toggle", {}),
     ("GET", "/students/{student}", {}),
     ("PUT", "/students/{student}", {"json": {"student_number": "X-1", "full_name": "Hijacked Name"}}),
+    ("POST", "/students/{student}/email", {"json": {"email": "hijack@example.com"}}),
     ("GET", "/students/{student}/records", {}),
     ("POST", "/students/{student}/records", {"json": {"course_name": "Injected"}}),
     ("POST", "/students/{student}/records/bulk", {"json": [{"course_name": "Injected"}]}),
