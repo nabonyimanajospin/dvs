@@ -178,6 +178,7 @@ def main() -> int:
     pdf = certificate_pdf(holder)
     status, body, _ = inst.json("POST", "/documents", form={
         "holder_name": holder, "document_type": "CRT", "department": "Technology", "issue_year": str(time.gmtime().tm_year),
+        "holder_email": "holder@example.com",
     }, files={"source_file": ("certificate.pdf", pdf, "application/pdf")})
     document = data(body)
     document_id = document.get("public_document_id")
@@ -187,6 +188,7 @@ def main() -> int:
     # 5. Anyone can verify it, by its ID and by the file.
     status, body, _ = public.json("GET", f"/verification/{urllib.parse.quote(document_id, safe='')}")
     check("verification by ID says it is genuine", status == 200 and data(body).get("status") == "VERIFIED", f"HTTP {status} status={data(body).get('status')}")
+    check("a stranger sees neither the full name nor the PDF", data(body).get("details_locked") is True and holder not in json.dumps(body, ensure_ascii=False) and not data(body).get("stamped_pdf_url"), str(data(body).get("holder_name")))
 
     status, stamped, headers = inst.request("GET", f"/documents/{urllib.parse.quote(document_id, safe='')}/download")
     check("the stamped certificate (with its QR code) downloads as a PDF", status == 200 and stamped[:5] == b"%PDF-" and len(stamped) > len(pdf), f"HTTP {status} {len(stamped)} bytes")

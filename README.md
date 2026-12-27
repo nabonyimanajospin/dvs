@@ -121,8 +121,9 @@ fingerprints. Look but do not edit by hand: a hand-edited signed document correc
 - Check by **PDF upload**: only the exact issued file is confirmed; an edited or re-saved copy is explained plainly.
 - **Paper check:** type the name (and grade) printed on a paper; the answer is only yes or no. Catches a real QR code
   copied onto a fake paper.
-- Outcomes: VERIFIED, TAMPERED, REVOKED, REPLACED, EXPIRED, DISPUTED, NOT FOUND. Details (grades, transcript) are
-  unlocked only with a one-time email code or the verification PIN.
+- Outcomes: VERIFIED, TAMPERED, REVOKED, REPLACED, EXPIRED, DISPUTED, NOT FOUND. The full name, grades and
+  PDF are never public: they open only with a one-time email code or the holder's PIN, and every new document needs one
+  of the two.
 - Revocation is requested by a registrar and decided by an institution admin; a correction is a **reissue**, and the
   old document shows **Replaced** with a link to the new one.
 

@@ -24,7 +24,7 @@ Each institution names: one administrator, one registrar (two different people, 
 
 | Week | What happens |
 |---|---|
-| 1 | Training, 2 hours: sign-in with a code, one document, a batch, withdrawing, answering a dispute. Everybody issues 3 test documents, which are then withdrawn |
+| 1 | Training, 2 hours: sign-in with a code, one document, a batch, withdrawing, answering a dispute. Everybody issues 3 test documents, which are then withdrawn. Every document needs the holder's email or a PIN, so ask for the emails before the training |
 | 2 | First 10 real certificates, with the DDVS team beside them |
 | 3 to 6 | Normal use without help. The second institution starts in week 3 |
 | 7 | Five outside people (employers, other schools) each check three certificates while we watch and say nothing |

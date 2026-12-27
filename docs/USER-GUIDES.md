@@ -50,6 +50,13 @@ When an educational or TVET institution is registered in DDVS:
   - The document payload snapshot is cryptographically signed using the institution's key.
   - An HMAC audit log entry is recorded.
 
+### The holder's email or PIN
+* Every new document needs the holder's **email** or a **PIN**. Without one of them, nobody could open the full details.
+* No email? In **Register One by One**, tick *The holder has no email: create a PIN*. The 6-digit PIN is shown **once**. Give it only to the holder.
+* Older documents that have neither still verify, with masked details. The Overview says how many there are. Open one, then add an email or create a PIN. The signature and the PDF do not change.
+* A lost PIN cannot be looked up. Create a new one on the document's page; the old one stops working.
+* Bulk registration needs an email for every person.
+
 ### Bulk Upload via CSV/ZIP
 1. Go to **Documents → Bulk Upload**.
 2. Prepare a CSV manifest mapping student IDs, document types, and PDF filenames.
@@ -71,7 +78,7 @@ When an educational or TVET institution is registered in DDVS:
 * Click **Download PDF** to obtain your cryptographically stamped, official PDF document.
 
 ### Verification History & Access Logs
-* View who has verified your credentials and when under **Verification History**.
+* See when your documents were checked, and the result, under **Verification History**. The internet address of the checker is not shown or sent.
 * Ensure total visibility into public or third-party employer verification activity.
 
 ---
@@ -100,8 +107,9 @@ When an educational or TVET institution is registered in DDVS:
 * The system queries the authoritative DDVS registry and returns a real-time verification verdict.
 
 ### PIN-Protected Evidence Unlock
-* Basic verification shows document authenticity without revealing sensitive personal grades.
-* Enter the 6-digit Verification PIN (or Holder OTP) to unlock detailed academic transcripts and course records.
+* A public check shows the result, the institution, the type and the year. The holder's name is masked (`A**** M*******`). The full name, the grades and the PDF are never shown to a stranger, whatever the result.
+* To see them, enter the one-time code sent to the holder's email, or the holder's 6-digit PIN.
+* If the page says the details cannot be opened yet, the institution has not added an email or a PIN: ask the institution.
 
 ### Interpreting Verification Verdicts
 * **VALID**: Document is authentic, active, and signed by a verified institution.

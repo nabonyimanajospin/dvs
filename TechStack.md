@@ -118,7 +118,7 @@ Why:
 - Registrar enters metadata: holder, type, department, year, grade/class, evidence type
 - **PDF required**; backend stamps QR and signs before activation (or pending approval)
 - Maker–checker: registrar → `pending_approval` → institution_admin approves
-- System generates secure public document ID and verification PIN (hashed)
+- System generates a secure public document ID; the holder gets an email code, or a PIN (stored hashed) when they have no email
 
 ### 5.3 Public Verification Module
 - Input: scan QR or enter document ID

@@ -20,8 +20,8 @@ Order matters: the top of each list blocks the rest.
 | 6 | Ask the **National Cyber Security Authority (NCSA)** or a lawyer what the data-protection law (No. 058/2021) requires of you | Registration, where data may be stored, contracts with institutions, how fast a leak must be reported |
 | 7 | Have a **lawyer** read `/privacy` and `/terms` | They are drafts and say so. The company name, address and contact are still placeholders |
 | 8 | Decide the periods in [DATA-RETENTION.md](DATA-RETENTION.md) | Four questions at its end |
-| 9 | Decide: what may a stranger see when a document has **no holder email and no PIN**? | Today, anyone who has the document number then sees the full name, grades and PDF. The privacy page says so. Safer choice: require an email or a PIN for new documents |
-| 10 | Decide: may holders receive the **internet address** of people who checked them? | The API sends it, the screen does not show it. Recommended: remove it |
+| 9 | Institutions: add an **email or a PIN** to older documents that have neither | Decided and built on 2026-12-27: public checks are always masked. The Overview page shows each institution which documents need one. They still verify meanwhile |
+| 10 | Done: holders no longer receive the **internet address** of people who checked them | Decided and built on 2026-12-27. The institution still sees it |
 
 ## 3. To take payments
 

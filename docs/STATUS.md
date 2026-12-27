@@ -9,9 +9,11 @@ Last reviewed: 2026-12-27. Everything in the first table was run on that day, on
 ## Proven on 2026-12-27
 | Item | Evidence |
 |------|----------|
-| Backend tests on a real PostgreSQL 16 | 1384 unit tests and 151 integration tests passed, 0 failed; 86% line coverage (CI floor 75%). Lint passes; `alembic check` finds no difference |
+| Backend tests on a real PostgreSQL 16 | 1421 unit tests and 152 integration tests passed, 0 failed; 86% line coverage (CI floor 75%). Lint passes; `alembic check` finds no difference |
 | Frontend | 156 unit tests, lint, types and the production build pass |
-| Browser tests against the production build, desktop and phone | All 172 pass and 20 are skipped by design. One of them (the reports page) passed only on its retry: its heading search matched two headings. The test was made exact and then passed 20 of 20 repeats |
+| Browser tests against the production build, desktop and phone | All 178 pass and 20 are skipped by design. None needed a retry |
+| Public checks show only masked details | For verified, revoked, replaced, expired and disputed results, the answer has no full name, grade or PDF until a one-time code or PIN is given (`tests/test_public_details_are_masked.py`). A new document needs a holder email or a PIN. An old one with neither still verifies, with its signature and PDF unchanged |
+| Checkers' internet addresses | Not sent to holders; the same test file proves it |
 | Whole business journey and the two security scripts | `e2e_business_flow.py` and `security_probe.py` pass against a running copy |
 | Known-vulnerable packages | The CI command for Python reports nothing beyond the accepted items below; `npm audit --omit=dev` reports 0 |
 | Backup and restore, on this PC | Encrypted backup made and uploaded to a local S3 test server in 52 s, then restored into a new, empty PostgreSQL from that copy alone: 20 of 20 documents verify, 20 of 20 PDFs open, staff can sign in, the audit chain is whole. Details: [BACKUP-RESTORE-DRILL.md](BACKUP-RESTORE-DRILL.md) |
