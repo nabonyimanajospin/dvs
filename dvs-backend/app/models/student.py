@@ -40,3 +40,7 @@ class Student(Base):
 
     institution = relationship("Institution")
     academic_records = relationship("AcademicRecord", back_populates="student", order_by="AcademicRecord.academic_year, AcademicRecord.course_name")
+
+    @property
+    def has_email(self) -> bool:
+        return bool(self.email)

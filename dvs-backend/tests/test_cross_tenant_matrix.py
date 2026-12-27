@@ -150,6 +150,7 @@ ROUTES = [
     ("POST", "/documents/{doc}/revoke", {"data": {"reason": "test"}}),
     ("POST", "/documents/{doc}/revoke-decision", {"json": {"decision": "decline"}}),
     ("POST", "/documents/{doc}/reject", {"data": {"reason": "not mine"}}),
+    ("POST", "/documents/{doc}/holder-access", {"json": {"create_pin": True}}),
     ("POST", "/documents/{doc}/dispute-decision", {"json": {"decision": "reinstate"}}),
     ("POST", "/documents/{doc}/source-file", {"files": {"source_file": PDF}}),
     ("PATCH", "/documents/{doc}/student", {"json": {"student_id": None}}),

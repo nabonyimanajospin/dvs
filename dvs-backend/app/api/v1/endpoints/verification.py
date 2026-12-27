@@ -34,6 +34,7 @@ from app.services.otp_service import (
     validate_otp_code,
 )
 from app.services import api_keys
+from app.services.holder_access import unlock_email
 from app.services.rate_limit import InMemoryRateLimiter
 from app.services.rate_limit_redis import RedisRateLimiter
 from app.services.verification_service import verify_document_and_log
@@ -63,6 +64,14 @@ _otp_verify_limiter = (
     RedisRateLimiter(max_requests=5, window_seconds=300)
     if settings.REDIS_URL
     else InMemoryRateLimiter(max_requests=5, window_seconds=300)
+)
+
+# A PIN never changes by itself, so guesses are also counted per document whatever address they come from:
+# at 50 an hour, trying half of the million possible PINs takes more than a year.
+_pin_document_limiter = (
+    RedisRateLimiter(max_requests=50, window_seconds=3600)
+    if settings.REDIS_URL
+    else InMemoryRateLimiter(max_requests=50, window_seconds=3600)
 )
 
 _confirm_holder_limiter = (
@@ -282,13 +291,11 @@ def request_document_otp(
         Document.public_document_id == public_document_id,
         Document.deleted_at.is_(None),
     ).first()
-    if not row or row.status not in {DocumentStatus.active, DocumentStatus.revoked}:
+    # A withdrawn, expired or disputed document can be opened too; one still waiting for approval does not exist yet.
+    if not row or row.status == DocumentStatus.pending_approval:
         raise HTTPException(status_code=404, detail="Document not found or not available for OTP verification.")
 
-    # Use holder_email directly if set, otherwise fall back to student email
-    otp_email = getattr(row, "holder_email", None) or (
-        getattr(row.student, "email", None) if row.student else None
-    )
+    otp_email = unlock_email(row)
     if not otp_email:
         raise HTTPException(
             status_code=400,
@@ -352,6 +359,16 @@ def verify_document_with_pin(
             request_id=getattr(request.state, "request_id", None),
         )
 
+    if not _pin_document_limiter.allow_request(f"pin-document:{public_document_id}"):
+        return success_response(
+            data={
+                "status": "RATE_LIMITED",
+                "reason": "Too many PIN attempts for this document. Try again in an hour.",
+                "public_document_id": public_document_id,
+            },
+            request_id=getattr(request.state, "request_id", None),
+        )
+
     result = verify_document_and_log(
         db=db,
         public_document_id=public_document_id,
@@ -398,10 +415,7 @@ def verify_document_otp(
     if not row:
         raise HTTPException(status_code=404, detail="Document not found")
 
-    otp_email = getattr(row, "holder_email", None) or (
-        getattr(row.student, "email", None) if row.student else None
-    )
-    if not otp_email:
+    if not unlock_email(row):
         raise HTTPException(
             status_code=400,
             detail="OTP verification is unavailable for this document.",

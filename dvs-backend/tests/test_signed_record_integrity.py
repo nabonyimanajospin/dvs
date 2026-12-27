@@ -172,7 +172,7 @@ def test_a_later_change_to_the_holders_course_grades_does_not_change_what_verifi
     doc = _issue(world, files)
     world["db"].execute(update(AcademicRecord).where(AcademicRecord.student_id == world["student"].id).values(grade="F"))
     world["db"].commit()
-    result = _verify(world["db"], doc.public_document_id)
+    result = verify_document_and_log(world["db"], doc.public_document_id, "203.0.113.9", "test", otp_unlocked=True)
     assert result["status"] == "VERIFIED"  # grades live on the profile and may change after issue
     assert [r["grade"] for r in result["academic_records"]] == ["A"]  # the signed copy is what is shown
 

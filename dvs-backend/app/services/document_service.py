@@ -24,6 +24,7 @@ from app.services.email_service import (
 from app.services.outbox_service import queue_email_after_commit
 from app.services.evidence_metadata import metadata_canonical_hash, validate_metadata
 from app.services.file_integrity import sha256_bytes
+from app.services.holder_access import require_holder_access
 from app.services.image_pdf import ensure_pdf_bytes, stored_pdf_name
 from app.services.institution_guards import require_operational_institution
 from app.services.pdf_embed import embed_qr_in_pdf
@@ -135,7 +136,7 @@ def _stamp_pdf_or_raise(
 RESERVED_ID_SEGMENTS = frozenset({
     "pdf", "qr", "pin", "otp", "request", "verify", "confirm-holder", "history", "download", "revoke",
     "approve", "reissue", "dispute", "source-file", "student", "revoke-decision", "dispute-decision", "reject",
-    "withdraw", "bulk", "stats", "export", "allowance", "verifications", "audit-logs", "reports",
+    "withdraw", "holder-access", "bulk", "stats", "export", "allowance", "verifications", "audit-logs", "reports",
 })
 
 
@@ -206,6 +207,7 @@ def create_document_record(
     holder_email: str | None = None,
     storage_artifacts: list[str] | None = None,
     shared_source_of: frozenset[str] | None = None,
+    verification_pin_hash: str | None = None,
 ) -> Document:
     """``shared_source_of``: ids issued from this same file earlier in the same batch.
 
@@ -307,6 +309,7 @@ def create_document_record(
     meta_hash = metadata_canonical_hash(clean_metadata)
 
     # Validate student belongs to same institution
+    student = None
     if student_id:
         from app.models.student import Student
         student = db.query(Student).filter(
@@ -315,6 +318,8 @@ def create_document_record(
         ).first()
         if not student:
             raise HTTPException(status_code=404, detail="Student not found in your institution")
+
+    require_holder_access(holder_email=holder_email, student=student, pin_hash=verification_pin_hash)
 
     public_id = _resolve_public_document_id(db, actor, document_type, issue_year, custom_document_id)
     safe_file_id = _safe_storage_id(public_id)
@@ -368,7 +373,6 @@ def create_document_record(
         storage_backend.save(object_key, content)
 
     # Signature logic if active immediately (institution_admin)
-    # PIN generation removed — OTP via email is used instead
     signature = None
     credential_snapshot = None
     snapshot_version = None
@@ -451,6 +455,7 @@ def create_document_record(
         institution_id=actor.institution_id,
         holder_name=holder_name,
         holder_email=holder_email.strip().lower() if holder_email and holder_email.strip() else None,
+        verification_pin_hash=verification_pin_hash,
         document_type=document_type,
         department=department,
         issue_year=issue_year,
@@ -1416,6 +1421,9 @@ def reissue_document_record(
             detail=f"Only active or revoked documents can be reissued (current status: {orig.status.value})",
         )
 
+    # Before anything changes: the corrected document needs a way to open its details, as every new document does.
+    require_holder_access(holder_email=orig.holder_email, student=orig.student, pin_hash=orig.verification_pin_hash)
+
     # If original was active, supersede and revoke it with explicit audit trail
     if orig.status == DocumentStatus.active:
         orig.status = DocumentStatus.revoked
@@ -1466,6 +1474,7 @@ def reissue_document_record(
         evidence_type=orig.evidence_type,
         document_metadata=merged_meta,
         holder_email=final_holder_email,
+        verification_pin_hash=orig.verification_pin_hash,  # the holder keeps the same PIN
     )
 
     write_audit_log(

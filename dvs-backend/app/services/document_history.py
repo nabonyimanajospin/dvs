@@ -16,12 +16,14 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.models.document import Document
 from app.models.logs import AuditLog, VerificationLog
+from app.services.holder_access import access_summary
 
 EVENT_LABELS = {
     "document.create": "Registered",
     "document.approve": "Approved, stamped and signed",
     "admin.document.force_approve": "Approved by the platform administrator",
     "document.attach_source_pdf": "Certificate file attached",
+    "document.add_holder_access": "An email or a PIN was added for the holder",
     "document.link_student": "Linked to a student record",
     "document.unlink_student": "Unlinked from a student record",
     "document.revoke": "Revoked",
@@ -115,6 +117,7 @@ def build_document_history(db: Session, document: Document) -> dict:
             "has_stamped_pdf": bool(document.stamped_pdf_key),
             "student_number": student.student_number if student else None,
         },
+        "access": access_summary(document),
         "qr": {"verify_url": f"{settings.VERIFY_BASE_URL}/{quote(document.public_document_id, safe='')}"},
         "timeline": timeline,
         "checks": {

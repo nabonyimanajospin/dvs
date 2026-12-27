@@ -5,8 +5,9 @@ All PDF/artifact access decisions (public, staff, holder) go through this module
 No route may serve a protected artifact without calling `check_pdf_access` first.
 
 Access tiers:
-  - PUBLIC   : unrestricted stamped PDF when institution allows it and document is active.
-  - HOLDER   : additionally requires a valid proof-access token (OTP/PIN unlock).
+  - PUBLIC   : only with a valid proof-access token (one-time code or PIN), when the institution allows public PDFs
+               and the document is active. There is no unrestricted public PDF.
+  - HOLDER   : a signed-in holder may open their own documents.
   - STAFF    : institution staff with an authenticated session bypass proof-unlock but still
                require document ownership (same institution_id).
   - REVOKED  : no PDF access regardless of caller; 403 always.
@@ -104,12 +105,12 @@ def _assert_institution_allows_public_pdf(row: Document) -> None:
 
 
 def _assert_proof_token_valid(public_document_id: str, token: str | None) -> None:
-    """Require a valid proof-access token when the document is proof-locked."""
+    """Require a valid proof-access token."""
     from app.services.otp_service import validate_proof_access_token
     if not validate_proof_access_token(public_document_id, token):
         raise HTTPException(
             status_code=403,
-            detail="A valid one-time verification code is required to access this document.",
+            detail="A one-time code or the PIN is needed to open this document.",
         )
 
 
@@ -188,9 +189,7 @@ def check_pdf_access(
         # Public / holder access: institution must allow public PDF.
         _assert_institution_allows_public_pdf(row)
 
-        # Proof-locked documents require a valid short-lived proof-access token.
-        from app.services.verification_service import document_requires_proof_unlock
-        if document_requires_proof_unlock(row):
-            _assert_proof_token_valid(public_document_id, proof_access_token)
+        # Never open to a stranger: always a valid short-lived token, earned with a one-time code or the PIN.
+        _assert_proof_token_valid(public_document_id, proof_access_token)
 
     return _read_pdf_bytes(row)

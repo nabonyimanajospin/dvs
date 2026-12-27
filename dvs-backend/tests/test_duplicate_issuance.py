@@ -11,6 +11,7 @@ from app.models.student import Student
 from app.models.user import User
 from app.services.billing_service import seed_subscription_plans
 from app.services.document_service import create_document_record
+from app.services.holder_access import hash_pin
 
 NOW = datetime.now(timezone.utc).replace(tzinfo=None)
 
@@ -30,7 +31,8 @@ def setup(db):
     db.flush()
     actor.institution = inst
     students = [
-        Student(institution_id=inst.id, student_number=f"N-{n}", full_name="Jean Claude Niyonzima", created_by=actor.id)
+        Student(institution_id=inst.id, student_number=f"N-{n}", full_name="Jean Claude Niyonzima",
+                email=f"n{n}@dup.test", created_by=actor.id)
         for n in (1, 2)
     ]
     db.add_all(students)
@@ -70,9 +72,9 @@ def test_two_different_emails_are_two_people_even_with_one_name(setup):
 
 def test_with_nothing_but_a_name_the_same_name_is_treated_as_a_duplicate(setup):
     db, actor, _students = setup
-    _create(db, actor)
+    _create(db, actor, verification_pin_hash=hash_pin("111111"))
     with pytest.raises(HTTPException) as caught:
-        _create(db, actor)
+        _create(db, actor, verification_pin_hash=hash_pin("222222"))
     assert caught.value.status_code == 409
 
 

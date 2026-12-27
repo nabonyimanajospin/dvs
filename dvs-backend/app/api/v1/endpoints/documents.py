@@ -65,6 +65,7 @@ from app.services.document_service import (
     request_revoke_document_record,
     revoke_document_record,
 )
+from app.services import holder_access
 from app.services.rate_limit import InMemoryRateLimiter
 from app.services.rate_limit_redis import RedisRateLimiter
 from app.api.exports import check_file_format as _check_file_format
@@ -603,6 +604,7 @@ def list_documents(
     offset: int = 0,
     date_from: str | None = None,
     date_to: str | None = None,
+    needs_holder_access: bool = False,
     db: Session = Depends(get_db),
     actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
 ):
@@ -660,9 +662,18 @@ def list_documents(
             allowed = ", ".join(item.value for item in DocumentStatus)
             raise HTTPException(status_code=400, detail=f"Invalid status. Must be one of: {allowed}") from exc
         query = query.filter(Document.status == status_value)
+    if needs_holder_access:
+        query = query.filter(holder_access.without_access())
 
     total = query.count()
     rows = query.order_by(Document.created_at.desc(), Document.id.desc()).offset(safe_offset).limit(safe_limit).all()
+    # One query for the whole page, not one per row.
+    locked_out = {
+        doc_id
+        for (doc_id,) in db.query(Document.id).filter(
+            Document.id.in_([row.id for row in rows]), Document.deleted_at.is_(None), holder_access.without_access()
+        )
+    }
     data = [
         {
             "id": str(row.id),
@@ -673,6 +684,7 @@ def list_documents(
             "issue_year": row.issue_year,
             "grade_class": row.grade_class,
             "status": row.status.value,
+            "needs_holder_access": row.id in locked_out,
             "created_at": row.created_at.isoformat(),
             "stamped_pdf_key": getattr(row, "stamped_pdf_key", None),
             "has_source_file": bool(row.file_object_key),
@@ -704,6 +716,7 @@ def create_document(
     evidence_type: str | None = Form(default=None),
     document_metadata: str | None = Form(default=None),
     qr_position: str | None = Form(default=None),
+    create_pin: bool = Form(default=False),
     source_file: UploadFile | None = File(default=None),
     db: Session = Depends(get_db),
     actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
@@ -766,6 +779,7 @@ def create_document(
         else getattr(actor.institution, "default_evidence_type", "full_transcript") or "full_transcript"
     )
 
+    pin = holder_access.new_pin() if create_pin else None
     row = create_document_record(
         db=db,
         actor=actor,
@@ -782,6 +796,7 @@ def create_document(
         evidence_type=resolved_evidence_type,
         document_metadata=parsed_metadata,
         holder_email=_normalize_optional_email(holder_email, "holder_email"),
+        verification_pin_hash=holder_access.hash_pin(pin) if pin else None,
     )
     return success_response(
         data={
@@ -797,6 +812,8 @@ def create_document(
             "has_source_file": bool(row.file_object_key),
             "qr_public_url": f"/api/v1/verification/{quote(row.public_document_id, safe='')}/qr" if row.status.value == "active" else None,
             "stamped_pdf_url": stamped_asset_url(row.stamped_pdf_key) if getattr(row, "stamped_pdf_key", None) else None,
+            # Shown this once: only its hash is kept.
+            "verification_pin": pin,
             "created_at": row.created_at.isoformat(),
         },
         request_id=getattr(request.state, "request_id", None),
@@ -839,7 +856,7 @@ def download_csv_template():
         "",
         "training_record",
         "",
-        "",
+        "marie@example.com",
         "22001235",
         "marie_training.pdf",
     ])
@@ -1369,6 +1386,33 @@ def download_print_pdf(
     )
 
 
+class _HolderAccessBody(BaseModel):
+    holder_email: EmailStr | None = None
+    create_pin: bool = False
+
+
+@router.post("/{public_document_id:path}/holder-access")
+def add_document_holder_access(
+    public_document_id: str,
+    body: _HolderAccessBody,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
+):
+    """Give an older document an email or a PIN, so its holder can open the details the public no longer sees."""
+    row = _own_document_or_404(db, actor, public_document_id)
+    email = _normalize_optional_email(body.holder_email, "holder_email")
+    pin = holder_access.add_holder_access(db, actor, row, holder_email=email, create_pin=body.create_pin)
+    return success_response(
+        data={
+            "public_document_id": row.public_document_id,
+            "access": holder_access.access_summary(row),
+            "verification_pin": pin,
+        },
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
 @router.post("/{public_document_id:path}/source-file", response_model=ApiResponse[DocumentOut])
 def attach_document_source_file(
     public_document_id: str,
@@ -1565,9 +1609,8 @@ def dispute_document(
         raise HTTPException(status_code=404, detail="Document not found")
 
     from app.services.otp_service import validate_proof_access_token
-    from app.services.verification_service import document_requires_proof_unlock
     proof_token = request.cookies.get(PROOF_ACCESS_COOKIE)
-    if document_requires_proof_unlock(row) and not validate_proof_access_token(public_document_id, proof_token):
+    if not validate_proof_access_token(public_document_id, proof_token):
         raise HTTPException(
             status_code=403,
             detail="Disputing this document requires a valid verification code.",

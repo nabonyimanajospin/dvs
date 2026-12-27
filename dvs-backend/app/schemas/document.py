@@ -71,6 +71,8 @@ class DocumentListItem(BaseModel):
     stamped_pdf_key: str | None = None
     has_source_file: bool | None = None
     revoke_requested: bool = False
+    # Issued without an email or a PIN: the public sees it masked, and nobody can open the details.
+    needs_holder_access: bool = False
     created_by_me: bool = False
 
 
@@ -122,6 +124,7 @@ class VerificationResponse(BaseModel):
     has_pdf: bool | None = None
     has_academic_records: bool | None = None
     otp_available: bool | None = None
+    pin_available: bool | None = None
     # Student fields — present when document is linked to a registered student
     student_id: str | None = None
     student_number: str | None = None
