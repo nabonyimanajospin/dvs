@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_roles
+from app.api.v1.endpoints.admin import _email_delivery_counts
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.responses import success_response
@@ -38,12 +39,18 @@ def _backup_block(db: Session) -> dict:
     }
 
 
+def _no_mail_server_text() -> str:
+    if settings.ENV.strip().lower() == "development":
+        return "Email is not set up: messages are shown in the server's terminal instead of being sent (development only)."
+    return "Email is not set up: nothing is being sent, so holders cannot receive sign-in codes."
+
+
 def _integrations() -> list[dict]:
     """What is connected, never the secrets themselves."""
     smtp = bool(settings.SMTP_HOST and settings.SMTP_USER and settings.SMTP_PASSWORD)
     stripe = bool(settings.STRIPE_SECRET_KEY)
     return [
-        {"name": "Email (SMTP)", "connected": smtp, "detail": settings.SMTP_HOST if smtp else "Not set up: emails are printed to the server log instead of being sent."},
+        {"name": "Email (SMTP)", "connected": smtp, "detail": settings.SMTP_HOST if smtp else _no_mail_server_text()},
         {"name": "Document storage", "connected": True, "detail": "S3-compatible bucket" if settings.MINIO_ENDPOINT else "A folder on the server (fine for testing, not for production)"},
         {"name": "Redis", "connected": bool(settings.REDIS_URL), "detail": "Sign-in limits and one-time codes" if settings.REDIS_URL else "Not set up: limits are kept in memory and lost on restart."},
         {"name": "Card payments (Stripe)", "connected": stripe, "detail": ("Charging is on" if settings.BILLING_CHARGES_ENABLED else "Connected, charging is off") if stripe else "Not set up: payments are recorded by hand."},
@@ -83,6 +90,7 @@ def system_overview(request: Request, db: Session = Depends(get_db), actor: User
             "watchdog": watchdog.current_status(db),
             "maintenance": maintenance.get_state(),
             "backup": _backup_block(db),
+            "emails": _email_delivery_counts(db),
             "integrations": _integrations(),
             "security_policy": _security_policy(),
             "app": {"name": settings.APP_NAME, "environment": settings.ENV},
@@ -203,7 +211,7 @@ def send_test_email(request: Request, db: Session = Depends(get_db), actor: User
 
     if not email_service._smtp_configured():
         return success_response(
-            data={"sent": False, "configured": False, "message": "Email is not set up on this server (SMTP_HOST, SMTP_USER and SMTP_PASSWORD). Messages are printed in the server log instead of being sent."},
+            data={"sent": False, "configured": False, "message": f"{_no_mail_server_text()} Set SMTP_HOST, SMTP_USER and SMTP_PASSWORD on the server."},
             request_id=getattr(request.state, "request_id", None),
         )
     ok, message = True, f"A test email was sent to {actor.email}. If it does not arrive within a minute, check the spam folder and your provider's sending limits."

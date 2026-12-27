@@ -8,11 +8,11 @@ function looksLikeJwt(token: string | undefined): boolean {
 }
 
 /**
- * Fast edge guard + Dynamic Nonce CSP Header Injector:
+ * Fast sign-in guard + Dynamic Nonce CSP Header Injector:
  * Generates a cryptographic nonce per request, injects x-nonce into request/response,
  * and sets strict nonce-based Content-Security-Policy headers for styles and scripts.
  */
-export function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
 

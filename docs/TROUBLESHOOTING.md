@@ -32,7 +32,8 @@ Login succeeded, but the session cookie was not visible to the Next.js page (com
 | "Invalid email or password" | Backend is reachable; credentials are wrong |
 | "DDVS could not reach its server…" | Backend is not running or blocked |
 
-Demo institution login: `admin@rtb.gov.rw` / `Password123`  
+Demo institution login on a new database: `admin@dtc.example.com`. Its password is random and is shown **once** in the backend log at the first start
+(look for `password logged once only`). An older database keeps the demo accounts it was created with.  
 Super admin: `admin@dvs.rw` / value of `SUPER_ADMIN_PASSWORD` in `dvs-backend\.env`
 
 ## Port already in use

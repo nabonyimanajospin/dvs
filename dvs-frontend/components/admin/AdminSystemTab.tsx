@@ -246,6 +246,27 @@ export default function AdminSystemTab() {
             </li>
           ))}
         </ul>
+        {data.emails && (
+          <div className="mt-4 border-t border-slate-100 pt-4 text-sm">
+            <h4 className="font-semibold text-slate-900">Emails to institutions and holders</h4>
+            <ul className="mt-2 space-y-1.5 text-slate-700">
+              <li className="flex items-center gap-2">
+                <Mark state={data.emails.pending ? "off" : "ok"} />
+                {data.emails.pending === 0 ? "None waiting" : `${data.emails.pending} waiting to be sent`}
+              </li>
+              {data.emails.failed > 0 && (
+                <li className="flex items-center gap-2">
+                  <Mark state="bad" /> {data.emails.failed} could not be delivered after three tries
+                </li>
+              )}
+              {data.emails.not_sent > 0 && (
+                <li className="flex items-center gap-2">
+                  <Mark state="bad" /> {data.emails.not_sent} never sent, because no mail server was set up
+                </li>
+              )}
+            </ul>
+          </div>
+        )}
         <div className="mt-4 border-t border-slate-100 pt-4">
           <button type="button" className="btn btn-outline px-3 py-2 text-xs" onClick={() => void testMail()} disabled={testingMail}>
             {testingMail ? "Sending..." : "Send me a test email"}

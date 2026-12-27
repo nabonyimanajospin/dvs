@@ -10,7 +10,7 @@ export type AdminStats = {
   documents: { total: number; active: number; revoked: number; disputed: number; pending_approval: number };
   verifications: { total: number; verified: number; not_found: number };
   recent_verifications: { document_id: string; outcome: string; ip: string | null; checked_at: string }[];
-  emails?: { pending: number; failed: number };
+  emails?: { pending: number; failed: number; not_sent?: number };
 };
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
@@ -231,7 +231,7 @@ export function AdminSecurityPanel({ alerts, verifyingChain, onVerifyChain }: Ad
 
   return (
     <div className="card space-y-4">
-      <PageHeader
+      <PageHeader as="h2"
         title="Security & Integrity"
         subtitle="Platform security signals refreshed on each page load."
       />
@@ -382,7 +382,7 @@ export default function AdminOverviewTab({
 
       {stats && stats.recent_verifications.length > 0 && (
         <div className="card">
-          <PageHeader title="Recent Verifications" subtitle="Last 10 verification attempts on the platform." />
+          <PageHeader as="h2" title="Recent Verifications" subtitle="Last 10 verification attempts on the platform." />
           <div className="mt-4 overflow-x-auto">
             <table className="table-stack min-w-full text-sm">
               <thead>

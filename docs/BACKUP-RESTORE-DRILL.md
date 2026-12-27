@@ -31,13 +31,14 @@ Never put them in the backup bucket.
    key that can read and delete somewhere else.
 3. **Encryption key.** On your own computer: `age-keygen -o backup-key.txt`. Put the line starting `age1…` in the server's settings as
    `BACKUP_AGE_RECIPIENT`. Keep `backup-key.txt` offline (see the secrets above).
-4. **Server tools.** Install `age`, the `aws` command-line tool, and the MinIO client `mc` (with `mc alias set dvs-minio …`).
-5. **Settings** (in the server's `.env`): `BACKUP_AGE_RECIPIENT`, `BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET`, and the S3 keys
-   (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`).
+4. **Server tools.** Install `age` and the `aws` command-line tool. (Older versions of this page also asked for the MinIO client `mc`. Its makers
+   withdrew the download, checked 2026-12-27, so the script now uses `aws` for everything.)
+5. **Settings** (in the server's `.env`): `BACKUP_AGE_RECIPIENT`, `BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY` and
+   `BACKUP_S3_SECRET_KEY`. The document storage is read with the application's own `MINIO_...` settings.
 6. **Schedule it:** `0 2 * * * cd /opt/dvs && ./infra/backup/backup.sh >> /var/log/dvs-backup.log 2>&1`
 
 The script stops with an error, and does **not** record a success, if any step fails: the dump cannot be read back, the
-files cannot be copied, encryption is missing, or the upload fails. Point your uptime monitor at the file
+files cannot be copied, there are fewer files than documents, encryption is missing, or the upload fails. Point your uptime monitor at the file
 `/var/backups/dvs/last_success`: if it is more than 26 hours old, something is wrong.
 
 ## The monthly restore drill
@@ -59,9 +60,12 @@ entry was changed after the backup. Keep the backups, do not delete anything, an
 
 1. New server: install Docker, copy the project, restore the secrets listed above into `.env`.
 2. Start only the database: `docker compose -f docker-compose.prod.yml up -d postgres`
-3. Decrypt a backup, then: `docker compose -f docker-compose.prod.yml exec -T postgres pg_restore -U "$POSTGRES_USER" -d dvs --no-owner < db.dump`
-4. Put the files back: `mc mirror ./files dvs-minio/dvs-storage`
-5. Start everything: `docker compose -f docker-compose.prod.yml up -d`, then open a few documents on the verify page.
+3. Decrypt a backup, then: `docker compose -f docker-compose.prod.yml exec -T postgres pg_restore -U "$POSTGRES_USER" -d dvs --no-owner --no-privileges --exit-on-error < db.dump`
+   It must print nothing. (`--no-privileges` because the limited database user does not exist yet; the application creates it, with the right permissions, when it starts.)
+4. Put the files back. The package holds them in `files.tar`: `tar -xf files.tar`, then, with the keys of the document storage,
+   `aws s3 sync --endpoint-url https://<storage host> ./files s3://dvs-storage`
+5. Start everything: `docker compose -f docker-compose.prod.yml up -d`, then open a few documents on the verify page and
+   run `docker compose -f docker-compose.prod.yml exec backend python scripts/verify_audit_chain.py`.
 
 Targets: lose at most **one day** of data (RPO 24 h) and be back within **four hours** (RTO 4 h). To lose less than a day,
 add continuous database archiving later.
@@ -80,12 +84,26 @@ Tested on 2026-10-10 with a real PostgreSQL 18 and the real scripts, against a c
 | Restore drill when an audit entry was rewritten | FAIL (as it should) |
 | Restore drill on a damaged dump | FAIL, no scratch database left behind |
 
-**Not yet tested, because the tools are not on the development computer:** the encryption step (`age`), the upload to a real
-bucket, the stored-files step (`mc`), and the Docker commands. The first run on the real server must be watched, followed by a
-restore drill from the bucket.
+Tested on 2026-12-27 on the development PC (Windows 11, Intel i7-8565U, 8 GB of memory, PostgreSQL 16) with the real scripts, real `age` encryption, the real `aws`
+tool and a local S3 test service. The data was a test copy: 321 documents, 645 stored files, 526 audit entries.
+
+| Test | Result |
+|---|---|
+| Backup when the storage has fewer files than the database expects | Refused, no success recorded |
+| Full backup: database, files, encryption, upload | Finished in 52 seconds, 4.6 MB |
+| Opening the package without the key | Refused by `age` |
+| Restore from the bucket alone into a **new, empty** PostgreSQL server | No errors with the command above. Without `--no-privileges` it printed 40 permission errors, although the data was complete |
+| The application on the restored copy | Started; staff signed in with their old password |
+| 20 restored documents, picked at random | 20 of 20 verify, 20 of 20 PDFs open, 3 of 3 uploaded PDFs are recognised |
+| Audit log | All entries verify; the application's own user still cannot change or delete them |
+| `restore_drill.sh` with the off-site fingerprint | PASS |
+
+**Not yet tested:** a real bucket with Object Lock, the nightly schedule, and the Docker commands. The first run on the real server must be watched,
+followed by a restore drill from the bucket.
 
 ## Drill log
 
 | Date | Who | Result | Notes |
 |---|---|---|---|
 | 2026-10-10 | Development test (local PostgreSQL, no Docker, no bucket) | PASS | Database and audit-fingerprint parts only. Repeat on the real server. |
+| 2026-12-27 | Development test (new PostgreSQL server, local S3 test service, no Docker) | PASS | Everything in the package, from the bucket to a verified document. Repeat on the real server. |

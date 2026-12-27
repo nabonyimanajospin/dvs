@@ -13,8 +13,9 @@ import { canRegisterDocuments } from "@/lib/services/auth";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
 import { registerDocument } from "@/lib/services/documents";
 import { STUDENT_LEVELS, missingForNewStudent } from "@/lib/student-levels";
+import HolderPin from "@/components/dashboard/HolderPin";
 import QrPositionPicker from "@/components/dashboard/QrPositionPicker";
-import { listStudentPage, getStudent, registerStudent, type StudentListItem } from "@/lib/services/students";
+import { listStudentPage, getStudent, peopleNamed, registerStudent, type StudentListItem } from "@/lib/services/students";
 import { getInstitutionSettings, type InstitutionSettings } from "@/lib/services/institutions";
 import { showToast } from "@/lib/toast";
 
@@ -77,7 +78,21 @@ type RegisteredDoc = {
   status?: string;
   hasSourceFile?: boolean;
   qrPosition?: string;
+  /** Set when a PIN was created: the server never shows it again. */
+  pin?: string | null;
 };
+
+function PinChoice({ checked, onChange }: { checked: boolean; onChange: (value: boolean) => void }) {
+  return (
+    <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border border-slate-200 bg-white p-3 text-sm">
+      <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span>
+        <span className="font-semibold text-slate-900">The holder has no email: create a PIN</span>
+        <span className="mt-0.5 block text-slate-600">You will see a 6-digit PIN once, after registering. Give it only to the holder.</span>
+      </span>
+    </label>
+  );
+}
 
 function RegisterDocumentWizardPage() {
   const searchParams = useSearchParams();
@@ -111,7 +126,10 @@ function RegisterDocumentWizardPage() {
   });
   // The student made by this wizard, kept so that trying again after a failed step never creates them twice.
   const [createdStudent, setCreatedStudent] = useState<{ id: string; full_name: string; email: string | null } | null>(null);
+  // People already on the register with the new person's name; null until looked up.
+  const [sameName, setSameName] = useState<StudentListItem[] | null>(null);
   const setNewStudent: typeof setNewStudentState = (update) => {
+    setSameName(null);
     setCreatedStudent(null); // the details changed, so the next attempt creates the student as now written
     setNewStudentState(update);
   };
@@ -120,6 +138,8 @@ function RegisterDocumentWizardPage() {
     full_name: "",
     email: "",
   });
+  // For a holder without an email: the server creates a 6-digit PIN that opens the full details.
+  const [createPin, setCreatePin] = useState(false);
 
   // Step 2: Document Details
   const [docDetails, setDocDetails] = useState({
@@ -210,6 +230,7 @@ function RegisterDocumentWizardPage() {
           level: s.level,
           enrollment_year: s.enrollment_year,
           graduation_year: s.graduation_year,
+          has_email: Boolean(s.email),
           created_at: s.created_at,
         };
         setSelectedStudent(item);
@@ -234,7 +255,12 @@ function RegisterDocumentWizardPage() {
     if (error) showToast(error, "error");
   }, [error]);
 
+  // Only when the server says so: a missing answer is left to the server, which refuses a document nobody can open.
+  const needsPinChoice = holderMode === "existing" && selectedStudent?.has_email === false;
+  const wantsPin = createPin && (needsPinChoice || (holderMode === "unlinked" && !unlinkedHolder.email.trim()));
+
   function selectExistingStudent(s: StudentListItem) {
+    setCreatePin(false);
     setSelectedStudent(s);
     setSelectedStudentId(s.id);
   }
@@ -260,13 +286,14 @@ function RegisterDocumentWizardPage() {
     setSourceFile(file);
   }
 
-  function handleNextToStep2() {
+  async function handleNextToStep2() {
     setError(null);
     if (holderMode === "existing") {
       if (!selectedStudentId || !selectedStudent) {
         setError("Please select a student.");
         return;
       }
+      if (needsPinChoice && !createPin) { setError("This person has no email. Tick the box to create a PIN, or add an email on their profile first."); return; }
       setDocDetails((prev) => ({
         ...prev,
         department: selectedStudent.department || selectedStudent.program || prev.department,
@@ -274,10 +301,17 @@ function RegisterDocumentWizardPage() {
     } else if (holderMode === "new") {
       const problem = missingForNewStudent(newStudent);
       if (problem) { setError(problem); return; }
+      // Ask once when this name is already on the register, so nobody ends up there twice by accident.
+      if (sameName === null && !createdStudent) {
+        const found = await peopleNamed(newStudent.full_name).catch(() => []);
+        setSameName(found);
+        if (found.length > 0) return;
+      }
       setDocDetails((prev) => ({ ...prev, department: newStudent.department || newStudent.program || prev.department }));
     } else {
       if (!unlinkedHolder.full_name.trim()) { setError("Holder name is required."); return; }
       if (unlinkedHolder.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(unlinkedHolder.email)) { setError("Invalid email format."); return; }
+      if (!unlinkedHolder.email.trim() && !createPin) { setError("Enter the holder's email, or tick the box to create a PIN."); return; }
     }
     setStep(2);
   }
@@ -382,6 +416,7 @@ function RegisterDocumentWizardPage() {
       const form = new FormData();
       form.append("holder_name", finalHolderName);
       if (finalHolderEmail) form.append("holder_email", finalHolderEmail);
+      if (wantsPin) form.append("create_pin", "true");
       form.append("document_type", docDetails.document_type);
       form.append("department", docDetails.department.trim());
       form.append("issue_year", docDetails.issue_year);
@@ -433,6 +468,7 @@ function RegisterDocumentWizardPage() {
         status: payload.status,
         hasSourceFile: payload.has_source_file,
         qrPosition: qrPosition,
+        pin: payload.verification_pin,
       });
       showToast(sourceFile ? "Document registered successfully." : "Record created. Attach the PDF before approval.", "success");
 
@@ -462,8 +498,15 @@ function RegisterDocumentWizardPage() {
     setStep(1);
     setHolderMode("existing");
     setSelectedStudentId("");
+    setSelectedStudent(null);
+    setStudentSearch("");
+    setSameName(null);
+    setExpiryMode("never");
+    setExpiryDate("");
+    setExpiryDuration("1");
     setNewStudent({ student_number: "", full_name: "", email: "", department: "", program: "", level: "" });
     setUnlinkedHolder({ full_name: "", email: "" });
+    setCreatePin(false);
     setDocDetails({ document_type: "", department: "", issue_year: String(new Date().getFullYear()), grade_class: "" });
     setShowAdvanced(false);
     setEvidenceType(instSettings?.default_evidence_type || "full_transcript");
@@ -506,11 +549,6 @@ function RegisterDocumentWizardPage() {
         {/* Progress Header */}
         {!registeredDoc && (
           <div className="mb-8">
-            <div className="flex items-center justify-between mb-4">
-              <Link href="/dashboard" className="tap text-sm text-slate-400 hover:text-brand-700 transition-colors">← Dashboard</Link>
-              <Link href="/dashboard/documents" className="tap text-sm text-slate-400 hover:text-brand-700 transition-colors">All Documents →</Link>
-            </div>
-
             {/* Primary Registration Choice (One by One vs. Bulk) */}
             <div className="flex rounded-lg bg-slate-100 p-1 text-sm font-medium border border-slate-200 shadow-inner max-w-md mx-auto mb-6">
               <div className="flex-1 py-2 text-center rounded-lg bg-white text-brand-700 shadow-sm font-semibold flex items-center justify-center gap-2">
@@ -612,6 +650,7 @@ function RegisterDocumentWizardPage() {
               <div className="space-y-4">
                 <input
                   className="input"
+                  aria-label="Search for a registered person"
                   placeholder={`Search by name, number, email, or department…`}
                   value={studentSearch}
                   onChange={(e) => setStudentSearch(e.target.value)}
@@ -625,6 +664,7 @@ function RegisterDocumentWizardPage() {
                       {selectedStudent.student_number}
                       {selectedStudent.department ? ` · ${selectedStudent.department}` : ""}
                     </p>
+                    {needsPinChoice && <div className="mt-3"><PinChoice checked={createPin} onChange={setCreatePin} /></div>}
                   </div>
                 )}
                 <div className="max-h-60 overflow-y-auto border border-slate-200 rounded-lg divide-y divide-slate-100">
@@ -648,10 +688,19 @@ function RegisterDocumentWizardPage() {
                       </button>
                     ))}
                   {!studentsLoading && students.length === 0 && (
-                    <div className="p-4 text-center text-sm text-slate-500">
-                      {studentSearch.trim()
-                        ? "No matches. Try another spelling, or create a new student."
-                        : "Type to search your registry, or create a new student."}
+                    <div className="space-y-3 p-4 text-center text-sm text-slate-500">
+                      <p>{studentSearch.trim() ? "No matches. Try another spelling, or add this person." : "Nobody is on your student register yet."}</p>
+                      <button
+                        type="button"
+                        className="btn btn-outline min-h-11 text-sm"
+                        onClick={() => {
+                          const typed = studentSearch.trim();
+                          if (typed && !/[\d@]/.test(typed)) setNewStudent((p) => ({ ...p, full_name: typed }));
+                          setHolderMode("new");
+                        }}
+                      >
+                        {studentSearch.trim() && !/[\d@]/.test(studentSearch) ? `Add “${studentSearch.trim()}” as a new person` : "Add a new person"}
+                      </button>
                     </div>
                   )}
                 </div>
@@ -689,7 +738,23 @@ function RegisterDocumentWizardPage() {
                   <TextField label="Student Number" value={newStudent.student_number} onChange={(v) => setNewStudent(p => ({...p, student_number: v}))} placeholder="Leave empty for an automatic number" />
                   <TextField label="Department" value={newStudent.department} onChange={(v) => setNewStudent(p => ({...p, department: v}))} placeholder="e.g. School of Computing" />
                 </div>
-                <p className="text-xs text-slate-500">The email lets the student open their documents. Leave the number empty and the system gives the next one.</p>
+                <p className="text-xs text-slate-500">The email lets the student open their documents. Leave the number empty and the system gives the next one. No email? Choose “Issue without profile” and create a PIN.</p>
+                {sameName && sameName.length > 0 && (
+                  <div role="alert" className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+                    <p className="font-semibold">Somebody with this name is already on the register. Is it the same person?</p>
+                    {sameName.map((student) => (
+                      <button
+                        key={student.id}
+                        type="button"
+                        className="btn btn-outline min-h-11 w-full justify-start bg-white text-left text-sm"
+                        onClick={() => { selectExistingStudent(student); setStudentSearch(student.full_name); setHolderMode("existing"); }}
+                      >
+                        Yes, use {student.full_name} · {student.student_number}
+                      </button>
+                    ))}
+                    <p>If this is a different person, press “Next: Document Details” again.</p>
+                  </div>
+                )}
               </div>
             )}
 
@@ -697,7 +762,9 @@ function RegisterDocumentWizardPage() {
               <div className="space-y-4">
                 <p className="text-sm text-slate-500 mb-2">This creates a standalone document not linked to any student profile. Good for guests or temporary staff.</p>
                 <TextField label="Full Name *" value={unlinkedHolder.full_name} onChange={(v) => setUnlinkedHolder(p => ({...p, full_name: v}))} placeholder="e.g. Guest Speaker Name" />
-                <TextField label="Email (Optional)" type="email" value={unlinkedHolder.email} onChange={(v) => setUnlinkedHolder(p => ({...p, email: v}))} placeholder="For OTP verification" />
+                <TextField label="Email" type="email" value={unlinkedHolder.email} onChange={(v) => setUnlinkedHolder(p => ({...p, email: v}))} placeholder="name@example.com" />
+                <p className="text-xs text-slate-500">The holder gets a one-time code at this address to open the full details.</p>
+                {!unlinkedHolder.email.trim() && <PinChoice checked={createPin} onChange={setCreatePin} />}
               </div>
             )}
 
@@ -718,8 +785,8 @@ function RegisterDocumentWizardPage() {
               
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-sm font-medium text-slate-800">Document Type *</label>
-                  <select
+                  <label htmlFor="field-document-type" className="mb-1 block text-sm font-medium text-slate-800">Document Type *</label>
+                  <select id="field-document-type"
                     className="input cursor-pointer bg-white text-slate-900 font-medium"
                     value={docDetails.document_type}
                     onChange={(e) => setDocDetails(p => ({...p, document_type: e.target.value}))}
@@ -756,8 +823,8 @@ function RegisterDocumentWizardPage() {
 
                     {/* Evidence Type */}
                     <div>
-                      <label className="mb-1 block text-sm font-medium">Evidence Type</label>
-                      <select className="input" value={evidenceType} onChange={(e) => { setEvidenceType(e.target.value); setMetadataValues({}); }}>
+                      <label htmlFor="field-evidence-type" className="mb-1 block text-sm font-medium">Evidence Type</label>
+                      <select id="field-evidence-type" className="input" value={evidenceType} onChange={(e) => { setEvidenceType(e.target.value); setMetadataValues({}); }}>
                         {EVIDENCE_TYPES.map((et) => <option key={et.value} value={et.value}>{et.label}</option>)}
                       </select>
                     </div>
@@ -804,7 +871,7 @@ function RegisterDocumentWizardPage() {
                     <div className="rounded-lg border border-blue-100 bg-blue-50 p-4 text-sm text-blue-800">
                       {!customIdPanelOpen && !customIdAgreed && (
                         <>
-                          <p className="font-semibold">DVS will automatically generate a secure Document ID.</p>
+                          <p className="font-semibold">DDVS will automatically generate a secure Document ID.</p>
                           <button type="button" className="mt-2 text-xs font-semibold text-brand-700 underline" onClick={() => setCustomIdPanelOpen(true)}>Need your own Document ID?</button>
                         </>
                       )}
@@ -813,7 +880,7 @@ function RegisterDocumentWizardPage() {
                           <h3 className="font-semibold text-slate-900">Custom Document ID — Please Read</h3>
                           <ul className="mt-2 list-disc space-y-1 pl-5 text-slate-700 text-xs">
                             <li>Permanent — cannot be changed after registration.</li>
-                            <li>Must be unique across the entire DVS platform.</li>
+                            <li>Must be unique across the entire DDVS platform.</li>
                           </ul>
                           <label className="flex items-start gap-2 text-sm text-slate-700">
                             <input type="checkbox" className="mt-1" checked={customIdTermsChecked} onChange={(e) => setCustomIdTermsChecked(e.target.checked)} />
@@ -922,6 +989,8 @@ function RegisterDocumentWizardPage() {
                   <div className="flex gap-2"><span className="w-32 font-medium text-slate-500">Year</span><span className="text-slate-800">{registeredDoc.issueYear}</span></div>
                   <div className="flex gap-2"><span className="w-32 font-medium text-slate-500">Stamp Position</span><span className="capitalize font-semibold text-brand-700">{registeredDoc.qrPosition?.replace("_", " ") || "Bottom right"}</span></div>
                 </div>
+
+                {registeredDoc.pin && <div className="mt-4"><HolderPin pin={registeredDoc.pin} /></div>}
 
                 {registeredDoc.status === "pending_approval" ? (
                   <div className="mt-4 rounded-lg border border-blue-100 bg-blue-50 p-4 text-sm text-blue-700 space-y-2">

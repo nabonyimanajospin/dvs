@@ -54,9 +54,19 @@ class InMemoryRateLimiter:
         try:
             # Redact the key to avoid logging sensitive identifiers (email, IP)
             safe_key = key.split(":")[0] if ":" in key else "<redacted>"
-            send_admin_security_alert(
-                f"Rate limit alert: key type '{safe_key}' blocked 3+ times in 5 minutes"
-            )
+            # In its own thread, like the Redis limiter: a slow mail server must not hold up the request.
+            threading.Thread(
+                target=send_admin_security_alert,
+                kwargs={
+                    "subject": f"DDVS Security Alert: Rate limit repeated - {safe_key}",
+                    "body": (
+                        "<p>A requester was rate limited 3 or more times in 5 minutes.</p>"
+                        f"<ul><li><strong>Limit:</strong> {safe_key}</li>"
+                        f"<li><strong>Time:</strong> {now.isoformat()}</li></ul>"
+                    ),
+                },
+                daemon=True,
+            ).start()
         except Exception as exc:  # noqa: BLE001
             # Email / alert failure must not change the limiter's decision
             import logging

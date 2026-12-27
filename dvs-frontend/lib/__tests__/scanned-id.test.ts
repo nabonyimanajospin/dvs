@@ -3,7 +3,7 @@ import { documentIdFromScan } from "../scanned-id";
 
 describe("documentIdFromScan", () => {
   it("takes the ID from a DDVS verify link, wherever it is hosted", () => {
-    expect(documentIdFromScan("https://ddvs.example.rw/verify/RTB-DIP-2026-000001")).toBe("RTB-DIP-2026-000001");
+    expect(documentIdFromScan("https://ddvs.example.rw/verify/DTC-DIP-2026-000001")).toBe("DTC-DIP-2026-000001");
     expect(documentIdFromScan("http://localhost:3000/verify/RTB-CRT-2026-ABC123?utm=1#top")).toBe("RTB-CRT-2026-ABC123");
     expect(documentIdFromScan("https://x.rw/en/verify/RTB-CRT-2026-ABC123/")).toBe("RTB-CRT-2026-ABC123");
   });
@@ -14,7 +14,7 @@ describe("documentIdFromScan", () => {
   });
 
   it("accepts a bare ID", () => {
-    expect(documentIdFromScan("  RTB-DIP-2026-000001 \n")).toBe("RTB-DIP-2026-000001");
+    expect(documentIdFromScan("  DTC-DIP-2026-000001 \n")).toBe("DTC-DIP-2026-000001");
   });
 
   it("refuses links that are not a verify link, so a scan can never send people elsewhere", () => {

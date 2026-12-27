@@ -208,7 +208,7 @@ export default function AdminSupportTab() {
     <div className="space-y-4">
       <div className="card">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <PageHeader
+          <PageHeader as="h2"
             title="Institution Messages"
             subtitle="Support messages from institution staff. Reply in DDVS; email remains available as a secondary option."
           />

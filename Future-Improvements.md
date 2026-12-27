@@ -42,7 +42,6 @@ That is the direction of all improvements below.
 - **BrandLogo** component — platform mark via `public/brand/ddvs-logo.png`
 - Verification hardening: stamped PDF hash only for VERIFIED; required PDF on issue
 - Frontend: permissions matrix, Zod on key forms, admin overview split, service wrappers
-- **179** backend pytest tests; `npm run build` passing
 - Windows scripts: `start-all`, `restart-frontend`, `setup-db`, `DATABASE.md`
 
 ### Previously implemented (July 2026 and earlier)
@@ -58,16 +57,15 @@ That is the direction of all improvements below.
 - httpOnly cookies, CSRF, security headers, audit chain verify, CSV export
 - Dynamic in-memory QR generation; verification PINs
 
-### Immediate priorities (next)
+### Immediate priorities (checked 2026-12-27)
 
-These are still open. Items already in the product are marked in the summary table below — do not treat them as “to build”.
+What blocks a launch needs the owner, not more code: see [docs/OWNER-ACTIONS.md](docs/OWNER-ACTIONS.md). Of the code, these are still open:
 
-1. **Production email** — real SMTP in `.env`; test all notification flows
-2. **Same-origin production hosting (H6)** — `https://verify.rw/api/` via Nginx; smoke-test cookies on staff, admin, student
-3. **Employer API** — programmatic verify with API keys (not started)
-4. **Refresh reuse detection (H9 remaining)** — server-side refresh sessions / family revoke (rotation on use is in place)
-5. **CAPTCHA** on public OTP requests
-6. **KMS/HSM (H7)** — move institution signing keys off `SIGNING_KEY_PASSWORD` before national-trust claims
+1. **Clean-up of old personal data**, after the periods are decided ([docs/DATA-RETENTION.md](docs/DATA-RETENTION.md))
+2. **One source of truth for billing** ([docs/BILLING-SOURCE-OF-TRUTH.md](docs/BILLING-SOURCE-OF-TRUTH.md))
+3. **A key vault for signing keys (J2)** before many institutions depend on DDVS. AWS KMS is supported by the code but was never used for real
+4. **French and Kinyarwanda** for the staff and administrator pages
+5. **CAPTCHA** on public code requests, only if abuse is seen; requests are already limited per address and per email
 
 See phased backlog below for detail. Items marked ✅ in tables below may still describe future polish — check the codebase or README for ground truth.
 
@@ -840,11 +838,11 @@ Required before national rollout.
 | C1 | Student registration by institution | C | High | Medium | ✅ Done |
 | C2 | Academic records management | C | High | Medium | ✅ Done |
 | C3 | Document registration linked to student | C | High | Low | ✅ Done |
-| C4 | Bulk import failed rows CSV export | C | Medium | Low | ⬜ Pending |
+| C4 | Bulk import failed rows CSV export | C | Medium | Low | ✅ Done |
 | D1 | Landing page trust signals + marquee | D | High | Low | ✅ Done (landing live; polish ongoing) |
 | D2 | Public institution directory | D | High | Very Low | ✅ Done (`/institutions`) |
 | E1 | PDF diagonal watermark | E | High | Very Low | ✅ Done |
-| E2 | Document holder photo | E | High | Low | ⬜ Pending |
+| E2 | Document holder photo | E | High | Low | ⛔ Decided against for now (privacy) |
 | E3 | Two-person document approval | E | High | Medium | ✅ Done |
 | E4 | File hash verification endpoint (upload PDF to check) | E | High | Low | ✅ Done |
 | E5 | Institution type system (flexibility for all institution types) | E | High | Medium | ✅ Done |
@@ -857,9 +855,9 @@ Required before national rollout.
 | F4 | Email: document disputed to institution | F | Medium | Very Low | ✅ Done |
 | F5 | Email: new user welcome + password link | F | Medium | Medium | ✅ Done |
 | G1 | Student / document holder portal | G | High | High | ✅ Done |
-| H1 | Monetization structure + payments | H | High | High | ✅ Partial (Stripe + plans live; quota enforcement when billing on; cash/bank still manual) |
-| H2 | Third-party API + webhooks | H | High | Medium | ✅ Partial (Stripe webhook done; employer verify API keys not started) |
-| H3 | Analytics dashboard with charts | H | Medium | Medium | ⬜ Pending |
+| H1 | Monetization structure + payments | H | High | High | ✅ Built (monthly plans, MoMo and bank confirmed by hand); charging is switched off |
+| H2 | Third-party API + webhooks | H | High | Medium | ✅ Done for checking documents (access keys with their own limit, `/verification`); outgoing webhooks to institutions are not built |
+| H3 | Analytics dashboard with charts | H | Medium | Medium | ✅ Done (reports, institution and platform overview) |
 | H4 | SMS / offline verification | H | Medium | Medium | ⬜ Pending |
 | I1 | Government integration (NIDA, REB) | I | High | Very High | ⬜ Pending |
 | I2 | Blockchain anchoring | I | Medium | Medium | ⬜ Pending |
@@ -867,17 +865,17 @@ Required before national rollout.
 | I4 | Mobile application | I | Medium | High | ⬜ Pending |
 | I5 | Multi-region deployment | I | Low | High | ⬜ Pending |
 | I6 | Professional penetration testing | I | High | High | ⬜ Pending |
-| J1 | Scheduled audit chain verification job | J | High | Low | ⬜ Pending |
-| J2 | Key vault / HSM for signing keys | J | High | High | ⬜ Pending |
+| J1 | Scheduled audit chain verification job | J | High | Low | ✅ Done (daily at 02:00 UTC, with an outside fingerprint and an alert) |
+| J2 | Key vault / HSM for signing keys | J | High | High | 🟡 Partial (AWS KMS option in the code; never used for real) |
 | J3 | Transcript + certificate consistency soft warning | J | Medium | Low | ⬜ Pending |
-| J4 | Admin alert dashboard (failed logins, tampered docs today) | J | High | Low | ✅ Partial (security alerts exist; expand coverage) |
+| J4 | Admin alert dashboard (failed logins, tampered docs today) | J | High | Low | ✅ Done (platform overview, watchdog and alerts) |
 | J5 | JWT in httpOnly cookies (replace localStorage) | J | High | Medium | ✅ Done |
-| J6 | Confirmation dialog component (replace inline confirm panels) | J | Medium | Low | ⬜ Pending |
+| J6 | Confirmation dialog component (replace inline confirm panels) | J | Medium | Low | ✅ Done |
 | J7 | GitHub Actions CI/CD pipeline | J | Medium | Medium | ✅ Done (`.github/workflows/ci.yml`) |
 | J8 | Docker health checks and auto-migration on startup | J | Medium | Low | ✅ Done |
 | J9 | Nginx rate limiting and gzip at proxy level | J | Medium | Low | ✅ Done |
-| J10 | SMTP connection diagnostics UI | J | Medium | Low | ⬜ Pending |
-| J11 | Audit chain integrity verification badge on dashboard | J | High | Low | ⬜ Pending |
+| J10 | SMTP connection diagnostics UI | J | Medium | Low | ✅ Done (System & health, "Send me a test email") |
+| J11 | Audit chain integrity verification badge on dashboard | J | High | Low | 🟡 Partial (check in the admin audit log; no badge) |
 
 ---
 
@@ -885,7 +883,7 @@ Required before national rollout.
 
 ## PHASE J — Security Hardening and Infrastructure (From Audit)
 
-These items were identified during security audits. All are additive.
+These items were identified during security audits. **The table above holds the current status**; the texts below describe the original idea and may speak of the time before it was built.
 
 ---
 
@@ -1184,7 +1182,7 @@ The verifier enters one ID or scans one QR code and gets an immediate, clear res
 No accounts. No forms. No waiting. The complexity lives in the backend.
 
 **2. Multi-tenant isolation**
-Every record belongs to an institution ID. AUCA data never mixes with ULK data.
+Every record belongs to an institution ID. One institution's data never mixes with another's.
 This is non-negotiable.
 
 **3. Additive only**

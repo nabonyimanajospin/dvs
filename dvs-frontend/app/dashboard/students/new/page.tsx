@@ -1,7 +1,6 @@
 "use client";
 
 import { FormEvent, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
 import SubmitButton from "@/components/form/SubmitButton";
@@ -87,10 +86,6 @@ export default function RegisterStudentPage() {
           subtitle="Create the workspace first, then issue documents from it."
         />
 
-        <div className="mt-4">
-          <Link href="/dashboard/students" className="btn btn-outline">Back to Registry</Link>
-        </div>
-
         <form className="mt-6 grid gap-4" onSubmit={onSubmit}>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <TextField
@@ -111,8 +106,8 @@ export default function RegisterStudentPage() {
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-sm font-medium">Level *</label>
-              <select
+              <label htmlFor="field-level" className="mb-1 block text-sm font-medium">Level *</label>
+              <select id="field-level"
                 className="input"
                 value={form.level}
                 onChange={(e) => set("level", e.target.value)}
@@ -188,8 +183,8 @@ export default function RegisterStudentPage() {
           </div>
 
           <div>
-            <label className="mb-1 block text-sm font-medium">Date of Birth</label>
-            <input
+            <label htmlFor="field-date-of-birth" className="mb-1 block text-sm font-medium">Date of Birth</label>
+            <input id="field-date-of-birth"
               type="date"
               className="input"
               max={new Date().toISOString().split("T")[0]}

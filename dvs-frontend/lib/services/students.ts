@@ -39,6 +39,8 @@ export type StudentListItem = {
   level: string | null;
   enrollment_year: number | null;
   graduation_year: number | null;
+  /** False when a one-time code cannot reach this person. */
+  has_email?: boolean;
   created_at: string;
 };
 
@@ -125,6 +127,26 @@ export async function listStudentPage(options: StudentListOptions = {}): Promise
 export async function listStudents(search?: string): Promise<StudentListItem[]> {
   const page = await listStudentPage({ search, limit: 50, offset: 0 });
   return page.items;
+}
+
+/** Everyone on the register with exactly this name, ignoring capitals, accents and the order of the words. */
+export async function peopleNamed(fullName: string): Promise<StudentListItem[]> {
+  const words = (name: string) => name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).sort().join(" ");
+  const longest = fullName.trim().split(/\s+/).sort((left, right) => right.length - left.length)[0] ?? "";
+  if (longest.length < 2) return [];
+  const page = await listStudentPage({ search: longest, limit: 200, offset: 0 });
+  return page.items.filter((student) => words(student.full_name) === words(fullName)).slice(0, 5);
+}
+
+/** Gives an email to somebody who has none. The server refuses it when there already is one. */
+export async function addStudentEmail(studentId: string, email: string): Promise<{ id: string; email: string }> {
+  const res = await apiFetchWithAuth<ApiEnvelope<{ id: string; email: string }>>(`/students/${studentId}/email`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email }),
+  });
+  if (!res.success) throw new Error(res.error?.message || "The email could not be saved.");
+  return res.data;
 }
 
 export async function getStudent(studentId: string): Promise<Student> {

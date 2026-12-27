@@ -553,12 +553,12 @@ def _email_delivery_counts(db: Session) -> dict:
 
     rows = (
         db.query(EmailOutbox.status, func.count(EmailOutbox.id))
-        .filter(EmailOutbox.status.in_(("pending", "failed")))
+        .filter(EmailOutbox.status.in_(("pending", "failed", "not_sent")))
         .group_by(EmailOutbox.status)
         .all()
     )
     counts = {status: int(n) for status, n in rows}
-    return {"pending": counts.get("pending", 0), "failed": counts.get("failed", 0)}
+    return {status: counts.get(status, 0) for status in ("pending", "failed", "not_sent")}
 
 
 @router.get("/institutions/analytics")

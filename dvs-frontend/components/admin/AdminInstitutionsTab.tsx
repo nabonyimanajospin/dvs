@@ -151,7 +151,7 @@ export default function AdminInstitutionsTab({
   return (
     <div className="card">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <PageHeader title={copy.title} subtitle={copy.subtitle} />
+        <PageHeader as="h2" title={copy.title} subtitle={copy.subtitle} />
         {institutions.length > 0 && (
           <span className="badge badge-slate shrink-0">{shown.length === institutions.length ? institutions.length : `${shown.length} of ${institutions.length}`}</span>
         )}

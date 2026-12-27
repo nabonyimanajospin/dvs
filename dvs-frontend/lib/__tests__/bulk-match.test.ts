@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CertificateProposal, CertificateStudent } from "../services/documents";
 import {
+  afterRegistration,
   alreadyRegistered,
   assignInOrder,
   blankFiles,
@@ -13,7 +14,9 @@ import {
   keepFirst,
   leaveOut,
   leaveOutPending,
+  peopleWithoutAccess,
   putBack,
+  rematchPending,
   setPerson,
   setType,
   sharedWith,
@@ -42,6 +45,7 @@ function proposal(filename: string, decision: string, studentNumber: string | nu
 }
 
 const people: CertificateStudent[] = ["A1", "B2", "C3"].map((number) => ({
+  id: `id-${number}`,
   student_number: number,
   full_name: `Person ${number}`,
   email: null,
@@ -223,5 +227,47 @@ describe("files that are already registered", () => {
     expect(items[1].status).toBe("left-out");
     expect(alreadyRegistered(items).map((item) => item.proposal.existing_document_id)).toEqual(["AUCA-CRT-2026-ABC"]);
     expect(putBack(items, "old.pdf")).toBe(items);
+  });
+});
+
+describe("people who could not open their document", () => {
+  const items = itemsFromProposals([proposal("a.pdf", "matched", "A1"), proposal("b.pdf", "matched", "B2"), proposal("c.pdf", "blank")]);
+  const register = people.map((person) => (person.student_number === "A1" ? { ...person, email: "a@example.com" } : person));
+
+  it("names only people in the batch without an email or a PIN", () => {
+    expect(peopleWithoutAccess(items, register, []).map((person) => person.student_number)).toEqual(["B2"]);
+    expect(peopleWithoutAccess(items, register, ["B2"])).toEqual([]);
+    expect(peopleWithoutAccess(leaveOut(items, "b.pdf"), register, [])).toEqual([]);
+  });
+
+  it("asks the server for a PIN only for the people chosen", () => {
+    expect(buildAssignments(items, "top_left", null, ["B2"]).map((row) => row.create_pin)).toEqual([undefined, true]);
+  });
+});
+
+describe("rematchPending", () => {
+  it("fills only the files that still wait, and never gives one person the same type twice", () => {
+    let items = itemsFromProposals([proposal("a.pdf", "blank"), proposal("b.pdf", "unmatched"), proposal("c.pdf", "unmatched"), proposal("d.pdf", "blank")]);
+    items = leaveOut(setPerson(items, "a.pdf", "A1", "CRT"), "d.pdf");
+    const next = rematchPending(items, [
+      proposal("a.pdf", "matched", "C3"), proposal("b.pdf", "matched", "B2"), proposal("c.pdf", "matched", "A1"), proposal("d.pdf", "matched", "C3"),
+    ]);
+    expect(next.map((item) => [item.status, item.studentNumber])).toEqual([["kept", "A1"], ["kept", "B2"], ["pending", null], ["left-out", null]]);
+  });
+});
+
+describe("afterRegistration", () => {
+  it("never sends an issued document again and puts a failed one back with its reason", () => {
+    const items = itemsFromProposals([proposal("a.pdf", "matched", "A1"), proposal("b.pdf", "matched", "B2"), proposal("c.pdf", "duplicate-file")]);
+    const row = { holder_name: "Person A1", document_type: "CRT", department: "", issue_year: 2026, grade_class: null, qr_public_url: null, status: "active" };
+    const next = afterRegistration(items, ["a.pdf", "b.pdf"], {
+      registered: [{ ...row, row: 1, public_document_id: "X-CRT-2026-1" }],
+      failed: [{ row: 2, error: "This PDF is blank." }],
+    });
+    expect(next.map((item) => item.status)).toEqual(["left-out", "pending", "left-out"]);
+    expect(next[0].proposal.existing_document_id).toBe("X-CRT-2026-1");
+    expect(putBack(next, "a.pdf")).toBe(next);
+    expect(next[1].proposal.reason).toContain("blank");
+    expect(buildAssignments(next, "top_left")).toEqual([]);
   });
 });

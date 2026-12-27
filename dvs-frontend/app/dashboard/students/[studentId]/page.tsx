@@ -204,7 +204,6 @@ export default function StudentDetailPage({ params }: { params: Promise<{ studen
             subtitle={`Student ID: ${profile.student_number} · ${profile.program || "General Student"} · ${profile.department || "N/A"}`}
             action={
               <div className="flex flex-wrap items-center gap-2">
-                <Link href="/dashboard/students" className="btn btn-outline text-xs">← Students List</Link>
                 {canWrite && (
                   <>
                     <button
@@ -258,8 +257,8 @@ export default function StudentDetailPage({ params }: { params: Promise<{ studen
                 </div>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="mb-1 block text-sm font-medium text-slate-900">Level</label>
-                    <select className="input" value={form.level} onChange={(e) => setF("level", e.target.value)}>
+                    <label htmlFor="field-level" className="mb-1 block text-sm font-medium text-slate-900">Level</label>
+                    <select id="field-level" className="input" value={form.level} onChange={(e) => setF("level", e.target.value)}>
                       <option value="">Select level (optional)</option>
                       {LEVELS.map((l) => <option key={l} value={l}>{l}</option>)}
                     </select>
@@ -275,8 +274,8 @@ export default function StudentDetailPage({ params }: { params: Promise<{ studen
                   <TextField label="Phone" value={form.phone} onChange={(v) => setF("phone", v)} placeholder="Optional" />
                 </div>
                 <div>
-                  <label className="mb-1 block text-sm font-medium text-slate-900">Date of Birth</label>
-                  <input type="date" className="input max-w-xs" value={form.date_of_birth} onChange={(e) => setF("date_of_birth", e.target.value)} />
+                  <label htmlFor="field-date-of-birth" className="mb-1 block text-sm font-medium text-slate-900">Date of Birth</label>
+                  <input id="field-date-of-birth" type="date" className="input max-w-xs" value={form.date_of_birth} onChange={(e) => setF("date_of_birth", e.target.value)} />
                 </div>
                 <div className="flex justify-end pt-2">
                   <SubmitButton label="Save Changes" loadingLabel="Saving..." isLoading={saving} />
@@ -449,8 +448,8 @@ export default function StudentDetailPage({ params }: { params: Promise<{ studen
                   </p>
                 ) : (
                   <div>
-                    <label className="mb-1 block text-sm font-medium text-slate-900">Select Document</label>
-                    <select
+                    <label htmlFor="field-select-document" className="mb-1 block text-sm font-medium text-slate-900">Select Document</label>
+                    <select id="field-select-document"
                       className="input"
                       value={selectedDocIdToLink}
                       onChange={(e) => setSelectedDocIdToLink(e.target.value)}

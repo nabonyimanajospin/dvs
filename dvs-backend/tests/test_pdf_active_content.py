@@ -70,6 +70,13 @@ def test_a_web_link_is_fine():
     assert find_active_content(_open(pdf)) is None
 
 
+def _add_document_script(writer):
+    """The document-level script (/Names /JavaScript) that a reader runs when the file opens."""
+    script = writer._add_object(_action("/JavaScript", JS=TextStringObject("app.alert(1)")))
+    tree = DictionaryObject({NameObject("/Names"): ArrayObject([TextStringObject("s"), script])})
+    writer._root_object[NameObject("/Names")] = DictionaryObject({NameObject("/JavaScript"): tree})
+
+
 def test_a_jump_to_a_page_on_open_is_fine():
     writer = _writer()
     writer._root_object[NameObject("/OpenAction")] = _action("/GoTo", D=ArrayObject([writer.pages[0].indirect_reference, NameObject("/Fit")]))
@@ -80,7 +87,7 @@ def test_a_jump_to_a_page_on_open_is_fine():
 
 def test_document_javascript_is_found():
     writer = _writer()
-    writer.add_js("app.alert('hello');")
+    _add_document_script(writer)
     assert find_active_content(_open(_bytes(writer))) is not None
 
 
@@ -133,7 +140,7 @@ def test_a_page_open_script_is_found():
 
 def test_the_sandbox_parse_rejects_it_with_a_plain_message():
     writer = _writer()
-    writer.add_js("app.alert(1)")
+    _add_document_script(writer)
     result = upload_validation._pdf_parse_task(_bytes(writer))
     assert result["ok"] is False and "scripts" in result["error"].lower()
     assert upload_validation._pdf_parse_task(_plain_pdf())["ok"] is True
@@ -143,7 +150,7 @@ def test_the_inline_fallback_rejects_it_too():
     from fastapi import HTTPException
 
     writer = _writer()
-    writer.add_js("app.alert(1)")
+    _add_document_script(writer)
     with pytest.raises(HTTPException) as refused:
         upload_validation._validate_inline(_bytes(writer))
     assert refused.value.status_code == 422
@@ -152,7 +159,7 @@ def test_the_inline_fallback_rejects_it_too():
 
 def test_a_batch_file_with_a_script_is_flagged_while_it_is_read():
     writer = _writer()
-    writer.add_js("app.alert(1)")
+    _add_document_script(writer)
     reading = _read_one_pdf(_bytes(writer))
     assert reading["ok"] is False and reading["text_status"] == "unreadable" and "scripts" in reading["reason"].lower()
     assert _read_one_pdf(_plain_pdf())["text_status"] == "readable"

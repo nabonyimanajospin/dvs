@@ -76,6 +76,7 @@ def test_create_document_cleans_up_storage_on_commit_failure():
                 db=mock_db,
                 actor=actor,
                 holder_name="Student One",
+                holder_email="one@example.com",
                 document_type="DEG",
                 department="Computer Science",
                 issue_year=2025,

@@ -37,6 +37,10 @@ const nextConfig = {
     NEXT_PUBLIC_API_BASE_URL: process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1",
   },
 
+  // Forwarding to the backend stops after 30 seconds by default, which cut off large uploads and big batches.
+  // Ten minutes, like the browser (lib/api.ts) and the production proxy (infra/nginx/nginx.conf).
+  experimental: { proxyTimeout: 600_000 },
+
   // Same-origin /api/v1 → backend. Login cookies stay on the page host
   // (fixes Windows localhost vs 127.0.0.1 session bounce after sign-in).
   async rewrites() {

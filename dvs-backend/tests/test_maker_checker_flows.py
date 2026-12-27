@@ -169,6 +169,7 @@ def test_registrar_document_gets_pending_approval_status():
             holder_name="Jean Pierre", document_type="DEG",
             department="Computer Science", issue_year=2026,
             grade_class="First Class", source_file=_mock_pdf_upload(),
+            holder_email="holder@example.com",
         )
 
     assert doc.status == DocumentStatus.pending_approval
@@ -196,6 +197,7 @@ def test_admin_document_gets_active_status_and_signature():
             holder_name="Marie Claire", document_type="DEG",
             department="Data Science", issue_year=2026,
             grade_class=None, source_file=_mock_pdf_upload(),
+            holder_email="holder@example.com",
         )
 
     assert doc.status == DocumentStatus.active
@@ -284,6 +286,7 @@ def test_html_injection_in_holder_name_is_stripped():
             holder_name="<b>Jean Pierre</b>", document_type="DEG",
             department="<span>CS</span>", issue_year=2026,
             grade_class="<script>alert(1)</script>", source_file=_mock_pdf_upload(),
+            holder_email="holder@example.com",
         )
 
     assert "<" not in doc.holder_name

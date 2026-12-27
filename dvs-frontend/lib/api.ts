@@ -4,6 +4,7 @@ import {
   httpStatusUserMessage,
   NETWORK_UNAVAILABLE_MESSAGE,
   REQUEST_TIMEOUT_MESSAGE,
+  UPLOAD_TIMEOUT_MESSAGE,
 } from "@/lib/user-facing-errors";
 
 const DEFAULT_API_BASE =
@@ -11,7 +12,7 @@ const DEFAULT_API_BASE =
 
 /**
  * In the browser, call same-origin `/api/v1` (Next.js rewrites to the backend).
- * Auth cookies then stay on the page host, so middleware can see them after login
+ * Auth cookies then stay on the page host, so proxy.ts can see them after login
  * (fixes localhost vs 127.0.0.1 bounce back to the sign-in form).
  */
 export function resolveApiBase(): string {
@@ -44,6 +45,9 @@ export const API_BASE = DEFAULT_API_BASE;
 export const BACKEND_ORIGIN = DEFAULT_API_BASE.replace(/\/api\/v\d+$/, "");
 
 const REQUEST_TIMEOUT_MS = 25_000;
+// Sending a class of scans over a slow connection, or issuing 200 documents, takes minutes. Giving up early would
+// show a failure while the server finishes the work.
+const LONG_REQUEST_TIMEOUT_MS = 10 * 60_000;
 
 export class ApiError extends Error {
   constructor(message: string, public readonly status: number) {
@@ -54,7 +58,8 @@ export class ApiError extends Error {
 
 async function fetchWithTimeout(url: string, init?: RequestInit): Promise<Response> {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const long = init?.body instanceof FormData || /\/batches\/[^/]+\/register$/.test(url);
+  const timeoutId = setTimeout(() => controller.abort(), long ? LONG_REQUEST_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
   const onAbort = () => controller.abort();
 
   if (init?.signal) {
@@ -70,7 +75,7 @@ async function fetchWithTimeout(url: string, init?: RequestInit): Promise<Respon
   } catch (err) {
     if (err instanceof Error && err.name === "AbortError") {
       if (init?.signal?.aborted) throw err;
-      throw new Error(REQUEST_TIMEOUT_MESSAGE);
+      throw new Error(long ? UPLOAD_TIMEOUT_MESSAGE : REQUEST_TIMEOUT_MESSAGE);
     }
     throw err;
   } finally {
@@ -148,7 +153,7 @@ function _buildHeaders(init: RequestInit | undefined, method: string, path: stri
 
 function rethrowFetchError(err: unknown): never {
   if (err instanceof Error && err.name === "AbortError") throw err;
-  if (err instanceof Error && err.message === REQUEST_TIMEOUT_MESSAGE) {
+  if (err instanceof Error && (err.message === REQUEST_TIMEOUT_MESSAGE || err.message === UPLOAD_TIMEOUT_MESSAGE)) {
     throw err;
   }
   if (typeof window !== "undefined") {

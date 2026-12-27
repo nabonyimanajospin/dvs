@@ -34,6 +34,9 @@ _RETRY_DELAYS: dict[int, timedelta] = {
 }
 _MAX_ATTEMPTS = 3
 
+# The final status of an email that had no mail server to go to. Different from "sent" and from "failed".
+NOT_SENT = "not_sent"
+
 
 def _now_utc() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)  # store naive UTC (matches DB)
@@ -51,6 +54,9 @@ def queue_transactional_email(
     Must be called within an open DB transaction — the outbox row is committed
     atomically with the business operation that triggered it, so no email is
     ever lost due to a subsequent rollback.
+
+    The body is stored as readable text, so it must never hold a one-time code, PIN, reset link or password.
+    Send those with ``dispatch_email_async`` instead.
     """
     outbox_entry = EmailOutbox(
         recipient=recipient.strip().lower(),
@@ -140,12 +146,17 @@ def process_pending_outbox_emails(db: Session, limit: int = 50) -> int:
         next_attempt = entry.attempts + 1
         try:
             entry.attempts = next_attempt
-            _send_email(to=entry.recipient, subject=entry.subject, body=entry.body)
-            entry.status = "sent"
-            entry.sent_at = _now_utc()
+            delivered = _send_email(to=entry.recipient, subject=entry.subject, body=entry.body)
             entry.next_retry_at = None
-            dispatched_count += 1
-            logger.info("Outbox: sent email id=%s to=%s", entry.id, entry.recipient)
+            if delivered is False:
+                # No mail server is set up. Say so, and do not retry: sending old news weeks later would only confuse.
+                entry.status = NOT_SENT
+                entry.error_message = "Not sent: no mail server is set up (SMTP_HOST, SMTP_USER and SMTP_PASSWORD)."
+            else:
+                entry.status = "sent"
+                entry.sent_at = _now_utc()
+                dispatched_count += 1
+                logger.info("Outbox: sent email id=%s to=%s", entry.id, entry.recipient)
         except Exception as exc:
             logger.warning(
                 "Outbox: failed to deliver id=%s (attempt %d/%d): %s",

@@ -1,6 +1,8 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
+import { isTranslatedPage } from "@/lib/i18n/translated-pages";
 import { LANGUAGES, translate, type Lang, type MessageKey } from "@/lib/i18n/messages";
 
 // The choice lasts for this browser tab only (sessionStorage): a new visit always starts in English.
@@ -24,7 +26,8 @@ function isLang(value: unknown): value is Lang {
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
   // The server always renders English; a tab that switched earlier switches back right after the page loads.
-  const [lang, setLangState] = useState<Lang>("en");
+  const [chosen, setLangState] = useState<Lang>("en");
+  const lang = isTranslatedPage(usePathname() ?? "") ? chosen : "en";
 
   useEffect(() => {
     try {

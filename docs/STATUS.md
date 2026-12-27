@@ -4,9 +4,37 @@ This is the one place that says what has been proven. It deliberately has no per
 An item moves to "Proven" only when someone ran it and wrote down the date and result.
 Older audits and readiness reports were removed on 2026-11-07; they remain in the git history.
 
-Last reviewed: 2026-11-07
+Last reviewed: 2026-12-27. Everything in the first table was run on that day, on one laptop (Windows 11, 8 GB, no Docker), on branch `feature/production-readiness`.
 
-## Proven
+## Proven on 2026-12-27
+| Item | Evidence |
+|------|----------|
+| Backend tests on a real PostgreSQL 16 | 1446 unit tests and 153 integration tests pass; 87% line coverage (CI floor 75%). Lint passes; `alembic check` finds no difference |
+| Frontend | 161 unit tests, lint, types and the production build pass |
+| Browser tests against the production build, desktop and phone | All 194 pass and 20 are skipped by design. None needed a retry |
+| Public checks show only masked details | For verified, revoked, replaced, expired and disputed results, the answer has no full name, grade or PDF until a one-time code or PIN is given (`tests/test_public_details_are_masked.py`). A new document needs a holder email or a PIN. An old one with neither still verifies, with its signature and PDF unchanged |
+| Checkers' internet addresses | Not sent to holders; the same test file proves it |
+| Uploading documents and matching them to people | Used with real files, on a PC and at phone size, in **Match certificates** and **Saved batch**: a new person, two people with one name, a misspelled name, a photo, a damaged file and a person without an email. Each run issued the 7 good documents and left out the damaged one. 200 documents through the website: 14.8 s to match (all 200 to the right person), 50.4 s to issue, none failed. Not yet tried by institution staff, on a slow connection or on a production server |
+| Whole business journey and the two security scripts | `e2e_business_flow.py` and `security_probe.py` pass against a running copy |
+| Known-vulnerable packages | The CI command for Python reports nothing beyond the accepted items below; `npm audit --omit=dev` reports 0 |
+| Backup and restore, on this PC | Encrypted backup made and uploaded to a local S3 test server in 52 s, then restored into a new, empty PostgreSQL from that copy alone: 20 of 20 documents verify, 20 of 20 PDFs open, staff can sign in, the audit chain is whole. Details: [BACKUP-RESTORE-DRILL.md](BACKUP-RESTORE-DRILL.md) |
+| Alerts | Redis, file storage, a stuck email and an old backup were each broken and repaired: each gave one alert and one "Fixed" message, to a local test address |
+| nginx with a domain from one setting | nginx 1.28 started with an invented domain: certificate proof file, redirect to HTTPS, website, API, sign-in limit. `docker compose config` accepts the filled example file |
+| French and Kinyarwanda | Public pages, sign-in and the holder portal. The Kinyarwanda has not been read by a native speaker |
+
+### Speed on the laptop (not a production result)
+The request limit was lifted on a throwaway copy, so every request did real work.
+
+| Measured | Result | Budget |
+|----------|--------|--------|
+| Verify by ID, one person | 95th percentile 32 ms | 300 ms: met |
+| Verify by ID, 10 people at once | 45.5 requests/s, median 172 ms, 95th percentile 516 ms | 300 ms: **not met on this laptop** |
+| Sign-in | median 198 ms, slowest 520 ms | none set |
+| 100 documents | 11.9 s to read and match, 34.8 s to sign and issue | none set |
+
+The older figures (47 requests/s, 95th percentile 530 to 560 ms) are withdrawn: the script counted requests refused by the limit as fast answers.
+
+## Proven earlier
 | Item | Evidence |
 |------|----------|
 | Lint (`ruff check app`) | passes, 2026-11-07 |
@@ -16,7 +44,6 @@ Last reviewed: 2026-11-07
 | Browser specs, desktop and phone | 2026-10-27, against the dev server on a slow PC: 104 passed, 15 skipped by design (desktop-only checks on phone). Three failed on the first run: one was a real, expected change (the admin sidebar gained an item; test updated) and two passed when rerun alone (slow dev server). CI runs the same specs against a production build with retries |
 | Production images build and the stack is checked in CI | `stack-smoke` job starts the production Docker Compose stack and runs `scripts/stack_smoke_test.py` (new 2026-10-21; confirm green on GitHub). Found and fixed on the way: the backend image lacked the `scripts` folder its own start-up needs, MinIO's health check used a tool the image may not have, and the backend trusted forwarded headers from any address |
 | Audit trail cut-off detection and no duplicate background jobs | Daily anchor check (`app/services/audit_anchor.py`) and a database lock per job (`scheduler.py`), covered by `tests/test_audit_anchor.py` and `tests/test_scheduler_lock.py`, 2026-10-21. On the dev database it reports an old break at audit entry 94 (written 22 September, when hashing changed), not something new |
-| Known-vulnerable dependencies | `pip-audit` and `npm audit --omit=dev` clean on 2026-10-21 apart from the one accepted item below; CI repeats both on every push |
 
 | Institution decision emails survive a mail outage | Approve, reject, request-info, suspend and reactivate queue their email in the same transaction as the decision; the outbox retries 3 times; SMTP has a 15 s timeout; tests in `tests/test_institution_emails.py`, 2026-10-21 |
 | Super-admin MFA recovery | Ten single-use recovery codes at enrolment, accepted at the second step, audited, plus the break-glass script and [BREAK_GLASS.md](BREAK_GLASS.md); covered by `tests/test_mfa.py` and `tests/test_break_glass.py` |
@@ -31,37 +58,35 @@ Last reviewed: 2026-11-07
 
 ## Accepted risk
 - **python-jose PYSEC-2026-4298** (no fixed release). It needs an asymmetric public key used as an HMAC secret with no algorithm restriction. DDVS verifies every token with one fixed algorithm and the server secret (`app/core/security.py`), so it is not exploitable here. It is ignored by ID in CI with that reason written next to it. Re-check when a fixed release appears or if python-jose is replaced.
+- **Pillow CVE-2026-137940** (no fixed release). It crashes a program that divides pixels with `PIL.ImageMath`. DDVS never uses that and opens only JPEG, PNG and WEBP. Ignored by ID in CI.
+- **ecdsa PYSEC-2026-1325 / CVE-2024-23342** (its authors plan no fix). A timing weakness when *signing* with ECDSA keys. The package is only installed because python-jose asks for it; DDVS signs documents with Ed25519 and does not load it. The CI audit does not show it, because it reads only the packages named in `requirements.txt`.
 
 ## Not yet proven
 | Item | What proves it |
 |------|----------------|
-| CI green on GitHub for the 2026-10-27 changes | Read the run for the latest commit on main. The repository is private-to-public and CI cannot be read from the development machine |
-| Alerts reaching a real person | Set `ALERT_EMAIL` and `ALERT_WEBHOOK_URL` on the server, stop Redis for a minute, and confirm both the alert and the "Fixed" message arrive (steps in [MONITORING.md](MONITORING.md)). Also create the external uptime checks |
+| CI green on GitHub for this branch | Push the branch and read the run. Nothing was pushed, so CI has not seen these changes |
+| Alerts reaching a real person | Set `ALERT_EMAIL` and `ALERT_WEBHOOK_URL` on the server, stop Redis for a minute, and confirm both messages arrive (steps in [MONITORING.md](MONITORING.md)). Also create the external uptime checks |
 | The backup reporting to the System screen | Run `infra/backup/backup.sh` with `DDVS_API_URL` and `METRICS_TOKEN` set on the real server and confirm the System screen shows it |
 | Scheduled report emails, access keys and the new screens under real use | Tested in code; never used with a real mail provider or real users |
-| Production compose on a real host with a real domain and TLS | Deploy to a Linux host with a test domain; note what broke (the compose stack itself is checked in CI without TLS) |
-| Backup and restore | Run `infra/backup/backup.sh` then `restore_drill.sh`; record time and result in `docs/BACKUP-RESTORE-DRILL.md` |
-| Load (local baseline only) | On this PC, 10 users at a time for 20 s gave about 47 requests/s, 0 errors, median 79-93 ms, 95th percentile 530-560 ms: not representative (low memory, dev setup). Run `scripts/verify_load.py` against staging (budget: verify by ID p95 under 300 ms; the script exits 1 when missed). Login and 100-document batch still need their own runs. The older `load_test.py` and `locustfile.py` are not real load tests (in-process, wrong endpoint, demo users that do not exist) |
+| The production stack, a real domain and HTTPS | Deploy to a Linux host by following [DEPLOYMENT.md](../DEPLOYMENT.md) and note what broke. The stack was not started on this PC (no Docker) |
+| Backup and restore on the real server | Repeat the drill with a real bucket, including its deletion lock (Object Lock), and record the time in `docs/BACKUP-RESTORE-DRILL.md` |
+| Speed on a real server | Run `scripts/verify_load.py` and `scripts/measure_speed.py` against staging (budget: verify by ID, 95th percentile under 300 ms) |
 | Super-admin MFA requirement on a real instance | Built and tested (2026-10-21): `REQUIRE_SUPER_ADMIN_MFA`, on by default in the production stack, never locks anyone out. Still to do: rehearse recovery codes and `--reset-mfa` once on the real server |
-| Emails that still go out directly | Done 2026-11-08 for the revoked and disputed notices, pending-approval (single and bulk), registration received and the three support emails: they are queued on the outbox and retried, and every value they show is escaped (`tests/test_email_outbox_moves.py`). Sent directly on purpose: one-time codes, password-reset links and welcome emails with a temporary password (they would otherwise sit readable in `email_outbox`, and the person can ask again), and rate-limiter security alerts, which run outside a database session |
+| Codes, reset links and welcome emails | Sent directly and never stored, on purpose: they would sit readable in the email queue, and the person can ask again (`tests/test_secret_emails_stay_out_of_database.py`). Everything else is queued and retried. Not yet used with a real mail provider |
 | Real email delivery | Staging click-through with a real SMTP account |
+| Card payment | Tested with stand-ins and a real signature check, never with a real Stripe key. It is switched off |
+| An outside security test and a pilot | See [PILOT-PLAN.md](PILOT-PLAN.md) |
 
 ## Known operating limits
-- Background jobs run inside the web process, but each takes a database lock, so a second backend copy skips a job that another copy is running. One instance is still the simple, recommended setup. The scheduler and background threads run inside the web process, so a second instance would run jobs twice.
+- Background jobs run inside the web process, but each takes a database lock, so a second backend copy skips a job that another copy is running. One instance is still the simple, recommended setup.
 
-## Next steps and open decisions (2026-10-28)
-Ordered by what moves production readiness most.
-
-1. **A real server, a domain and HTTPS.** The nginx config still has `verify.rw` fixed in it and needs to read the domain from a setting. Then deploy to a small Linux host, and read the first-deploy problems out loud.
-2. **Real services:** an email provider, an S3 bucket, and a Google client ID if Google sign-in is wanted (see [DEPLOYMENT.md](../DEPLOYMENT.md)).
-3. **Speed, measured on that server.** Run `scripts/verify_load.py` against staging (budget: verify by ID, 95th percentile under 300 ms). Known slower spots from the 400,000-row measurements: the institution audit-trail count (about 100 to 280 ms at 150,000 entries) and the platform statistics, which scan but are cached. Login and a 100-document batch each still need their own run. The local numbers in this file are from a low-memory PC and are not representative.
-4. **An outside security scan** (OWASP ZAP baseline) against staging, and a restore drill from a real backup.
-5. **Prove the alerts:** stop Redis for a minute and confirm the alert and the "Fixed" message reach a real phone or inbox ([MONITORING.md](MONITORING.md)); create the external uptime checks.
-6. **Kinyarwanda and French** (English is done; Kinyarwanda needs a native reviewer).
+## Next steps and open decisions (2026-12-27)
+Almost everything left needs the owner: a server and domain, an email provider, a backup bucket, legal review, a native Kinyarwanda reader, a pilot and an outside security test. The list, in order, is in [OWNER-ACTIONS.md](OWNER-ACTIONS.md).
 
 Decisions waiting for the project owner:
+* How long personal data is kept ([DATA-RETENTION.md](DATA-RETENTION.md)) and one source of truth for billing ([BILLING-SOURCE-OF-TRUTH.md](BILLING-SOURCE-OF-TRUTH.md)).
 * A warning at registration when the typed name differs a lot from the linked person's name (three AUCA test documents carry a different printed name from their holder's record).
-* A "hashes only" storage mode for institutions that keep their own files (see DEPLOYMENT.md, section 5E).
+* A "hashes only" storage mode for institutions that keep their own files (see DEPLOYMENT.md, section 11).
 * Moving the lists of known weaknesses (this file, `KNOWN_ISSUES.md`, the audit documents) out of the public repository, if it stays public.
 
 ## Outside review, 2026-10-28

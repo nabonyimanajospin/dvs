@@ -32,6 +32,7 @@ class Session:
     def __init__(self, base: str):
         self.base = base.rstrip("/")
         self.cookies: dict[str, str] = {}
+        self.timeout = 60
 
     def request(self, method: str, path: str, *, json_body=None, form=None, files=None, raw=None, headers=None):
         url = f"{self.base}{path}"
@@ -57,7 +58,7 @@ class Session:
             hdrs["X-CSRF-Token"] = urllib.parse.unquote(self.cookies["csrf_token"])
         req = urllib.request.Request(url, data=data, method=method, headers=hdrs)
         try:
-            with urllib.request.urlopen(req, timeout=60) as response:
+            with urllib.request.urlopen(req, timeout=self.timeout) as response:
                 status, body, rheaders = response.status, response.read(), response.headers
         except urllib.error.HTTPError as error:
             status, body, rheaders = error.code, error.read(), error.headers
@@ -177,6 +178,7 @@ def main() -> int:
     pdf = certificate_pdf(holder)
     status, body, _ = inst.json("POST", "/documents", form={
         "holder_name": holder, "document_type": "CRT", "department": "Technology", "issue_year": str(time.gmtime().tm_year),
+        "holder_email": "holder@example.com",
     }, files={"source_file": ("certificate.pdf", pdf, "application/pdf")})
     document = data(body)
     document_id = document.get("public_document_id")
@@ -186,6 +188,7 @@ def main() -> int:
     # 5. Anyone can verify it, by its ID and by the file.
     status, body, _ = public.json("GET", f"/verification/{urllib.parse.quote(document_id, safe='')}")
     check("verification by ID says it is genuine", status == 200 and data(body).get("status") == "VERIFIED", f"HTTP {status} status={data(body).get('status')}")
+    check("a stranger sees neither the full name nor the PDF", data(body).get("details_locked") is True and holder not in json.dumps(body, ensure_ascii=False) and not data(body).get("stamped_pdf_url"), str(data(body).get("holder_name")))
 
     status, stamped, headers = inst.request("GET", f"/documents/{urllib.parse.quote(document_id, safe='')}/download")
     check("the stamped certificate (with its QR code) downloads as a PDF", status == 200 and stamped[:5] == b"%PDF-" and len(stamped) > len(pdf), f"HTTP {status} {len(stamped)} bytes")

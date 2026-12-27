@@ -54,7 +54,7 @@ def grant_admin_delegation(
     if grantee.role not in {UserRole.registrar, UserRole.auditor}:
         raise HTTPException(status_code=400, detail="Temporary admin access can only be granted to registrars or auditors")
 
-    expires = expires_at.replace(tzinfo=None) if expires_at.tzinfo else expires_at
+    expires = expires_at.astimezone(timezone.utc).replace(tzinfo=None) if expires_at.tzinfo else expires_at
     now = _now()
     if expires <= now:
         raise HTTPException(status_code=400, detail="Expiry must be in the future")

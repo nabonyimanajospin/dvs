@@ -28,6 +28,13 @@ def test_sign_in_and_student_code_limits_leave_room_for_a_whole_campus_behind_on
     assert _rate_per_minute("otp") >= 20
 
 
+def test_reading_pages_does_not_use_up_the_strict_sign_in_limit():
+    """The website asks /auth/me on every page; only the addresses where something can be guessed are strict."""
+    general = re.findall(r"location ~ \^/api/v1/auth/\(([a-z|]+)\)\$ \{\s+limit_req zone=api ", NGINX)
+    assert general == ["me|refresh|logout"] * 2  # the main address and the api. address
+    assert NGINX.count("location /api/v1/auth/ {\n        limit_req zone=auth ") == 2
+
+
 def test_the_api_container_is_not_reachable_except_through_the_proxy():
     backend = re.search(r"\n  backend:\n(.*?)\n  [a-z]+:\n", COMPOSE, re.S)
     assert backend, "backend service not found in docker-compose.prod.yml"

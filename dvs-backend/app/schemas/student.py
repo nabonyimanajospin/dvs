@@ -157,6 +157,8 @@ class StudentListItem(BaseModel):
     level: str | None
     enrollment_year: int | None
     graduation_year: int | None
+    # Whether a one-time code can reach this person; registration asks for a PIN when it cannot.
+    has_email: bool = False
     created_at: datetime
 
 

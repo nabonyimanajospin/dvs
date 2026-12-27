@@ -162,15 +162,15 @@ def test_a_custom_id_may_not_have_empty_or_dot_segments(db, bad_id):
 
 
 def test_a_custom_id_may_not_start_with_another_institutions_code(db):
-    real = _institution(db, "RTB")
+    real = _institution(db, "DTC")
     impostor = _institution(db, "EVIL")
-    for borrowed in ("RTB-DIP-2026-000001", "rtb/2026/1", "RTB_77"):
+    for borrowed in ("DTC-DIP-2026-000001", "dtc/2026/1", "DTC_77"):
         with pytest.raises(HTTPException) as refused:
             _resolve_public_document_id(db, _actor_of(impostor), "DIP", 2026, borrowed)
         assert refused.value.status_code == 422
         assert "another institution" in refused.value.detail.lower()
     # The institution itself may of course use its own code.
-    assert _resolve_public_document_id(db, _actor_of(real), "DIP", 2026, "RTB-DIP-2026-000001") == "RTB-DIP-2026-000001"
+    assert _resolve_public_document_id(db, _actor_of(real), "DIP", 2026, "DTC-DIP-2026-000001") == "DTC-DIP-2026-000001"
 
 
 def test_ordinary_custom_ids_with_slashes_still_work(db):

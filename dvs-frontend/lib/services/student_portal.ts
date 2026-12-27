@@ -125,6 +125,15 @@ export async function getStudentDocuments(): Promise<StudentDocument[]> {
   return all;
 }
 
+export type StudentCheck = { id: number; document_id: string; outcome: string; checked_at: string };
+
+/** The latest times anyone checked one of the holder's documents. */
+export async function getRecentChecks(limit = 5): Promise<{ total: number; items: StudentCheck[] }> {
+  const res = await apiFetchWithAuth<ApiEnvelope<{ total: number; items: StudentCheck[] }>>(`/student-portal/verifications?limit=${limit}`);
+  if (!res.success) throw new Error(res.error?.message || "Failed to load checks");
+  return res.data;
+}
+
 export async function disputeStudentDocument(publicDocumentId: string): Promise<boolean> {
   const res = await apiFetchWithAuth<ApiEnvelope<{ status: string }>>(`/student-portal/documents/${encodeURIComponent(publicDocumentId)}/dispute`, {
     method: "POST",

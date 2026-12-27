@@ -485,7 +485,9 @@ def revoke_user_delegation(
 def get_institution_settings(
     request: Request,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_compliant_roles(UserRole.institution_admin)),
+    # Everyone at the institution may read these: issuing uses the holder label and the usual QR corner.
+    # Only an institution admin may change them (the PATCH and logo routes).
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar, UserRole.auditor)),
 ):
     from fastapi import HTTPException
 

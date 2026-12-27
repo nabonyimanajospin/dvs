@@ -136,7 +136,7 @@ export default function AdminDisputesTab({
   return (
     <div className="card">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <PageHeader
+        <PageHeader as="h2"
           title="Disputed Documents"
           subtitle="Documents flagged as disputed by holders or verifiers. Reinstate the document, or uphold the revocation, for each case."
         />

@@ -21,7 +21,7 @@ from app.services.outbox_service import (
 from app.services.scheduler import start_scheduler, stop_scheduler
 
 
-def test_queue_and_process_transactional_email(db):
+def test_queue_and_process_transactional_email(db, monkeypatch):
     """Test queuing an email into outbox and successfully processing pending entries."""
     entry = queue_transactional_email(
         db,
@@ -36,6 +36,7 @@ def test_queue_and_process_transactional_email(db):
     assert entry.status == "pending"
     assert entry.attempts == 0
 
+    monkeypatch.setattr("app.services.outbox_service._send_email", lambda **_: True)  # a mail server that accepts it
     processed = process_pending_outbox_emails(db, limit=10)
     assert processed == 1
 

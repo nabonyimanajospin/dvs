@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Plus, UserRound } from "lucide-react";
 import EmptyState from "@/components/EmptyState";
 import PageHeader from "@/components/PageHeader";
@@ -29,13 +29,17 @@ import { showToast } from "@/lib/toast";
 
 const PAGE_SIZE = 50;
 
-const STATUS_FILTERS: { value: "" | DocumentListItem["status"]; label: string }[] = [
+/** Every status, and one filter that is not a status: documents nobody can open yet. */
+type ListFilter = "" | "needs_access" | DocumentListItem["status"];
+
+const STATUS_FILTERS: { value: ListFilter; label: string }[] = [
   { value: "", label: "All statuses" },
   { value: "active", label: "Active" },
   { value: "pending_approval", label: "Pending approval" },
   { value: "revoked", label: "Revoked" },
   { value: "disputed", label: "Disputed" },
   { value: "expired", label: "Expired" },
+  { value: "needs_access", label: "No email or PIN" },
 ];
 
 /** One short, small status per row on a phone; the full badge stays on the desktop table and the detail page. */
@@ -53,7 +57,8 @@ const STATUS_CHIPS = STATUS_FILTERS.map((opt) => ({
   label: opt.value === "" ? "All" : opt.value === "pending_approval" ? "Pending" : opt.label,
 }));
 
-export default function DocumentsPage() {
+function DocumentsList() {
+  const startWithNeedsAccess = useSearchParams().get("show") === "needs-access";
   const { user: currentUser } = useDashboardAuth();
   const router = useRouter();
   const asRows = useListAsRows();
@@ -66,7 +71,7 @@ export default function DocumentsPage() {
   // An admin's revoke is two steps on purpose: the reason, then a plain final warning. A stray click cannot revoke anything.
   const [revokeSure, setRevokeSure] = useState(false);
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"" | DocumentListItem["status"]>("");
+  const [statusFilter, setStatusFilter] = useState<ListFilter>(startWithNeedsAccess ? "needs_access" : "");
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
   const [approving, setApproving] = useState<string | null>(null);
@@ -74,13 +79,14 @@ export default function DocumentsPage() {
   const [rejectTarget, setRejectTarget] = useState<{ id: string; mode: "reject" | "withdraw" } | null>(null);
   const [disputeTarget, setDisputeTarget] = useState<string | null>(null);
 
-  const loadDocuments = useCallback(async (q?: string, newOffset = 0, status?: "" | DocumentListItem["status"]) => {
+  const loadDocuments = useCallback(async (q?: string, newOffset = 0, status?: ListFilter) => {
     setLoading(true);
     setError(null);
     try {
       const page = await listDocumentPage({
         search: q,
-        status: status || undefined,
+        status: status && status !== "needs_access" ? status : undefined,
+        needs_holder_access: status === "needs_access",
         limit: PAGE_SIZE,
         offset: newOffset,
       });
@@ -246,7 +252,6 @@ export default function DocumentsPage() {
           subtitle="Upload, stamp, approve, download, and manage every document your institution protects with DDVS."
           action={
             <div className="flex flex-wrap items-center gap-2">
-              <Link href="/dashboard" className="btn btn-outline text-sm !hidden lg:!inline-flex">← Dashboard</Link>
               <Link href="/dashboard/documents/new" className="btn btn-primary text-sm">
                 <Plus className="h-4 w-4 md:hidden" aria-hidden="true" />
                 <span className="md:hidden">Register</span>
@@ -282,7 +287,7 @@ export default function DocumentsPage() {
             className="input sm:max-w-[200px]"
             aria-label="Filter by status"
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as "" | DocumentListItem["status"])}
+            onChange={(e) => setStatusFilter(e.target.value as ListFilter)}
           >
             {STATUS_FILTERS.map((opt) => (
               <option key={opt.value || "all"} value={opt.value}>{opt.label}</option>
@@ -301,12 +306,16 @@ export default function DocumentsPage() {
         {loading && documents.length === 0 && <div className="mt-6"><TableSkeleton rows={6} /></div>}
 
         {!loading && !error && documents.length === 0 && (
+          statusFilter === "needs_access" ? (
+            <EmptyState title="Nothing to do here" message="Every document has an email or a PIN, so its holder can open it." />
+          ) : (
           <EmptyState
             title="No documents registered yet"
             message="Upload the first certificate or official PDF so DDVS can add its secure stamp, QR code, and verification record."
             actionLabel="Upload Document"
             actionHref="/dashboard/documents/new"
           />
+          )
         )}
 
         {!error && documents.length > 0 && (
@@ -328,7 +337,9 @@ export default function DocumentsPage() {
                   chip={
                     item.revoke_requested
                       ? <ChatChip tone="amber">Revocation requested</ChatChip>
-                      : <ChatChip tone={PHONE_STATUS[item.status].tone}>{PHONE_STATUS[item.status].label}</ChatChip>
+                      : item.needs_holder_access
+                        ? <ChatChip tone="amber">Needs email or PIN</ChatChip>
+                        : <ChatChip tone={PHONE_STATUS[item.status].tone}>{PHONE_STATUS[item.status].label}</ChatChip>
                   }
                   actions={needsDecision(item) ? decisionActions(item) : undefined}
                   menu={[
@@ -395,6 +406,11 @@ export default function DocumentsPage() {
                             Revocation requested
                           </span>
                         )}
+                        {item.needs_holder_access && (
+                          <Link href={documentPageHref(item.public_document_id)} className="tap badge badge-amber" title="The holder cannot open the full details yet. Add an email or a PIN.">
+                            Needs email or PIN
+                          </Link>
+                        )}
                       </div>
                     </td>
                     <td data-label="Registered" className="text-slate-500">{new Date(item.created_at).toLocaleDateString()}</td>
@@ -408,7 +424,7 @@ export default function DocumentsPage() {
                     </td>
                     {hasActionColumn && (
                       <td data-label="">
-                        <div className="flex flex-wrap gap-2">
+                        <div className="flex flex-wrap gap-2 lg:flex-nowrap">
                           {showRevoke(item) && (
                             <button className="btn btn-danger text-xs" type="button" onClick={() => openRevoke(item.public_document_id)}>
                               {isAdmin ? "Revoke" : "Request revocation"}
@@ -534,5 +550,13 @@ export default function DocumentsPage() {
         )}
       </Modal>
     </div>
+  );
+}
+
+export default function DocumentsPage() {
+  return (
+    <Suspense fallback={<div className="container-page"><TableSkeleton rows={6} /></div>}>
+      <DocumentsList />
+    </Suspense>
   );
 }

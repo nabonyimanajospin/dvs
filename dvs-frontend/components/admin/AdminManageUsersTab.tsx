@@ -93,7 +93,7 @@ export default function AdminManageUsersTab({
   return (
     <div className="card">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <PageHeader
+        <PageHeader as="h2"
           title="All Platform Users"
           subtitle="Every user account across all institutions on DDVS."
         />

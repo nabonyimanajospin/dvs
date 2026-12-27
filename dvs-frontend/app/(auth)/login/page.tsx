@@ -13,10 +13,19 @@ import { safeDashboardNextPath } from "@/lib/navigation";
 import { loginSchema } from "@/lib/schemas/auth";
 import { getDefaultRouteForRole, loginUser, getCachedUser, type CurrentUser } from "@/lib/services/auth";
 import { showToast } from "@/lib/toast";
+import { useLanguage } from "@/lib/i18n/LanguageProvider";
+import { knownMessageKey } from "@/lib/i18n/account";
 import GoogleSignInButton from "@/components/auth/GoogleSignInButton";
 import MfaLoginForm from "@/components/auth/MfaLoginForm";
 
+const SESSION_CHECK_WAIT_MS = 1500;
+
 function LoginPageContent() {
+  const { t } = useLanguage();
+  const inMyLanguage = (message: string) => {
+    const key = knownMessageKey(message);
+    return key ? t(key) : message;
+  };
   const router = useRouter();
   const searchParams = useSearchParams();
   const nextPath = safeDashboardNextPath(searchParams.get("next"));
@@ -67,8 +76,12 @@ function LoginPageContent() {
         }),
     );
 
+    // On a slow connection, do not keep the form away: the check goes on, and a valid session still leads on.
+    const showFormAnyway = setTimeout(() => setRestoringSession(false), SESSION_CHECK_WAIT_MS);
+
     return () => {
       cancelled = true;
+      clearTimeout(showFormAnyway);
     };
   }, [router, nextPath]);
 
@@ -81,7 +94,7 @@ function LoginPageContent() {
       for (const issue of parsed.error.issues) {
         const key = issue.path[0];
         if (key === "email" || key === "password") {
-          nextErrors[key] = issue.message;
+          nextErrors[key] = inMyLanguage(issue.message);
         }
       }
       setFieldErrors(nextErrors);
@@ -97,7 +110,7 @@ function LoginPageContent() {
       }
       const user = result.user;
       if (!user) {
-        throw new Error("Login succeeded but your profile could not be loaded. Please try again.");
+        throw new Error(t("login.noProfile"));
       }
       if (user.role === "super_admin") {
         try {
@@ -107,18 +120,18 @@ function LoginPageContent() {
         }
         clearAccessToken();
         notifyAuthStateChanged();
-        const msg = "Please use the administration portal to sign in.";
+        const msg = t("login.useAdminPortal");
         setFormError(msg);
         showToast(msg, "info");
         setLoading(false);
         return;
       }
-      showToast("Signed in successfully.", "success");
+      showToast(t("login.success"), "success");
       notifyAuthStateChanged();
       const target = nextPath ?? getDefaultRouteForRole(user.role);
       router.replace(target);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Login failed";
+      const msg = err instanceof Error ? inMyLanguage(err.message) : t("login.failed");
       setFormError(msg);
       showToast(msg, "error");
       setLoading(false);
@@ -130,7 +143,7 @@ function LoginPageContent() {
     return (
       <div className="flex min-h-[calc(100vh-120px)] items-center justify-center px-4">
         <div className="card w-full max-w-md text-center">
-          <p className="text-slate-700">You are already signed in as <strong>{loggedInUser.email}</strong>.</p>
+          <p className="text-slate-700">{t("login.alreadyIn", { email: loggedInUser.email })}</p>
           <button
             className="btn btn-outline mt-4"
             onClick={async () => {
@@ -140,7 +153,7 @@ function LoginPageContent() {
             }}
             type="button"
           >
-            Sign out
+            {t("login.signOut")}
           </button>
         </div>
       </div>
@@ -152,7 +165,7 @@ function LoginPageContent() {
       <div className="flex min-h-[calc(100vh-120px)] items-center justify-center px-4">
         <div className="card w-full max-w-md">
           <CardSkeleton />
-          <p className="mt-4 text-center text-sm text-slate-500">Checking your session…</p>
+          <p className="mt-4 text-center text-sm text-slate-500">{t("login.checking")}</p>
         </div>
       </div>
     );
@@ -163,16 +176,16 @@ function LoginPageContent() {
       <div className="card w-full max-w-md animate-fade-in">
         <div className="mb-4">
           <Link href="/" className="tap inline-flex items-center gap-1 text-sm text-slate-500 hover:text-brand-700 transition-colors">
-            ← Back to Home
+            {t("form.backHome")}
           </Link>
         </div>
         <div className="text-center mb-6">
           <div className="mb-3 flex justify-center">
             <BrandLogo href={undefined} size="md" />
           </div>
-          <h1 className="text-2xl font-bold text-brand-900">Institution Login</h1>
+          <h1 className="text-2xl font-bold text-brand-900">{t("login.title")}</h1>
           <p className="mt-1 text-sm text-slate-500">
-            Sign in to issue credentials, manage holders, and track verifications.
+            {t("login.subtitle")}
           </p>
         </div>
 
@@ -182,12 +195,12 @@ function LoginPageContent() {
             onMfaRequired={setChallenge}
             onSuccess={(user) => {
               if (user.role === "super_admin") {
-                const msg = "Please use the administration portal to sign in.";
+                const msg = t("login.useAdminPortal");
                 setFormError(msg);
                 showToast(msg, "info");
                 return;
               }
-              showToast("Signed in with Google successfully.", "success");
+              showToast(t("login.success"), "success");
               const target = nextPath ?? getDefaultRouteForRole(user.role);
               router.replace(target);
             }}
@@ -201,14 +214,14 @@ function LoginPageContent() {
           <div className="relative my-5 flex items-center justify-center">
             <div className="w-full border-t border-slate-200" />
             <span className="absolute bg-white px-3 text-xs font-medium uppercase tracking-wider text-slate-500">
-              or continue with email
+              {t("login.orEmail")}
             </span>
           </div>
         </div>}
 
         {challenge ? <MfaLoginForm challenge={challenge} onCancel={() => setChallenge(null)} onSuccess={(user) => { notifyAuthStateChanged(); window.location.assign(user.role === "super_admin" ? "/admin" : nextPath ?? "/dashboard"); }} /> : <form className="space-y-4" onSubmit={onSubmit} noValidate>
           <TextField
-            label="Email"
+            label={t("form.email")}
             name="email"
             type="email"
             value={email}
@@ -221,7 +234,7 @@ function LoginPageContent() {
             required
           />
           <TextField
-            label="Password"
+            label={t("form.password")}
             name="password"
             type="password"
             value={password}
@@ -238,16 +251,16 @@ function LoginPageContent() {
               {formError}
             </p>
           ) : null}
-          <SubmitButton label="Sign in" loadingLabel="Signing in..." isLoading={loading} className="w-full" />
+          <SubmitButton label={t("login.submit")} loadingLabel={t("login.submitting")} isLoading={loading} className="w-full" />
         </form>}
         <p className="mt-3 text-center text-sm">
           <Link href="/forgot-password" className="tap text-brand-700 underline hover:text-brand-800">
-            Forgot password?
+            {t("login.forgot")}
           </Link>
         </p>
         <p className="mt-4 text-center text-sm text-slate-400">
-          Not registered yet?{" "}
-          <a href="/register" className="tap text-brand-700 underline">Join as Institution</a>
+          {t("login.notRegistered")}{" "}
+          <a href="/register" className="tap text-brand-700 underline">{t("login.join")}</a>
         </p>
       </div>
     </div>

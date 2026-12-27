@@ -4,6 +4,7 @@ from uuid import UUID
 
 from email_validator import EmailNotValidError, validate_email
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -311,6 +312,48 @@ def update_student(
     db.refresh(student)
     return success_response(
         data=StudentOut.model_validate(student),
+        request_id=getattr(request.state, "request_id", None),
+    )
+
+
+class StudentEmail(BaseModel):
+    email: EmailStr = Field(max_length=200)
+
+
+@router.post("/{student_id}/email", response_model=ApiResponse[dict])
+def add_student_email(
+    student_id: UUID,
+    payload: StudentEmail,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_compliant_roles(UserRole.institution_admin, UserRole.registrar)),
+):
+    """Give an email to somebody who has none, without sending the rest of their record. An address that exists is
+    changed only on the person's own page, where the old address is warned."""
+    require_institution_feature(actor, has_students=True)
+    student = (
+        db.query(Student)
+        .filter(Student.id == student_id, Student.institution_id == actor.institution_id)
+        .with_for_update()
+        .first()
+    )
+    if student is None:
+        raise HTTPException(status_code=404, detail="Student not found")
+    if (student.email or "").strip():
+        raise HTTPException(status_code=409, detail="This person already has an email. Change it on their page in the student register.")
+    student.email = payload.email.strip().lower()
+    write_audit_log(
+        db,
+        action="student.email_changed",
+        target_type="student",
+        target_id=str(student_id),
+        actor_user_id=actor.id,
+        actor_role=actor.role.value,
+        metadata={"student_number": student.student_number, "old_email": None, "new_email": student.email},
+    )
+    db.commit()
+    return success_response(
+        data={"id": str(student.id), "student_number": student.student_number, "full_name": student.full_name, "email": student.email},
         request_id=getattr(request.state, "request_id", None),
     )
 

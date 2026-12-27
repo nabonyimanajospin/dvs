@@ -88,7 +88,7 @@ export default function AdminAuditTab({
       {/* Header + actions row */}
       <div className="card">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <PageHeader
+          <PageHeader as="h2"
             title="Audit Logs"
             subtitle={`${auditTotal.toLocaleString()} ${filtersActive ? "matching" : "total"} entries — every administrative and document action recorded by DDVS.`}
           />

@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
+import { useLanguage } from "@/lib/i18n/LanguageProvider";
 
 type TextFieldProps = {
   label: string;
@@ -39,6 +40,7 @@ export default function TextField({
   maxLength,
   onChange,
 }: TextFieldProps) {
+  const { t } = useLanguage();
   const generatedId = useId();
   const inputId = id ?? name ?? generatedId;
   const errorId = error ? `${inputId}-error` : undefined;
@@ -50,7 +52,7 @@ export default function TextField({
     <div>
       <label htmlFor={inputId} className="mb-1 block text-sm font-medium">
         {label}
-        {required ? <span className="sr-only"> (required)</span> : null}
+        {required ? <span className="sr-only"> {t("form.required")}</span> : null}
       </label>
       <div className={isPassword ? "relative" : undefined}>
         <input
@@ -76,10 +78,10 @@ export default function TextField({
           <button
             type="button"
             className="absolute right-1 top-1/2 -translate-y-1/2 rounded px-3 py-2 text-xs font-medium text-slate-500 hover:text-brand-700"
-            aria-label={showPassword ? "Hide password" : "Show password"}
+            aria-label={showPassword ? t("form.hidePassword") : t("form.showPassword")}
             onClick={() => setShowPassword((prev) => !prev)}
           >
-            {showPassword ? "Hide" : "Show"}
+            {showPassword ? t("form.hide") : t("form.show")}
           </button>
         ) : null}
       </div>

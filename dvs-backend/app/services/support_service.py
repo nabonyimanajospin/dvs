@@ -83,6 +83,7 @@ def create_support_message(
         status="open",
     )
     db.add(row)
+    db.flush()  # gives the message its id, which the audit entry records
     write_audit_log(
         db,
         action="support.message_created",

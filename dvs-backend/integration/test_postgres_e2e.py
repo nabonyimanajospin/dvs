@@ -33,7 +33,7 @@ def test_postgres_integration_health_and_docs_contracts():
     assert "swagger" in res_docs.text.lower() or "openapi" in res_docs.text.lower() or "html" in res_docs.text.lower()
 
 
-def test_postgres_integration_outbox_queue_dispatch_lifecycle(db):
+def test_postgres_integration_outbox_queue_dispatch_lifecycle(db, monkeypatch):
     """Verify transactional outbox queuing, persistence, and worker processing."""
     recipient_email = f"int.postgres.{uuid.uuid4().hex[:6]}@example.com"
     
@@ -49,6 +49,7 @@ def test_postgres_integration_outbox_queue_dispatch_lifecycle(db):
     assert pending is not None
     assert pending.status == "pending"
 
+    monkeypatch.setattr("app.services.outbox_service._send_email", lambda **_: True)  # a mail server that accepts it
     processed_count = process_pending_outbox_emails(db=db, limit=5)
     assert processed_count >= 1
 

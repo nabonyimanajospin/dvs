@@ -68,3 +68,17 @@ def test_a_nul_character_in_a_submitted_form_is_a_400_not_a_500(client):
         "physical_address": "Kigali", "applicant_name": "A. Person",
     })
     assert response.status_code in (400, 422), response.status_code
+
+
+def test_a_form_sent_where_json_is_expected_is_a_clear_refusal_not_a_server_error(client):
+    """The raw body used to break the error answer itself. It must not be echoed back either."""
+    answer = client.post("/api/v1/auth/login", content=b"\xff\xfepassword=hunter2", headers={"Content-Type": "application/octet-stream"})
+    assert answer.status_code == 422
+    assert "hunter2" not in answer.text
+
+
+def test_a_document_pin_cannot_be_guessed_by_trying_many(client):
+    path = "/api/v1/verification/ABC-CRT-2026-PINLIMIT0001/pin"
+    answers = [client.post(path, json={"pin": f"{number:06d}"}).json()["data"]["status"] for number in range(7)]
+    assert answers[:5] == ["NOT_FOUND"] * 5
+    assert answers[5:] == ["RATE_LIMITED"] * 2

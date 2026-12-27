@@ -141,8 +141,8 @@ def _render_certificate(template: DocumentTemplate, row_data: dict[str, str], pd
 
     overlay_pdf = pypdf.PdfReader(packet)
     output_pdf = pypdf.PdfWriter()
-    page.merge_page(overlay_pdf.pages[0])
-    output_pdf.add_page(page)
+    # Added first, then written on: pypdf 7 refuses to change a page that is still only being read.
+    output_pdf.add_page(page).merge_page(overlay_pdf.pages[0])
     for extra_page in pdf_reader.pages[1:]:
         output_pdf.add_page(extra_page)
 

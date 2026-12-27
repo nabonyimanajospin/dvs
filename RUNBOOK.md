@@ -1,40 +1,15 @@
 # DDVS Operational & Incident Response Runbook
 
 > **Project:** Digital Document Verification System (DDVS)  
-> **Partner:** Rwanda TVET Board (RTB) — Digitalization Division  
 > **Requirement IDs:** `O08`, `O04`, `O06`  
-> **Last Updated:** 2026-09-19  
+> **Last Updated:** 2026-12-27  
 
 ---
 
-## 1. Pre-Deployment Checklist
+## 1 and 2. Before and during a deployment
 
-1. **Environment Audit**: Ensure all required environment variables are configured (see `.env.example`). Production deployments will fail startup if default secrets are detected (`S03` enforcement).
-2. **Infrastructure Verification**:
-   - PostgreSQL DB running on port `5432` with connection pool bounds.
-   - The S3-compatible bucket (`MINIO_BUCKET`) exists, the access key can write to it, and `/health/ready` reports `object_store: ok`.
-   - Redis Cache running on port `6379` with `AOF` persistence enabled.
-3. **Database Migration Verification**:
-   ```bash
-   cd dvs-backend
-   alembic upgrade head
-   alembic current
-   ```
-
----
-
-## 2. Standard Deployment Steps
-
-1. **Build Container Images**:
-   ```bash
-   docker-compose -f docker-compose.prod.yml build
-   ```
-2. **Run Deployment Validation Script**:
-   ```bash
-   python verify_deployment.py
-   ```
-3. **Verify System Health**:
-   Query endpoint `GET /health/detailed` to confirm `status: ok` across database, storage, and Redis services.
+Follow [DEPLOYMENT.md](DEPLOYMENT.md) (first start: sections 3 to 8, update: section 9) and tick off
+[PRODUCTION_CHECKLIST.md](PRODUCTION_CHECKLIST.md). `GET /health/ready` must say that the database, the storage and Redis are ok.
 
 ---
 
@@ -42,15 +17,18 @@
 
 | Severity | Definition | Impact | Initial Response Window | Escalation Target |
 |---|---|---|---|---|
-| **P0 — Critical** | Database down, cryptographic signing broken, public verification failing | System un-operational | **< 15 minutes** | Technical Lead & RTB Operations Director |
+| **P0 — Critical** | Database down, cryptographic signing broken, public verification failing | System un-operational | **< 15 minutes** | Technical lead and the owner |
 | **P1 — High** | MinIO storage read degradation, OTP email delivery delay | Core flows impacted | **< 1 hour** | Lead Infrastructure Engineer |
 | **P2 — Medium** | Non-critical reporting export slow, dashboard chart load error | Operational slowdown | **< 4 hours** | Frontend / API Developer |
 | **P3 — Low** | UI copy typo, non-blocking minor style issue | Cosmetic | **< 24 hours** | Core Development Team |
 
-### Escalation Contacts
-* **DDVS Technical Lead / Mr. Jospin Nabonyimana**: `jospin@auca.ac.rw` | +250 780 000 000
-* **RTB Digitalization Division Lead**: `digitalization@rtb.gov.rw`
-* **DDVS Infrastructure & Security On-Call**: `security@dvs.rw`
+### Escalation contacts
+
+The owner fills this in before launch (and in [docs/INCIDENT-PLAYBOOK.md](docs/INCIDENT-PLAYBOOK.md)):
+
+* **Technical lead**: `<name>` | `<phone>` | `<email>`
+* **Server or hosting provider support**: `<phone or address>`
+* **Security contact**: `<email>`
 
 ---
 
@@ -67,36 +45,25 @@
 3. The system automatically moves the compromised key to `retired_public_keys` and issues a new Ed25519 key pair.
 4. Historical verification continues seamlessly while future document issuance uses the new active key.
 
-### Playbook B: Zero-Downtime Rollback Procedure (`O08`)
-1. Revert container image tags to previous stable SHA:
-   ```bash
-   docker-compose -f docker-compose.prod.yml up -d --no-deps --build backend frontend
-   ```
-2. If database schema was upgraded, downgrade Alembic migration safely:
-   ```bash
-   cd dvs-backend
-   alembic downgrade -1
-   ```
-3. Purge verification cache to clear stale data:
-   ```bash
-   redis-cli FLUSHDB
-   ```
-4. Verify deployment health:
-   ```bash
-   python verify_deployment.py
-   ```
+### Playbook B: Going back to the previous version (`O08`)
+Follow [DEPLOYMENT.md](DEPLOYMENT.md), section 10. In short: undo the database change with the **new** version still running, then start
+the old version. There is a short interruption.
+
+Do **not** empty Redis (`FLUSHDB`, `FLUSHALL`): it holds sign-in blocks, limits and one-time codes. Checks are not answered from a cache,
+so there is nothing to clear.
 
 ### Playbook C: Database Data Restoration from Backup (`O04`)
 1. Stop backend services to prevent concurrent writes:
    ```bash
-   docker-compose -f docker-compose.prod.yml stop backend
+   docker compose -f docker-compose.prod.yml stop backend
    ```
 2. Restore from the latest backup. Follow "How to restore after a real disaster" in
    `docs/BACKUP-RESTORE-DRILL.md` (decrypt the backup, then `pg_restore`). Use
    `./infra/backup/restore_drill.sh` first if you want to check a backup without touching the live data.
 3. Restart backend services and verify audit chain integrity:
    ```bash
-   cd dvs-backend && pytest tests/test_audit_restore_drill.py -v
+   docker compose -f docker-compose.prod.yml start backend
+   docker compose -f docker-compose.prod.yml exec backend python scripts/verify_audit_chain.py
    ```
 
 ## 5. Daily audit trail check

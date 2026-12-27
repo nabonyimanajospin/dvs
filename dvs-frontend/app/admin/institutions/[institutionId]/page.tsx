@@ -1,8 +1,7 @@
 "use client";
 
 import { Suspense, use, useEffect, useState } from "react";
-import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
 import { CardSkeleton } from "@/components/Skeleton";
 import { isSuperAdmin, resolveCurrentUser } from "@/lib/services/auth";
@@ -78,10 +77,6 @@ function avatarHue(name: string): number {
 
 function InstitutionDetailPageContent({ params }: { params: Promise<{ institutionId: string }> }) {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const requestedTab = searchParams.get("from");
-  const fromTab = requestedTab && ["pending", "approved", "suspended", "archived"].includes(requestedTab) ? requestedTab : "approved";
-  const backHref = `/admin?tab=${fromTab}`;
   const { institutionId } = use(params);
   const [detail, setDetail] = useState<InstitutionDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -145,9 +140,6 @@ function InstitutionDetailPageContent({ params }: { params: Promise<{ institutio
         <div className="card mx-auto max-w-md text-center">
           <p role="alert" className="text-sm font-semibold text-red-700">{error || "Institution not found."}</p>
           <button type="button" className="btn btn-outline mt-4 text-xs" onClick={() => void load()}>Retry</button>
-          <Link href="/admin" className="btn btn-outline mt-4 text-xs">
-            Back to Admin Console
-          </Link>
         </div>
       </div>
     );
@@ -158,13 +150,6 @@ function InstitutionDetailPageContent({ params }: { params: Promise<{ institutio
   return (
     <div className="container-page">
       <div className="mx-auto max-w-4xl space-y-5">
-        <Link
-          href={backHref}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-brand-700 transition-colors"
-        >
-          <span>←</span> Back to Admin Console ({fromTab})
-        </Link>
-
         {/* Header Card */}
         <div className="card">
           <div className="flex flex-wrap items-start justify-between gap-4">
@@ -193,9 +178,6 @@ function InstitutionDetailPageContent({ params }: { params: Promise<{ institutio
                 </div>
               </div>
             </div>
-            <Link href={backHref} className="btn btn-outline text-xs shrink-0">
-              Back
-            </Link>
           </div>
 
           {/* Details Grid */}
@@ -301,7 +283,7 @@ function InstitutionDetailPageContent({ params }: { params: Promise<{ institutio
 
         {/* Users */}
         <div className="card">
-          <PageHeader title="Institution Users" subtitle="User accounts assigned to manage this institution." />
+          <PageHeader as="h2" title="Institution Users" subtitle="User accounts assigned to manage this institution." />
 
           {detail.users.length === 0 ? (
             <div className="flex flex-col items-center py-10 text-center">

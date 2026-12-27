@@ -21,7 +21,7 @@ ALLOWED = {
     ("services/document_service.py", "if db.query(Document).filter(Document.public_document_id == public_id).first():"): "document ids are globally unique in the database, deleted or not",
     ("services/document_service.py", "row = db.query(Document).filter(*filters).with_for_update().first()"): "`filters` list already contains the deleted_at condition",
     ("services/document_service.py", "row = ( db.query(Document) .filter(Document.public_document_id == item[\"public_document_id\"])"): "cache invalidation after approval",
-    ("services/seed_service.py", "doc = db.query(Document).filter(Document.public_document_id == \"RTB-DIP-2026-000001\")"): "demo seed lookup",
+    ("services/seed_service.py", "doc = db.query(Document).filter(Document.public_document_id == DEMO_DOCUMENT_ID)"): "demo seed lookup",
     ("services/verification_service.py", "rows = ( db.query(Document) .filter( Document.stamped_pdf_key != None"): "startup backfill of stamped-file hashes",
 }
 

@@ -41,7 +41,7 @@ Use this after cloning on a new PC. The code is in the repository; **your data i
 |---|---|---|---|
 | Git | any | https://git-scm.com/download/win | |
 | Python | 3.12 | https://www.python.org/downloads/ | Another Python may stay the default; setup finds 3.12 with `py -3.12` |
-| Node.js | 20 or newer (LTS) | https://nodejs.org/ | |
+| Node.js | 22 (LTS) or newer | https://nodejs.org/ | |
 | PostgreSQL | 15 or newer (16 recommended) | https://www.postgresql.org/download/windows/ | Includes pgAdmin 4. Remember the `postgres` password; keep port 5432 |
 
 **2. Get the code and set it up** (PowerShell)
@@ -55,7 +55,7 @@ cd dvs
 The script asks for your PostgreSQL password, installs the packages (a few minutes the first time), writes
 `dvs-backend\.env` with fresh random secrets, creates the `dvs` database, applies every migration and creates the
 restricted database role. It prints the super-admin password once; write it down. `-Demo` adds demo institutions and
-one demo document (`RTB-DIP-2026-000001`); leave it out for an empty system. If PowerShell refuses to run the script,
+one demo document (`DTC-DIP-2026-000001`); leave it out for an empty system. If PowerShell refuses to run the script,
 run `Set-ExecutionPolicy -Scope Process Bypass` first. Safe to run twice: an existing `.env` is kept (`-Force` writes a
 new one and saves the old one as `.env.bak`).
 
@@ -65,7 +65,7 @@ new one and saves the old one as `.env.bak`).
 .\run-dev.bat
 ```
 
-Open the address it shows (normally **http://localhost:3000**) and verify `RTB-DIP-2026-000001`.
+Open the address it shows (normally **http://localhost:3000**) and verify `DTC-DIP-2026-000001`.
 To stop DDVS: `.\scripts\stop-all.ps1`. It stops only DDVS.
 
 - **Port 3000 or 8000 already used by another program?** `run-dev.bat` picks the next free port (for example 3010),
@@ -121,8 +121,9 @@ fingerprints. Look but do not edit by hand: a hand-edited signed document correc
 - Check by **PDF upload**: only the exact issued file is confirmed; an edited or re-saved copy is explained plainly.
 - **Paper check:** type the name (and grade) printed on a paper; the answer is only yes or no. Catches a real QR code
   copied onto a fake paper.
-- Outcomes: VERIFIED, TAMPERED, REVOKED, REPLACED, EXPIRED, DISPUTED, NOT FOUND. Details (grades, transcript) are
-  unlocked only with a one-time email code or the verification PIN.
+- Outcomes: VERIFIED, TAMPERED, REVOKED, REPLACED, EXPIRED, DISPUTED, NOT FOUND. The full name, grades and
+  PDF are never public: they open only with a one-time email code or the holder's PIN, and every new document needs one
+  of the two.
 - Revocation is requested by a registrar and decided by an institution admin; a correction is a **reissue**, and the
   old document shows **Replaced** with a link to the new one.
 
@@ -189,11 +190,13 @@ change goes through Alembic; never alter tables by hand.
 | [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) | Every known issue and its evidence |
 | [docs/REQUIREMENTS-COVERAGE.md](docs/REQUIREMENTS-COVERAGE.md) | Each required screen and where it is |
 | [SECURITY.md](SECURITY.md) | Security controls and production checklist |
-| [DEPLOYMENT.md](DEPLOYMENT.md) · [RUNBOOK.md](RUNBOOK.md) | Production setup and day-to-day operation |
+| [DEPLOYMENT.md](DEPLOYMENT.md) · [PRODUCTION_CHECKLIST.md](PRODUCTION_CHECKLIST.md) · [RUNBOOK.md](RUNBOOK.md) | Production setup and day-to-day operation |
+| [docs/OWNER-ACTIONS.md](docs/OWNER-ACTIONS.md) · [docs/PILOT-PLAN.md](docs/PILOT-PLAN.md) | What only the owner can do, and how to try DDVS with a first institution |
+| [docs/DATA-RETENTION.md](docs/DATA-RETENTION.md) · [docs/BILLING-SOURCE-OF-TRUTH.md](docs/BILLING-SOURCE-OF-TRUTH.md) | Proposals waiting for a decision |
 | [docs/MONITORING.md](docs/MONITORING.md) · [docs/INCIDENT-PLAYBOOK.md](docs/INCIDENT-PLAYBOOK.md) | Alerts, and what to do in an incident |
 | [docs/BREAK_GLASS.md](docs/BREAK_GLASS.md) · [docs/BACKUP-RESTORE-DRILL.md](docs/BACKUP-RESTORE-DRILL.md) | Recovery procedures |
 | [DATABASE.md](DATABASE.md) · [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Local database and fixes |
-| [docs/USER-GUIDES.md](docs/USER-GUIDES.md) · [docs/RTB-DEMO-SCRIPT.md](docs/RTB-DEMO-SCRIPT.md) | Guides for each kind of user, and a demo walkthrough |
+| [docs/USER-GUIDES.md](docs/USER-GUIDES.md) · [docs/DEMO-SCRIPT.md](docs/DEMO-SCRIPT.md) | Guides for each kind of user, and a demo walkthrough |
 | [TechStack.md](TechStack.md) · [CONTRIBUTING.md](CONTRIBUTING.md) | Architecture and how to contribute |
 | [dvs-backend/README.md](dvs-backend/README.md) · [dvs-frontend/README.md](dvs-frontend/README.md) | Developer notes for each half |
 | [Future-Improvements.md](Future-Improvements.md) | Longer-term ideas |

@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import PageHeader from "@/components/PageHeader";
 import { TableSkeleton } from "@/components/Skeleton";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
@@ -137,9 +136,6 @@ export default function MySupportMessagesPage() {
               ) : (
                 <p className="text-xs text-slate-500">No reply yet. Follow up by sending a new message.</p>
               )}
-              <Link href="/dashboard" className="text-sm font-semibold text-brand-700 hover:underline">
-                Back to dashboard
-              </Link>
             </div>
           ) : (
             <p className="text-sm text-slate-500 py-16 text-center">Select a message to read the thread.</p>

@@ -35,6 +35,11 @@ ENV NODE_ENV=production \
     HOSTNAME=0.0.0.0 \
     PORT=3000
 
+# The server needs only node. npm, npx, corepack and yarn come with the base image, are never used here, and bring
+# their own packages with known weaknesses, so they are removed.
+RUN rm -rf /usr/local/lib/node_modules /opt/yarn-v* \
+  && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
+
 RUN addgroup -g 10001 appgroup && adduser -u 10001 -G appgroup -s /bin/sh -D appuser
 
 # The standalone output has the server and only the packages it needs; the static files and public

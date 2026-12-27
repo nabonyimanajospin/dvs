@@ -270,6 +270,8 @@ export default function DisputePage({
                     </button>
                   </form>
                 </>
+              ) : data.pin_available === false ? (
+                <p className="text-sm text-amber-900">{t("result.noAccessText")}</p>
               ) : (
                 <form onSubmit={handleUnlock} className="mx-auto flex max-w-xs gap-2">
                   <input

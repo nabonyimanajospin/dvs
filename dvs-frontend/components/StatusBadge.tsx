@@ -13,6 +13,8 @@ type Status =
 
 type StatusBadgeProps = {
   status: Status;
+  /** The words to show instead of the usual English ones, on pages offered in several languages. */
+  label?: string;
 };
 
 // SVG icons - no emoji rendering inconsistency
@@ -79,12 +81,12 @@ const config: Record<
   PENDING_APPROVAL: { className: "bg-amber-50 text-amber-700 ring-1 ring-amber-200",          label: "Awaiting Approval", Icon: EditIcon },
 };
 
-export default function StatusBadge({ status }: StatusBadgeProps) {
-  const { className, label, Icon } = config[status] ?? config["NOT_FOUND"];
+export default function StatusBadge({ status, label }: StatusBadgeProps) {
+  const { className, label: usualLabel, Icon } = config[status] ?? config["NOT_FOUND"];
   return (
     <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${className}`}>
       <Icon />
-      {label}
+      {label ?? usualLabel}
     </span>
   );
 }

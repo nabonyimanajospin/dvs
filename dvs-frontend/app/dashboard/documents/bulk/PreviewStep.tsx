@@ -16,6 +16,8 @@ type PreviewStepProps = {
   reviewed: string[];
   onReview: (key: string) => void;
   onEdit: (key: string) => void;
+  /** People without an email who get a PIN. */
+  pinFor: string[];
   onChangeQr: () => void;
   onBackToMatching: () => void;
   isAdmin: boolean;
@@ -80,7 +82,7 @@ export default function PreviewStep(props: PreviewStepProps) {
                     {isReviewed && <span className="ml-2 text-xs font-semibold text-emerald-700">Reviewed</span>}
                   </td>
                   <td data-label="Student ID" className="px-4 py-3 text-slate-600">{item.studentNumber}</td>
-                  <td data-label="Email" className="px-4 py-3 text-slate-600">{person?.email || "—"}</td>
+                  <td data-label="Email" className="px-4 py-3 text-slate-600">{person?.email || (item.studentNumber && props.pinFor.includes(item.studentNumber) ? "PIN" : "—")}</td>
                   <td data-label="Document" className="px-4 py-3 text-slate-600">{typeLabel(item.documentType).split(" — ")[0]}</td>
                   <td data-label="File" className="px-4 py-3 text-slate-500">{item.filename}</td>
                   <td data-label="" className="px-4 py-3">
@@ -181,7 +183,7 @@ export default function PreviewStep(props: PreviewStepProps) {
         {validityProblem(props.validity) ? (
           <p role="alert" className="text-sm text-amber-800">{validityProblem(props.validity)}</p>
         ) : (
-          <p className="text-sm text-slate-600">Every document in this batch {describeValidity(props.validity)}. After that, verification shows “Expired”.</p>
+          <p className="text-sm text-slate-600">Every document in this batch {describeValidity(props.validity)}.{props.validity.mode === "never" ? "" : " After that, verification shows “Expired”."}</p>
         )}
       </div>
 
@@ -198,7 +200,7 @@ export default function PreviewStep(props: PreviewStepProps) {
         )}
         <p className="text-sm text-slate-600">
           {props.isAdmin
-            ? "You are an institution administrator, so a registered document is available to the holder immediately. They sign in with the email already on the student register."
+            ? "You are an institution administrator, so a registered document is available to the holder immediately. They sign in with the email on the student register, or use the PIN you give them."
             : "You are a registrar, so these records wait for an institution administrator to approve them. The holder can open the document after that approval."}
         </p>
         <label className="flex items-center gap-2 text-sm text-slate-800">

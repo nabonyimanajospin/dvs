@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import require_active_roles, require_roles
 from app.core.database import get_db
 from app.core.responses import success_response
+from app.models.billing import SubscriptionPlan
 from app.models.enums import UserRole
 from app.models.institution import Institution
 from app.models.user import User
@@ -236,5 +237,6 @@ def view_institution_invoice(
     if not inst:
         raise HTTPException(status_code=404, detail="Institution not found")
 
-    html_content = generate_invoice_html(inst)
+    plan = db.query(SubscriptionPlan).filter(SubscriptionPlan.slug == (inst.selected_tier or "starter")).first()
+    html_content = generate_invoice_html(inst, plan)
     return HTMLResponse(content=html_content)

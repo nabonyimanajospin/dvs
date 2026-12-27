@@ -21,7 +21,7 @@ describe("security headers", async () => {
   });
 
   it("lets a certificate be previewed in a frame from a local blob: URL (otherwise the preview is blank)", () => {
-    const source = readFileSync(join(__dirname, "../../middleware.ts"), "utf-8");
+    const source = readFileSync(join(__dirname, "../../proxy.ts"), "utf-8");
     expect(source).toMatch(/"frame-src [^"]*blob:/);
   });
 });

@@ -137,9 +137,13 @@ jobs:
       # HS256 and the server secret, and every decode passes one fixed algorithm
       # (app/core/security.py), so it cannot be exploited here. Remove this once a fixed
       # release exists or python-jose is replaced.
+      #
+      # CVE-2026-137940 (Pillow, no fixed release yet) crashes a program that divides pixels with PIL.ImageMath.
+      # DDVS never uses ImageMath, and it opens only JPEG, PNG and WEBP files, never the TIFF the attack needs
+      # (app/services/image_pdf.py, bulk_document_service.py). Remove this once a fixed Pillow is released.
       run: |
         pip install pip-audit==2.9.0
-        pip-audit -r requirements.txt --no-deps --disable-pip --ignore-vuln PYSEC-2026-4298
+        pip-audit -r requirements.txt --no-deps --disable-pip --ignore-vuln PYSEC-2026-4298 --ignore-vuln CVE-2026-137940
 
     - name: Set up Node.js 22
       uses: actions/setup-node@v7

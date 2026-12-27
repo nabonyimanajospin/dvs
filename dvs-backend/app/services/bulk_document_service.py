@@ -7,6 +7,7 @@ import io
 import logging
 import uuid
 import zipfile
+import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
@@ -23,6 +24,8 @@ from app.models.student import Student
 from app.models.user import User
 from app.services import upload_validation
 from app.services.document_service import create_document_record
+from app.services.holder_access import hash_pin, new_pin
+from app.services.image_pdf import image_to_pdf
 from app.services.email_service import build_bulk_pending_approval_admin_notice
 from app.services.outbox_service import queue_email_after_commit
 from app.services.storage import storage
@@ -149,14 +152,20 @@ def _safe_zip_member_name(name: str) -> str | None:
     if any(part == ".." for part in parts):
         return None
     basename = Path(normalized).name
+    if basename.startswith("."):  # ._name.pdf: a hidden note a Mac adds next to every file it zips
+        return None
     ext = Path(basename).suffix.lower()
     if ext not in {".pdf", ".jpg", ".jpeg", ".png", ".webp"}:
         return None
     return basename
 
 
-def load_pdfs_from_zip(zip_bytes: bytes) -> dict[str, bytes]:
-    """Map lowercase basename -> PDF bytes. Rejects zip-slip and non-PDF entries quietly."""
+def load_pdfs_from_zip(zip_bytes: bytes, *, lenient: bool = False) -> dict[str, bytes]:
+    """Map lowercase basename -> PDF bytes. Rejects zip-slip and non-PDF entries quietly.
+
+    The spreadsheet import may call a photo by its own name or by ``name.pdf``, so there a photo is listed under
+    both. ``lenient`` is for matching: each file is listed once, and a damaged one is kept as it is, so that it is
+    reported by name instead of stopping the whole ZIP."""
     if len(zip_bytes) > MAX_ZIP_BYTES:
         raise HTTPException(
             status_code=413,
@@ -190,22 +199,28 @@ def load_pdfs_from_zip(zip_bytes: bytes) -> dict[str, bytes]:
                     status_code=400,
                     detail=f"Duplicate document filename in ZIP: {basename}",
                 )
-            data = zf.read(info)
+            try:
+                data = zf.read(info)
+            except (RuntimeError, NotImplementedError) as exc:  # a ZIP with a password
+                raise HTTPException(status_code=400, detail="This ZIP is locked with a password. Make one without a password and upload it again.") from exc
+            except (zipfile.BadZipFile, zlib.error, EOFError) as exc:
+                if not lenient:
+                    raise HTTPException(status_code=400, detail=f"'{basename}' is damaged inside the ZIP.") from exc
+                data = f"damaged {basename}".encode()
             ext = Path(basename).suffix.lower()
             if ext in {".jpg", ".jpeg", ".png", ".webp"}:
                 try:
-                    from PIL import Image
-                    img = Image.open(io.BytesIO(data))
-                    if img.mode in ("RGBA", "P"):
-                        img = img.convert("RGB")
-                    buf = io.BytesIO()
-                    img.save(buf, format="PDF", resolution=150.0)
-                    data = buf.getvalue()
-                except Exception as exc:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"Image '{basename}' could not be processed into PDF: {exc}",
-                    ) from exc
+                    # Only the formats the file name promises: a renamed TIFF or GIF never reaches its decoder.
+                    data = image_to_pdf(data, ("JPEG", "PNG", "WEBP"))
+                except ValueError as exc:
+                    if not lenient:
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"Image '{basename}' could not be processed into PDF: {exc}",
+                        ) from exc
+            if lenient:  # each file is checked, and named if it is damaged, by the caller
+                pdfs[key] = data
+                continue
             try:
                 upload_validation.validate_pdf_content(data)
             except HTTPException as exc:
@@ -437,6 +452,8 @@ def register_bulk_documents(
         matched_student = False
         created_student = False
         row_storage_artifacts: list[str] = []
+        # A PIN is only for somebody without an email. It is shown once, in the answer to this request.
+        pin = new_pin() if parsed.get("create_pin") and not parsed.get("holder_email") else None
         try:
             with db.begin_nested():
                 student_id = None
@@ -495,6 +512,7 @@ def register_bulk_documents(
                     document_metadata=doc_meta or None,
                     holder_email=parsed.get("holder_email"),
                     student_id=student_id,
+                    verification_pin_hash=hash_pin(pin) if pin else None,
                     expires_at=parsed.get("expires_at"),
                     storage_artifacts=row_storage_artifacts,
                     shared_source_of=(
@@ -520,6 +538,7 @@ def register_bulk_documents(
                         "/qr" if doc.status.value == "active" else None
                     ),
                     "status": doc.status.value,
+                    "verification_pin": pin,
                 }
                 if doc.status.value == "active":
                     doc_student = getattr(doc, "student", None)

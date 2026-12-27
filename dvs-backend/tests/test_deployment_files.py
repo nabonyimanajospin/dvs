@@ -57,6 +57,23 @@ def test_the_billing_details_an_operator_is_told_to_set_actually_reach_the_backe
 
 
 
+def test_the_domain_is_set_in_one_place_only():
+    """nginx, certificates, links and cookies must all follow DDVS_DOMAIN; a second copy would be forgotten one day."""
+    for name in ("nginx.conf", "nginx.http-bootstrap.conf"):
+        config = (ROOT / "infra" / "nginx" / name).read_text(encoding="utf-8")
+        names = re.findall(r"^\s*server_name\s+(.+);", config, re.M)
+        assert names and all("${DDVS_DOMAIN}" in part for line in names for part in line.split()), f"{name}: {names}"
+        certificates = re.findall(r"^\s*ssl_certificate(?:_key)?\s+(\S+);", config, re.M)
+        assert all(path.startswith("/etc/letsencrypt/live/${DDVS_DOMAIN}/") for path in certificates), certificates
+        # Anything else written as ${...} would be left as text and stop nginx from starting.
+        assert set(re.findall(r"\$\{(\w+)\}", config)) == {"DDVS_DOMAIN"}
+    compose = (ROOT / "docker-compose.prod.yml").read_text(encoding="utf-8")
+    assert "/etc/nginx/templates/default.conf.template" in compose and 'NGINX_ENVSUBST_FILTER: "^DDVS_"' in compose
+    example = (ROOT / ".env.production.example").read_text(encoding="utf-8")
+    for name in ("NEXT_PUBLIC_API_BASE_URL", "VERIFY_BASE_URL", "CORS_ORIGINS"):
+        assert "https://${DDVS_DOMAIN}" in re.search(rf"^{name}=(.*)$", example, re.M).group(1), name
+
+
 def test_one_google_setting_reaches_both_the_backend_and_the_website_build():
     """Sign in with Google needs the id in two places: the backend (to check tokens) and the website build (to show the button)."""
     compose = (ROOT / "docker-compose.prod.yml").read_text(encoding="utf-8")

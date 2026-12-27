@@ -109,6 +109,8 @@ services:
       SEED_DEMO_DATA: "false"
       # R17: Audit integrity HMAC key — must be set to a strong random value in production.
       AUDIT_HMAC_KEY: ${AUDIT_HMAC_KEY}
+      # Only after AUDIT_HMAC_KEY was changed: the old key, so that older entries can still be checked (RUNBOOK.md, 5).
+      AUDIT_HMAC_LEGACY_KEYS: ${AUDIT_HMAC_LEGACY_KEYS:-}
       # R18: Metrics scraping token — required for /api/v1/metrics access.
       METRICS_TOKEN: ${METRICS_TOKEN:-}
       # "Sign in with Google" (optional). The backend checks every Google sign-in was made for THIS id.
@@ -177,13 +179,20 @@ services:
         limits:
           cpus: "0.5"
           memory: 256M
+    environment:
+      DDVS_DOMAIN: ${DDVS_DOMAIN}
+      # Only names starting with DDVS_ are replaced, so nginx's own $host and $remote_addr stay as they are.
+      NGINX_ENVSUBST_FILTER: "^DDVS_"
     ports:
       - "80:80"
       - "443:443"
     volumes:
-      - ./infra/nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      # The nginx image fills in the domain from this template when it starts. DDVS_NGINX_CONF is only changed for the
+      # very first start, before any certificate exists (see DEPLOYMENT.md, step 5).
+      - ./infra/nginx/${DDVS_NGINX_CONF:-nginx.conf}:/etc/nginx/templates/default.conf.template:ro
       - /etc/letsencrypt:/etc/letsencrypt:ro
-      - certbot_webroot:/var/www/certbot
+      # A folder on the server, because certbot runs on the server and writes its proof files there.
+      - /var/www/certbot:/var/www/certbot:ro
     networks:
       default:
         ipv4_address: ${DDVS_NGINX_IP:-172.30.0.10}
@@ -205,4 +214,3 @@ volumes:
   dvs_assets:
   dvs_pg_data:
   dvs_redis_data:
-  certbot_webroot:

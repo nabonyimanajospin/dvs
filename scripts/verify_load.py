@@ -12,9 +12,9 @@ The budget comes from docs/guider.md G4: 95th percentile under 300 ms for public
 The script exits with status 1 when the budget or the error limit is missed, so it can gate a deploy.
 
 Two things that make results meaningless if ignored:
-  * nginx limits each client address (30 requests per second by default). One load generator is
-    one address, so you will see 429 answers. Test the backend directly, from several machines,
-    or raise the limit on staging only. 429s are counted separately and are not "errors".
+  * Each client address is limited twice: by nginx (30 requests per second) and by the application (45 checks
+    per minute). One load generator is one address, so raise both limits on staging only, or use many machines.
+    Refused requests are counted separately, and a run with more than 5% of them fails.
   * A laptop or a one-core server measures the laptop. Use a staging box shaped like production.
 """
 from __future__ import annotations
@@ -57,7 +57,9 @@ async def _worker(client: httpx.AsyncClient, base_url: str, ids: list[str] | Non
             results["errors"] += 1
             continue
         results["total"] += 1
-        if status == 429:
+        # The application says "too many requests" with HTTP 200 and this word in the answer. Counting it as a check
+        # would measure how fast people are refused.
+        if status == 429 or '"RATE_LIMITED"' in response.text:
             results["rate_limited"] += 1
         elif status >= 500:
             results["errors"] += 1
@@ -93,7 +95,8 @@ def report(results: dict) -> bool:
         print("FAIL: no request was answered")
         return False
     if results["rate_limited"] > 0.05 * max(1, results["total"]):
-        print("WARNING: many 429 answers; the limiter, not the application, is being measured")
+        print("FAIL: too many answers came from the rate limit; this run does not measure real checks")
+        ok = False
     p95 = _percentile(lat, 95)
     if p95 > BUDGET_P95_MS:
         print(f"FAIL: p95 {p95:.0f} ms is over the {BUDGET_P95_MS:.0f} ms budget")

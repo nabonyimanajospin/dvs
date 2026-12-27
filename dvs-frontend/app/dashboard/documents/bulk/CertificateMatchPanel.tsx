@@ -15,11 +15,15 @@ import {
   type CertificateStudent,
   type DocumentAllowance,
 } from "@/lib/services/documents";
+import { tooLarge } from "@/lib/upload-limits";
 import { showToast } from "@/lib/toast";
 import BulkDownloadButtons from "@/components/dashboard/BulkDownloadButtons";
 import { resolveApiBase } from "@/lib/api";
-import { listStudentPage, type StudentListItem } from "@/lib/services/students";
-import { buildAssignments, isReady, itemsFromProposals, keepFirst, leaveOut, type MatchItem } from "@/lib/bulk-match";
+import BatchPins, { pinsFrom } from "@/components/dashboard/BatchPins";
+import { NO_DEFAULTS, type PersonDefaults } from "@/components/dashboard/NewPersonForm";
+import { useLeaveWarning } from "@/lib/hooks/useLeaveWarning";
+import { listStudentPage, type Student, type StudentListItem } from "@/lib/services/students";
+import { afterRegistration, buildAssignments, isReady, itemsFromProposals, keepFirst, peopleWithoutAccess, rematchPending, typeLabel, type MatchItem } from "@/lib/bulk-match";
 import { explainFailure, resultHeadline } from "@/lib/bulk-failures";
 import { NEVER_EXPIRES, validityProblem, validityToIso, type Validity } from "@/lib/bulk-validity";
 import MatchStep, { type OpenMode } from "./MatchStep";
@@ -29,6 +33,8 @@ import QuotaDialog from "./QuotaDialog";
 
 type Props = {
   role: string;
+  /** True while there is work here that is saved nowhere, so the page keeps this panel when another way is opened. */
+  onWorking?: (working: boolean) => void;
 };
 
 type Phase = "upload" | "match" | "qr" | "preview" | "done";
@@ -36,7 +42,10 @@ type Phase = "upload" | "match" | "qr" | "preview" | "done";
 const STEPS = ["Upload", "Match people", "Add QR codes", "Preview", "Download"];
 const PHASE_STEP: Record<Phase, number> = { upload: 0, match: 1, qr: 2, preview: 3, done: 4 };
 const MAX_FILES = 200;
-const MAX_BYTES = 100 * 1024 * 1024;
+
+const FILE_TYPES: Record<string, string> = { pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp" };
+const LEAVE_MESSAGE = "This batch is not saved. If you leave this page, the files and your choices are lost. Leave anyway?";
+const LEAVE_PINS_MESSAGE = "The PINs of this batch are shown only this once and you have not copied them. Leave anyway?";
 
 function fileKey(name: string) {
   return name.toLowerCase();
@@ -47,28 +56,23 @@ function readableSize(bytes: number) {
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
-async function pdfsFromZip(zip: File): Promise<File[]> {
+/** The files of the ZIP, only to show them here: the server reads the ZIP itself and has already checked it. */
+async function filesFromZip(zip: File): Promise<File[]> {
   const entries = unzipSync(new Uint8Array(await zip.arrayBuffer()));
-  const pdfs: File[] = [];
-  let total = 0;
+  const files: File[] = [];
   for (const [path, data] of Object.entries(entries)) {
     if (path.includes("__MACOSX") || path.endsWith("/")) continue;
     const base = path.split("/").pop() || "";
-    if (!base || base.startsWith(".") || !base.toLowerCase().endsWith(".pdf")) continue;
-    total += data.byteLength;
-    if (pdfs.length >= MAX_FILES || total > MAX_BYTES) {
-      throw new Error("A batch can contain at most 200 PDFs, or 100 MB.");
-    }
+    const type = FILE_TYPES[base.toLowerCase().split(".").pop() ?? ""];
+    if (!base || base.startsWith(".") || !type) continue;
     const copy = new Uint8Array(data.byteLength);
     copy.set(data);
-    pdfs.push(new File([copy], base, { type: "application/pdf" }));
+    files.push(new File([copy], base, { type }));
   }
-  pdfs.sort((left, right) => left.name.localeCompare(right.name, undefined, { numeric: true }));
-  if (!pdfs.length) throw new Error("That ZIP does not contain a PDF.");
-  return pdfs;
+  return files;
 }
 
-export default function CertificateMatchPanel({ role }: Props) {
+export default function CertificateMatchPanel({ role, onWorking }: Props) {
   const isAdmin = role === "institution_admin";
   const inputRef = useRef<HTMLInputElement>(null);
   const [phase, setPhase] = useState<Phase>("upload");
@@ -107,8 +111,22 @@ export default function CertificateMatchPanel({ role }: Props) {
   const [sentKeys, setSentKeys] = useState<string[]>([]);
   const [validity, setValidity] = useState<Validity>(NEVER_EXPIRES);
 
+  // People without an email who will get a PIN instead.
+  const [pinFor, setPinFor] = useState<string[]>([]);
+  const [pinsCopied, setPinsCopied] = useState(false);
+  // The course and level of the last person added, offered again for the next one.
+  const [personDefaults, setPersonDefaults] = useState<PersonDefaults>(NO_DEFAULTS);
+
+  const pins = useMemo(() => pinsFrom(result?.registered ?? []), [result]);
+  const pinsWaiting = phase === "done" && pins.length > 0 && !pinsCopied;
+  const unsaved = phase === "match" || phase === "qr" || phase === "preview";
+  useLeaveWarning(unsaved || pinsWaiting, unsaved ? LEAVE_MESSAGE : LEAVE_PINS_MESSAGE);
+  const working = loading || phase !== "upload";
+  useEffect(() => onWorking?.(working), [onWorking, working]);
+
   const filesByName = useMemo(() => new Map(files.map((file) => [fileKey(file.name), file])), [files]);
   const readyItems = items.filter(isReady);
+  const withoutAccess = peopleWithoutAccess(items, students, pinFor);
   const overQuota = Boolean(
     allowance?.applies && (allowance.blocked || (allowance.remaining !== null && readyItems.length > allowance.remaining)),
   );
@@ -119,13 +137,14 @@ export default function CertificateMatchPanel({ role }: Props) {
     setUploadError(null);
     if (incoming.length === 0) return;
     if (incoming.some((file) => file.name.toLowerCase().endsWith(".zip")) && incoming.length !== 1) {
-      setUploadError("Choose one ZIP, or select the PDF files together.");
+      setUploadError("Choose one ZIP, or select the files together.");
       return;
     }
     const zip = incoming.length === 1 && incoming[0].name.toLowerCase().endsWith(".zip") ? incoming[0] : null;
     if (zip) {
-      if (zip.size > MAX_BYTES) {
-        setUploadError("The ZIP is larger than the 100 MB upload limit.");
+      const problem = tooLarge([zip]);
+      if (problem) {
+        setUploadError(problem);
         return;
       }
       setPdfZip(zip);
@@ -136,8 +155,8 @@ export default function CertificateMatchPanel({ role }: Props) {
     const next = [...files];
     const seen = new Set(next.map((file) => fileKey(file.name)));
     for (const file of incoming) {
-      if (!file.name.toLowerCase().endsWith(".pdf")) {
-        showToast(`${file.name} is not a PDF.`, "error");
+      if (!/\.(pdf|jpe?g|png)$/i.test(file.name)) {
+        showToast(`${file.name} is not a PDF, JPG or PNG.`, "error");
         continue;
       }
       const key = fileKey(file.name);
@@ -149,11 +168,12 @@ export default function CertificateMatchPanel({ role }: Props) {
       next.push(file);
     }
     if (next.length > MAX_FILES) {
-      setUploadError("A batch can contain at most 200 PDFs.");
+      setUploadError("A batch can contain at most 200 files.");
       return;
     }
-    if (next.reduce((sum, file) => sum + file.size, 0) > MAX_BYTES) {
-      setUploadError("A batch can be at most 100 MB. Split it into smaller batches or use a ZIP.");
+    const problem = tooLarge(next);
+    if (problem) {
+      setUploadError(problem);
       return;
     }
     setPdfZip(null);
@@ -165,14 +185,14 @@ export default function CertificateMatchPanel({ role }: Props) {
 
   async function readCertificates(filesToRead: File[] = files, zipToRead: File | null = pdfZip) {
     if (!filesToRead.length && !zipToRead) {
-      showToast("Add the document PDFs first.", "error");
+      showToast("Add the documents first.", "error");
       return;
     }
     setLoading(true);
     setUploadError(null);
     try {
       const match = await matchCertificates(filesToRead, zipToRead, Object.keys(selectedRecipients));
-      const previewFiles = zipToRead ? await pdfsFromZip(zipToRead) : filesToRead;
+      const previewFiles = zipToRead ? await filesFromZip(zipToRead).catch(() => []) : filesToRead;
       const nextItems = itemsFromProposals(match.proposals as CertificateProposal[]);
       const firstPending = nextItems.find((item) => item.status === "pending");
       setFiles(previewFiles);
@@ -182,6 +202,8 @@ export default function CertificateMatchPanel({ role }: Props) {
       setReviewed([]);
       setTermsAgreed(false);
       setResult(null);
+      setPinFor([]);
+      setPinsCopied(false);
       setOpenKey(firstPending?.key ?? null);
       setOpenMode("edit");
       setPhase("match");
@@ -189,6 +211,35 @@ export default function CertificateMatchPanel({ role }: Props) {
       const message = err instanceof Error ? err.message : "The documents could not be read.";
       setUploadError(message);
       showToast(message, "error");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  /** Somebody was added to the register in another tab, or here: they can be chosen now. */
+  function addPerson(person: Student, defaults: PersonDefaults) {
+    setPersonDefaults(defaults);
+    setStudents((current) => [
+      ...current.filter((student) => student.student_number !== person.student_number),
+      { id: person.id, student_number: person.student_number, full_name: person.full_name, email: person.email, department: person.department || person.program },
+    ]);
+  }
+
+  /** Match the files that still wait against the register as it is now. Every choice already made stays. */
+  async function matchAgain() {
+    setLoading(true);
+    try {
+      const match = await matchCertificates(pdfZip ? [] : files, pdfZip);
+      const next = rematchPending(items, match.proposals as CertificateProposal[]);
+      const before = items.filter((item) => item.status === "pending").length;
+      const left = next.filter((item) => item.status === "pending").length;
+      setStudents(match.students);
+      setItems(next);
+      setOpenKey(next.find((item) => item.status === "pending")?.key ?? null);
+      setOpenMode("edit");
+      showToast(before > left ? `${before - left} more document${before - left === 1 ? " is" : "s are"} matched.` : "The register was read again. Nothing new could be matched.", before > left ? "success" : "info");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "The register could not be read again.", "error");
     } finally {
       setLoading(false);
     }
@@ -216,7 +267,7 @@ export default function CertificateMatchPanel({ role }: Props) {
       showToast(problem, "error");
       return;
     }
-    const assignments = buildAssignments(items, qrPosition, validityToIso(validity));
+    const assignments = buildAssignments(items, qrPosition, validityToIso(validity), pinFor);
     if (!assignments.length) {
       showToast("No document is paired with a person yet.", "error");
       return;
@@ -245,11 +296,10 @@ export default function CertificateMatchPanel({ role }: Props) {
     }
   }
 
-  /** Back to the batch with the documents that failed set aside, so the rest can be registered. */
+  /** Back to the batch: what failed waits for a choice with its reason, and what is issued is not sent again. */
   function reviewFailed() {
-    if (!result) return;
-    const failedKeys = new Set(result.failed.map((item) => sentKeys[item.row - 1]).filter(Boolean));
-    setItems((current) => current.map((item) => (failedKeys.has(item.key) ? leaveOut([item], item.key)[0] : item)));
+    if (!result || (pinsWaiting && !window.confirm(LEAVE_PINS_MESSAGE))) return;
+    setItems((current) => afterRegistration(current, sentKeys, result));
     setResult(null);
     setReviewed([]);
     setOpenKey(null);
@@ -257,6 +307,8 @@ export default function CertificateMatchPanel({ role }: Props) {
   }
 
   function reset() {
+    if (unsaved && !window.confirm("Start again? The files and the choices you made for this batch are lost.")) return;
+    if (pinsWaiting && !window.confirm(LEAVE_PINS_MESSAGE)) return;
     setFiles([]);
     setPdfZip(null);
     setStudents([]);
@@ -272,6 +324,8 @@ export default function CertificateMatchPanel({ role }: Props) {
     setSelectedRecipients({});
     setRecipientQuery("");
     setValidity(NEVER_EXPIRES);
+    setPinFor([]);
+    setPinsCopied(false);
   }
 
   function openForEdit(key: string) {
@@ -339,7 +393,7 @@ export default function CertificateMatchPanel({ role }: Props) {
           <div>
             <h2 className="text-lg font-bold text-slate-900">Upload the documents</h2>
             <p className="mt-1 text-sm text-slate-600">
-              Drop one PDF, many PDFs, or one ZIP. Each is read and matched to a person already on your student register. You then check anything uncertain, place the QR code, preview, and download the stamped files.
+              Drop one file, many files, or one ZIP. Each is read and matched to a person on your student register. Next you check anything uncertain and add anyone who is new, place the QR code, preview, and download the stamped files.
             </p>
           </div>
 
@@ -431,13 +485,13 @@ export default function CertificateMatchPanel({ role }: Props) {
             ) : (
               <>
                 <p className="text-lg font-semibold text-slate-900">Drop the documents here, or click to choose</p>
-                <p className="mt-1 text-sm text-slate-600">One PDF, many PDFs, or one ZIP of PDFs · up to 200 files or 100 MB · matching starts automatically</p>
+                <p className="mt-1 text-sm text-slate-600">PDF files, photos (JPG, PNG) or one ZIP · up to 200 files and 50 MB · matching starts automatically</p>
               </>
             )}
             <input
               ref={inputRef}
               type="file"
-              accept="application/pdf,.pdf,application/zip,.zip"
+              accept="application/pdf,.pdf,image/jpeg,.jpg,.jpeg,image/png,.png,application/zip,.zip"
               multiple
               className="sr-only"
               disabled={loading}
@@ -455,8 +509,8 @@ export default function CertificateMatchPanel({ role }: Props) {
               : pdfZip
                 ? `Selected ZIP: ${pdfZip.name} (${readableSize(pdfZip.size)})`
                 : files.length > 0
-                  ? `${files.length} document PDF${files.length === 1 ? "" : "s"} selected (${readableSize(files.reduce((sum, file) => sum + file.size, 0))}).`
-                  : "People must already be on the student register. Nothing is saved until you generate the documents."}
+                  ? `${files.length} document${files.length === 1 ? "" : "s"} selected (${readableSize(files.reduce((sum, file) => sum + file.size, 0))}).`
+                  : "Someone is not on the register yet? You can add them in the next step. No document is saved until you generate."}
           </p>
           {uploadError && (
             <div role="alert" className="space-y-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
@@ -469,7 +523,7 @@ export default function CertificateMatchPanel({ role }: Props) {
             </div>
           )}
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <Link href="/dashboard/students" className="tap text-sm font-medium text-brand-700 underline">Open the student register</Link>
+            <Link href="/dashboard/students" target="_blank" className="tap text-sm font-medium text-brand-700 underline">Open the student register (new tab)</Link>
             {recipientCount > 0 && (
               <span className="text-sm text-slate-600">Matching against {recipientCount} selected student{recipientCount === 1 ? "" : "s"}</span>
             )}
@@ -492,6 +546,15 @@ export default function CertificateMatchPanel({ role }: Props) {
           onOpen={(key, mode) => { setOpenKey(key); setOpenMode(mode); }}
           onContinue={() => setPhase("qr")}
           onReset={reset}
+          loading={loading}
+          onMatchAgain={() => void matchAgain()}
+          personDefaults={personDefaults}
+          onAddPerson={addPerson}
+          withoutAccess={withoutAccess}
+          pinFor={pinFor}
+          onEmail={(studentNumber, email) => setStudents((current) => current.map((student) => (student.student_number === studentNumber ? { ...student, email } : student)))}
+          onPin={(numbers) => setPinFor((current) => [...new Set([...current, ...numbers])])}
+          onNoPin={(studentNumber) => setPinFor((current) => current.filter((number) => number !== studentNumber))}
         />
       )}
 
@@ -517,6 +580,7 @@ export default function CertificateMatchPanel({ role }: Props) {
           reviewed={reviewed}
           onReview={(key) => setReviewed((current) => (current.includes(key) ? current : [...current, key]))}
           onEdit={openForEdit}
+          pinFor={pinFor}
           onChangeQr={() => setPhase("qr")}
           onBackToMatching={() => setPhase("match")}
           isAdmin={isAdmin}
@@ -567,6 +631,7 @@ export default function CertificateMatchPanel({ role }: Props) {
               </div>
             );
           })()}
+          <BatchPins pins={pins} onSaved={() => setPinsCopied(true)} />
           {result.registered.length > 0 && (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -593,7 +658,7 @@ export default function CertificateMatchPanel({ role }: Props) {
                       />
                       <span className="min-w-0">
                         <span className="font-semibold text-slate-900">{item.holder_name}</span>
-                        <span className="text-slate-500"> · {item.document_type} · {item.public_document_id}</span>
+                        <span className="text-slate-500"> · {typeLabel(item.document_type).split(" — ")[0]} · {item.public_document_id}</span>
                       </span>
                     </label>
                     <div className="flex items-center gap-2">

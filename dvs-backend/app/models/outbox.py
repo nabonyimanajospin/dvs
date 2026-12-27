@@ -19,7 +19,7 @@ class EmailOutbox(Base):
     recipient: Mapped[str] = mapped_column(String(255), nullable=False)
     subject: Mapped[str] = mapped_column(String(255), nullable=False)
     body: Mapped[str] = mapped_column(Text, nullable=False)
-    status: Mapped[str] = mapped_column(String(20), default="pending", index=True, nullable=False)  # pending, sent, failed
+    status: Mapped[str] = mapped_column(String(20), default="pending", index=True, nullable=False)  # pending, sent, failed, not_sent (no mail server set up), cancelled
     attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     payload_metadata: Mapped[dict] = mapped_column(JSONB_Type, default=dict, nullable=False)

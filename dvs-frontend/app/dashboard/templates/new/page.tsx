@@ -73,8 +73,8 @@ export default function NewTemplatePage() {
           />
           
           <div>
-            <label className="mb-2 block text-sm font-semibold text-slate-800">Blank Certificate PDF *</label>
-            <input
+            <label htmlFor="field-blank-certificate-pdf" className="mb-2 block text-sm font-semibold text-slate-800">Blank Certificate PDF *</label>
+            <input id="field-blank-certificate-pdf"
               type="file"
               accept="application/pdf,image/png,image/jpeg"
               onChange={(e) => setFile(e.target.files?.[0] || null)}

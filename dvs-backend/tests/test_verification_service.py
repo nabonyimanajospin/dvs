@@ -172,13 +172,15 @@ def test_verify_active_with_missing_stamped_pdf_does_not_expose_pdf():
     assert result["stamped_pdf_url"] is None
 
 
-def test_verify_active_with_existing_stamped_pdf_exposes_pdf():
+def test_verify_active_with_existing_stamped_pdf_exposes_pdf_only_after_a_code():
     doc = _make_document(status=DocumentStatus.active, stamped_pdf_key="exists_stamped.pdf")
     db = _make_db(doc)
     with (
         patch("app.services.verification_service._stored_file_hash_is_valid", return_value=True),
     ):
-        result = verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA)
+        locked = verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA)
+        result = verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA, otp_unlocked=True)
+    assert locked["has_pdf"] is True and locked["stamped_pdf_url"] is None and locked["file_sha256"] is None
     assert result["status"] == OUTCOME_VERIFIED
     assert result["has_pdf"] is True
     assert result["stamped_pdf_url"] == f"/api/v1/verification/{quote(doc.public_document_id, safe='')}/pdf"
@@ -283,7 +285,12 @@ def test_verify_revoked_document_returns_revoked():
     doc = _make_document(status=DocumentStatus.revoked)
     doc.revoke_reason = "Fraudulent submission"
     db = _make_db(doc)
-    result = verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA)
+    locked = verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA)
+    assert locked["status"] == OUTCOME_REVOKED
+    assert "Fraudulent submission" not in locked["reason"]
+    assert locked["holder_name"] == "J*** P*****"
+
+    result = verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA, otp_unlocked=True)
     assert result["status"] == OUTCOME_REVOKED
     assert "Fraudulent submission" in result["reason"]
     assert result["holder_name"] == "Jean Pierre"
@@ -446,7 +453,9 @@ def test_verify_department_mismatch():
     with (
         patch("app.services.verification_service._stored_file_hash_is_valid", return_value=True),
     ):
-        result = verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA)
+        locked = verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA)
+        result = verify_document_and_log(db, doc.public_document_id, FAKE_IP, FAKE_UA, otp_unlocked=True)
+    assert locked["department_mismatch"] is False and locked["department"] is None
     assert result["status"] == OUTCOME_VERIFIED
     assert result["department_mismatch"] is True
 

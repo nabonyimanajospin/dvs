@@ -102,11 +102,12 @@ def issued(db):
 
 
 def _verify(ctx, doc=None):
+    """What someone sees after entering the holder's one-time code; without it every detail is masked."""
     ctx["db"].flush()
     ctx["db"].expire_all()
     return vs.verify_document_and_log(
         db=ctx["db"], public_document_id=(doc or ctx["doc"]).public_document_id,
-        requester_ip="127.0.0.1", user_agent="pytest",
+        requester_ip="127.0.0.1", user_agent="pytest", otp_unlocked=True,
     )
 
 

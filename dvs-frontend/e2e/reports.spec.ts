@@ -42,7 +42,7 @@ test("reports: summary, issuance, verification and audit each show real tables, 
   });
 
   await page.goto("/dashboard/reports");
-  await expect(page.getByRole("heading", { name: "Reports" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Reports", exact: true })).toBeVisible();
   // Summary: the new cards and breakdowns, with shares.
   await expect(page.getByText("+ 3 waiting for approval")).toBeVisible();
   await expect(page.getByText("75% came back valid")).toBeVisible();

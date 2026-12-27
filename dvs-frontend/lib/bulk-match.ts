@@ -1,4 +1,5 @@
-import type { CertificateProposal, CertificateStudent } from "@/lib/services/documents";
+import type { BulkResult, CertificateProposal, CertificateStudent } from "@/lib/services/documents";
+import { explainFailure } from "@/lib/bulk-failures";
 
 /**
  * The rules for pairing uploaded certificates with people, kept free of React so they can be tested.
@@ -184,6 +185,52 @@ export function keepFirst(items: MatchItem[], count: number): MatchItem[] {
   });
 }
 
+/** People who are getting a document but could not open it: no email, and no PIN chosen for them. */
+export function peopleWithoutAccess(items: MatchItem[], students: CertificateStudent[], pinFor: string[]): CertificateStudent[] {
+  const chosen = new Set(items.filter(isReady).map((item) => item.studentNumber));
+  return students.filter((student) => chosen.has(student.student_number) && !student.email && !pinFor.includes(student.student_number));
+}
+
+/** People were added to the register meanwhile: only the files still waiting are matched again, every choice made stays. */
+export function rematchPending(items: MatchItem[], proposals: CertificateProposal[]): MatchItem[] {
+  const fresh = new Map(itemsFromProposals(proposals).map((item) => [item.key, item]));
+  let next = items;
+  for (const item of items) {
+    const found = item.status === "pending" && !item.shared ? fresh.get(item.key) : undefined;
+    if (!found) continue;
+    const taken = found.studentNumber !== null && typeTaken(next, item.key, found.studentNumber, item.documentType);
+    next = replace(next, item.key, {
+      proposal: found.proposal,
+      status: taken ? "pending" : found.status,
+      studentNumber: taken ? null : found.studentNumber,
+    });
+  }
+  return next;
+}
+
+/** After a partly successful batch: what is issued is never sent again, and what failed waits for a choice with its reason. */
+export function afterRegistration(items: MatchItem[], sentKeys: string[], result: Pick<BulkResult, "registered" | "failed">): MatchItem[] {
+  const issued = new Map(result.registered.map((row) => [sentKeys[row.row - 1], row.public_document_id]));
+  const failed = new Map(result.failed.map((row) => [sentKeys[row.row - 1], row.error]));
+  return items.map((item) => {
+    if (issued.has(item.key)) {
+      const id = issued.get(item.key);
+      return {
+        ...item, status: "left-out" as const, studentNumber: null,
+        proposal: { ...item.proposal, decision: "already-registered", existing_document_id: id, reason: `Registered as ${id}.` },
+      };
+    }
+    if (failed.has(item.key)) {
+      const why = explainFailure(failed.get(item.key) || "");
+      return {
+        ...item, status: "pending" as const, studentNumber: null,
+        proposal: { ...item.proposal, decision: "failed", reason: `${why.title}. ${why.advice}` },
+      };
+    }
+    return item;
+  });
+}
+
 export type Assignment = {
   filename: string;
   student_number: string;
@@ -191,9 +238,11 @@ export type Assignment = {
   qr_position: string;
   shared: boolean;
   expires_at: string | null;
+  /** Only for somebody without an email. */
+  create_pin?: boolean;
 };
 
-export function buildAssignments(items: MatchItem[], qrPosition: string, expiresAt: string | null = null): Assignment[] {
+export function buildAssignments(items: MatchItem[], qrPosition: string, expiresAt: string | null = null, pinFor: string[] = []): Assignment[] {
   return items.filter(isReady).map((item) => ({
     filename: item.filename,
     student_number: item.studentNumber as string,
@@ -201,6 +250,7 @@ export function buildAssignments(items: MatchItem[], qrPosition: string, expires
     qr_position: qrPosition,
     shared: item.shared,
     expires_at: expiresAt,
+    ...(pinFor.includes(item.studentNumber as string) ? { create_pin: true } : {}),
   }));
 }
 
@@ -229,6 +279,7 @@ export function problemTitle(decision: string): string {
   if (decision === "empty-file") return "This PDF is blank and cannot be issued";
   if (decision === "unreadable") return "This file could not be opened";
   if (decision === "already-registered") return "This file is already registered";
+  if (decision === "failed") return "This document was not registered";
   if (decision === "review") return "The name is close. Choose the person.";
   return "Choose the person";
 }

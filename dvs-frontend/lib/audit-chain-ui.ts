@@ -31,7 +31,7 @@ export type ChainDisplay = {
 };
 
 const TAIL_NOTE =
-  "This check does not detect deletion of the newest rows; a shorter prefix can still verify.";
+  "This button checks that no entry was changed, reordered or taken out of the middle. It cannot tell on its own whether the newest entries were deleted: a separate daily check does that, by comparing the log with a copy of its last position kept outside the database, and emails the administrator if anything is missing.";
 
 function entryCount(chain: AuditChainPayload): number {
   if (typeof chain.entries_checked === "number") return chain.entries_checked;

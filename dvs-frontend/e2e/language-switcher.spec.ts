@@ -35,8 +35,12 @@ test("the switcher is only shown on pages that are translated, and the header fi
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(1);
 
-  await page.goto("/login");
+  // The platform administrator's sign-in is in English only, whatever was chosen before.
+  await page.getByRole("group", { name: "Language" }).getByRole("button", { name: "Français" }).click();
+  await page.goto("/dvs-admin");
+  await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
   await expect(page.getByRole("group", { name: "Language" })).toHaveCount(0);
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
 });
 
 const RECORD = {

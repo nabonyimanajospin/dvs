@@ -1,4 +1,3 @@
-import hashlib
 import hmac
 import json
 from datetime import datetime, timedelta, timezone
@@ -16,6 +15,7 @@ from app.services.evidence_metadata import (
     metadata_canonical_hash,
 )
 from app.services.file_integrity import sha256_bytes
+from app.services.holder_access import hash_pin, unlock_email
 from app.services.otp_service import issue_proof_access_token
 from app.services.signing import (
     signed_record_mismatches,
@@ -151,13 +151,6 @@ def _stamped_pdf_available(row: Document) -> bool:
     )
 
 
-def _document_has_email_unlock(row: Document) -> bool:
-    return bool(
-        getattr(row, "holder_email", None)
-        or (row.student and getattr(row.student, "email", None))
-    )
-
-
 def _find_recent_verification_log(
     db: Session,
     public_document_id: str,
@@ -180,10 +173,6 @@ def _find_recent_verification_log(
     if recent_log is None or not isinstance(recent_log, VerificationLog):
         return None
     return recent_log
-
-
-def document_requires_proof_unlock(row: Document) -> bool:
-    return bool(row.verification_pin_hash or _document_has_email_unlock(row))
 
 
 def _institution_branding(row: Document) -> dict:
@@ -214,7 +203,7 @@ def _mask_name(name: str | None) -> str | None:
     return " ".join(masked_words)
 
 
-def _base_doc_data(row: Document, lock_details: bool = False) -> dict:
+def _base_doc_data(row: Document, lock_details: bool = True) -> dict:
     """Common document fields returned in all verification outcomes."""
     meta = row.document_metadata or {}
     evidence_type = row.evidence_type or "full_transcript"
@@ -231,7 +220,7 @@ def _base_doc_data(row: Document, lock_details: bool = False) -> dict:
     pdf_available = _stamped_pdf_available(row)
     has_pdf = pdf_available
     has_academic_records = bool(row.student and row.student.academic_records)
-    otp_available = _document_has_email_unlock(row)
+    otp_available = bool(unlock_email(row))
 
     if lock_details:
         student_data = {
@@ -295,6 +284,7 @@ def _base_doc_data(row: Document, lock_details: bool = False) -> dict:
         "has_pdf": has_pdf,
         "has_academic_records": has_academic_records,
         "otp_available": otp_available,
+        "pin_available": bool(row.verification_pin_hash),
         "details_locked": lock_details,
         **{**student_data, "academic_records": snap.get("academic_records", student_data.get("academic_records", [])) if snap and not lock_details else student_data.get("academic_records", [])},
     }
@@ -602,23 +592,26 @@ def verify_document_and_log(
             "public_document_id": public_document_id,
         }
 
-    # Public verification shows status. Proof details/PDF need OTP or legacy PIN when configured.
-    lock_details = document_requires_proof_unlock(row)
+    # Everyone may see the status. The full name, grades and PDF need a one-time code or the PIN, for every document
+    # and every outcome. A document with neither an email nor a PIN stays masked until its institution adds one.
+    lock_details = True
     proof_access_token = None
     if otp_unlocked:
         lock_details = False
         proof_access_token = issue_proof_access_token(public_document_id)
     elif row.verification_pin_hash and pin:
-        hashed_input = hashlib.sha256(pin.strip().encode()).hexdigest()
-        if hmac.compare_digest(hashed_input, row.verification_pin_hash):
+        if hmac.compare_digest(hash_pin(pin), row.verification_pin_hash):
             lock_details = False
             proof_access_token = issue_proof_access_token(public_document_id)
 
-    otp_unlock_instruction = (
-        "Request a one-time access code to view the full proof details."
-        if _document_has_email_unlock(row)
-        else "Enter the 6-digit Verification PIN to view the full proof details."
-    )
+    if unlock_email(row):
+        otp_unlock_instruction = "Request a one-time access code to view the full proof details."
+    elif row.verification_pin_hash:
+        otp_unlock_instruction = "Enter the 6-digit Verification PIN to view the full proof details."
+    else:
+        otp_unlock_instruction = (
+            "The holder's details are hidden. The institution has not yet set up a way to open them; please contact it."
+        )
 
     authenticity_failure = _issued_authenticity(row, checked_at)
     if authenticity_failure is not None:
@@ -732,7 +725,9 @@ def verify_document_and_log(
 
     # Keep the token on an internal result key. The HTTP endpoint removes it
     # before serializing JSON and places it only in scoped HttpOnly cookies.
-    if proof_access_token and outcome == OUTCOME_VERIFIED and not lock_details:
+    # A withdrawn document needs it too: only then can its holder dispute the withdrawal. It never opens that
+    # document's PDF, because check_pdf_access refuses every document that is not active.
+    if proof_access_token and outcome in (OUTCOME_VERIFIED, OUTCOME_REVOKED) and not lock_details:
         result["_proof_access_token"] = proof_access_token
 
     recent_log = _find_recent_verification_log(db, public_document_id, requester_ip, checked_at)
@@ -760,7 +755,7 @@ def verify_document_and_log(
         queue_transactional_email(
             db,
             recipient=_cfg.SUPPORT_EMAIL,
-            subject=f"DVS Security Alert: Tampered document detected - {public_document_id}",
+            subject=f"DDVS Security Alert: Tampered document detected - {public_document_id}",
             body=tamper_body,
             metadata={"type": "security_alert", "public_document_id": public_document_id},
         )

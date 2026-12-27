@@ -608,7 +608,7 @@ def test_stamp_preview_returns_the_document_with_a_simulated_stamp():
     assert res.headers["content-type"] == "application/pdf"
     assert res.headers["cache-control"] == "no-store"
     text = _pypdf.PdfReader(_io.BytesIO(res.content)).pages[0].extract_text()
-    assert "SIMULATION" in text and "DVS VERIFIED" not in text
+    assert "SIMULATION" in text and "VERIFIED" not in text
 
 
 def test_stamp_preview_rejects_an_unknown_corner():

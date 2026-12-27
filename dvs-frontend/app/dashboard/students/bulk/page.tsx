@@ -59,7 +59,6 @@ export default function BulkImportStudentsPage() {
         />
 
         <div className="flex flex-wrap gap-3">
-          <Link href="/dashboard/students" className="btn btn-outline">Back to Students</Link>
           <a href={getStudentBulkTemplateUrl()} className="btn btn-outline" download>
             ⬇ Download CSV Template
           </a>

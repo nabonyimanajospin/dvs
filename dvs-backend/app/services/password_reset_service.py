@@ -13,6 +13,7 @@ from app.models.enums import UserRole
 from app.models.support import PasswordResetToken
 from app.models.user import User
 from app.services.audit import write_audit_log
+from app.services.email_service import dispatch_email_async, send_password_reset_email
 
 
 def _now() -> datetime:
@@ -57,22 +58,6 @@ def request_password_reset(db: Session, email: str) -> None:
         )
     )
 
-    reset_url = f"{_frontend_base()}/reset-password?token={raw_token}"
-    from app.services.outbox_service import queue_transactional_email
-    body_html = (
-        f"<p>Hello,</p>"
-        f"<p>A password reset was requested for your DDVS account. Click the link below to set a new password:</p>"
-        f"<p><a href='{reset_url}'>Reset your password</a></p>"
-        f"<p>This link expires in 2 hours. If you did not request this, you can safely ignore this email.</p>"
-    )
-    queue_transactional_email(
-        db,
-        recipient=user.email,
-        subject="DDVS: Password Reset Request",
-        body=body_html,
-        metadata={"type": "password_reset", "user_id": str(user.id)},
-    )
-
     write_audit_log(
         db,
         action="auth.password_reset_requested",
@@ -81,7 +66,12 @@ def request_password_reset(db: Session, email: str) -> None:
         actor_user_id=None,
         actor_role="anonymous",
     )
+    recipient = user.email
     db.commit()
+
+    # Only now, so a link is never sent for a request that was rolled back. Sent directly, never through the outbox:
+    # the link would stay readable in the database and its backups while it still works.
+    dispatch_email_async(send_password_reset_email, recipient, f"{_frontend_base()}/reset-password?token={raw_token}")
 
 
 def reset_password_with_token(db: Session, token: str, new_password: str) -> None:

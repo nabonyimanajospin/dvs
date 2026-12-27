@@ -18,6 +18,8 @@ if settings.SENTRY_DSN:
         environment=settings.ENV,
         integrations=[FastApiIntegration()],
         traces_sample_rate=0.1 if settings.ENV.lower() == "production" else 1.0,
+        # Local variables can hold one-time codes, reset links and temporary passwords; keep them out of error reports.
+        include_local_variables=False,
     )
 
 from fastapi import FastAPI, HTTPException, Request

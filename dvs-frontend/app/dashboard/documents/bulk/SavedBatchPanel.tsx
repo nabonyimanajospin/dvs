@@ -24,12 +24,18 @@ import {
   type BulkRegistrationResult,
   type MatchCounts,
 } from "@/lib/services/batches";
+import { tooLarge } from "@/lib/upload-limits";
 import { showToast } from "@/lib/toast";
 import BulkDownloadButtons from "@/components/dashboard/BulkDownloadButtons";
 import QrPositionPicker from "@/components/dashboard/QrPositionPicker";
+import BatchPins, { pinsFrom } from "@/components/dashboard/BatchPins";
+import { explainFailure, resultHeadline } from "@/lib/bulk-failures";
+import { DOCUMENT_TYPES, typeLabel } from "@/lib/bulk-match";
+import { useLeaveWarning } from "@/lib/hooks/useLeaveWarning";
+import { listStudentPage } from "@/lib/services/students";
+import RegisterPicker from "./RegisterPicker";
 import PdfFrame from "@/components/pdf/PdfFrame";
 
-const TYPES = ["CRT", "DEG", "TRN", "CRS", "LIC"];
 const PAGE_SIZE = 8;
 const STEPS = [
   ["recipients", "Recipients"],
@@ -39,12 +45,15 @@ const STEPS = [
   ["approve", "Approve"],
 ] as const;
 
+const PINS_MESSAGE = "The PINs of this batch are shown only this once and you have not copied them. Leave anyway?";
+
 type Step = (typeof STEPS)[number][0];
 type Filter = "needs_attention" | "matched" | "left_out" | "";
 
 function countsLine(counts: MatchCounts | undefined): string {
   if (!counts || counts.certificates === 0) return "No documents yet";
-  return `${counts.matched} matched · ${counts.need_confirming} need confirming · ${counts.need_person} need a person`;
+  const issued = counts.registered ? `${counts.registered} registered · ` : "";
+  return `${issued}${counts.matched} matched · ${counts.need_confirming} need confirming · ${counts.need_person} need a person`;
 }
 
 export function ContinueBatches({ onOpen }: { onOpen: (id: string) => void }) {
@@ -96,6 +105,12 @@ export default function SavedBatchPanel({ initialBatchId = null }: { initialBatc
   const [registering, setRegistering] = useState(false);
   const [registrationResult, setRegistrationResult] = useState<BulkRegistrationResult | null>(null);
   const [qrPosition, setQrPosition] = useState<string>("bottom_right");
+  // A PIN for each person without an email, returned once when the batch is registered.
+  const [createPins, setCreatePins] = useState(false);
+  const [pinsCopied, setPinsCopied] = useState(false);
+  const pins = pinsFrom(registrationResult?.registered ?? []);
+  const pinsWaiting = pins.length > 0 && !pinsCopied;
+  useLeaveWarning(pinsWaiting, PINS_MESSAGE);
   // Start from the corner the institution chose in Settings (once, so a later choice is never undone).
   const { settings: institutionSettings } = useInstitutionSettings();
   const appliedDefaultCorner = useRef(false);
@@ -105,6 +120,31 @@ export default function SavedBatchPanel({ initialBatchId = null }: { initialBatc
     const corner = parseQrPosition(institutionSettings.default_qr_position);
     if (corner) setQrPosition(corner);
   }, [institutionSettings]);
+
+  /** Show the answer, then move on to the next document that still needs somebody. */
+  function settle(targetItem: BatchItem, res: { item: BatchItem; counts: MatchCounts }) {
+    setBatch((prev) => (prev ? { ...prev, match_counts: res.counts } : null));
+    const next = items.map((it) => (it.id === targetItem.id ? { ...it, ...res.item } : it));
+    setItems(next);
+    const waiting = (it: BatchItem) => !it.registered && !["confirmed", "auto_confirmed", "excluded"].includes(it.match_status);
+    const after = next.findIndex((it, index) => index > selected && waiting(it));
+    const position = after >= 0 ? after : next.findIndex(waiting);
+    if (position >= 0) setSelected(position);
+  }
+
+  async function handleRegisterPerson(targetItem: BatchItem, studentId: string) {
+    if (!batch) return;
+    setBusy(true);
+    try {
+      settle(targetItem, await updateBatchItem(batch.id, targetItem.id, { student_id: studentId, match_status: "confirmed" }));
+      setBatch(await getBatch(batch.id)); // somebody new may now be on the list
+      showToast("Person chosen.", "success");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not choose this person.", "error");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function handleConfirmItem(targetItem: BatchItem, candidateId?: string) {
     if (!batch) return;
@@ -119,10 +159,7 @@ export default function SavedBatchPanel({ initialBatchId = null }: { initialBatc
         recipient_id: recipId,
         match_status: "confirmed",
       });
-      setBatch((prev) => (prev ? { ...prev, match_counts: res.counts } : null));
-      setItems((prev) =>
-        prev.map((it) => (it.id === targetItem.id ? { ...it, ...res.item } : it))
-      );
+      settle(targetItem, res);
       showToast("Match confirmed.", "success");
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Could not confirm match.", "error");
@@ -138,10 +175,7 @@ export default function SavedBatchPanel({ initialBatchId = null }: { initialBatc
       const res = await updateBatchItem(batch.id, targetItem.id, {
         match_status: "excluded",
       });
-      setBatch((prev) => (prev ? { ...prev, match_counts: res.counts } : null));
-      setItems((prev) =>
-        prev.map((it) => (it.id === targetItem.id ? { ...it, ...res.item } : it))
-      );
+      settle(targetItem, res);
       showToast("Item left out of issuance.", "info");
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Could not exclude item.", "error");
@@ -177,7 +211,8 @@ export default function SavedBatchPanel({ initialBatchId = null }: { initialBatc
     }
     setRegistering(true);
     try {
-      const result = await registerBatch(batch.id, termsAgreed, qrPosition);
+      const result = await registerBatch(batch.id, termsAgreed, qrPosition, createPins);
+      setPinsCopied(false);
       setRegistrationResult(result);
       const updated = await getBatch(batch.id);
       setBatch(updated);
@@ -316,12 +351,41 @@ export default function SavedBatchPanel({ initialBatchId = null }: { initialBatc
     }
   }
 
-  async function handleFiles(list: FileList | null) {
-    if (!batch || !list?.length) return;
-    const files = Array.from(list);
+  async function handleWholeRegister() {
+    if (!batch) return;
+    setBusy(true);
+    try {
+      const ids: string[] = [];
+      for (let from = 0; ; from += 200) {
+        const page = await listStudentPage({ limit: 200, offset: from });
+        if (page.total === 0) throw new Error("The student register is empty. Add people there, or add them one by one in step 3.");
+        if (page.total > 1000) throw new Error(`The register has ${page.total} people, and a batch can list 1,000. Upload a CSV of this group instead.`);
+        ids.push(...page.items.map((student) => student.id));
+        if (page.items.length === 0 || ids.length >= page.total) break;
+      }
+      const result = await uploadBatchRecipients(batch.id, ids, batch.version);
+      const detail = result.analysis_started ? await waitForBatch(batch.id) : await getBatch(batch.id);
+      setBatch(detail);
+      if (detail.match_counts.certificates > 0) await loadItems(detail, 0);
+      showToast(`${ids.length} people from the student register are on this list.`, "success");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not use the student register.", "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Takes a plain list: the browser empties its own list as soon as the file box is cleared. */
+  async function handleFiles(files: File[]) {
+    if (!batch || !files.length) return;
     const zipCount = files.filter((file) => file.name.toLowerCase().endsWith(".zip")).length;
     if (zipCount && files.length > 1) {
       showToast("Choose one ZIP, or choose the individual files.", "error");
+      return;
+    }
+    const problem = tooLarge(files);
+    if (problem) {
+      showToast(problem, "error");
       return;
     }
     setBusy(true);
@@ -372,8 +436,8 @@ export default function SavedBatchPanel({ initialBatchId = null }: { initialBatc
           <label className="block text-sm text-slate-700">
             Document type
             <select className="input mt-1" value={documentType} onChange={(event) => setDocumentType(event.target.value)}>
-              {TYPES.map((type) => (
-                <option key={type} value={type}>{type}</option>
+              {DOCUMENT_TYPES.map((type) => (
+                <option key={type.code} value={type.code}>{type.label}</option>
               ))}
             </select>
           </label>
@@ -389,7 +453,8 @@ export default function SavedBatchPanel({ initialBatchId = null }: { initialBatc
 
   const counts = batch.match_counts;
   const item = items[selected];
-  const closed = batch.status === "cancelled" || batch.status === "expired";
+  const closed = ["cancelled", "expired", "completed"].includes(batch.status);
+  const started = (counts.registered ?? 0) > 0;
 
   return (
     <div className="space-y-4">
@@ -399,7 +464,7 @@ export default function SavedBatchPanel({ initialBatchId = null }: { initialBatc
           <p className="text-sm text-slate-600">{countsLine(counts)}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" className="btn btn-outline text-sm" onClick={() => setBatch(null)}>Save and exit</button>
+          <button type="button" className="btn btn-outline text-sm" onClick={() => { if (!pinsWaiting || window.confirm(PINS_MESSAGE)) { setRegistrationResult(null); setBatch(null); } }}>Save and exit</button>
           {!closed && (
             <button
               type="button"
@@ -436,9 +501,10 @@ export default function SavedBatchPanel({ initialBatchId = null }: { initialBatc
       {step === "recipients" && (
         <div className="card space-y-3">
           <p className="text-sm text-slate-600">{batch.recipient_count} people on this list. A row with the same student number and a different name is shown and not linked.</p>
+          <button type="button" className="btn btn-outline min-h-11 text-sm" disabled={busy || closed || started} onClick={() => void handleWholeRegister()}>Use everyone on the student register</button>
           <label className="block text-sm text-slate-700">
-            Recipient list (CSV)
-            <input className="input mt-1" type="file" accept=".csv,text/csv" disabled={busy || closed} onChange={(event) => { const file = event.target.files?.[0] || null; event.target.value = ""; handleRecipients(file); }} />
+            Or upload a recipient list (CSV)
+            <input className="input mt-1" type="file" accept=".csv,text/csv" disabled={busy || closed || started} onChange={(event) => { const file = event.target.files?.[0] || null; event.target.value = ""; handleRecipients(file); }} />
           </label>
           {batch.conflicts.length > 0 && (
             <ul className="space-y-1 text-sm text-slate-700">
@@ -454,11 +520,12 @@ export default function SavedBatchPanel({ initialBatchId = null }: { initialBatc
 
       {step === "certificates" && (
         <div className="card space-y-3">
-          <p className="text-sm text-slate-600">Add PDFs or pictures (JPG, PNG): select many files at once, up to 500, or one ZIP of up to 200 MB. Pictures are turned into PDFs automatically.</p>
+          <p className="text-sm text-slate-600">Add PDFs or pictures (JPG, PNG): select many files at once, or one ZIP: up to 500 files and 50 MB. Pictures are turned into PDFs automatically.</p>
           <label className="block text-sm text-slate-700">
             Documents
-            <input className="input mt-1" type="file" accept=".pdf,.jpg,.jpeg,.png,.zip,application/pdf,image/jpeg,image/png,application/zip" multiple disabled={busy || closed} onChange={(event) => { const list = event.target.files; event.target.value = ""; handleFiles(list); }} />
+            <input className="input mt-1" type="file" accept=".pdf,.jpg,.jpeg,.png,.zip,application/pdf,image/jpeg,image/png,application/zip" multiple disabled={busy || closed || started} onChange={(event) => { const list = Array.from(event.target.files ?? []); event.target.value = ""; void handleFiles(list); }} />
           </label>
+          {busy && <p role="status" className="text-sm font-semibold text-blue-900">Reading the documents. A large batch can take a minute.</p>}
           {batch.upload_notices.length > 0 && (
             <ul className="space-y-1 text-sm text-slate-700">
               {batch.upload_notices.map((notice) => (
@@ -473,7 +540,7 @@ export default function SavedBatchPanel({ initialBatchId = null }: { initialBatc
       {(step === "match" || step === "review") && (
         <div className="card space-y-4">
           <p className="text-sm text-slate-600">
-            {counts.certificates} documents · {batch.recipient_count} people · {counts.matched} matched · {counts.need_confirming} need confirming · {counts.need_person} need a person · {counts.left_out} left out
+            {counts.certificates} {counts.certificates === 1 ? "document" : "documents"} · {batch.recipient_count} {batch.recipient_count === 1 ? "person" : "people"} on the list · {counts.matched} matched · {counts.need_confirming} need confirming · {counts.need_person} need a person · {counts.left_out} left out
           </p>
           {step === "review" && (
             <>
@@ -551,11 +618,13 @@ export default function SavedBatchPanel({ initialBatchId = null }: { initialBatc
                       <p className="text-xs uppercase tracking-wide text-slate-500">Proposed person</p>
                       <p className="break-words text-base font-semibold text-slate-900">{item.recipient_name || "Needs a person"}</p>
                       {item.student_number && <p className="text-sm text-slate-600">ID: {item.student_number}</p>}
+                      <p className="text-sm text-slate-600">{typeLabel(item.document_type).split(" — ")[0]}</p>
+                      {item.registered && <p className="text-sm font-semibold text-emerald-700">✓ Registered</p>}
                       <p className="mt-1 break-words text-sm text-slate-700">{item.reason}</p>
                       {item.detail && <p className="text-sm text-slate-500">{item.detail}</p>}
                     </div>
 
-                    {item.candidates && item.candidates.length > 0 && item.match_status !== "auto_confirmed" && item.match_status !== "confirmed" && (
+                    {!item.registered && item.candidates && item.candidates.length > 0 && item.match_status !== "auto_confirmed" && item.match_status !== "confirmed" && (
                       <div className="space-y-1">
                         <p className="text-xs font-medium text-slate-700">Possible candidates:</p>
                         <div className="flex flex-wrap gap-2">
@@ -574,7 +643,18 @@ export default function SavedBatchPanel({ initialBatchId = null }: { initialBatc
                       </div>
                     )}
 
-                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+                    {!closed && !item.registered && item.match_status !== "excluded" && (
+                      <details key={item.id} open={!item.recipient_id && !item.candidates?.length}>
+                        <summary className="tap cursor-pointer text-sm font-medium text-brand-700">
+                          {item.recipient_id ? "Choose somebody else" : "Choose from the student register, or add a new person"}
+                        </summary>
+                        <div className="mt-2">
+                          <RegisterPicker disabled={busy} onPick={(studentId) => void handleRegisterPerson(item, studentId)} />
+                        </div>
+                      </details>
+                    )}
+
+                    <div className={`flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 ${item.registered ? "hidden" : ""}`}>
                       {item.match_status !== "confirmed" && item.match_status !== "auto_confirmed" && item.match_status !== "excluded" && (
                         <button
                           type="button"
@@ -624,11 +704,11 @@ export default function SavedBatchPanel({ initialBatchId = null }: { initialBatc
           </div>
 
           {registrationResult ? (
-            <div className="space-y-4 rounded-lg border border-emerald-200 bg-emerald-50/60 p-6">
+            <div className={`space-y-4 rounded-lg border p-4 sm:p-6 ${registrationResult.failed_count === 0 ? "border-emerald-200 bg-emerald-50/60" : "border-amber-200 bg-amber-50/60"}`}>
               <div className="flex items-center gap-3">
-                <span className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-600 text-white font-bold text-lg">✓</span>
+                <span aria-hidden="true" className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white font-bold text-lg ${registrationResult.failed_count === 0 ? "bg-emerald-600" : "bg-amber-600"}`}>{registrationResult.failed_count === 0 ? "✓" : "!"}</span>
                 <div>
-                  <h4 className="text-base font-bold text-emerald-950">Registration Complete</h4>
+                  <h4 className="text-base font-bold text-emerald-950">{registrationResult.failed_count === 0 ? "Registration Complete" : resultHeadline(registrationResult.registered_count, registrationResult.failed_count).text}</h4>
                   <p className="text-sm text-emerald-800">
                     {registrationResult.registered_count} {registrationResult.registered_count === 1 ? "document" : "documents"} successfully registered and sealed.
                     {registrationResult.failed_count > 0 && ` ${registrationResult.failed_count} items failed.`}
@@ -636,11 +716,28 @@ export default function SavedBatchPanel({ initialBatchId = null }: { initialBatc
                 </div>
               </div>
 
+              <BatchPins pins={pins} onSaved={() => setPinsCopied(true)} />
+
               {registrationResult.registered_count > 1 && (
                 <BulkDownloadButtons batchId={batch.id} count={registrationResult.registered_count} />
               )}
 
               <div className="flex flex-wrap gap-3 pt-2">
+                {registrationResult.failed_count > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-primary text-sm"
+                    onClick={() => {
+                      if (pinsWaiting && !window.confirm(PINS_MESSAGE)) return;
+                      setRegistrationResult(null);
+                      setTermsAgreed(false);
+                      setStep("match");
+                      void changePage(0, "needs_attention", "");
+                    }}
+                  >
+                    Put right what failed
+                  </button>
+                )}
                 <Link href="/dashboard/documents" className="btn btn-primary text-sm">
                   View in Document Registry →
                 </Link>
@@ -648,7 +745,10 @@ export default function SavedBatchPanel({ initialBatchId = null }: { initialBatc
                   type="button"
                   className="btn btn-outline text-sm"
                   onClick={() => {
+                    if (pinsWaiting && !window.confirm(PINS_MESSAGE)) return;
                     setRegistrationResult(null);
+                    setTermsAgreed(false);
+                    setCreatePins(false);
                     setBatch(null);
                   }}
                 >
@@ -661,7 +761,7 @@ export default function SavedBatchPanel({ initialBatchId = null }: { initialBatc
                   <h5 className="text-xs font-semibold uppercase text-rose-900">Items Needing Attention:</h5>
                   <ul className="mt-2 space-y-1 text-xs text-rose-800">
                     {registrationResult.failed.map((fl, i) => (
-                      <li key={i}>Row {fl.row}: {fl.error}</li>
+                      <li key={i} className="break-words"><strong>{fl.holder_name || fl.filename || `Row ${fl.row}`}</strong>: {explainFailure(fl.error).title}. {explainFailure(fl.error).advice}</li>
                     ))}
                   </ul>
                 </div>
@@ -669,6 +769,21 @@ export default function SavedBatchPanel({ initialBatchId = null }: { initialBatc
             </div>
           ) : (
             <div className="space-y-4">
+              {batch.match_counts.matched_without_email > 0 && !closed && (
+                <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm leading-relaxed text-amber-950" role="status">
+                 <p>
+                  <strong>
+                    {batch.match_counts.matched_without_email === 1 ? "1 matched person has no email in this batch." : `${batch.match_counts.matched_without_email} matched people have no email in this batch.`}
+                  </strong>{" "}
+                  A new document needs its holder&apos;s email. Unless the student register already has one, that certificate will be set aside with the reason, and the rest will be registered.
+                 </p>
+                 <label className="flex min-h-11 cursor-pointer items-start gap-3">
+                   <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0" checked={createPins} disabled={registering} onChange={(event) => setCreatePins(event.target.checked)} />
+                   <span><strong>Create a PIN for each person without an email.</strong> You will see the PINs once, after registering.</span>
+                 </label>
+                </div>
+              )}
+
               <QrPositionPicker value={qrPosition} onChange={setQrPosition} />
 
               <label className="flex items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-800 cursor-pointer">
@@ -690,7 +805,7 @@ export default function SavedBatchPanel({ initialBatchId = null }: { initialBatc
                   <span className="font-medium text-slate-900">Email notification to holders</span>
                   <p className="text-xs text-slate-500">
                     {batch.notify_holders
-                      ? `${batch.will_email} ${batch.will_email === 1 ? "holder" : "holders"} with verified email will receive notification upon issuance.`
+                      ? `${batch.match_counts.matched_with_email} ${batch.match_counts.matched_with_email === 1 ? "matched holder has an email address and" : "matched holders have an email address and"} will receive a notification upon issuance.`
                       : "Automatic holder emails are turned off for this batch."}
                   </p>
                 </div>

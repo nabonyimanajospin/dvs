@@ -50,8 +50,33 @@ When an educational or TVET institution is registered in DDVS:
   - The document payload snapshot is cryptographically signed using the institution's key.
   - An HMAC audit log entry is recorded.
 
+### The holder's email or PIN
+* Every new document needs the holder's **email** or a **PIN**. Without one of them, nobody could open the full details.
+* No email? In **Register One by One**, tick *The holder has no email: create a PIN*. The 6-digit PIN is shown **once**. Give it only to the holder.
+* Older documents that have neither still verify, with masked details. The Overview says how many there are. Open one, then add an email or create a PIN. The signature and the PDF do not change.
+* A lost PIN cannot be looked up. Create a new one on the document's page; the old one stops working.
+* In a bulk registration, add the missing emails on the last step, or tick *Create a PIN for each person without an email*. Copy the PINs before you leave: they are shown **once**.
+
+### Many documents at once: match them to people
+Go to **Documents → Bulk Register**. There are three ways:
+
+| Way | Use it when |
+|-----|-------------|
+| **Match certificates** (not saved) | You have the files and can finish now. This is the usual way |
+| **Saved batch** | You want to stop and come back later |
+| **Spreadsheet import** | You already have a list that names each file |
+
+With **Match certificates**:
+1. Choose the files: PDFs, photos (JPG, PNG) or one ZIP. Up to 200 files and 50 MB at a time. Matching starts by itself.
+2. Look at each document that is not *Ready*. Choose the right person, or leave the document out. DDVS reads the name on the certificate; a photo or a scan has no readable text, so choose its person yourself.
+3. Somebody is not on the register yet? Press **Add a new person** there, without leaving the page. Your work stays.
+4. Two people have the same name? DDVS never guesses: it asks you.
+5. Check the preview, then register. If some documents fail, the others are already issued. Only the failed ones stay, each with its reason.
+
+A damaged file never stops the others. This way is not saved, so finish before you close the page.
+
 ### Bulk Upload via CSV/ZIP
-1. Go to **Documents → Bulk Upload**.
+1. Go to **Documents → Bulk Register → Spreadsheet import**.
 2. Prepare a CSV manifest mapping student IDs, document types, and PDF filenames.
 3. Upload the manifest CSV and the ZIP archive containing PDFs.
 4. The system validates magic bytes, sanitizes input, processes batch records, and surfaces an audited summary.
@@ -71,7 +96,7 @@ When an educational or TVET institution is registered in DDVS:
 * Click **Download PDF** to obtain your cryptographically stamped, official PDF document.
 
 ### Verification History & Access Logs
-* View who has verified your credentials and when under **Verification History**.
+* See when your documents were checked, and the result, under **Verification History**. The internet address of the checker is not shown or sent.
 * Ensure total visibility into public or third-party employer verification activity.
 
 ---
@@ -100,8 +125,9 @@ When an educational or TVET institution is registered in DDVS:
 * The system queries the authoritative DDVS registry and returns a real-time verification verdict.
 
 ### PIN-Protected Evidence Unlock
-* Basic verification shows document authenticity without revealing sensitive personal grades.
-* Enter the 6-digit Verification PIN (or Holder OTP) to unlock detailed academic transcripts and course records.
+* A public check shows the result, the institution, the type and the year. The holder's name is masked (`A**** M*******`). The full name, the grades and the PDF are never shown to a stranger, whatever the result.
+* To see them, enter the one-time code sent to the holder's email, or the holder's 6-digit PIN.
+* If the page says the details cannot be opened yet, the institution has not added an email or a PIN: ask the institution.
 
 ### Interpreting Verification Verdicts
 * **VALID**: Document is authentic, active, and signed by a verified institution.

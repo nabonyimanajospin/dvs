@@ -62,7 +62,8 @@ def _pending(w, **extra):
     """A record submitted by the registrar and waiting for approval (record-only, so it needs no PDF)."""
     return create_document_record(
         db=w["db"], actor=w["maker"], holder_name=extra.pop("holder_name", "Aline Mukamana"), document_type="CRT",
-        department="Technology", issue_year=2026, grade_class=None, source_file=None, commit=False, **extra,
+        department="Technology", issue_year=2026, grade_class=None, source_file=None, commit=False,
+        holder_email=extra.pop("holder_email", f"holder-{uuid.uuid4().hex[:6]}@example.com"), **extra,
     )
 
 
@@ -122,6 +123,7 @@ def test_a_registrar_can_withdraw_their_own_submission_but_not_a_colleagues(worl
     theirs = create_document_record(
         db=world["db"], actor=world["colleague"], holder_name="Colleague Submission", document_type="CRT",
         department="Technology", issue_year=2026, grade_class=None, source_file=None, commit=False,
+        holder_email="colleague-holder@example.com",
     )
     client = _as(world["maker"])
     assert client.post(f"/api/v1/documents/{theirs.public_document_id}/reject", data={"reason": "Not mine"}).status_code == 403

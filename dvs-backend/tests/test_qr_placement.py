@@ -93,7 +93,7 @@ def test_the_preview_is_a_valid_one_page_pdf_marked_as_a_simulation():
     assert len(reader.pages) == 1
     text = reader.pages[0].extract_text()
     assert "SIMULATION" in text and "STAMP PREVIEW" in text
-    assert "DVS VERIFIED" not in text  # it must never look like a real stamp
+    assert "VERIFIED" not in text  # it must never look like a real stamp
 
 
 def test_the_real_stamp_is_in_the_corner_that_was_asked_for():

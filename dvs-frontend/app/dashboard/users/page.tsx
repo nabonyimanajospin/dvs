@@ -1,7 +1,6 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
 import PermissionMatrix from "@/components/dashboard/PermissionMatrix";
@@ -255,14 +254,10 @@ export default function InstitutionUsersPage() {
           subtitle="Manage your institution's user accounts — registrars, auditors, and admins."
         />
 
-        <div className="mt-4 flex flex-wrap gap-3">
-          <Link href="/dashboard" className="btn btn-outline">Back to Dashboard</Link>
-        </div>
-
         <form onSubmit={handleCreate} className="mt-4 space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
           <p className="text-sm font-semibold text-slate-800">Create registrar or auditor</p>
           <p className="text-xs text-slate-600">
-            Permanent institution admins are still created by the DVS Super Admin. A temporary password is emailed to the new user.
+            Permanent institution admins are still created by the DDVS administrator. A temporary password is emailed to the new user.
           </p>
           <div className="flex flex-wrap gap-3">
             <input
@@ -271,10 +266,13 @@ export default function InstitutionUsersPage() {
               value={newEmail}
               onChange={(e) => setNewEmail(e.target.value)}
               placeholder="user@institution.rw"
+              aria-label="Email of the new user"
+              autoComplete="off"
               className="input min-w-[220px] flex-1"
             />
             <select
               className="input w-auto"
+              aria-label="Role of the new user"
               value={newRole}
               onChange={(e) => setNewRole(e.target.value as "registrar" | "auditor")}
             >

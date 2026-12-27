@@ -316,6 +316,7 @@ def stamp_preview_endpoint(
 
 class ItemUpdateRequest(BaseModel):
     recipient_id: UUID | None = None
+    student_id: UUID | None = None  # anyone on the register, also when they are not on this batch's list
     document_type: str | None = None
     match_status: str | None = None
     department: str | None = None
@@ -328,6 +329,7 @@ class BatchRegisterRequest(BaseModel):
     terms_agreed: bool = True
     # An unknown corner is an error, not a silent switch to bottom_right.
     qr_position: Literal["top_left", "top_right", "bottom_left", "bottom_right"] = "bottom_right"
+    create_pins: bool = False  # a PIN, returned once, for each person without an email
 
 
 @router.patch("/{batch_id}/items/{item_id}")
@@ -361,6 +363,7 @@ def register_batch_endpoint(
         actor,
         terms_agreed=body.terms_agreed,
         qr_position=body.qr_position,
+        create_pins=body.create_pins,
     )
     return success_response(result, request_id=_request_id(request))
 

@@ -105,3 +105,52 @@ def test_loose_files_accept_pictures_too():
     report = inspect_loose_pdfs([("one.jpeg", _image("JPEG")), ("two.txt", b"x")])
     assert [member.filename for member in report.accepted] == ["one.pdf"]
     assert report.skipped and report.skipped[0]["filename"] == "two.txt"
+
+
+def _zip_with(name: str, data: bytes) -> bytes:
+    import io
+    import zipfile
+
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as archive:
+        archive.writestr(name, data)
+    return out.getvalue()
+
+
+def test_a_zip_picture_must_be_what_its_name_says():
+    """A TIFF renamed to .jpg never reaches the TIFF decoder, in a ZIP or on its own."""
+    import io
+
+    import pytest
+    from fastapi import HTTPException
+    from PIL import Image
+
+    from app.services.bulk_document_service import load_pdfs_from_zip
+
+    picture = Image.new("RGB", (40, 40), "white")
+    tiff, png = io.BytesIO(), io.BytesIO()
+    picture.save(tiff, "TIFF")
+    picture.save(png, "PNG")
+
+    with pytest.raises(HTTPException) as refused:
+        load_pdfs_from_zip(_zip_with("scan.jpg", tiff.getvalue()))
+    assert refused.value.status_code == 400
+    assert load_pdfs_from_zip(_zip_with("scan.png", png.getvalue()))["scan.png"].startswith(b"%PDF")
+
+
+def test_a_zip_picture_with_too_many_pixels_is_refused_before_it_is_decoded(monkeypatch):
+    import io
+
+    import pytest
+    from fastapi import HTTPException
+    from PIL import Image
+
+    from app.services import image_pdf
+    from app.services.bulk_document_service import load_pdfs_from_zip
+
+    monkeypatch.setattr(image_pdf, "MAX_IMAGE_PIXELS", 100)
+    png = io.BytesIO()
+    Image.new("RGB", (40, 40), "white").save(png, "PNG")
+    with pytest.raises(HTTPException) as refused:
+        load_pdfs_from_zip(_zip_with("scan.png", png.getvalue()))
+    assert "too large" in refused.value.detail

@@ -22,7 +22,7 @@ def test_integration_health_and_metrics_contract():
     assert "ddvs_up 1" in res_metrics.text
 
 
-def test_integration_transactional_outbox_flow(db):
+def test_integration_transactional_outbox_flow(db, monkeypatch):
     """Verify outbox queueing, persistence, and worker dispatch in transactional flow."""
     queue_transactional_email(
         db=db,
@@ -36,6 +36,7 @@ def test_integration_transactional_outbox_flow(db):
     assert pending is not None
     assert pending.status == "pending"
 
+    monkeypatch.setattr("app.services.outbox_service._send_email", lambda **_: True)  # a mail server that accepts it
     processed = process_pending_outbox_emails(db=db, limit=5)
     assert processed >= 1
 
@@ -51,7 +52,7 @@ def test_integration_public_verification_flow(db):
     """Verify public document verification flow with valid/invalid document IDs."""
     app.dependency_overrides[get_deps_db] = lambda: db
     try:
-        res_valid = client.get("/api/v1/verification/public/RTB-DIP-2026-000001")
+        res_valid = client.get("/api/v1/verification/public/DTC-DIP-2026-000001")
         assert res_valid.status_code in [200, 404]  # 200 if seeded, 404 if clean
 
         res_invalid = client.get("/api/v1/verification/public/NON_EXISTENT_ID_999")
