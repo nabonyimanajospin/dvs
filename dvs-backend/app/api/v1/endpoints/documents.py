@@ -1021,6 +1021,7 @@ class CertificateAssignment(BaseModel):
     qr_position: str | None = None
     shared: bool = False
     expires_at: str | None = None
+    create_pin: bool = False  # for somebody without an email: the PIN is returned once
 
 
 @router.post("/bulk/stamp-preview")
@@ -1033,6 +1034,7 @@ def preview_stamp_on_certificate(
     from fastapi.responses import Response as _Response
 
     from app.services import upload_validation
+    from app.services.image_pdf import ensure_pdf_bytes
     from app.services.pdf_embed import POSITIONS, normalize_position, render_stamp_preview
     from app.services.qr import generate_qr_bytes
 
@@ -1045,6 +1047,7 @@ def preview_stamp_on_certificate(
     data = pdf_file.file.read(upload_validation.MAX_PDF_BYTES + 1)
     if len(data) > upload_validation.MAX_PDF_BYTES:
         raise HTTPException(status_code=413, detail="This PDF is too large to preview.")
+    data = ensure_pdf_bytes(data)
     upload_validation.validate_pdf_content(data)
     try:
         preview = render_stamp_preview(data, generate_qr_bytes("PREVIEW"), chosen)
@@ -1082,7 +1085,7 @@ def match_certificate_batch(
         raise HTTPException(status_code=413, detail="Select no more than 1,000 students at a time.")
     if len(set(selected_student_ids)) != len(selected_student_ids):
         raise HTTPException(status_code=400, detail="A student was selected more than once.")
-    pdfs = collect_certificate_pdfs(pdf_zip, pdf_files, lenient=True)
+    pdfs = collect_certificate_pdfs(pdf_zip, pdf_files)
     people = (
         load_people(db, actor.institution_id, selected_student_ids)
         if selected_student_ids
@@ -1111,6 +1114,7 @@ def match_certificate_batch(
             "proposals": proposals,
             "students": [
                 {
+                    "id": person.id,
                     "student_number": person.student_number,
                     "full_name": person.full_name,
                     "email": person.email,

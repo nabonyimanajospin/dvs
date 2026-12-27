@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.core.clock import local_today
 from app.models.student import Student
 from app.services import upload_validation
+from app.services.image_pdf import IMAGE_SUFFIXES, ensure_pdf_bytes
 from app.services.pdf_embed import normalize_position
 from app.services.bulk_document_service import (
     ALLOWED_DOCUMENT_TYPES,
@@ -23,6 +24,8 @@ from app.services.bulk_document_service import (
     MAX_ZIP_BYTES,
     load_pdfs_from_zip,
 )
+from app.services.batch_matching import prepare_recipients
+from app.services.certificate_names import recipient_views, suggest_from_text, with_holder_name
 from app.services.certificate_match import (
     CertificateFile,
     RegisteredPerson,
@@ -46,6 +49,7 @@ def load_people(
             full_name=row.full_name,
             email=row.email,
             department=row.department or row.program,
+            id=str(row.id),
         )
         for row in rows
     ]
@@ -54,13 +58,12 @@ def load_people(
 def collect_certificate_pdfs(
     pdf_zip: UploadFile | None,
     pdf_files: list[UploadFile] | None,
-    *,
-    lenient: bool = False,
 ) -> dict[str, bytes]:
-    """Map a lowercase filename to PDF bytes. A ZIP and loose PDFs can be combined.
+    """Map a lowercase filename to PDF bytes. A ZIP and loose files can be combined, and a photo
+    (JPG or PNG) becomes a one-page PDF under its own name.
 
-    ``lenient`` keeps a damaged or password-protected PDF in the result instead of failing the whole
-    upload; ``propose_matches`` then reports that one file as unreadable.
+    A damaged or password-protected file stays in the result instead of failing the whole upload:
+    ``propose_matches`` reports it as unreadable, and registering it is refused for that one file.
     """
     pdfs: dict[str, bytes] = {}
     total = 0
@@ -70,7 +73,7 @@ def collect_certificate_pdfs(
         if len(zip_bytes) > MAX_ZIP_BYTES:
             raise HTTPException(status_code=413, detail="ZIP file exceeds the maximum size of 100 MB.")
         if zip_bytes:
-            pdfs.update(load_pdfs_from_zip(zip_bytes))
+            pdfs.update(load_pdfs_from_zip(zip_bytes, lenient=True))
             total += sum(len(item) for item in pdfs.values())
 
     for upload in pdf_files or []:
@@ -78,16 +81,18 @@ def collect_certificate_pdfs(
         basename = Path(filename.replace("\\", "/")).name
         if not basename or basename.startswith("."):
             continue
-        if not basename.lower().endswith(".pdf"):
-            raise HTTPException(status_code=400, detail=f"{basename} is not a PDF.")
+        if not basename.lower().endswith((".pdf", *IMAGE_SUFFIXES)):
+            raise HTTPException(status_code=400, detail=f"{basename} is not a PDF, JPG or PNG.")
         content = upload.file.read(upload_validation.MAX_PDF_BYTES + 1)
         if len(content) > upload_validation.MAX_PDF_BYTES:
             raise HTTPException(
                 status_code=413,
                 detail=f"PDF '{basename}' exceeds the maximum size of {upload_validation.MAX_PDF_BYTES // (1024 * 1024)} MB.",
             )
-        if not lenient:
-            upload_validation.validate_pdf_content(content)
+        try:
+            content = ensure_pdf_bytes(content)
+        except HTTPException:
+            pass  # a damaged photo: left as it is, so it is reported by name
         key = basename.casefold()
         if key in pdfs:
             raise HTTPException(status_code=400, detail=f"Duplicate PDF filename: {basename}")
@@ -124,11 +129,16 @@ def propose_matches(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if len(texts) != len(readable):
         texts = [""] * len(readable)
+    texts = [with_holder_name(text) for text in texts]
     files = [
         CertificateFile(filename=name, content=pdfs[name], text=text, empty=upload_validation.pdf_is_blank(pdfs[name]))
         for name, text in zip(readable, texts)
     ]
     rows = {row["filename"]: row for row in analyse_certificates(files, people)}
+    prepared = prepare_recipients(recipient_views(people))
+    by_number = {person.student_number: person for person in people}
+    for name, text in zip(readable, texts):
+        rows[name] = suggest_from_text(rows[name], text, prepared, by_number)
     for name, reason in unreadable.items():
         rows[name] = unreadable_row(name, pdfs[name], reason, people)
     # An exact copy of a file this institution has already registered can never be registered again.
@@ -255,6 +265,7 @@ def rows_from_assignments(
                 "pdf_filename": filename,
                 "pdf_key": key,
                 "shared_source": shared,
+                "create_pin": bool(item.get("create_pin")),
             }
         )
 

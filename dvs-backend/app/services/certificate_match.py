@@ -38,6 +38,7 @@ class RegisteredPerson:
     full_name: str
     email: str | None
     department: str | None
+    id: str | None = None
 
 
 @dataclass(frozen=True)

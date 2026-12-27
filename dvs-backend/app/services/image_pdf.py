@@ -29,10 +29,12 @@ def is_supported_image(data: bytes) -> bool:
     return data.startswith(_JPEG_MAGIC) or data.startswith(_PNG_MAGIC)
 
 
-def image_to_pdf(data: bytes) -> bytes:
-    """One page, sized A4 to the picture's orientation, picture centred. Raises ValueError."""
+def image_to_pdf(data: bytes, formats: tuple[str, ...] = ("JPEG", "PNG")) -> bytes:
+    """One page, sized A4 to the picture's orientation, picture centred. Raises ValueError.
+
+    The same picture always gives the same bytes, so a photo that was already registered is recognised."""
     try:
-        image = Image.open(io.BytesIO(data), formats=("JPEG", "PNG"))
+        image = Image.open(io.BytesIO(data), formats=formats)
         if image.width * image.height > MAX_IMAGE_PIXELS:
             raise ValueError("the picture is too large")
         image = ImageOps.exif_transpose(image)  # phone photos carry their rotation in metadata
@@ -60,7 +62,7 @@ def image_to_pdf(data: bytes) -> bytes:
     width, height = image.width * scale, image.height * scale
 
     out = io.BytesIO()
-    pdf = canvas.Canvas(out, pagesize=page)
+    pdf = canvas.Canvas(out, pagesize=page, invariant=1)
     pdf.drawImage(ImageReader(jpeg), (page[0] - width) / 2, (page[1] - height) / 2, width=width, height=height)
     pdf.save()
     return out.getvalue()
