@@ -101,6 +101,12 @@ def _require_editable(batch: CertificateBatch) -> None:
         raise HTTPException(status_code=400, detail="This batch can no longer be changed.")
 
 
+def _require_nothing_registered(db: Session, batch: CertificateBatch) -> None:
+    """New files or a new list start the matching again, which would lose track of what is already issued."""
+    if db.query(BatchItem.id).filter(BatchItem.batch_id == batch.id, BatchItem.registered_document_id.isnot(None)).first():
+        raise HTTPException(status_code=400, detail="Some documents of this batch are already registered. Finish the others here, and start a new batch for new files.")
+
+
 def require_batch(db: Session, batch_id: UUID, institution_id: UUID) -> CertificateBatch:
     batch = db.get(CertificateBatch, batch_id)
     if batch is None or batch.institution_id != institution_id:
@@ -318,6 +324,7 @@ def save_recipients(
 ) -> dict:
     _check_version(batch, expected_version)
     _require_editable(batch)
+    _require_nothing_registered(db, batch)
     drafts: list[RecipientDraft] = []
     problems: list[LineProblem] = []
     notice = None
@@ -447,6 +454,7 @@ def save_files(
 ) -> dict:
     _check_version(batch, expected_version)
     _require_editable(batch)
+    _require_nothing_registered(db, batch)
     seen: dict[str, str] = {}
     accepted = []
     skipped = list(report.skipped)
@@ -750,21 +758,43 @@ def _email_counts(recipients: list[BatchRecipient]) -> dict:
 def match_counts(db: Session, batch_id: UUID) -> dict:
     rows = (
         db.query(BatchItem.match_status, func.count(BatchItem.id))
-        .filter(BatchItem.batch_id == batch_id)
+        .filter(BatchItem.batch_id == batch_id, BatchItem.registered_document_id.is_(None))
         .group_by(BatchItem.match_status)
         .all()
     )
     by_status = {status: count for status, count in rows}
+    registered = (
+        db.query(func.count(BatchItem.id))
+        .filter(BatchItem.batch_id == batch_id, BatchItem.registered_document_id.isnot(None))
+        .scalar()
+    )
+
+    # Only the people whose document is about to be issued: the list may be the whole student register.
+    going_out = (
+        db.query(BatchRecipient.id, BatchRecipient.email)
+        .join(BatchItem, BatchItem.recipient_id == BatchRecipient.id)
+        .filter(
+            BatchItem.batch_id == batch_id,
+            BatchItem.registered_document_id.is_(None),
+            BatchItem.match_status.in_(_MATCHED),
+        )
+        .distinct()
+        .all()
+    )
+    with_email = sum(1 for _, email in going_out if email)
 
     def total(*keys: str) -> int:
         return sum(by_status.get(key, 0) for key in keys)
 
     return {
-        "certificates": sum(by_status.values()),
+        "certificates": sum(by_status.values()) + registered,
+        "registered": registered,
         "matched": total(*_MATCHED),
         "need_confirming": total(*_NEED_CONFIRMING),
         "need_person": total(*_NEED_PERSON),
         "left_out": total(*_LEFT_OUT),
+        "matched_with_email": with_email,
+        "matched_without_email": len(going_out) - with_email,
     }
 
 
@@ -896,6 +926,7 @@ def list_items(
                 "detail": row.detail,
                 "candidates": _candidate_names(recipients, row.candidate_ids or []),
                 "warnings": row.warnings or [],
+                "registered": row.registered_document_id is not None,
                 "already_registered": bool(file_row.already_registered) if file_row else False,
             }
         )
@@ -933,6 +964,42 @@ def read_batch_file(db: Session, batch: CertificateBatch, file_id: UUID) -> tupl
     return row.original_filename, data
 
 
+def _recipient_from_register(db: Session, batch: CertificateBatch, student_id: UUID) -> UUID:
+    """The batch's entry for this person, added from the register when the list does not have them yet."""
+    student = db.query(Student).filter(Student.id == student_id, Student.institution_id == batch.institution_id).first()
+    if student is None:
+        raise HTTPException(status_code=404, detail="This person is not on your student register.")
+    listed = (
+        db.query(BatchRecipient)
+        .filter(
+            BatchRecipient.batch_id == batch.id,
+            BatchRecipient.conflict_code.is_(None),
+            or_(BatchRecipient.recognized_student_id == student.id, BatchRecipient.student_number == student.student_number),
+        )
+        .first()
+    )
+    if listed is not None:
+        listed.email = listed.email or student.email  # an email may have been added since the list was made
+        return listed.id
+    row = BatchRecipient(
+        id=uuid.uuid4(),
+        batch_id=batch.id,
+        institution_id=batch.institution_id,
+        full_name=student.full_name[:200],
+        normalized_name=" ".join(name_tokens(student.full_name))[:200],
+        student_number=student.student_number,
+        email=student.email,
+        programme=student.program,
+        department=student.department,
+        source="register",
+        recognized_student_id=student.id,
+        created_at=_now(),
+    )
+    db.add(row)
+    db.flush()
+    return row.id
+
+
 def update_batch_item(
     db: Session,
     batch: CertificateBatch,
@@ -952,6 +1019,11 @@ def update_batch_item(
     )
     if item is None:
         raise HTTPException(status_code=404, detail="Batch item not found.")
+    if item.registered_document_id is not None:
+        raise HTTPException(status_code=400, detail="This document is already registered.")
+
+    if changes.get("student_id"):
+        changes = {**changes, "recipient_id": _recipient_from_register(db, batch, changes["student_id"])}
 
     old_recipient_id = item.recipient_id
     new_recipient_id = item.recipient_id
@@ -1047,11 +1119,14 @@ def update_batch_item(
     )
     db.commit()
     db.refresh(item)
+    recipient = db.get(BatchRecipient, item.recipient_id) if item.recipient_id else None
     return {
         "item": {
             "id": str(item.id),
             "file_id": str(item.file_id),
             "recipient_id": str(item.recipient_id) if item.recipient_id else None,
+            "recipient_name": recipient.full_name if recipient else None,
+            "student_number": recipient.student_number if recipient else None,
             "document_type": item.document_type,
             "department": item.department,
             "grade_class": item.grade_class,
@@ -1071,6 +1146,7 @@ def register_batch(
     *,
     terms_agreed: bool = False,
     qr_position: str = "bottom_right",
+    create_pins: bool = False,
 ) -> dict:
     if not terms_agreed:
         raise HTTPException(
@@ -1095,6 +1171,7 @@ def register_batch(
             BatchItem.institution_id == batch.institution_id,
             BatchItem.match_status.in_(["auto_confirmed", "confirmed"]),
             BatchItem.recipient_id.isnot(None),
+            BatchItem.registered_document_id.is_(None),  # a second try is only for what failed the first time
         )
         .all()
     )
@@ -1125,7 +1202,7 @@ def register_batch(
         if f.storage_key:
             try:
                 data = backend.read(f.storage_key)
-                pdfs[f.original_filename.lower()] = data
+                pdfs[str(f.id)] = data  # by file, never by name: two files may have the same name
             except Exception as exc:
                 logger.error("Could not read batch file %s: %s", f.storage_key, exc)
 
@@ -1139,7 +1216,7 @@ def register_batch(
         if not f or not r:
             failed.append({"row": idx, "error": "Missing file or recipient record."})
             continue
-        key = f.original_filename.lower()
+        key = str(f.id)
         if key not in pdfs:
             failed.append({"row": idx, "error": f"PDF content missing for {f.original_filename}."})
             continue
@@ -1159,6 +1236,7 @@ def register_batch(
             "qr_position": qr_position,
             "pdf_filename": f.original_filename,
             "pdf_key": key,
+            "create_pin": create_pins,
         })
 
     if not parsed_rows:
@@ -1200,16 +1278,16 @@ def register_batch(
         row_num = fl.get("row")
         item = item_by_row.get(row_num)
         if item:
+            # Back under "needs attention" with the reason, so it can be put right and registered from here.
             item.registration_status = "failed"
+            item.match_status = "needs_confirmation"
+            item.reason = str(fl.get("error") or "This document could not be registered.")[:200]
 
-    if result.get("failed_count", 0) > 0 and result.get("registered_count", 0) == 0:
-        batch.status = "needs_attention"
-    elif result.get("failed_count", 0) > 0:
-        batch.status = "completed_with_errors"
+    if result.get("failed_count", 0) > 0:
+        batch.status = "needs_attention"  # its files are kept until it is finished, cancelled or expires
     else:
         batch.status = "completed"
-
-    purge_unregistered_files(db, batch)
+        purge_unregistered_files(db, batch)
     _touch(batch)
     _audit(
         db,
