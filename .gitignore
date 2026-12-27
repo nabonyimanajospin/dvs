@@ -38,6 +38,8 @@ Running.txt
 *.txt
 !requirements.txt
 !requirements-dev.txt
+# A migration may have "secrets" in its name. Database changes must always be committed.
+!dvs-backend/alembic/versions/*.py
 !Running.txt.example
 
 # TypeScript build cache
