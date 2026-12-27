@@ -27,6 +27,10 @@ import {
   type MatchFilter,
   type MatchItem,
 } from "@/lib/bulk-match";
+import NewPersonForm, { type PersonDefaults } from "@/components/dashboard/NewPersonForm";
+import type { Student } from "@/lib/services/students";
+import { showToast } from "@/lib/toast";
+import MissingEmails from "./MissingEmails";
 import BulkDialog from "./BulkDialog";
 import ShareDialog from "./ShareDialog";
 import PdfFrame from "@/components/pdf/PdfFrame";
@@ -50,13 +54,29 @@ type MatchStepProps = {
   onOpen: (key: string | null, mode: OpenMode) => void;
   onContinue: () => void;
   onReset: () => void;
+  loading: boolean;
+  onMatchAgain: () => void;
+  personDefaults: PersonDefaults;
+  onAddPerson: (person: Student, defaults: PersonDefaults) => void;
+  /** People getting a document who have no email and no PIN chosen yet. */
+  withoutAccess: CertificateStudent[];
+  pinFor: string[];
+  onEmail: (studentNumber: string, email: string) => void;
+  onPin: (studentNumbers: string[]) => void;
+  onNoPin: (studentNumber: string) => void;
 };
+
+/** How this person will open the document. */
+function accessText(person: CertificateStudent, pinFor: string[]) {
+  return person.email || (pinFor.includes(person.student_number) ? "a PIN will be created" : "no email yet");
+}
 
 function studentFor(students: CertificateStudent[], studentNumber: string | null) {
   return studentNumber ? students.find((student) => student.student_number === studentNumber) ?? null : null;
 }
 
-function statusChip(item: MatchItem, people: number) {
+function statusChip(item: MatchItem, people: number, noAccess: boolean) {
+  if (noAccess) return { label: "Needs an email or PIN", style: "bg-amber-50 text-amber-800" };
   if (isReady(item) && item.shared) return { label: `Ready · for ${people} people`, style: "bg-brand-50 text-brand-800" };
   if (isReady(item)) return { label: "Ready", style: "bg-emerald-50 text-emerald-800" };
   if (item.proposal.decision === "empty-file") return { label: "Blank PDF", style: "bg-red-50 text-red-800" };
@@ -69,7 +89,7 @@ function statusChip(item: MatchItem, people: number) {
 }
 
 export default function MatchStep(props: MatchStepProps) {
-  const { items, onChange, students, filesByName, uploadedCount, reviewed, onReview, onUnreview, openKey, openMode, onOpen } = props;
+  const { items, onChange, students, filesByName, uploadedCount, reviewed, onReview, onUnreview, openKey, openMode, onOpen, pinFor, withoutAccess } = props;
   const [filter, setFilter] = useState<MatchFilter>("all");
   const [shareKey, setShareKey] = useState<string | null>(null);
   const [orderOpen, setOrderOpen] = useState(false);
@@ -151,7 +171,7 @@ export default function MatchStep(props: MatchStepProps) {
           {pending.length > 0 && (
             <button type="button" className="btn btn-outline text-sm" onClick={() => setLeaveAllOpen(true)}>Leave out the {pending.length} unmatched</button>
           )}
-          <button type="button" className="btn btn-primary text-sm" disabled={pending.length > 0 || ready.length === 0} onClick={props.onContinue}>
+          <button type="button" className="btn btn-primary text-sm" disabled={pending.length > 0 || ready.length === 0 || withoutAccess.length > 0} onClick={props.onContinue}>
             Add QR codes →
           </button>
         </div>
@@ -160,10 +180,15 @@ export default function MatchStep(props: MatchStepProps) {
       {pending.length > 0 && (
         <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
           <strong>{pending.length} document{pending.length === 1 ? "" : "s"} could not be matched with certainty.</strong>{" "}
-          To go on to the QR step, choose the person for each one, or leave it out of this batch. If one document is meant for many people
-          (for example a general certificate with no name), use “Same for many”. You can bring a left-out file back with “Put back”.
+          For each one, choose the person, add them if they are new, or leave the file out. If one document is meant for many people
+          (for example a general certificate with no name), use “Same for many”. You can bring a left-out file back with “Put back”.{" "}
+          Many new people? <Link href="/dashboard/students" target="_blank" className="font-semibold underline">Import them on the student register (new tab)</Link>, then{" "}
+          <button type="button" className="font-semibold underline disabled:opacity-50" disabled={props.loading} onClick={props.onMatchAgain}>
+            {props.loading ? "matching…" : "match the waiting files again"}
+          </button>.
         </p>
       )}
+      <MissingEmails people={withoutAccess} onEmail={props.onEmail} onPin={props.onPin} />
       {emptyFiles.length > 0 && (
         <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
           <strong>{emptyFiles.length} PDF{emptyFiles.length === 1 ? " is" : "s are"} blank</strong> (no text, image or drawing on any page) and cannot be issued:{" "}
@@ -216,7 +241,7 @@ export default function MatchStep(props: MatchStepProps) {
       )}
       {pending.length === 0 && ready.length === 0 && (
         <p className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600">
-          Nothing in this batch can be registered yet. A document is registered only after it is paired with someone already on the student register.
+          Nothing in this batch can be registered yet. A document is registered only after it is paired with a person.
         </p>
       )}
 
@@ -226,7 +251,7 @@ export default function MatchStep(props: MatchStepProps) {
           const person = studentFor(students, item.studentNumber);
           const open = openKey === item.key;
           const isReviewed = reviewed.includes(item.key) && isReady(item);
-          const chip = statusChip(item, sharedWith(items, item.filename));
+          const chip = statusChip(item, sharedWith(items, item.filename), isReady(item) && withoutAccess.some((one) => one.student_number === item.studentNumber));
           return (
             <div key={item.key} className="border-b border-slate-100 last:border-b-0">
               <div className={`flex flex-wrap items-center gap-3 px-4 py-3 ${open ? "bg-brand-50/50" : ""}`}>
@@ -238,7 +263,7 @@ export default function MatchStep(props: MatchStepProps) {
                     {item.shared && <span className="ml-2 text-xs font-semibold text-brand-700">One file for {sharedWith(items, item.filename)} people</span>}
                   </p>
                   <p className="mt-0.5 truncate text-xs text-slate-500">
-                    {person ? `${person.student_number} · ${person.email || "no email: add one first"} · ` : ""}
+                    {person ? `${person.student_number} · ${accessText(person, pinFor)} · ` : ""}
                     {typeLabel(item.documentType).split(" — ")[0]} · {item.filename}
                     {item.status === "left-out" && item.proposal.reason ? ` · ${item.proposal.reason}` : ""}
                   </p>
@@ -298,6 +323,10 @@ export default function MatchStep(props: MatchStepProps) {
                   }}
                   onMarkReviewed={() => onReview(item.key)}
                   onStartEdit={() => onOpen(item.key, "edit")}
+                  personDefaults={props.personDefaults}
+                  onAddPerson={props.onAddPerson}
+                  pinFor={pinFor}
+                  onNoPin={props.onNoPin}
                 />
               )}
             </div>
@@ -313,6 +342,8 @@ export default function MatchStep(props: MatchStepProps) {
           students={students}
           initialType={sharing.documentType}
           isTaken={taken(sharing.key)}
+          personDefaults={props.personDefaults}
+          onAddPerson={props.onAddPerson}
           onClose={() => setShareKey(null)}
           onConfirm={(numbers, documentType) => {
             apply(giveToPeople(items, sharing.key, numbers, documentType));
@@ -386,9 +417,14 @@ type DecisionProps = {
   onUseInstead: () => void;
   onMarkReviewed: () => void;
   onStartEdit: () => void;
+  personDefaults: PersonDefaults;
+  onAddPerson: (person: Student, defaults: PersonDefaults) => void;
+  pinFor: string[];
+  onNoPin: (studentNumber: string) => void;
 };
 
-function Decision({ item, mode, reviewed, students, file, taken, onKeep, onType, onLeaveOut, onUseInstead, onMarkReviewed, onStartEdit }: DecisionProps) {
+function Decision({ item, mode, reviewed, students, file, taken, onKeep, onType, onLeaveOut, onUseInstead, onMarkReviewed, onStartEdit, personDefaults, onAddPerson, pinFor, onNoPin }: DecisionProps) {
+  const [adding, setAdding] = useState(false);
   const [query, setQuery] = useState("");
   const url = useObjectUrl(file);
   const { proposal } = item;
@@ -403,6 +439,19 @@ function Decision({ item, mode, reviewed, students, file, taken, onKeep, onType,
     .sort((left, right) => left.full_name.localeCompare(right.full_name));
   const listed = found.slice(0, PICK_LIST_LIMIT);
 
+  // The document names somebody who is not on the register: adding them is the likely answer, so it comes first.
+  const newName = proposal.decision === "unmatched" && !person ? proposal.extracted_name : null;
+
+  function takeNewPerson(added: Student, defaults: PersonDefaults) {
+    onAddPerson(added, defaults);
+    setAdding(false);
+    if (taken(added.student_number, item.documentType)) {
+      showToast(`${added.full_name} already has this type of document in this batch. Choose another type or person.`, "error");
+      return;
+    }
+    onKeep(added.student_number, item.documentType);
+  }
+
   const heading = person && mode === "review" ? person.full_name : person ? "Edit this document" : problemTitle(proposal.decision);
 
   return (
@@ -412,12 +461,15 @@ function Decision({ item, mode, reviewed, students, file, taken, onKeep, onType,
         <p className="text-lg font-bold text-slate-900">{heading}</p>
         {mode === "review" ? (
           <>
-            <p className="text-sm text-slate-600">{person ? `${person.student_number} · ${person.email || "no email: add one first"}` : "Not paired yet"}</p>
+            <p className="text-sm text-slate-600">{person ? `${person.student_number} · ${accessText(person, pinFor)}` : "Not paired yet"}</p>
+            {person && !person.email && pinFor.includes(person.student_number) && (
+              <button type="button" className="tap text-sm font-medium text-brand-700 underline" onClick={() => onNoPin(person.student_number)}>Add an email instead of a PIN</button>
+            )}
             <p className="text-sm text-slate-700">{typeLabel(item.documentType)}</p>
             <p className="text-sm text-slate-600">
               The document says <strong className="text-slate-900">{proposal.extracted_name || "no name"}</strong>
             </p>
-            {proposal.reason && <p className="text-xs text-slate-500">{proposal.reason}</p>}
+            <p className="text-xs text-slate-500">{person && proposal.student_number !== item.studentNumber ? "You chose this person." : proposal.reason}</p>
             <div className="flex flex-wrap gap-2">
               <button type="button" className={`btn text-sm ${reviewed ? "btn-outline" : "btn-primary"}`} onClick={onMarkReviewed}>
                 {reviewed ? "✓ Reviewed" : "Mark as reviewed"}
@@ -428,7 +480,7 @@ function Decision({ item, mode, reviewed, students, file, taken, onKeep, onType,
         ) : (
           <>
             {person && <p className="text-sm text-slate-600">Currently paired with {person.full_name} · {person.student_number}</p>}
-            <p className="text-sm text-slate-600">{proposal.reason}</p>
+            <p className="text-sm text-slate-600">{newName ? "If this person is new, add them. If the name is only spelled differently, choose the right person below." : proposal.reason}</p>
             <p className="text-sm text-slate-600">
               The document says <strong className="text-slate-900">{proposal.extracted_name || "no name"}</strong>
               {proposal.extracted_student_number ? ` · ${proposal.extracted_student_number}` : ""}
@@ -441,10 +493,23 @@ function Decision({ item, mode, reviewed, students, file, taken, onKeep, onType,
                 </select>
               </label>
             )}
-            {!isCopy && (
+            {!isCopy && adding && (
+              <NewPersonForm
+                initialName={proposal.extracted_name || (/\d/.test(query) ? "" : query.trim())}
+                initialNumber={proposal.decision === "unmatched" ? proposal.extracted_student_number ?? "" : ""}
+                defaults={personDefaults}
+                onReady={takeNewPerson}
+                onCancel={() => setAdding(false)}
+              />
+            )}
+            {!isCopy && !adding && (
               <div className="space-y-2">
+                {newName && (
+                  <button type="button" className="btn btn-primary min-h-11 w-full" onClick={() => setAdding(true)}>Add {newName} as a new person</button>
+                )}
                 {proposal.alternatives.map((choice) => {
                   const student = students.find((candidate) => candidate.student_number === choice.student_number) ?? {
+                    id: "",
                     student_number: choice.student_number,
                     full_name: choice.full_name,
                     email: choice.email,
@@ -468,10 +533,13 @@ function Decision({ item, mode, reviewed, students, file, taken, onKeep, onType,
                     <p className="text-xs text-slate-500">Showing the first {PICK_LIST_LIMIT}. Type a name, student ID or email to narrow it down.</p>
                   )}
                 </div>
-                {students.length === 0 && (
+                {found.length === 0 && (
                   <p className="text-sm text-slate-600">
-                    Nobody is on the student register yet. <Link href="/dashboard/students" className="font-medium text-brand-700 underline">Add students first</Link>.
+                    {students.length === 0 ? "Nobody is on the student register yet." : "Nobody on the register matches this search."}
                   </p>
+                )}
+                {!newName && (
+                  <button type="button" className="btn btn-outline min-h-11 w-full text-sm" onClick={() => setAdding(true)}>Not on the register? Add a new person</button>
                 )}
                 {proposal.student_number && taken(proposal.student_number, item.documentType) && (
                   <button type="button" className="btn btn-primary w-full" onClick={onUseInstead}>Use this file instead</button>
@@ -499,7 +567,7 @@ function PersonButton({ student, selected, disabled, onClick }: { student: Certi
     >
       <span className="block text-sm font-semibold text-slate-900">{student.full_name}</span>
       <span className="mt-0.5 block text-xs text-slate-500">
-        {student.student_number} · {student.email || "No email yet. Add one on the student register first: a new document needs it."}
+        {student.student_number} · {student.email || "No email yet: you can add one, or create a PIN, after choosing"}
       </span>
     </button>
   );

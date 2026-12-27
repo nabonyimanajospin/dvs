@@ -7,6 +7,11 @@ export type MatchCounts = {
   need_confirming: number;
   need_person: number;
   left_out: number;
+  /** Of the people chosen for a document that is still to be registered. */
+  matched_with_email: number;
+  matched_without_email: number;
+  /** Already issued from this batch. */
+  registered?: number;
 };
 
 export type BatchSummary = {
@@ -66,6 +71,7 @@ export type BatchItem = {
   detail: string | null;
   candidates?: BatchCandidate[];
   warnings: string[];
+  registered?: boolean;
 };
 
 export type BulkRegistrationResult = {
@@ -78,12 +84,15 @@ export type BulkRegistrationResult = {
     holder_name: string;
     pdf_filename: string;
     status: string;
+    verification_pin?: string | null;
   }>;
-  failed: Array<{ row: number; error: string }>;
+  failed: Array<{ row: number; error: string; filename?: string; holder_name?: string }>;
 };
 
 export type BatchItemUpdatePayload = {
   recipient_id?: string | null;
+  /** Anyone on the student register, also when they are not on this batch's list. */
+  student_id?: string;
   document_type?: string;
   match_status?: string;
   department?: string;
@@ -147,9 +156,11 @@ export function updateBatch(
   });
 }
 
-export function uploadBatchRecipients(batchId: string, file: File, expectedVersion: number): Promise<RecipientUpload> {
+/** The list of people: a CSV file, or the ids of people on the student register. */
+export function uploadBatchRecipients(batchId: string, list: File | string[], expectedVersion: number): Promise<RecipientUpload> {
   const body = new FormData();
-  body.append("file", file);
+  if (Array.isArray(list)) body.append("student_ids", list.join(","));
+  else body.append("file", list);
   body.append("expected_version", String(expectedVersion));
   return unwrap(`/batches/${batchId}/recipients`, { method: "POST", body });
 }
@@ -179,7 +190,8 @@ export function cancelBatch(batchId: string): Promise<BatchDetail> {
 }
 
 export async function waitForBatch(batchId: string): Promise<BatchDetail> {
-  for (let attempt = 0; attempt < 40; attempt += 1) {
+  // Up to ten minutes: 500 scans take longer than one.
+  for (let attempt = 0; attempt < 400; attempt += 1) {
     const batch = await getBatch(batchId);
     if (batch.status !== "analyzing") return batch;
     await new Promise((resolve) => setTimeout(resolve, 1500));
@@ -203,11 +215,12 @@ export function registerBatch(
   batchId: string,
   termsAgreed: boolean = true,
   qrPosition: string = "bottom_right",
+  createPins: boolean = false,
 ): Promise<BulkRegistrationResult> {
   return unwrap(`/batches/${batchId}/register`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ terms_agreed: termsAgreed, qr_position: qrPosition }),
+    body: JSON.stringify({ terms_agreed: termsAgreed, qr_position: qrPosition, create_pins: createPins }),
   });
 }
 

@@ -15,7 +15,7 @@ import { registerDocument } from "@/lib/services/documents";
 import { STUDENT_LEVELS, missingForNewStudent } from "@/lib/student-levels";
 import HolderPin from "@/components/dashboard/HolderPin";
 import QrPositionPicker from "@/components/dashboard/QrPositionPicker";
-import { listStudentPage, getStudent, registerStudent, type StudentListItem } from "@/lib/services/students";
+import { listStudentPage, getStudent, peopleNamed, registerStudent, type StudentListItem } from "@/lib/services/students";
 import { getInstitutionSettings, type InstitutionSettings } from "@/lib/services/institutions";
 import { showToast } from "@/lib/toast";
 
@@ -126,7 +126,10 @@ function RegisterDocumentWizardPage() {
   });
   // The student made by this wizard, kept so that trying again after a failed step never creates them twice.
   const [createdStudent, setCreatedStudent] = useState<{ id: string; full_name: string; email: string | null } | null>(null);
+  // People already on the register with the new person's name; null until looked up.
+  const [sameName, setSameName] = useState<StudentListItem[] | null>(null);
   const setNewStudent: typeof setNewStudentState = (update) => {
+    setSameName(null);
     setCreatedStudent(null); // the details changed, so the next attempt creates the student as now written
     setNewStudentState(update);
   };
@@ -283,7 +286,7 @@ function RegisterDocumentWizardPage() {
     setSourceFile(file);
   }
 
-  function handleNextToStep2() {
+  async function handleNextToStep2() {
     setError(null);
     if (holderMode === "existing") {
       if (!selectedStudentId || !selectedStudent) {
@@ -298,6 +301,12 @@ function RegisterDocumentWizardPage() {
     } else if (holderMode === "new") {
       const problem = missingForNewStudent(newStudent);
       if (problem) { setError(problem); return; }
+      // Ask once when this name is already on the register, so nobody ends up there twice by accident.
+      if (sameName === null && !createdStudent) {
+        const found = await peopleNamed(newStudent.full_name).catch(() => []);
+        setSameName(found);
+        if (found.length > 0) return;
+      }
       setDocDetails((prev) => ({ ...prev, department: newStudent.department || newStudent.program || prev.department }));
     } else {
       if (!unlinkedHolder.full_name.trim()) { setError("Holder name is required."); return; }
@@ -489,6 +498,12 @@ function RegisterDocumentWizardPage() {
     setStep(1);
     setHolderMode("existing");
     setSelectedStudentId("");
+    setSelectedStudent(null);
+    setStudentSearch("");
+    setSameName(null);
+    setExpiryMode("never");
+    setExpiryDate("");
+    setExpiryDuration("1");
     setNewStudent({ student_number: "", full_name: "", email: "", department: "", program: "", level: "" });
     setUnlinkedHolder({ full_name: "", email: "" });
     setCreatePin(false);
@@ -673,10 +688,19 @@ function RegisterDocumentWizardPage() {
                       </button>
                     ))}
                   {!studentsLoading && students.length === 0 && (
-                    <div className="p-4 text-center text-sm text-slate-500">
-                      {studentSearch.trim()
-                        ? "No matches. Try another spelling, or create a new student."
-                        : "Type to search your registry, or create a new student."}
+                    <div className="space-y-3 p-4 text-center text-sm text-slate-500">
+                      <p>{studentSearch.trim() ? "No matches. Try another spelling, or add this person." : "Nobody is on your student register yet."}</p>
+                      <button
+                        type="button"
+                        className="btn btn-outline min-h-11 text-sm"
+                        onClick={() => {
+                          const typed = studentSearch.trim();
+                          if (typed && !/[\d@]/.test(typed)) setNewStudent((p) => ({ ...p, full_name: typed }));
+                          setHolderMode("new");
+                        }}
+                      >
+                        {studentSearch.trim() && !/[\d@]/.test(studentSearch) ? `Add “${studentSearch.trim()}” as a new person` : "Add a new person"}
+                      </button>
                     </div>
                   )}
                 </div>
@@ -714,7 +738,23 @@ function RegisterDocumentWizardPage() {
                   <TextField label="Student Number" value={newStudent.student_number} onChange={(v) => setNewStudent(p => ({...p, student_number: v}))} placeholder="Leave empty for an automatic number" />
                   <TextField label="Department" value={newStudent.department} onChange={(v) => setNewStudent(p => ({...p, department: v}))} placeholder="e.g. School of Computing" />
                 </div>
-                <p className="text-xs text-slate-500">The email lets the student open their documents. Leave the number empty and the system gives the next one.</p>
+                <p className="text-xs text-slate-500">The email lets the student open their documents. Leave the number empty and the system gives the next one. No email? Choose “Issue without profile” and create a PIN.</p>
+                {sameName && sameName.length > 0 && (
+                  <div role="alert" className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+                    <p className="font-semibold">Somebody with this name is already on the register. Is it the same person?</p>
+                    {sameName.map((student) => (
+                      <button
+                        key={student.id}
+                        type="button"
+                        className="btn btn-outline min-h-11 w-full justify-start bg-white text-left text-sm"
+                        onClick={() => { selectExistingStudent(student); setStudentSearch(student.full_name); setHolderMode("existing"); }}
+                      >
+                        Yes, use {student.full_name} · {student.student_number}
+                      </button>
+                    ))}
+                    <p>If this is a different person, press “Next: Document Details” again.</p>
+                  </div>
+                )}
               </div>
             )}
 

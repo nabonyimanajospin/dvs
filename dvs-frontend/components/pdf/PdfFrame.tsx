@@ -42,6 +42,12 @@ export default function PdfFrame({ blob, url, title, className = "", height = 52
 
   const link = url ?? ownUrl;
 
+  // A photo (JPG, PNG) waiting to become a PDF: every browser can show it as a picture.
+  if (blob?.type.startsWith("image/")) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return link ? <img src={link} alt={title} style={{ maxHeight: height }} className={`mx-auto max-w-full rounded-lg border border-slate-200 bg-white object-contain ${className}`} /> : null;
+  }
+
   if (touch === null) {
     return (
       <div className={`flex items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-sm text-slate-500 ${className}`} style={{ height }}>

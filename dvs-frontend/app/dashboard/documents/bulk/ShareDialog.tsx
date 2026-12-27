@@ -3,6 +3,8 @@
 import { useMemo, useState } from "react";
 import type { CertificateStudent } from "@/lib/services/documents";
 import { DOCUMENT_TYPES } from "@/lib/bulk-match";
+import NewPersonForm, { type PersonDefaults } from "@/components/dashboard/NewPersonForm";
+import type { Student } from "@/lib/services/students";
 import BulkDialog from "./BulkDialog";
 
 type ShareDialogProps = {
@@ -10,13 +12,16 @@ type ShareDialogProps = {
   students: CertificateStudent[];
   initialType: string;
   isTaken: (studentNumber: string, documentType: string) => boolean;
+  personDefaults: PersonDefaults;
+  onAddPerson: (person: Student, defaults: PersonDefaults) => void;
   onClose: () => void;
   onConfirm: (studentNumbers: string[], documentType: string) => void;
 };
 
 /** One file, many people: every person ticked gets their own document, ID, signature and QR code. */
-export default function ShareDialog({ fileName, students, initialType, isTaken, onClose, onConfirm }: ShareDialogProps) {
+export default function ShareDialog({ fileName, students, initialType, isTaken, personDefaults, onAddPerson, onClose, onConfirm }: ShareDialogProps) {
   const [query, setQuery] = useState("");
+  const [adding, setAdding] = useState(false);
   const [department, setDepartment] = useState("all");
   const [type, setType] = useState(initialType);
   const [chosen, setChosen] = useState<string[]>([]);
@@ -94,6 +99,24 @@ export default function ShareDialog({ fileName, students, initialType, isTaken, 
           );
         })}
         {shown.length === 0 && <p className="p-6 text-center text-sm text-slate-400">Nobody matches.</p>}
+      </div>
+      <div className="mt-3">
+        {adding ? (
+          <NewPersonForm
+            initialName={/\d/.test(query) ? "" : query.trim()}
+            defaults={personDefaults}
+            onReady={(person, defaults) => {
+              onAddPerson(person, defaults);
+              if (!isTaken(person.student_number, type)) setChosen((current) => [...new Set([...current, person.student_number])]);
+              setQuery("");
+              setDepartment("all");
+              setAdding(false);
+            }}
+            onCancel={() => setAdding(false)}
+          />
+        ) : (
+          <button type="button" className="btn btn-outline min-h-11 text-sm" onClick={() => setAdding(true)}>Somebody is missing? Add a new person</button>
+        )}
       </div>
     </BulkDialog>
   );

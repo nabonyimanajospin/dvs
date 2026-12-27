@@ -11,6 +11,7 @@ import CertificateMatchPanel from "./CertificateMatchPanel";
 import SavedBatchPanel, { ContinueBatches } from "./SavedBatchPanel";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
 import { canRegisterDocuments } from "@/lib/services/auth";
+import { tooLarge } from "@/lib/upload-limits";
 import { showToast } from "@/lib/toast";
 import PdfFrame from "@/components/pdf/PdfFrame";
 
@@ -32,12 +33,21 @@ export default function BulkDocumentIssuancePage() {
   const [createMissing, setCreateMissing] = useState(true);
   // Match is the default until the saved batch has been proven with real staff.
   const [mode, setMode] = useState<"saved" | "match" | "csv">("match");
+  // Unsaved matching work stays alive when another way is opened, so a look around never loses it.
+  const [matchWorking, setMatchWorking] = useState(false);
   const [activeBatchId, setActiveBatchId] = useState<string | null>(null);
 
   async function handleDocumentFilesChange(fileList: FileList | null) {
     if (!fileList || fileList.length === 0) {
       setZipFile(null);
       setDocSelectionSummary(null);
+      return;
+    }
+    const problem = tooLarge(Array.from(fileList));
+    if (problem) {
+      setZipFile(null);
+      setDocSelectionSummary(null);
+      showToast(problem, "error");
       return;
     }
     // Case 1: Exactly 1 ZIP archive
@@ -186,7 +196,7 @@ export default function BulkDocumentIssuancePage() {
             mode === "saved"
               ? "Keep your work on the server: add certificates, match them to students and come back later to finish."
               : mode === "match"
-              ? "Upload certificate PDFs and match them to your students. Nothing is saved until you register, so finish in one visit."
+              ? "Upload certificates and match them to your students, or add new ones on the way. No document is saved until you register, so finish in one visit."
               : "Import many documents at once from a spreadsheet (CSV) and a ZIP file of PDFs."
           }
           action={
@@ -243,8 +253,15 @@ export default function BulkDocumentIssuancePage() {
           <SavedBatchPanel initialBatchId={activeBatchId} />
         )}
 
-        {mode === "match" && (
-          <CertificateMatchPanel role={currentUser.role} />
+        {mode !== "match" && matchWorking && (
+          <p role="status" className="rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-sm text-slate-800">
+            Your work under “Match certificates” is still there. <button type="button" className="font-semibold text-brand-700 underline" onClick={() => setMode("match")}>Go back to it</button>
+          </p>
+        )}
+        {(mode === "match" || matchWorking) && (
+          <div hidden={mode !== "match"}>
+            <CertificateMatchPanel role={currentUser.role} onWorking={setMatchWorking} />
+          </div>
         )}
 
         {mode === "csv" && (

@@ -66,6 +66,8 @@ export type BulkRegisteredItem = {
   pdf_filename?: string;
   qr_public_url: string | null;
   status: string;
+  /** Set when a PIN was created: the server never shows it again. */
+  verification_pin?: string | null;
 };
 
 export type BulkResult = {
@@ -148,6 +150,7 @@ export type CertificateProposal = {
 };
 
 export type CertificateStudent = {
+  id: string;
   student_number: string;
   full_name: string;
   email: string | null;
@@ -185,6 +188,7 @@ export async function registerMatchedCertificates(
     qr_position?: string;
     shared?: boolean;
     expires_at?: string | null;
+    create_pin?: boolean;
   }[],
   pdfZip?: File | null,
 ): Promise<BulkResult> {
