@@ -9,11 +9,12 @@ Last reviewed: 2026-12-27. Everything in the first table was run on that day, on
 ## Proven on 2026-12-27
 | Item | Evidence |
 |------|----------|
-| Backend tests on a real PostgreSQL 16 | 1429 unit tests and 152 integration tests passed, 0 failed; 86% line coverage (CI floor 75%). Lint passes; `alembic check` finds no difference |
-| Frontend | 156 unit tests, lint, types and the production build pass |
-| Browser tests against the production build, desktop and phone | All 178 pass and 20 are skipped by design. None needed a retry |
+| Backend tests on a real PostgreSQL 16 | 1446 unit tests and 153 integration tests pass; 87% line coverage (CI floor 75%). Lint passes; `alembic check` finds no difference |
+| Frontend | 161 unit tests, lint, types and the production build pass |
+| Browser tests against the production build, desktop and phone | All 194 pass and 20 are skipped by design. None needed a retry |
 | Public checks show only masked details | For verified, revoked, replaced, expired and disputed results, the answer has no full name, grade or PDF until a one-time code or PIN is given (`tests/test_public_details_are_masked.py`). A new document needs a holder email or a PIN. An old one with neither still verifies, with its signature and PDF unchanged |
 | Checkers' internet addresses | Not sent to holders; the same test file proves it |
+| Uploading documents and matching them to people | Used with real files, on a PC and at phone size, in **Match certificates** and **Saved batch**: a new person, two people with one name, a misspelled name, a photo, a damaged file and a person without an email. Each run issued the 7 good documents and left out the damaged one. 200 documents through the website: 14.8 s to match (all 200 to the right person), 50.4 s to issue, none failed. Not yet tried by institution staff, on a slow connection or on a production server |
 | Whole business journey and the two security scripts | `e2e_business_flow.py` and `security_probe.py` pass against a running copy |
 | Known-vulnerable packages | The CI command for Python reports nothing beyond the accepted items below; `npm audit --omit=dev` reports 0 |
 | Backup and restore, on this PC | Encrypted backup made and uploaded to a local S3 test server in 52 s, then restored into a new, empty PostgreSQL from that copy alone: 20 of 20 documents verify, 20 of 20 PDFs open, staff can sign in, the audit chain is whole. Details: [BACKUP-RESTORE-DRILL.md](BACKUP-RESTORE-DRILL.md) |
