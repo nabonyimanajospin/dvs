@@ -9,7 +9,7 @@ Last reviewed: 2026-12-27. Everything in the first table was run on that day, on
 ## Proven on 2026-12-27
 | Item | Evidence |
 |------|----------|
-| Backend tests on a real PostgreSQL 16 | 1421 unit tests and 152 integration tests passed, 0 failed; 86% line coverage (CI floor 75%). Lint passes; `alembic check` finds no difference |
+| Backend tests on a real PostgreSQL 16 | 1429 unit tests and 152 integration tests passed, 0 failed; 86% line coverage (CI floor 75%). Lint passes; `alembic check` finds no difference |
 | Frontend | 156 unit tests, lint, types and the production build pass |
 | Browser tests against the production build, desktop and phone | All 178 pass and 20 are skipped by design. None needed a retry |
 | Public checks show only masked details | For verified, revoked, replaced, expired and disputed results, the answer has no full name, grade or PDF until a one-time code or PIN is given (`tests/test_public_details_are_masked.py`). A new document needs a holder email or a PIN. An old one with neither still verifies, with its signature and PDF unchanged |

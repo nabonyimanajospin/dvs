@@ -20,6 +20,7 @@ from app.services.evidence_metadata import metadata_canonical_hash
 from app.services.refresh_session_service import revoke_user_sessions
 from app.services.signing import (
     ensure_institution_signing_keys,
+    freeze_credential_snapshot,
     sign_document_for_institution,
 )
 from app.services.stats_cache import invalidate_public_institutions
@@ -67,6 +68,7 @@ def seed_super_admin(db: Session) -> None:
 DEMO_PASSWORD_NOTE = "password logged once only"
 DEMO_DOCUMENT_ID = "DTC-DIP-2026-000001"
 DEMO_HOLDER = "Aline Demo"
+DEMO_GRADE = "First Class Distinction"
 DEMO_INSTITUTIONS = (
     # code, name, email, grades shown, usual evidence, logo colour
     ("DTC", "Demo Technical College", "admin@dtc.example.com", True, "full_transcript", "#1d4ed8"),
@@ -168,16 +170,8 @@ def seed_demo_data(db: Session) -> None:
 
         doc = db.query(Document).filter(Document.public_document_id == DEMO_DOCUMENT_ID).first()
 
-        file_empty_or_missing = True
-        try:
-            if storage().exists(f"stamped/{DEMO_DOCUMENT_ID}.pdf"):
-                content = storage().read(f"stamped/{DEMO_DOCUMENT_ID}.pdf")
-                if len(content) > 100:
-                    file_empty_or_missing = False
-        except Exception as e:
-            logger.exception("Could not read the demo document: %s", e)
-
-        if not doc or file_empty_or_missing:
+        # A document that already exists is never signed again or changed, even when its file is missing.
+        if doc is None:
             from reportlab.pdfgen import canvas
 
             from app.services.document_service import generate_qr_bytes
@@ -214,6 +208,21 @@ def seed_demo_data(db: Session) -> None:
             file_hash = hashlib.sha256(stamped_bytes).hexdigest()
             meta_hash = metadata_canonical_hash(doc_metadata)
 
+            # Signed like every other document: the snapshot freezes all certified fields, so an edited grade shows TAMPERED.
+            credential_snapshot = freeze_credential_snapshot(
+                public_document_id=DEMO_DOCUMENT_ID,
+                holder_name=DEMO_HOLDER,
+                document_type="DIP",
+                department="Information Technology",
+                issue_year=2026,
+                grade_class=DEMO_GRADE,
+                evidence_type="full_transcript",
+                expires_at=None,
+                stamped_file_sha256=file_hash,
+                file_sha256=file_hash,
+                metadata_hash=meta_hash,
+                institution_code=college.code,
+            )
             signature = sign_document_for_institution(
                 db=db,
                 institution=college,
@@ -224,12 +233,14 @@ def seed_demo_data(db: Session) -> None:
                 issue_year=2026,
                 file_sha256=file_hash,
                 metadata_hash=meta_hash,
+                credential_snapshot=credential_snapshot,
             )
 
-            if doc:
-                doc.file_sha256 = file_hash
-                doc.stamped_file_sha256 = file_hash
-                doc.signature = signature
+            try:
+                storage().save(f"stamped/{DEMO_DOCUMENT_ID}.pdf", stamped_bytes)
+            except Exception as e:
+                # Without its file the document is not added. The next start tries again.
+                logger.exception("Could not save the demo document: %s", e)
             else:
                 doc = Document(
                     public_document_id=DEMO_DOCUMENT_ID,
@@ -238,7 +249,7 @@ def seed_demo_data(db: Session) -> None:
                     document_type="DIP",
                     department="Information Technology",
                     issue_year=2026,
-                    grade_class="First Class Distinction",
+                    grade_class=DEMO_GRADE,
                     evidence_type="full_transcript",
                     document_metadata=doc_metadata,
                     status=DocumentStatus.active,
@@ -248,15 +259,12 @@ def seed_demo_data(db: Session) -> None:
                     stamped_pdf_key=f"stamped/{DEMO_DOCUMENT_ID}.pdf",
                     stamped_file_sha256=file_hash,
                     signature=signature,
+                    credential_snapshot=credential_snapshot,
+                    snapshot_version=2,
                     created_by=admin_user.id,
                     student_id=holder.id,
                 )
                 db.add(doc)
-
-            try:
-                storage().save(f"stamped/{DEMO_DOCUMENT_ID}.pdf", stamped_bytes)
-            except Exception as e:
-                logger.exception("Could not save the demo document: %s", e)
 
         # The daily register check expects every signed document to have a matching issuance entry in the audit trail.
         if doc is not None and doc.signature:
