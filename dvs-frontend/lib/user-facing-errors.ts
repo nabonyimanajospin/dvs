@@ -12,6 +12,9 @@ export const VERIFY_UNAVAILABLE_MESSAGE =
 export const REQUEST_TIMEOUT_MESSAGE =
   "The request took too long. Make sure the DDVS backend is running, then try again.";
 
+export const UPLOAD_TIMEOUT_MESSAGE =
+  "This took too long and was stopped. Before you try again, open the document register: some documents may already be there.";
+
 const TECHNICAL_PATTERN =
   /localhost|127\.0\.0\.1|192\.168\.|10\.\d+\.|172\.(1[6-9]|2\d|3[01])\.|api\/v\d|README|Unable to reach|Start the backend|http:\/\//i;
 
