@@ -11,6 +11,7 @@ import { documentTypeLabel } from "@/components/verify/EvidenceSections";
 import { resolveApiBase } from "@/lib/api";
 import { outcomeLabel, OUTCOME_STYLE } from "@/lib/outcomes";
 import DocumentQrPanel from "@/components/dashboard/DocumentQrPanel";
+import HolderAccessPanel from "@/components/dashboard/HolderAccessPanel";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
 import { getDocumentHistory, type DocumentHistory } from "@/lib/services/documents";
 
@@ -132,6 +133,15 @@ function DocumentView() {
             </Link>
           </div>
         </div>
+
+        {history.access && (
+          <HolderAccessPanel
+            publicDocumentId={doc.public_document_id}
+            access={history.access}
+            canChange={canRegenerate}
+            onChanged={() => setReload((n) => n + 1)}
+          />
+        )}
 
         <DocumentQrPanel
           publicDocumentId={doc.public_document_id}

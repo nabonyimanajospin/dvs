@@ -245,6 +245,7 @@ function VerifyDetailPageContent() {
     );
   }
 
+  const showPin = data.pin_available ?? !data.otp_available;
   const showDetails = !["NOT_FOUND", "TAMPERED", "ISSUER_SUSPENDED", "KEY_REVOKED", "STORAGE_UNAVAILABLE", "RATE_LIMITED"].includes(data.status);
   const officialPdfUrl = data.stamped_pdf_url
     ? `${resolveApiBase()}/verification/${encodeURIComponent(data.public_document_id)}/pdf`
@@ -295,7 +296,7 @@ function VerifyDetailPageContent() {
                     </div>
                   </div>
 
-                  {data.otp_available ? (
+                  {data.otp_available && (
                     <div className="mt-4 border-t border-slate-200 pt-4">
                       <h3 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
                         <KeyRound className="h-4 w-4 text-slate-500" aria-hidden="true" />
@@ -349,13 +350,10 @@ function VerifyDetailPageContent() {
                           {t("result.haveCode")}
                         </button>
                       )}
-                      {unlockError && (
-                        <p className="mt-3 text-sm font-medium text-rose-700" role="alert">
-                          {unlockError}
-                        </p>
-                      )}
                     </div>
-                  ) : (
+                  )}
+
+                  {showPin && (
                     <div className="mt-4 border-t border-slate-200 pt-4">
                       <h3 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
                         <Lock className="h-4 w-4 text-slate-500" aria-hidden="true" />
@@ -384,16 +382,27 @@ function VerifyDetailPageContent() {
                           {isUnlocking ? t("result.unlocking") : t("result.unlock")}
                         </button>
                       </form>
-                      {unlockError && (
-                        <p className="mt-3 text-sm font-medium text-rose-700" role="alert">
-                          {unlockError}
-                        </p>
-                      )}
-                      {data.institution_name && (
+                    </div>
+                  )}
+
+                  {!data.otp_available && !showPin && (
+                    <div className="mt-4 border-t border-slate-200 pt-4">
+                      <h3 className="text-sm font-semibold text-slate-900">{t("result.noAccessTitle")}</h3>
+                      <p className="mt-1 text-sm text-slate-600">{t("result.noAccessText")}</p>
+                    </div>
+                  )}
+
+                  {unlockError && (
+                    <p className="mt-3 text-sm font-medium text-rose-700" role="alert">
+                      {unlockError}
+                    </p>
+                  )}
+
+                  {!data.otp_available && data.institution_name && (
                         <p className="mt-3 text-sm text-slate-600">
                           {data.institution_email ? (
                             <a
-                              href={`mailto:${data.institution_email}?subject=Request Verification PIN for document ${data.public_document_id}&body=Hello,%0A%0AI need the verification PIN for document ID: ${data.public_document_id}%0A%0AThank you.`}
+                              href={`mailto:${data.institution_email}?subject=Access to document ${data.public_document_id}&body=Hello,%0A%0AI would like to see the full details of document ID: ${data.public_document_id}%0A%0AThank you.`}
                               className="font-semibold text-brand-700 underline hover:text-brand-900"
                             >
                               {t("result.contact", { institution: data.institution_name })}
@@ -403,8 +412,6 @@ function VerifyDetailPageContent() {
                           )}{" "}
                           {t("result.toRequest")}
                         </p>
-                      )}
-                    </div>
                   )}
                 </section>
               </>

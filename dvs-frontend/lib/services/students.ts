@@ -39,6 +39,8 @@ export type StudentListItem = {
   level: string | null;
   enrollment_year: number | null;
   graduation_year: number | null;
+  /** False when a one-time code cannot reach this person. */
+  has_email?: boolean;
   created_at: string;
 };
 

@@ -26,6 +26,8 @@ export type DocumentListItem = {
   has_source_file?: boolean;
   /** A registrar has asked for this document to be revoked and an admin has not decided yet. */
   revoke_requested?: boolean;
+  /** Issued without an email or a PIN: the holder cannot open the full details until one is added. */
+  needs_holder_access?: boolean;
   /** True when the signed-in user submitted this document (a registrar may withdraw their own). */
   created_by_me?: boolean;
 };
@@ -94,6 +96,8 @@ type DocumentListOptions = {
   /** Only documents registered in this period (days as YYYY-MM-DD, both included). */
   date_from?: string;
   date_to?: string;
+  /** Only documents that have neither an email nor a PIN. */
+  needs_holder_access?: boolean;
 };
 
 export async function listDocumentPage(options: DocumentListOptions = {}): Promise<DocumentListPage> {
@@ -103,6 +107,7 @@ export async function listDocumentPage(options: DocumentListOptions = {}): Promi
   if (options.student_id) params.set("student_id", options.student_id);
   if (options.date_from) params.set("date_from", options.date_from);
   if (options.date_to) params.set("date_to", options.date_to);
+  if (options.needs_holder_access) params.set("needs_holder_access", "true");
   params.set("limit", String(options.limit ?? 50));
   params.set("offset", String(options.offset ?? 0));
 
@@ -396,6 +401,21 @@ export function getInstitutionAuditLogExportUrl(dateFrom?: string, dateTo?: stri
 }
 
 
+export type HolderAccess = { email: boolean; pin: boolean; missing: boolean };
+
+/** Give a document without an email a way to be opened. The PIN in the answer is never shown again. */
+export async function addHolderAccess(
+  publicDocumentId: string,
+  change: { holder_email: string } | { create_pin: true },
+): Promise<{ access: HolderAccess; verification_pin: string | null }> {
+  const res = await apiFetchWithAuth<ApiEnvelope<{ access: HolderAccess; verification_pin: string | null }>>(
+    `/documents/${encodeURIComponent(publicDocumentId)}/holder-access`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change) },
+  );
+  if (!res.success) throw new Error(res.error?.message || "Could not save this");
+  return res.data;
+}
+
 export type DocumentHistory = {
   document: {
     public_document_id: string;
@@ -412,6 +432,8 @@ export type DocumentHistory = {
     has_stamped_pdf: boolean;
     student_number: string | null;
   };
+  /** How the holder opens the full details. */
+  access?: HolderAccess;
   /** The address the QR code points to. */
   qr: { verify_url: string };
   timeline: { at: string; label: string; by: string; note: string | null }[];

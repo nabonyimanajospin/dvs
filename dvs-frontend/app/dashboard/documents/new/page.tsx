@@ -13,6 +13,7 @@ import { canRegisterDocuments } from "@/lib/services/auth";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
 import { registerDocument } from "@/lib/services/documents";
 import { STUDENT_LEVELS, missingForNewStudent } from "@/lib/student-levels";
+import HolderPin from "@/components/dashboard/HolderPin";
 import QrPositionPicker from "@/components/dashboard/QrPositionPicker";
 import { listStudentPage, getStudent, registerStudent, type StudentListItem } from "@/lib/services/students";
 import { getInstitutionSettings, type InstitutionSettings } from "@/lib/services/institutions";
@@ -77,7 +78,21 @@ type RegisteredDoc = {
   status?: string;
   hasSourceFile?: boolean;
   qrPosition?: string;
+  /** Set when a PIN was created: the server never shows it again. */
+  pin?: string | null;
 };
+
+function PinChoice({ checked, onChange }: { checked: boolean; onChange: (value: boolean) => void }) {
+  return (
+    <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border border-slate-200 bg-white p-3 text-sm">
+      <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span>
+        <span className="font-semibold text-slate-900">The holder has no email: create a PIN</span>
+        <span className="mt-0.5 block text-slate-600">You will see a 6-digit PIN once, after registering. Give it only to the holder.</span>
+      </span>
+    </label>
+  );
+}
 
 function RegisterDocumentWizardPage() {
   const searchParams = useSearchParams();
@@ -120,6 +135,8 @@ function RegisterDocumentWizardPage() {
     full_name: "",
     email: "",
   });
+  // For a holder without an email: the server creates a 6-digit PIN that opens the full details.
+  const [createPin, setCreatePin] = useState(false);
 
   // Step 2: Document Details
   const [docDetails, setDocDetails] = useState({
@@ -210,6 +227,7 @@ function RegisterDocumentWizardPage() {
           level: s.level,
           enrollment_year: s.enrollment_year,
           graduation_year: s.graduation_year,
+          has_email: Boolean(s.email),
           created_at: s.created_at,
         };
         setSelectedStudent(item);
@@ -234,7 +252,12 @@ function RegisterDocumentWizardPage() {
     if (error) showToast(error, "error");
   }, [error]);
 
+  // Only when the server says so: a missing answer is left to the server, which refuses a document nobody can open.
+  const needsPinChoice = holderMode === "existing" && selectedStudent?.has_email === false;
+  const wantsPin = createPin && (needsPinChoice || (holderMode === "unlinked" && !unlinkedHolder.email.trim()));
+
   function selectExistingStudent(s: StudentListItem) {
+    setCreatePin(false);
     setSelectedStudent(s);
     setSelectedStudentId(s.id);
   }
@@ -267,6 +290,7 @@ function RegisterDocumentWizardPage() {
         setError("Please select a student.");
         return;
       }
+      if (needsPinChoice && !createPin) { setError("This person has no email. Tick the box to create a PIN, or add an email on their profile first."); return; }
       setDocDetails((prev) => ({
         ...prev,
         department: selectedStudent.department || selectedStudent.program || prev.department,
@@ -278,6 +302,7 @@ function RegisterDocumentWizardPage() {
     } else {
       if (!unlinkedHolder.full_name.trim()) { setError("Holder name is required."); return; }
       if (unlinkedHolder.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(unlinkedHolder.email)) { setError("Invalid email format."); return; }
+      if (!unlinkedHolder.email.trim() && !createPin) { setError("Enter the holder's email, or tick the box to create a PIN."); return; }
     }
     setStep(2);
   }
@@ -382,6 +407,7 @@ function RegisterDocumentWizardPage() {
       const form = new FormData();
       form.append("holder_name", finalHolderName);
       if (finalHolderEmail) form.append("holder_email", finalHolderEmail);
+      if (wantsPin) form.append("create_pin", "true");
       form.append("document_type", docDetails.document_type);
       form.append("department", docDetails.department.trim());
       form.append("issue_year", docDetails.issue_year);
@@ -433,6 +459,7 @@ function RegisterDocumentWizardPage() {
         status: payload.status,
         hasSourceFile: payload.has_source_file,
         qrPosition: qrPosition,
+        pin: payload.verification_pin,
       });
       showToast(sourceFile ? "Document registered successfully." : "Record created. Attach the PDF before approval.", "success");
 
@@ -464,6 +491,7 @@ function RegisterDocumentWizardPage() {
     setSelectedStudentId("");
     setNewStudent({ student_number: "", full_name: "", email: "", department: "", program: "", level: "" });
     setUnlinkedHolder({ full_name: "", email: "" });
+    setCreatePin(false);
     setDocDetails({ document_type: "", department: "", issue_year: String(new Date().getFullYear()), grade_class: "" });
     setShowAdvanced(false);
     setEvidenceType(instSettings?.default_evidence_type || "full_transcript");
@@ -621,6 +649,7 @@ function RegisterDocumentWizardPage() {
                       {selectedStudent.student_number}
                       {selectedStudent.department ? ` · ${selectedStudent.department}` : ""}
                     </p>
+                    {needsPinChoice && <div className="mt-3"><PinChoice checked={createPin} onChange={setCreatePin} /></div>}
                   </div>
                 )}
                 <div className="max-h-60 overflow-y-auto border border-slate-200 rounded-lg divide-y divide-slate-100">
@@ -693,7 +722,9 @@ function RegisterDocumentWizardPage() {
               <div className="space-y-4">
                 <p className="text-sm text-slate-500 mb-2">This creates a standalone document not linked to any student profile. Good for guests or temporary staff.</p>
                 <TextField label="Full Name *" value={unlinkedHolder.full_name} onChange={(v) => setUnlinkedHolder(p => ({...p, full_name: v}))} placeholder="e.g. Guest Speaker Name" />
-                <TextField label="Email (Optional)" type="email" value={unlinkedHolder.email} onChange={(v) => setUnlinkedHolder(p => ({...p, email: v}))} placeholder="For OTP verification" />
+                <TextField label="Email" type="email" value={unlinkedHolder.email} onChange={(v) => setUnlinkedHolder(p => ({...p, email: v}))} placeholder="name@example.com" />
+                <p className="text-xs text-slate-500">The holder gets a one-time code at this address to open the full details.</p>
+                {!unlinkedHolder.email.trim() && <PinChoice checked={createPin} onChange={setCreatePin} />}
               </div>
             )}
 
@@ -918,6 +949,8 @@ function RegisterDocumentWizardPage() {
                   <div className="flex gap-2"><span className="w-32 font-medium text-slate-500">Year</span><span className="text-slate-800">{registeredDoc.issueYear}</span></div>
                   <div className="flex gap-2"><span className="w-32 font-medium text-slate-500">Stamp Position</span><span className="capitalize font-semibold text-brand-700">{registeredDoc.qrPosition?.replace("_", " ") || "Bottom right"}</span></div>
                 </div>
+
+                {registeredDoc.pin && <div className="mt-4"><HolderPin pin={registeredDoc.pin} /></div>}
 
                 {registeredDoc.status === "pending_approval" ? (
                   <div className="mt-4 rounded-lg border border-blue-100 bg-blue-50 p-4 text-sm text-blue-700 space-y-2">

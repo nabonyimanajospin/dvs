@@ -17,6 +17,7 @@ import { StatCardSkeleton, TableSkeleton } from "@/components/Skeleton";
 import StatusBadge from "@/components/StatusBadge";
 import ActivityOverview from "@/components/dashboard/ActivityOverview";
 import OnboardingChecklist from "@/components/dashboard/OnboardingChecklist";
+import HolderAccessNotice from "@/components/dashboard/HolderAccessNotice";
 import { useDashboardAuth } from "@/lib/dashboard-auth";
 import { canRegisterDocuments, getEffectiveRole } from "@/lib/services/auth";
 import { listDocumentPage, type DocumentListItem } from "@/lib/services/documents";
@@ -129,6 +130,8 @@ export default function DashboardPage() {
             </Link>
           )}
         </section>
+
+        <HolderAccessNotice />
 
         {isAdmin && currentUser.institution_id && stats && (
           <OnboardingChecklist

@@ -238,7 +238,7 @@ export default function MatchStep(props: MatchStepProps) {
                     {item.shared && <span className="ml-2 text-xs font-semibold text-brand-700">One file for {sharedWith(items, item.filename)} people</span>}
                   </p>
                   <p className="mt-0.5 truncate text-xs text-slate-500">
-                    {person ? `${person.student_number} · ${person.email || "no email yet"} · ` : ""}
+                    {person ? `${person.student_number} · ${person.email || "no email: add one first"} · ` : ""}
                     {typeLabel(item.documentType).split(" — ")[0]} · {item.filename}
                     {item.status === "left-out" && item.proposal.reason ? ` · ${item.proposal.reason}` : ""}
                   </p>
@@ -412,7 +412,7 @@ function Decision({ item, mode, reviewed, students, file, taken, onKeep, onType,
         <p className="text-lg font-bold text-slate-900">{heading}</p>
         {mode === "review" ? (
           <>
-            <p className="text-sm text-slate-600">{person ? `${person.student_number} · ${person.email || "no email yet"}` : "Not paired yet"}</p>
+            <p className="text-sm text-slate-600">{person ? `${person.student_number} · ${person.email || "no email: add one first"}` : "Not paired yet"}</p>
             <p className="text-sm text-slate-700">{typeLabel(item.documentType)}</p>
             <p className="text-sm text-slate-600">
               The document says <strong className="text-slate-900">{proposal.extracted_name || "no name"}</strong>
@@ -499,7 +499,7 @@ function PersonButton({ student, selected, disabled, onClick }: { student: Certi
     >
       <span className="block text-sm font-semibold text-slate-900">{student.full_name}</span>
       <span className="mt-0.5 block text-xs text-slate-500">
-        {student.student_number} · {student.email || "No email yet. Add one on the student register before this person can sign in."}
+        {student.student_number} · {student.email || "No email yet. Add one on the student register first: a new document needs it."}
       </span>
     </button>
   );

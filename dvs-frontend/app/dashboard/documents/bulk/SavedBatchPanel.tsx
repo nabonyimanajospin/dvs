@@ -669,6 +669,15 @@ export default function SavedBatchPanel({ initialBatchId = null }: { initialBatc
             </div>
           ) : (
             <div className="space-y-4">
+              {batch.holders_without_email > 0 && !closed && (
+                <p className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm leading-relaxed text-amber-950" role="status">
+                  <strong>
+                    {batch.holders_without_email === 1 ? "1 person has no email in this list." : `${batch.holders_without_email} people have no email in this list.`}
+                  </strong>{" "}
+                  A new document needs its holder&apos;s email. Unless the student register already has one, that certificate will be set aside with the reason, and the rest will be registered. For someone without an email, use Register One by One and create a PIN.
+                </p>
+              )}
+
               <QrPositionPicker value={qrPosition} onChange={setQrPosition} />
 
               <label className="flex items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-800 cursor-pointer">

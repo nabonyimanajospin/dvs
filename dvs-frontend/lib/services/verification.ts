@@ -49,6 +49,7 @@ export type VerifyData = {
   has_pdf?: boolean | null;
   has_academic_records?: boolean | null;
   otp_available?: boolean | null;
+  pin_available?: boolean | null;
   // Student fields
   student_id?: string | null;
   student_number?: string | null;
