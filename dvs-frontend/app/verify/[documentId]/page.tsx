@@ -27,6 +27,8 @@ function VerifyDetailPageContent() {
   const via: VerifyVia = viaParam === "id" || viaParam === "qr" ? viaParam : "link";
 
   const [data, setData] = useState<VerifyData | null>(null);
+  // The number as it is registered: a person may have typed it in small letters.
+  const registeredId = data?.public_document_id || documentId;
   const [error, setError] = useState<string | null>(null);
   const [pinInput, setPinInput] = useState("");
   const [otpInput, setOtpInput] = useState("");
@@ -95,7 +97,7 @@ function VerifyDetailPageContent() {
     setIsUnlocking(true);
     setUnlockError(null);
     try {
-      const updatedData = await verifyDocument(documentId, pinInput);
+      const updatedData = await verifyDocument(registeredId, pinInput);
       setData(updatedData);
       if (updatedData.details_locked) {
         setUnlockError(t("result.pinWrong"));
@@ -113,7 +115,7 @@ function VerifyDetailPageContent() {
     setIsRequestingOtp(true);
     setUnlockError(null);
     try {
-      const result = await requestDocumentOtp(documentId);
+      const result = await requestDocumentOtp(registeredId);
       setOtpChallengeId(result.challenge_id);
       setOtpRequested(true);
     } catch (err) {
@@ -136,7 +138,7 @@ function VerifyDetailPageContent() {
     setIsUnlocking(true);
     setUnlockError(null);
     try {
-      const updatedData = await verifyDocumentOtp(documentId, otpInput, otpChallengeId);
+      const updatedData = await verifyDocumentOtp(registeredId, otpInput, otpChallengeId);
       setData(updatedData);
       if (updatedData.details_locked) {
         setUnlockError(t("result.codeWrong"));

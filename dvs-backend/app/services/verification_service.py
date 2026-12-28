@@ -521,6 +521,26 @@ def is_plausible_document_id(value: str) -> bool:
     return 0 < len(value) <= MAX_DOCUMENT_ID_LENGTH and value.isprintable()
 
 
+def resolve_typed_document_id(db: Session, typed: str) -> str:
+    """The number to look up for what a person typed. DDVS numbers are in capitals, and people type them in small letters.
+
+    A number that matches exactly always wins, because an institution's own numbers may contain small letters.
+    A document still waiting for approval is never matched here: changing the number would reveal that it exists.
+    """
+    capitals = typed.upper()
+    if capitals == typed or not is_plausible_document_id(capitals):
+        return typed
+
+    def exists(value: str, *conditions) -> bool:
+        return db.query(Document.id).filter(
+            Document.public_document_id == value, Document.deleted_at.is_(None), *conditions
+        ).first() is not None
+
+    if exists(typed) or not exists(capitals, Document.status != DocumentStatus.pending_approval):
+        return typed
+    return capitals
+
+
 def verify_document_and_log(
     db: Session,
     public_document_id: str,

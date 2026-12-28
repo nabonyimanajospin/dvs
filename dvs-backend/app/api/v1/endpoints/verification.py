@@ -37,7 +37,7 @@ from app.services import api_keys
 from app.services.holder_access import unlock_email
 from app.services.rate_limit import InMemoryRateLimiter
 from app.services.rate_limit_redis import RedisRateLimiter
-from app.services.verification_service import verify_document_and_log
+from app.services.verification_service import resolve_typed_document_id, verify_document_and_log
 
 router = APIRouter()
 _qr_cache: dict[str, bytes] = {}
@@ -531,7 +531,7 @@ def verify_document(
     method = "api" if key is not None else (via if via in ("id", "qr", "link") else None)
     result = verify_document_and_log(
         db=db,
-        public_document_id=public_document_id,
+        public_document_id=resolve_typed_document_id(db, public_document_id),
         requester_ip=client_ip,
         user_agent=user_agent,
         pin=None,
